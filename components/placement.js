@@ -132,5 +132,7 @@ export function placementLevels(learner, track, lang) {
     { id: "k2", title: "Grade 1", qs: [readQ("food", en, lang), familyQ(letters)] },
     { id: "k3", title: "Grade 2", qs: [readQ("home", en, lang), sumQ(false)] },
     { id: "k4", title: "Grade 3", qs: [meaningQ("sentences", en, lang), sumQ(true)] },
+    { id: "k5", title: "Grade 4", qs: [meaningQ("questions", en, lang), sumQ(true)] },
+    { id: "k6", title: "Grade 5", qs: [meaningQ("culture", en, lang), sumQ(true)] },
   ];
 }

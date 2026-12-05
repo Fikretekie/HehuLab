@@ -11,7 +11,7 @@ import { LETTERS, NUMBER_WORDS } from "./curriculum";
 import { SOMALI, SOMALI_SENTENCES } from "./somali";
 
 export const LEARNERS = [
-  { id: "kid", title: "A child", note: "Ages 3 to 9: letters, words, songs, games" },
+  { id: "kid", title: "A child", note: "Ages 3 to 11: letters, words, stories, math, games" },
   { id: "adult", title: "A grown-up", note: "Talk, read and write, at your own pace" },
 ];
 
@@ -21,20 +21,22 @@ export const GRADES = [
   { id: "k1", title: "Kinder­garten", age: "5" }, // ­: may break as "Kinder-garten" on a narrow screen
   { id: "k2", title: "Grade 1", age: "6" },
   { id: "k3", title: "Grade 2", age: "7" },
-  { id: "k4", title: "Grade 3", age: "8–9" },
+  { id: "k4", title: "Grade 3", age: "8" },
+  { id: "k5", title: "Grade 4", age: "9" },
+  { id: "k6", title: "Grade 5", age: "10–11" },
 ];
 
-// The age group: small (Pre-K, K), mid (Grade 1–2), big (Grade 3) or adult.
+// The age group: small (Pre-K, K), mid (Grade 1–2), big (Grade 3–5) or adult.
 export const AGE_GROUPS = {
   small: "Pre-K and Kindergarten",
   mid: "Grade 1 and 2",
-  big: "Grade 3",
+  big: "Grade 3 to 5",
   adult: "grown-ups",
 };
 export function ageGroup(kid) {
   if (kid.learner === "adult") return "adult";
   if (kid.grade === "k0" || kid.grade === "k1") return "small";
-  if (kid.grade === "k4") return "big";
+  if (["k4", "k5", "k6"].includes(kid.grade)) return "big";
   return "mid";
 }
 
@@ -330,6 +332,23 @@ export const MATH_LESSONS = {
   x4: { title: "4 times table", pic: "✖️", kind: "times", n: 4 },
   x5: { title: "5 times table", pic: "✖️", kind: "times", n: 5 },
   x10: { title: "10 times table", pic: "✖️", kind: "times", n: 10 },
+  // Grade 4 and 5: each step is [what Rodas shows, the answer, a picture (optional)].
+  x6: { title: "6 times table", pic: "✖️", kind: "times", n: 6 },
+  x7: { title: "7 times table", pic: "✖️", kind: "times", n: 7 },
+  x8: { title: "8 times table", pic: "✖️", kind: "times", n: 8 },
+  x9: { title: "9 times table", pic: "✖️", kind: "times", n: 9 },
+  add100: { title: "Add to 100", pic: "➕", items: [["23 + 14 = 37", 37], ["45 + 30 = 75", 75], ["38 + 25 = 63", 63], ["56 + 27 = 83", 83], ["49 + 51 = 100", 100]] },
+  sub100: { title: "Take away to 100", pic: "➖", items: [["50 − 20 = 30", 30], ["67 − 25 = 42", 42], ["81 − 36 = 45", 45], ["90 − 47 = 43", 43], ["100 − 58 = 42", 42]] },
+  div1: { title: "Share it out (divide)", pic: "➗", items: [["6 ÷ 2 = 3", 3, "🍪🍪🍪 | 🍪🍪🍪"], ["8 ÷ 4 = 2", 2], ["9 ÷ 3 = 3", 3], ["10 ÷ 5 = 2", 2], ["12 ÷ 2 = 6", 6]] },
+  div2: { title: "Divide", pic: "➗", items: [["24 ÷ 6 = 4", 4], ["35 ÷ 7 = 5", 5], ["48 ÷ 8 = 6", 6], ["63 ÷ 9 = 7", 7], ["56 ÷ 7 = 8", 8]] },
+  place: { title: "Hundreds, tens and ones", pic: "🔢", items: [["345: how many hundreds? 3", 3], ["345: how many tens? 4", 4], ["345: how many ones? 5", 5], ["708: how many hundreds? 7", 7], ["962: how many tens? 6", 6]] },
+  add1000: { title: "Add big numbers", pic: "➕", items: [["200 + 300 = 500", 500], ["450 + 250 = 700", 700], ["325 + 140 = 465", 465], ["608 + 192 = 800", 800], ["999 + 1 = 1000", 1000]] },
+  sub1000: { title: "Take away big numbers", pic: "➖", items: [["500 − 200 = 300", 300], ["750 − 250 = 500", 500], ["900 − 125 = 775", 775], ["640 − 320 = 320", 320], ["1000 − 1 = 999", 999]] },
+  frac: { title: "Half and quarter", pic: "🍰", items: [["½ of 8 = 4", 4, "🍊🍊🍊🍊 | 🍊🍊🍊🍊"], ["½ of 10 = 5", 5], ["¼ of 8 = 2", 2, "🍪🍪 | 🍪🍪 | 🍪🍪 | 🍪🍪"], ["¼ of 12 = 3", 3], ["½ of 20 = 10", 10]] },
+  clock: { title: "Tell the time", pic: "🕒", items: [["🕐 1 o'clock", 1], ["🕒 3 o'clock", 3], ["🕕 6 o'clock", 6], ["🕘 9 o'clock", 9], ["🕛 12 o'clock", 12]] },
+  money: { title: "Nakfa at the market", pic: "💵", items: [["Bread 5 + milk 10 = 15 Nakfa", 15, "🍞🥛"], ["Banana 3 × 4 = 12 Nakfa", 12, "🍌🍌🍌🍌"], ["20 − 7 = 13 Nakfa back", 13], ["Coffee 25 + sugar 15 = 40 Nakfa", 40, "☕"], ["50 − 35 = 15 Nakfa back", 15]] },
+  story1: { title: "Word problems", pic: "🐐", items: [["5 goats + 3 goats = 8 goats", 8, "🐐🐐🐐🐐🐐 + 🐐🐐🐐"], ["9 birds − 4 fly away = 5", 5, "🐦🐦🐦🐦🐦"], ["3 baskets × 4 eggs = 12 eggs", 12, "🧺🧺🧺"], ["12 dates ÷ 3 kids = 4 each", 4, "🌴"], ["4 goats × 4 legs = 16 legs", 16, "🐐🐐🐐🐐"]] },
+  story2: { title: "Big word problems", pic: "🐪", items: [["A camel walks 6 km a day. 5 days = 30 km", 30, "🐪"], ["40 kids, 8 in a row = 5 rows", 5, "🧒"], ["Half of 30 cups of coffee = 15", 15, "☕"], ["3 weeks = 21 days", 21, "📅"], ["100 − 64 = 36 pages left to read", 36, "📖"]] },
 };
 
 // The 5 steps of a math lesson: { big, sub, word, say }. Always the same steps (no random), so the page drawn on
@@ -338,6 +357,7 @@ export function mathItems(id, lang) {
   const m = MATH_LESSONS[id] || MATH_LESSONS.c15;
   const words = NUMBER_WORDS[lang] || NUMBER_WORDS.ti;
   const step = (big, n) => ({ big, tile: String(n), sub: n >= 1 && n <= 10 ? words[n - 1] : String(n), word: n >= 1 && n <= 9 ? `#${n}` : null, say: n >= 1 && n <= 10 ? words[n - 1] : String(n) });
+  if (m.items) return m.items.map(([big, n, pic]) => ({ ...step(big, n), ...(pic ? { pic } : {}) }));
   const five = [0, 1, 2, 3, 4];
   if (m.kind === "count") {
     const span = m.to - m.from;
@@ -380,21 +400,23 @@ function spread(letters, units = 8) {
   return per;
 }
 
-// A level: its 8 units from a plan of [title, theme, math, focus]. Story time in every other unit.
-function level(id, title, goals, letters, plan, mathOn) {
+// A level: its 8 units from a plan of [title, theme, math, focus]. Story time in every other unit
+// (in every unit from Grade 4 on: `storyAll`).
+function level(id, title, goals, letters, plan, mathOn, storyAll = false) {
   const per = spread(letters, plan.length);
   return {
     id,
     title,
     goals,
     units: plan.map(([t, theme, math, focus], i) =>
-      unit(`${id}u${i + 1}`, t, { letters: per[i], themes: [theme], math: mathOn ? math : null, story: i % 2 === 1, focus }),
+      unit(`${id}u${i + 1}`, t, { letters: per[i], themes: [theme], math: mathOn ? math : null, story: storyAll || i % 2 === 1, focus }),
     ),
   };
 }
 
 // The levels for each learner: 8 units per level. `math` = the child wants math (kids, "learn my language").
-// Kids: Pre-K → Grade 3 (letters spread 4 · 8 · 8 · 8 · the rest). Grown-ups: Beginner → Culture.
+// Kids: Pre-K → Grade 5 (letters spread 4 · 8 · 8 · 8 · the rest; Grade 4 and 5 read, talk and do bigger math).
+// Grown-ups: Beginner → Culture.
 export function levelsFor(learner, track, lang, math = true) {
   const english = track === "english";
   if (learner === "adult") {
@@ -441,6 +463,14 @@ export function levelsFor(learner, track, lang, math = true) {
       ["Talk: hello", "hello", "x2", "talk"], ["Talk: my family", "family", "x5", "talk"], ["Talk: questions", "questions", "x10", "talk"], ["Talk: feelings", "feelings", "x3", "talk"],
       ["Talk: holidays", "culture", "x4", "talk"], ["Talk: kind words", "evening", "x5", "talk"], ["Talk about me", "sentences", "x3", "talk"], ["Big review", "actions", "x10", "talk"],
     ], mathOn),
+    level("k5", "Grade 4", ["Read and tell longer stories", "Times tables 6, 7, 8 and 9", "Add and take away to 100", "Share things out (divide)"], [], [
+      ["Read: my day", "time", "x6", "read"], ["Talk: at the market", "food", "add100", "talk"], ["Read: places", "places", "x7", "read"], ["Talk: animals", "animals", "sub100", "talk"],
+      ["Read: questions", "questions", "x8", "read"], ["Talk: my body", "body", "div1", "talk"], ["Read: holidays", "culture", "x9", "read"], ["Grade 4 review", "sentences", "story1", "talk"],
+    ], mathOn, true),
+    level("k6", "Grade 5", ["Tell a whole story in your own words", "Hundreds, tens and ones", "Halves, quarters and dividing", "Time, Nakfa and word problems"], [], [
+      ["Talk about me", "sentences", "place", "talk"], ["Read: my family", "family", "add1000", "read"], ["Talk: feelings", "feelings", "frac", "talk"], ["Read: home and school", "home", "sub1000", "read"],
+      ["Talk: kind words", "evening", "div2", "talk"], ["Read: actions", "actions", "clock", "read"], ["Talk: holidays", "culture", "money", "talk"], ["Final review", "questions", "story2", "talk"],
+    ], mathOn, true),
   ];
 }
 

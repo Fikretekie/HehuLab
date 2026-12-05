@@ -18,7 +18,9 @@ const GRADES = [
   { name: "Kindergarten", age: "Ages 5–6 · the letters", art: "ሀ ሁ ሂ", geez: true, bg: "bg-[#FFF1C2]", topics: ["Letters"], math: "Count to 20" },
   { name: "Grade 1", age: "Ages 6–7 · first words", art: "1 + 2", geez: false, bg: "bg-[#DDF6EA]", topics: ["Reading"], math: "Add, subtract" },
   { name: "Grade 2", age: "Ages 7–8 · sentences", art: "Read", geez: false, bg: "bg-[#DCEBFF]", topics: ["Short stories"], math: "Numbers to 100" },
-  { name: "Grade 3 and up", age: "Ages 8–12 · stories and writing", art: "Write", geez: false, bg: "bg-[#E7E9FF]", topics: ["Proverbs"], math: "Word problems" },
+  { name: "Grade 3", age: "Age 8 · talk in sentences", art: "Talk", geez: false, bg: "bg-[#E7E9FF]", topics: ["Whole stories"], math: "Times tables" },
+  { name: "Grade 4", age: "Age 9 · longer stories", art: "6 × 7", geez: false, bg: "bg-[#FDE2F0]", topics: ["Reading", "Talking"], math: "Divide, to 100" },
+  { name: "Grade 5", age: "Ages 10–11 · tell your own story", art: "½ ¼", geez: false, bg: "bg-[#E0F2EF]", topics: ["Stories"], math: "Fractions, word problems" },
 ];
 
 export default function GradePicker() {
@@ -48,7 +50,7 @@ export default function GradePicker() {
           ))}
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {GRADES.map((g) => (
           <Link key={g.name} href="/app/" className="card overflow-hidden transition hover:border-brand">
             <div className={`${g.bg} flex h-32 items-center justify-center text-4xl font-bold ${g.geez ? "font-geez" : "font-display"}`}>

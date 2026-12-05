@@ -117,6 +117,8 @@
   .bg-\[\#F1F8EC\], .bg-\[\#E6F4DC\], .bg-\[\#DDF6EA\] { background-color: #143428; }
   .bg-\[\#E7E9FF\] { background-color: #1f2452; }
   .bg-\[\#DCEBFF\] { background-color: #16305a; }
+  .bg-\[\#FDE2F0\] { background-color: #43203a; }
+  .bg-\[\#E0F2EF\] { background-color: #123a38; }
   .from-\[\#CFE3FF\] { --tw-gradient-from: #16305a var(--tw-gradient-from-position); --tw-gradient-to: rgb(22 48 90 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
   .to-\[\#EEF5FF\] { --tw-gradient-to: #0b1528 var(--tw-gradient-to-position); }
   .text-\[\#B07D00\] { color: #ffc93c; }

@@ -50,7 +50,7 @@ function Emoji(e) {
   return Pic;
 }
 
-// `ages`: who the game fits. small = Pre-K and K (no timers), mid = Grade 1–2, big = Grade 3, adult = grown-ups.
+// `ages`: who the game fits. small = Pre-K and K (no timers), mid = Grade 1–2, big = Grade 3–5, adult = grown-ups.
 const GAMES = [
   // Grade 3's own games (harder thinking, not just faster): car racing and spelling.
   { id: "carrace", title: "Car race", note: "Steer into the gate with the right picture or answer!", Pic: Emoji("🏎️"), kind: "words", ages: ["big"] },

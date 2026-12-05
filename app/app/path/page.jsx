@@ -10,7 +10,7 @@ import { HAS_WORDS, MINUTES, allLessons, levelsFor } from "../../../components/c
 import { SpeakButton, useVoice } from "../../../components/Voice";
 import { LevelPrize, PrizeShelf } from "../../../components/Prizes";
 
-// Screen 3 (web): the learning path. Level tabs on top (Pre-K … Grade 3 for kids; Beginner … Culture for grown-ups),
+// Screen 3 (web): the learning path. Level tabs on top (Pre-K … Grade 5 for kids; Beginner … Culture for grown-ups),
 // what you'll be able to do by the end of the level, a big "Next" button, then the level's 8 units.
 // The unit you're on is open, with its lessons on a winding road. Finished units fold up (tap to open again);
 // units still to come show their title and how long they take.
