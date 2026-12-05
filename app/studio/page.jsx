@@ -1,469 +1,251 @@
-"use client";
-
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
-import {
-  AD_CREDITS, AD_EXTRA_LANG, DEMOS, MIXES, MODES, PACKS, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
-  VOICE_STEPS, credits, dollars, perMinFor,
-} from "../../components/studio";
 
-// 🎬 HehuLab Studio (DEMO): movies, daily news, documentaries and ads in Tigrinya, Amharic, Tigre, Bilen, Somali
-// and Kunama. Pick a mode, describe it, see the price in credits, press Make and watch the six steps; then fix any
-// scene by typing. Nothing is generated or charged yet (see components/studio.js).
+// 🎬 HehuLab Studio — the welcome page (Fik, Dec 5: "more welcoming, not intimidating").
+// Simple first: what you can make, how daily news works, who it is for, prices in one line, questions.
+// The full maker (movies, documentaries, ads, voice, all prices) lives at /studio/make/.
 
-export default function Studio() {
-  const [mode, setMode] = useState("series");
-  const [lang, setLang] = useState("ti");
-  const [balance, setBalance] = useState(2400);
-  const [form, setForm] = useState({
-    idea: "A brave shepherd boy, Haile, saves his father after a snake bite.",
-    seasons: 1, episodes: 15, minutes: 20, mix: RECOMMENDED_MIX,
-    newsMinutes: 4, newsDays: 30,
-    topic: "Kuno Salsti: the story of Eritrean braids", docMinutes: 20, docMix: RECOMMENDED_MIX,
-    business: "Mesob Store", offer: "Injera and coffee, 10% off this weekend", adLength: 30, adLangs: ["ti", "am"],
-    voiceText: "እንቋዕ ብደሓን መጻእኩም። እዚ ናይ ሎሚ ዜና እዩ።", voiceMinutes: 10,
-  });
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const [step, setStep] = useState(-1); // -1 nothing yet, 0..5 making, 6 done
-  const [scenes, setScenes] = useState([]);
-  const [chat, setChat] = useState("");
-  const [notes, setNotes] = useState([]);
-  const timer = useRef(null);
-  useEffect(() => () => clearInterval(timer.current), []);
+const MAKES = [
+  {
+    pic: "📰", title: "Daily news", ready: true, href: "/studio/news/",
+    text: "Your news bulletin for YouTube: your logo, your pictures and a clear voice.",
+    give: "Your news text and pictures", get: "A video ready to upload", time: "About 10 minutes",
+  },
+  {
+    pic: "🎙️", title: "Voice", href: "/studio/make/#voice",
+    text: "Type any text and hear it read aloud in our languages.",
+    give: "Your text", get: "An MP3 voice file", time: "A few minutes",
+  },
+  {
+    pic: "📣", title: "Ads", href: "/studio/make/#ad",
+    text: "A short ad for your shop or event, in one language or many.",
+    give: "Your shop and your offer", get: "A 15, 30 or 60-second video", time: "Same day",
+  },
+  {
+    pic: "🎞️", title: "Documentaries", href: "/studio/make/#docu",
+    text: "Tell the story of a place, a tradition or a person, in chapters.",
+    give: "Your topic and photos", get: "A narrated film", time: "1–2 days",
+  },
+  {
+    pic: "🎬", title: "Series & movies", href: "/studio/make/#series",
+    text: "Stories with the same characters, episode after episode.",
+    give: "Your story idea", get: "Episodes to watch and share", time: "A few nights",
+  },
+];
 
-  // The Studio menu links (#series, #news, #docu, #ad, #voice) open that mode.
-  useEffect(() => {
-    const fromHash = () => {
-      const h = window.location.hash.slice(1);
-      if (MODES.some((m) => m.id === h)) {
-        pick(h);
-        document.getElementById("make")?.scrollIntoView({ behavior: "smooth" });
-      }
-    };
-    fromHash();
-    window.addEventListener("hashchange", fromHash);
-    return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+const STEPS = [
+  { n: 1, pic: "✍️", title: "Write your news", text: "Type or paste each news story. One box for each story." },
+  { n: 2, pic: "🖼️", title: "Add pictures and your logo", text: "We tell you how many pictures fit each story. Your logo sits in the corner." },
+  { n: 3, pic: "🎙️", title: "Pick a voice", text: "Choose an AI voice, or use your own recording." },
+  { n: 4, pic: "▶️", title: "Watch, fix, download", text: "Watch it first. Change anything you like, then download and upload to YouTube." },
+];
 
-  function pick(id) {
-    clearInterval(timer.current);
-    setMode(id);
-    setStep(-1);
-    setScenes([]);
-  }
-  const steps = mode === "voice" ? VOICE_STEPS : STEPS;
+const FOR = [
+  { pic: "📺", title: "YouTube creators", text: "Daily news, explainers and stories for your community, without a studio or a camera." },
+  { pic: "🏪", title: "Small businesses", text: "Ads for your shop, restaurant or event, in the languages your customers speak." },
+  { pic: "👨‍👩‍👧", title: "Families and communities", text: "Celebrations, history and culture, told in our own languages for the next generation." },
+];
 
-  // Films (series, documentaries) are a mix of picture shots and video shots: the customer sees both parts.
-  const isFilm = mode === "series" || mode === "docu";
-  const filmMinutes = mode === "series" ? form.seasons * form.episodes * form.minutes : form.docMinutes;
-  const mix = mode === "series" ? form.mix : form.docMix;
-  const setMix = (v) => set(mode === "series" ? "mix" : "docMix", v);
-  const filmCredits = (m) => Math.round(filmMinutes * perMinFor(m));
-  const cost =
-    isFilm ? filmCredits(mix)
-    : mode === "news" ? form.newsMinutes * form.newsDays * PRICE.news.perMin
-    : mode === "voice" ? form.voiceMinutes * PRICE.voice.perMin
-    : AD_CREDITS[form.adLength] + Math.max(0, form.adLangs.length - 1) * AD_EXTRA_LANG;
-  const costLabel = mode === "news" ? "a month" : mode === "series" ? `for ${form.seasons} season${form.seasons > 1 ? "s" : ""}` : mode === "ad" ? "for this ad" : mode === "voice" ? "for this audio" : "for this film";
-  // The demo makes only a short sample, so it costs little.
-  const sampleCost = mode === "ad" ? AD_CREDITS[form.adLength] : Math.round(isFilm ? perMinFor(mix) : PRICE[mode].perMin);
+const LANGS = [
+  ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", false], ["ትግሬ", "Tigre", false],
+  ["ብሊን", "Bilen", false], ["Soomaali", "Somali", false], ["Kunama", "Kunama", false],
+];
 
-  function make() {
-    clearInterval(timer.current);
-    setScenes([]);
-    setNotes([]);
-    setStep(0);
-    let s = 0;
-    timer.current = setInterval(() => {
-      s += 1;
-      setStep(s);
-      if (s >= steps.length) {
-        clearInterval(timer.current);
-        setScenes(DEMOS[mode].map((x, i) => ({ ...x, id: i, change: "", redone: 0, kind: SHOTS[x.shotType]?.kind })));
-      }
-    }, 700);
-  }
+const FAQ = [
+  ["Do I need a camera or editing skills?", "No. You bring the words and pictures; the Studio puts them together into a video."],
+  ["Can I use my own voice?", "Yes. In the News Builder you can add your own recording for each story instead of the AI voice."],
+  ["Will I know the price before anything is made?", "Always. Every job shows its price first. If a job fails, you get your credits back."],
+  ["Can I change something after I see it?", "Yes. Go back to any step, add or remove pictures, fix the text, and make it again."],
+  ["Is it labeled as AI?", "Yes. Every video says “Made with AI”. We never use a real person's face or voice without their written OK."],
+];
 
-  function redo(id, text) {
-    if (!text.trim()) return;
-    setScenes((all) => all.map((x) => (x.id === id ? { ...x, change: "", redone: x.redone + 1, last: text.trim() } : x)));
-  }
+function NewsPreview() {
+  // A friendly picture of what a finished news video looks like (drawn with CSS, no real footage).
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-xl3 border-2 border-line bg-gradient-to-br from-[#1d4f9e] via-[#16305a] to-[#0b1528] shadow-2xl">
+      <div className="absolute inset-0 opacity-30" style={{ backgroundImage: "radial-gradient(circle at 75% 30%, #ffc93c 0, transparent 40%)" }} />
+      <div className="absolute right-4 top-4 rounded-lg bg-white/90 px-3 py-1 font-display text-sm font-extrabold text-[#102542]">Your logo</div>
+      <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-[#B8441C] px-3 py-1 text-xs font-extrabold text-white">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-white" /> NEWS
+      </div>
+      <svg className="absolute inset-x-0 bottom-0 h-3/4 w-full" viewBox="0 0 400 150" preserveAspectRatio="none" aria-hidden="true">
+        <circle cx="300" cy="45" r="22" fill="#FFC93C" opacity="0.9" />
+        <path d="M0 150 L0 95 L70 45 L120 85 L180 30 L250 90 L310 60 L400 105 L400 150 Z" fill="#2b5ea8" opacity="0.85" />
+        <path d="M0 150 L0 115 L90 80 L160 110 L240 75 L330 105 L400 90 L400 150 Z" fill="#163a6e" />
+      </svg>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5 pt-12">
+        <p className="font-geez text-xl font-bold text-white">ጽቡቕ ኩነታት ኣየር ኣብ ኣስመራ</p>
+        <p className="text-sm text-white/80">Good weather in Asmara · News 1 of 5</p>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/25">
+          <div className="h-full w-2/5 rounded-full bg-sun" />
+        </div>
+      </div>
+      <div className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-sun text-2xl text-ink shadow-lg">▶</div>
+    </div>
+  );
+}
 
-  function changeAll() {
-    if (!chat.trim()) return;
-    setNotes((n) => [...n, chat.trim()]);
-    setScenes((all) => all.map((x) => ({ ...x, redone: x.redone + 1, last: chat.trim() })));
-    setChat("");
-  }
-
-  const L = STUDIO_LANGS.find((l) => l.id === lang);
-  const line = (x) => (lang === "ti" || lang === "am" ? x[lang] : null);
-
+export default function StudioHome() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="wrap pb-24">
-        <section className="py-10">
-          <p className="eyebrow text-brand">HehuLab Studio · demo</p>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="max-w-3xl">
-              <h1 className="text-4xl font-bold md:text-5xl">Movies, news, documentaries, ads and voice in our languages</h1>
-              <p className="mt-3 text-lg text-muted">
-                Type an idea. The Studio writes the script, draws the pictures, makes the video and reads it with
-                our own voices. Don't like a scene? Type a change and only that scene is redone.
-              </p>
+      <main className="pb-24">
+        {/* 1. Welcome */}
+        <section className="wrap grid items-center gap-10 py-12 lg:grid-cols-[1.05fr_1fr]">
+          <div>
+            <p className="chip mb-5">🎬 HehuLab Studio · in our languages</p>
+            <h1 className="mb-5 text-5xl font-bold leading-[1.1] lg:text-6xl">Tell your story in your own language.</h1>
+            <p className="mb-8 max-w-xl text-xl text-muted">
+              Make YouTube news, voice-overs and ads in Tigrinya, Amharic and more. No camera, no studio, no editing.
+              Just your words and your pictures.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link href="/studio/news/" className="btn-brand px-7 text-lg">📰 Make my daily news</Link>
+              <a href="#how" className="btn-line px-7 text-lg">See how it works</a>
             </div>
-            <div className="card px-5 py-4 text-right">
-              <p className="text-sm text-muted">Your credits</p>
-              <p className="font-display text-3xl font-bold">💳 {credits(balance)}</p>
-              <a href="#credits" className="text-sm font-bold text-brand">Buy credits</a>
-            </div>
+            <p className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-bold text-muted">
+              <span>✓ See the price before anything is made</span>
+              <span>✓ Fix anything before you download</span>
+              <span>✓ Your logo on every video</span>
+            </p>
           </div>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {STUDIO_LANGS.map((l) => (
-              <button key={l.id} onClick={() => setLang(l.id)}
-                className={`chip border-2 ${lang === l.id ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"}`}>
-                <span className="font-geez">{l.native}</span> · {l.name}
-              </button>
+          <NewsPreview />
+        </section>
+
+        {/* 2. What do you want to make? */}
+        <section className="wrap py-10">
+          <h2 className="mb-2 text-4xl font-bold">What would you like to make today?</h2>
+          <p className="mb-8 text-lg text-muted">Pick one. Each one walks you through, step by step.</p>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+            {MAKES.map((m) => (
+              <Link key={m.title} href={m.href} className={`card group flex flex-col p-5 transition hover:-translate-y-1 hover:border-brand ${m.ready ? "border-brand" : ""}`}>
+                <div className="mb-3 flex items-start justify-between">
+                  <span className="text-4xl" aria-hidden="true">{m.pic}</span>
+                  {m.ready ? <span className="rounded-full bg-good px-2.5 py-1 text-xs font-extrabold text-white">Ready now</span>
+                    : <span className="rounded-full bg-soft px-2.5 py-1 text-xs font-extrabold text-muted">Demo</span>}
+                </div>
+                <h3 className="mb-1 text-xl font-bold">{m.title}</h3>
+                <p className="mb-4 text-[15px] text-muted">{m.text}</p>
+                <dl className="mt-auto space-y-1 border-t border-line pt-3 text-sm">
+                  <div><dt className="inline font-extrabold">You give: </dt><dd className="inline text-muted">{m.give}</dd></div>
+                  <div><dt className="inline font-extrabold">You get: </dt><dd className="inline text-muted">{m.get}</dd></div>
+                  <div><dt className="inline font-extrabold">Time: </dt><dd className="inline text-muted">{m.time}</dd></div>
+                </dl>
+                <span className="mt-4 font-extrabold text-brand group-hover:underline">{m.ready ? "Start →" : "Have a look →"}</span>
+              </Link>
             ))}
           </div>
-          <p className="mt-2 text-sm text-muted">Voice: {L.voice}</p>
         </section>
 
-        {/* 1. Pick what to make */}
-        <section id="make" className="grid scroll-mt-6 gap-4 md:grid-cols-5">
-          {MODES.map((m) => (
-            <button key={m.id} onClick={() => { pick(m.id); history.replaceState(null, "", "#" + m.id); }}
-              className={`card p-5 text-left transition ${mode === m.id ? "border-brand ring-2 ring-brand/40" : "hover:border-brand/50"}`}>
-              <span className="text-3xl">{m.icon}</span>
-              <h2 className="mt-2 text-xl font-bold">{m.name}</h2>
-              <p className="mt-1 text-sm text-muted">{m.short}</p>
-            </button>
-          ))}
-        </section>
-
-        {/* 2. Describe it + price */}
-        <section className="mt-6 grid gap-5 lg:grid-cols-[1fr_340px]">
-          <div className="card p-6">
-            {mode === "series" && (
-              <>
-                <Field label="Your idea">
-                  <textarea rows={2} value={form.idea} onChange={(e) => set("idea", e.target.value)} className="input" />
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <Num label="Seasons" v={form.seasons} min={1} max={10} on={(v) => set("seasons", v)} />
-                  <Num label="Episodes per season" v={form.episodes} min={1} max={30} on={(v) => set("episodes", v)} />
-                  <Num label="Minutes per episode" v={form.minutes} min={1} max={60} on={(v) => set("minutes", v)} />
-                </div>
-                <MixPicker value={form.mix} on={(v) => set("mix", v)} />
-                <p className="mt-3 text-sm text-muted">
-                  Bulk seasons: Claude writes every script first; you approve them; then the Studio makes a few episodes
-                  each night, never past your nightly spending limit; you check them in the morning.
-                </p>
-              </>
-            )}
-            {mode === "news" && (
-              <>
-                <Field label="Today's news items (paste text or links from trusted sources)">
-                  <textarea rows={3} defaultValue={"New children's library opens downtown\nWeather: sunny, rain in the evening"} className="input" />
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Num label="Minutes per bulletin" v={form.newsMinutes} min={1} max={15} on={(v) => set("newsMinutes", v)} />
-                  <Num label="Bulletins a month" v={form.newsDays} min={1} max={31} on={(v) => set("newsDays", v)} />
-                </div>
-                <p className="mt-3 text-sm text-muted">Every morning at 6:00 the bulletin is made; a person approves it before it goes out.</p>
-              </>
-            )}
-            {mode === "docu" && (
-              <>
-                <Field label="Topic">
-                  <input value={form.topic} onChange={(e) => set("topic", e.target.value)} className="input" />
-                </Field>
-                <Field label="Your notes, old photos or archive clips">
-                  <div className="rounded-2xl border-2 border-dashed border-line p-5 text-center text-muted">📎 Drop photos or files here (demo)</div>
-                </Field>
-                <Num label="Length in minutes" v={form.docMinutes} min={1} max={90} on={(v) => set("docMinutes", v)} />
-                <MixPicker value={form.docMix} on={(v) => set("docMix", v)} />
-              </>
-            )}
-            {mode === "ad" && (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Business name"><input value={form.business} onChange={(e) => set("business", e.target.value)} className="input" /></Field>
-                  <Field label="The offer, in one sentence"><input value={form.offer} onChange={(e) => set("offer", e.target.value)} className="input" /></Field>
-                </div>
-                <Field label="Length">
-                  <div className="flex gap-2">
-                    {[15, 30, 60].map((s) => (
-                      <button key={s} onClick={() => set("adLength", s)} className={`chip border-2 ${form.adLength === s ? "border-brand bg-brand/20" : "border-line"}`}>{s} seconds</button>
-                    ))}
+        {/* 3. How daily news works */}
+        <section id="how" className="wrap scroll-mt-6 py-14">
+          <div className="card p-8 lg:p-12">
+            <p className="chip mb-4">📰 Daily news</p>
+            <h2 className="mb-2 text-4xl font-bold">How it works: 4 easy steps</h2>
+            <p className="mb-10 text-lg text-muted">Your first news video takes about 10 minutes. After that, even less.</p>
+            <ol className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+              {STEPS.map((s) => (
+                <li key={s.n} className="relative">
+                  <div className="mb-4 flex items-center gap-3">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand font-display text-xl font-bold text-white">{s.n}</span>
+                    <span className="text-3xl" aria-hidden="true">{s.pic}</span>
                   </div>
-                </Field>
-                <Field label="Languages (the same ad in each)">
-                  <div className="flex flex-wrap gap-2">
-                    {STUDIO_LANGS.map((l) => {
-                      const on = form.adLangs.includes(l.id);
-                      return (
-                        <button key={l.id} onClick={() => set("adLangs", on ? form.adLangs.filter((x) => x !== l.id) : [...form.adLangs, l.id])}
-                          className={`chip border-2 ${on ? "border-brand bg-brand/20" : "border-line text-muted"}`}>{on ? "✓ " : ""}{l.name}</button>
-                      );
-                    })}
-                  </div>
-                </Field>
-                <p className="mt-1 text-sm text-muted">Made tall (9:16) for TikTok, Reels and WhatsApp status, and wide (16:9) for YouTube. Brand kit (logo, colors, photos) is saved once.</p>
-              </>
-            )}
-            {mode === "voice" && (
-              <>
-                <Field label={`Your text (in ${L.name})`}>
-                  <textarea rows={4} value={form.voiceText} onChange={(e) => set("voiceText", e.target.value)} className="input font-geez" />
-                </Field>
-                <Num label="About how many minutes of audio" v={form.voiceMinutes} min={1} max={120} on={(v) => set("voiceMinutes", v)} />
-                <p className="mt-1 text-sm text-muted">For voice-overs, audiobooks, school lessons and phone messages. You get an MP3 with each line, and you can redo any line.</p>
-              </>
-            )}
-          </div>
-
-          <aside className="card flex flex-col gap-3 p-6">
-            <p className="eyebrow text-muted">Price</p>
-            <p className="font-display text-4xl font-bold">{credits(cost)} <span className="text-lg text-muted">credits</span></p>
-            <p className="text-muted">{dollars(cost)} {costLabel}</p>
-            {isFilm && (
-              <div className="rounded-2xl border border-line p-3 text-sm">
-                <p className="mb-1 font-bold">What you pay for</p>
-                <Row k={`🖼️ Pictures: ${n1((filmMinutes * (100 - mix)) / 100)} min × ${PRICE.picture.perMin}`} v={Math.round((filmMinutes * (100 - mix) * PRICE.picture.perMin) / 100)} />
-                <Row k={`🎥 Video: ${n1((filmMinutes * mix) / 100)} min × ${PRICE.video.perMin}`} v={Math.round((filmMinutes * mix * PRICE.video.perMin) / 100)} />
-                <div className="mt-1 border-t border-line pt-1"><Row k="Total" v={cost} bold /></div>
-              </div>
-            )}
-            <hr className="border-line" />
-            <p className="text-sm text-muted">Try a short sample first: <b className="text-ink">{credits(sampleCost)} credits</b></p>
-            <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-brand w-full disabled:opacity-60">
-              ▶ Make a sample
-            </button>
-            <p className="text-xs text-muted">Demo: nothing is made or charged yet.</p>
-          </aside>
-        </section>
-
-        {/* 2b. Compare every mix: full transparency before paying */}
-        {isFilm && (
-          <section className="card mt-6 overflow-x-auto p-6">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <h2 className="text-2xl font-bold">Compare: how much video do you want?</h2>
-              <p className="text-sm text-muted">For your {n1(filmMinutes)} minutes. Click a row to choose it.</p>
-            </div>
-            <table className="mt-4 w-full min-w-[620px] text-left text-sm">
-              <thead className="text-muted">
-                <tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>Credits</th><th>You pay</th><th></th></tr>
-              </thead>
-              <tbody>
-                {MIXES.map((m) => (
-                  <tr key={m} onClick={() => setMix(m)}
-                    className={`cursor-pointer border-t border-line ${m === mix ? "bg-brand/15 font-bold" : "hover:bg-brand/5"}`}>
-                    <td className="py-2.5">{m}% video{m === 0 ? " (pictures only)" : m === 100 ? " (full video)" : ""}</td>
-                    <td>{n1((filmMinutes * (100 - m)) / 100)}</td>
-                    <td>{n1((filmMinutes * m) / 100)}</td>
-                    <td>{credits(filmCredits(m))}</td>
-                    <td className="font-bold">{dollars(filmCredits(m))}</td>
-                    <td>{m === RECOMMENDED_MIX ? <span className="chip bg-good/20 text-xs text-good">⭐ Recommended</span> : m === mix ? "✓ Chosen" : ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-3 text-sm text-muted">
-              Calm shots (bird's-eye view, slow zoom, slow pan) are pictures with a moving camera. Action shots (running,
-              a snake, a fire) are real video. You can swap any scene after the sample.
-            </p>
-          </section>
-        )}
-
-        {/* 3. The six steps */}
-        {step >= 0 && (
-          <section className="card mt-6 p-6">
-            <h2 className="text-2xl font-bold">Making your {MODES.find((m) => m.id === mode).sample}</h2>
-            <ol className={`mt-4 grid gap-2 sm:grid-cols-3 ${mode === "voice" ? "" : "lg:grid-cols-6"}`}>
-              {steps.map((s, i) => (
-                <li key={s} className={`rounded-2xl border-2 p-3 text-sm font-bold ${i < step ? "border-good bg-good/15" : i === step ? "border-brand bg-brand/15" : "border-line text-muted"}`}>
-                  <span className="block text-xs">{i < step ? "✓ Done" : i === step ? "⏳ Working" : `Step ${i + 1}`}</span>
-                  {s}
+                  <h3 className="mb-1 text-xl font-bold">{s.title}</h3>
+                  <p className="text-muted">{s.text}</p>
                 </li>
               ))}
             </ol>
-          </section>
-        )}
+            <div className="mt-10 flex flex-wrap items-center gap-4">
+              <Link href="/studio/news/" className="btn-brand px-7 text-lg">Try it now →</Link>
+              <span className="text-muted">Add intro, outro and short breaks between stories too.</span>
+            </div>
+          </div>
+        </section>
 
-        {/* 4. Storyboard: fix any scene by typing */}
-        {scenes.length > 0 && (
-          <section className="mt-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 className="text-2xl font-bold">{mode === "voice" ? "Your audio lines" : "Your scenes"}</h2>
-              <span className="chip">🎧 {L.name} voice{mode === "voice" ? "" : " · English subtitles"}</span>
-            </div>
-            {isFilm && scenes[0]?.kind && (() => {
-              const vids = scenes.filter((x) => x.kind === "video").length;
-              const pct = Math.round((vids / scenes.length) * 100);
-              const near = Math.round(pct / 10) * 10;
-              return (
-                <div className="card mt-3 flex flex-wrap items-center gap-3 p-4 text-sm">
-                  <span>🖼️ {scenes.length - vids} pictures + 🎥 {vids} videos = <b>{pct}% video</b> in this sample</span>
-                  <span className="text-muted">· the whole {mode === "series" ? "season" : "film"} at {near}%: <b className="text-ink">{dollars(filmCredits(near))}</b></span>
-                  {near !== mix && <button onClick={() => setMix(near)} className="btn-line px-3 py-1.5 text-xs">Use {near}% for the whole {mode === "series" ? "season" : "film"}</button>}
-                </div>
-              );
-            })()}
-            {lang !== "ti" && lang !== "am" && (
-              <p className="mt-2 text-sm text-muted">The {L.name} script and voice come once there are enough {L.name} recordings; the English line shows for now.</p>
-            )}
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {scenes.map((x) => (
-                <article key={x.id} className="card overflow-hidden">
-                  <div className={`relative flex h-44 items-center justify-center bg-gradient-to-br ${x.sky}`}>
-                    <span className="text-6xl">{x.pic}</span>
-                    <span className="absolute left-3 top-3 chip bg-panel/80 text-xs">{mode === "voice" ? `Line ${x.id + 1} · ▶ play (demo)` : `Scene ${x.id + 1} · AI ${x.kind === "video" ? "video" : "picture"} (demo)`}</span>
-                    {x.redone > 0 && <span className="absolute right-3 top-3 chip bg-good text-xs text-white">Redone ✓</span>}
-                  </div>
-                  <div className="p-4">
-                    {x.kind && (
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className="chip text-xs">
-                          {SHOTS[x.shotType].kind === x.kind ? `${SHOTS[x.shotType].icon} ${SHOTS[x.shotType].name}` : x.kind === "video" ? "🎥 Video" : "🔍 Slow zoom"}
-                        </span>
-                        <div className="flex rounded-full border border-line p-0.5 text-xs font-bold">
-                          {["picture", "video"].map((k) => (
-                            <button key={k} onClick={() => setScenes((all) => all.map((y) => (y.id === x.id ? { ...y, kind: k } : y)))}
-                              className={`rounded-full px-2.5 py-1 ${x.kind === k ? "bg-brand text-white" : "text-muted"}`}>
-                              {k === "picture" ? "🖼️ Picture" : "🎥 Video"}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="text-xs text-muted">{n1((PRICE[x.kind].perMin * SCENE_SECONDS) / 60)} credits</span>
-                      </div>
-                    )}
-                    <p className="text-sm text-muted">{x.shot}</p>
-                    {line(x) && <p className="mt-2 font-geez text-lg font-bold">{line(x)}</p>}
-                    <p className="mt-1 text-sm">{x.en}</p>
-                    {x.last && <p className="mt-2 text-xs text-good">Changed: “{x.last}”</p>}
-                    <SceneFix onFix={(t) => redo(x.id, t)} />
-                  </div>
-                </article>
-              ))}
-            </div>
-            <div className="card sticky bottom-4 mt-6 flex flex-wrap items-center gap-3 p-3">
-              <input value={chat} onChange={(e) => setChat(e.target.value)} onKeyDown={(e) => e.key === "Enter" && changeAll()}
-                placeholder={mode === "voice" ? "Change all lines: “slower”, “use a man's voice”, “happier”…" : "Change the whole episode: “make it night”, “use a man's voice”, “add music”…"} className="input min-w-[240px] flex-1" />
-              <button onClick={changeAll} className="btn-brand px-5 py-2.5">Apply to all</button>
-              <button className="btn-line px-5 py-2.5" onClick={() => alert("Demo: the file downloads here once the Studio is connected.")}>⬇ Download {mode === "voice" ? "MP3" : "MP4"}</button>
-            </div>
-            {notes.length > 0 && <p className="mt-2 text-sm text-muted">Changes so far: {notes.join(" · ")}</p>}
-          </section>
-        )}
-
-        {/* 5. Credits */}
-        <section id="credits" className="mt-14">
-          <h2 className="text-3xl font-bold">Credits</h2>
-          <p className="mt-2 text-muted">1 credit = $0.10. Every job shows its price before it runs; a failed job gives the credits back.</p>
-          <div className="mt-5 grid gap-4 md:grid-cols-4">
-            {PACKS.map((p) => (
-              <div key={p.name} className="card flex flex-col gap-2 p-6">
-                <h3 className="text-xl font-bold">{p.name}</h3>
-                <p className="font-display text-4xl font-bold">${p.price}</p>
-                <p className="font-bold">{credits(p.credits)} credits</p>
-                <p className="flex-1 text-sm text-muted">{p.note}</p>
-                <button onClick={() => setBalance((b) => b + p.credits)} className="btn-line w-full py-2.5">Buy (demo)</button>
+        {/* 4. Who it is for */}
+        <section className="wrap py-10">
+          <h2 className="mb-8 text-4xl font-bold">Made for our community</h2>
+          <div className="grid gap-4 md:grid-cols-3">
+            {FOR.map((f) => (
+              <div key={f.title} className="card p-6">
+                <span className="mb-3 block text-4xl" aria-hidden="true">{f.pic}</span>
+                <h3 className="mb-1 text-xl font-bold">{f.title}</h3>
+                <p className="text-muted">{f.text}</p>
               </div>
             ))}
-            <div className="flex flex-col gap-2 rounded-xl3 bg-ink p-6 text-white">
-              <h3 className="text-xl font-bold">Studio plan</h3>
-              <p className="font-display text-4xl font-bold">$1,000+<span className="text-base"> /mo</span></p>
-              <p className="flex-1 text-sm text-white/80">Big monthly credit bundle at a lower price, team logins, bulk seasons, priority queue, your own trained voices.</p>
-              <a href="mailto:hello@hehulab.org" className="btn-sun w-full py-2.5">Talk to us</a>
+          </div>
+        </section>
+
+        {/* 5. Languages */}
+        <section className="wrap py-10">
+          <div className="card flex flex-wrap items-center justify-between gap-6 p-8">
+            <div>
+              <h2 className="mb-1 text-3xl font-bold">Our languages</h2>
+              <p className="text-muted">Tigrinya is ready first. The others come as our families record more.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {LANGS.map(([native, en, ready]) => (
+                <span key={en} className={`rounded-full border-2 px-4 py-2 font-extrabold ${ready ? "border-brand bg-brand text-white" : "border-line text-muted"}`}>
+                  <span className="font-geez">{native}</span>{native !== en && <span className="ml-1.5 text-sm opacity-80">{en}</span>}
+                  {ready ? " ✓" : <span className="ml-1.5 text-xs">soon</span>}
+                </span>
+              ))}
             </div>
           </div>
-          <div className="card mt-5 overflow-x-auto p-6">
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead className="text-muted"><tr><th className="py-2">What</th><th>Credits</th><th>Price</th></tr></thead>
-              <tbody>
-                {["picture", "video", "news", "voice"].map((id) => (
-                  <tr key={id} className="border-t border-line"><td className="py-2 font-bold">{PRICE[id].name} <span className="font-normal text-muted">· {PRICE[id].note}</span></td><td>{PRICE[id].perMin} per minute</td><td>{dollars(PRICE[id].perMin)} per minute</td></tr>
-                ))}
-                {[15, 30, 60].map((sec) => (
-                  <tr key={sec} className="border-t border-line"><td className="py-2 font-bold">Ad, {sec} seconds <span className="font-normal text-muted">· sharp full video</span></td><td>{credits(AD_CREDITS[sec])} per ad</td><td>{dollars(AD_CREDITS[sec])} per ad</td></tr>
-                ))}
-                <tr className="border-t border-line"><td className="py-2 font-bold">Same ad, each extra language</td><td>{AD_EXTRA_LANG}</td><td>{dollars(AD_EXTRA_LANG)}</td></tr>
-                <tr className="border-t border-line"><td className="py-2 font-bold">Example: 1 season, 15 × 20 min, 20% video</td><td>{credits(300 * perMinFor(20))}</td><td>{dollars(300 * perMinFor(20))}</td></tr>
-              </tbody>
-            </table>
+        </section>
+
+        {/* 6. Prices, simply */}
+        <section id="prices" className="wrap scroll-mt-6 py-10">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="lg:col-span-1">
+              <h2 className="mb-2 text-4xl font-bold">Simple prices</h2>
+              <p className="mb-4 text-lg text-muted">Buy credits, use them for anything. 1 credit = $0.10.</p>
+              <a href="/studio/make/#credits" className="font-extrabold text-brand hover:underline">See every price →</a>
+            </div>
+            <div className="card p-6">
+              <p className="text-muted">Start with</p>
+              <p className="mb-1 font-display text-5xl font-bold">$10</p>
+              <p className="mb-3 font-extrabold">100 credits</p>
+              <p className="text-muted">About 10 minutes of news, or 20 minutes of voice.</p>
+            </div>
+            <div className="card p-6">
+              <p className="mb-3 text-2xl">🤝</p>
+              <ul className="space-y-2 text-muted">
+                <li>✓ The price shows <b className="text-ink">before</b> anything is made</li>
+                <li>✓ A failed job gives your credits back</li>
+                <li>✓ Bigger packs get bonus credits</li>
+              </ul>
+            </div>
           </div>
-          <p className="mt-4 text-sm text-muted">Rules: true prices and claims in ads, no fake reviews, no real person's face or voice without their written OK, and every video is labelled “Made with AI”.</p>
-          <p className="mt-2 text-sm"><Link href="/" className="font-bold text-brand">📚 Go to HehuLab Education →</Link></p>
+        </section>
+
+        {/* 7. Questions */}
+        <section className="wrap py-10">
+          <h2 className="mb-6 text-4xl font-bold">Questions</h2>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {FAQ.map(([q, a]) => (
+              <details key={q} className="card group p-5">
+                <summary className="cursor-pointer list-none text-lg font-bold">
+                  <span className="mr-2 inline-block text-brand transition group-open:rotate-90">▸</span>{q}
+                </summary>
+                <p className="mt-3 text-muted">{a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* 8. Last call */}
+        <section className="wrap pt-10">
+          <div className="rounded-xl3 bg-brand p-10 text-center text-white lg:p-14">
+            <h2 className="mb-3 text-4xl font-bold">Ready to make your first news?</h2>
+            <p className="mb-8 text-lg text-white/85">Write it, add your pictures, and watch it come to life.</p>
+            <Link href="/studio/news/" className="btn-sun px-8 text-lg">📰 Make my daily news</Link>
+          </div>
+          <p className="mt-8 text-center">
+            <Link href="/" className="font-extrabold text-brand hover:underline">📚 Go to HehuLab Education →</Link>
+          </p>
         </section>
       </main>
     </>
-  );
-}
-
-function Field({ label, children }) {
-  return (
-    <label className="mb-4 block">
-      <span className="mb-1.5 block text-sm font-bold text-muted">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Num({ label, v, min, max, on }) {
-  return (
-    <Field label={label}>
-      <div className="flex items-center gap-2">
-        <button onClick={() => on(Math.max(min, v - 1))} className="btn-line h-10 w-10 p-0">−</button>
-        <span className="w-12 text-center font-display text-2xl font-bold">{v}</span>
-        <button onClick={() => on(Math.min(max, v + 1))} className="btn-line h-10 w-10 p-0">+</button>
-      </div>
-    </Field>
-  );
-}
-
-function MixPicker({ value, on }) {
-  return (
-    <Field label="How much real video? (the rest is pictures with a moving camera)">
-      <div className="flex flex-wrap gap-2">
-        {MIXES.map((m) => (
-          <button key={m} onClick={() => on(m)}
-            className={`chip border-2 ${value === m ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"}`}>
-            {m}%{m === RECOMMENDED_MIX ? " ⭐" : ""}
-          </button>
-        ))}
-      </div>
-      <input type="range" min={0} max={100} step={10} value={value} onChange={(e) => on(Number(e.target.value))}
-        className="mt-3 w-full accent-[rgb(var(--c-brand))]" aria-label="Percent of video" />
-      <div className="flex justify-between text-xs text-muted">
-        <span>🖼️ All pictures · {PRICE.picture.perMin} credits/min</span>
-        <span>⭐ {RECOMMENDED_MIX}% recommended</span>
-        <span>🎥 All video · {PRICE.video.perMin} credits/min</span>
-      </div>
-    </Field>
-  );
-}
-
-function Row({ k, v, bold }) {
-  return (
-    <div className={`flex justify-between gap-3 ${bold ? "font-bold" : ""}`}>
-      <span>{k}</span>
-      <span>{credits(v)}</span>
-    </div>
-  );
-}
-
-const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString();
-
-function SceneFix({ onFix }) {
-  const [t, setT] = useState("");
-  return (
-    <div className="mt-3 flex gap-2">
-      <input value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (onFix(t), setT(""))}
-        placeholder="Change this scene…" className="input flex-1 py-2 text-sm" />
-      <button onClick={() => { onFix(t); setT(""); }} className="btn-line px-3 py-2 text-sm">Redo</button>
-    </div>
   );
 }
