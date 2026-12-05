@@ -22,14 +22,14 @@ const MAKES = [
     give: "Your shop and your offer", get: "A 15, 30 or 60-second video", time: "Same day",
   },
   {
-    pic: "🎞️", title: "Documentaries", href: "/studio/make/#docu",
+    pic: "🎞️", title: "Documentaries", href: "/studio/try/#docu", free: true,
     text: "Tell the story of a place, a tradition or a person, in chapters.",
-    give: "Your topic and photos", get: "A narrated film", time: "1–2 days",
+    give: "Your topic and photos", get: "A film in chapters", time: "About 15 minutes",
   },
   {
-    pic: "🎬", title: "Series & movies", href: "/studio/make/#series",
-    text: "Stories with the same characters, episode after episode.",
-    give: "Your story idea", get: "Episodes to watch and share", time: "A few nights",
+    pic: "🎬", title: "Short movies", href: "/studio/try/#movie", free: true,
+    text: "A short story told scene by scene, with your pictures and subtitles.",
+    give: "Your story and pictures", get: "A short film with subtitles", time: "About 10 minutes",
   },
 ];
 
@@ -52,6 +52,7 @@ const LANGS = [
 ];
 
 const FAQ = [
+  ["Is there a free try?", "Yes. Make a short news, documentary or movie (up to 3 parts) with your logo and pictures, for free, before you buy anything."],
   ["Do I need a camera or editing skills?", "No. You bring the words and pictures; the Studio puts them together into a video."],
   ["Can I use my own voice?", "Yes. In the News Builder you can add your own recording for each story instead of the AI voice."],
   ["Will I know the price before anything is made?", "Always. Every job shows its price first. If a job fails, you get your credits back."],
@@ -100,10 +101,11 @@ export default function StudioHome() {
               Just your words and your pictures.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/studio/news/" className="btn-brand px-7 text-lg">📰 Make my daily news</Link>
+              <Link href="/studio/try/" className="btn-brand px-7 text-lg">🎁 Try it free</Link>
               <a href="#how" className="btn-line px-7 text-lg">See how it works</a>
             </div>
             <p className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-bold text-muted">
+              <span>✓ Free try, no account, no card</span>
               <span>✓ See the price before anything is made</span>
               <span>✓ Fix anything before you download</span>
               <span>✓ Your logo on every video</span>
@@ -122,6 +124,7 @@ export default function StudioHome() {
                 <div className="mb-3 flex items-start justify-between">
                   <span className="text-4xl" aria-hidden="true">{m.pic}</span>
                   {m.ready ? <span className="rounded-full bg-good px-2.5 py-1 text-xs font-extrabold text-white">Ready now</span>
+                    : m.free ? <span className="rounded-full bg-good/20 px-2.5 py-1 text-xs font-extrabold text-good">Free try</span>
                     : <span className="rounded-full bg-soft px-2.5 py-1 text-xs font-extrabold text-muted">Demo</span>}
                 </div>
                 <h3 className="mb-1 text-xl font-bold">{m.title}</h3>
@@ -131,9 +134,24 @@ export default function StudioHome() {
                   <div><dt className="inline font-extrabold">You get: </dt><dd className="inline text-muted">{m.get}</dd></div>
                   <div><dt className="inline font-extrabold">Time: </dt><dd className="inline text-muted">{m.time}</dd></div>
                 </dl>
-                <span className="mt-4 font-extrabold text-brand group-hover:underline">{m.ready ? "Start →" : "Have a look →"}</span>
+                <span className="mt-4 font-extrabold text-brand group-hover:underline">{m.ready ? "Start →" : m.free ? "Try free →" : "Have a look →"}</span>
               </Link>
             ))}
+          </div>
+        </section>
+
+        {/* 2b. Free try */}
+        <section className="wrap py-6">
+          <div className="flex flex-wrap items-center justify-between gap-6 rounded-xl3 border-2 border-good/50 bg-good/10 p-8">
+            <div>
+              <p className="mb-1 text-3xl font-bold">🎁 Try it free first</p>
+              <p className="text-lg text-muted">Make a short news, documentary or movie with your own logo and pictures. No account, no card.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/studio/try/#news" className="btn-brand">📰 News</Link>
+              <Link href="/studio/try/#docu" className="btn-brand">🎞️ Documentary</Link>
+              <Link href="/studio/try/#movie" className="btn-brand">🎬 Short movie</Link>
+            </div>
           </div>
         </section>
 
@@ -239,7 +257,10 @@ export default function StudioHome() {
           <div className="rounded-xl3 bg-brand p-10 text-center text-white lg:p-14">
             <h2 className="mb-3 text-4xl font-bold">Ready to make your first news?</h2>
             <p className="mb-8 text-lg text-white/85">Write it, add your pictures, and watch it come to life.</p>
-            <Link href="/studio/news/" className="btn-sun px-8 text-lg">📰 Make my daily news</Link>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link href="/studio/try/" className="btn-sun px-8 text-lg">🎁 Try it free</Link>
+              <Link href="/studio/news/" className="btn-line border-white/40 bg-transparent px-8 text-lg text-white">📰 Make my daily news</Link>
+            </div>
           </div>
           <p className="mt-8 text-center">
             <Link href="/" className="font-extrabold text-brand hover:underline">📚 Go to HehuLab Education →</Link>

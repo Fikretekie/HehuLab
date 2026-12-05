@@ -16,7 +16,8 @@ const MENUS = {
     { href: "/studio/news/", label: "Daily news" },
     { href: "/studio/make/#voice", label: "Voice" },
     { href: "/studio/make/#ad", label: "Ads" },
-    { href: "/studio/make/#series", label: "Movies" },
+    { href: "/studio/try/#movie", label: "Movies" },
+    { href: "/studio/try/#docu", label: "Documentaries" },
     { href: "/studio/#prices", label: "Prices" },
   ],
 };
@@ -43,7 +44,7 @@ export default function SiteHeader({ area = "edu" }) {
         ))}
         <Link href="/login/" className="hover:text-brand">Log in</Link>
         {studio ? (
-          <a href="/studio/news/" className="btn-brand px-5 py-2.5">Make my news</a>
+          <a href="/studio/try/" className="btn-brand px-5 py-2.5">Try it free</a>
         ) : (
           <Link href="/app/" className="btn-brand px-5 py-2.5">Try it free</Link>
         )}
