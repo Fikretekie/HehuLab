@@ -166,7 +166,7 @@ export default function Settings() {
                 {kid.voice !== false && (
                   <button
                     type="button"
-                    onClick={() => say({ lang: kid.lang, word: kid.lang === "ti" ? "ሰላም" : undefined, text: `Hello ${kid.name}! I'm ready to learn with you.` })}
+                    onClick={() => say({ lang: kid.lang, word: kid.lang === "ti" ? "ሰላም" : undefined, text: kid.track === "english" ? `Hello ${kid.name}! I'm ready to learn with you.` : undefined })}
                     className="btn-line py-2"
                   >
                     <Speaker /> Try it

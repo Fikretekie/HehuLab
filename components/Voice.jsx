@@ -210,17 +210,20 @@ export async function say({ word, text, lang = "ti" }) {
 
 // say() for the child: their language filled in, `line` turned into the Tigrinya teacher phrase
 // (girl or boy form), and silent when a grown-up turned the voice off in Settings.
+// Fik (Dec 5): a child learning Tigrinya hears only Tigrinya — Rodas's AI voice, never the browser's English voice
+// (the English stays on screen in the bubble). Only the "Learn English" track speaks English.
 export function useVoice() {
   const { kid } = useKid();
   const on = kid.voice !== false;
+  const englishOk = kid.track === "english";
   return useCallback(
     ({ line, ...opts }) => {
       if (!on) return Promise.resolve(false);
       const phrase = line && PHRASES[kid.lang]?.[line];
       const word = typeof phrase === "object" ? phrase[kid.gender === "boy" ? "boy" : "girl"] : phrase;
-      return say({ lang: kid.lang, word, ...opts });
+      return say({ lang: kid.lang, word, ...opts, ...(englishOk ? {} : { text: undefined }) });
     },
-    [on, kid.lang, kid.gender],
+    [on, kid.lang, kid.gender, englishOk],
   );
 }
 
