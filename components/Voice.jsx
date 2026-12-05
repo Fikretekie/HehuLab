@@ -79,15 +79,17 @@ export function stop() {
 }
 
 // The address of a character's recording of `word` (Rodas if `who` is left out), or null if not recorded yet.
+// 🧠 Rodas speaks with her AI voice FIRST (Blend B soft: 30% Adiam · 50% Ruth · 20% Aki, made on the GPU and
+// copied to /voices/ai/<lang>/ with the index /voices/ai/<lang>.json = { "text": "file.mp3" }), so no real family
+// voice is heard in public. A real recording plays only for a line the AI voice doesn't have yet.
 export async function recordingUrl(lang, word, who) {
+  if (!who || who === "rodas") {
+    const ai = (await recordings(lang, "ai"))[word];
+    if (ai) return `${BASE}/ai/${lang}/${ai}`;
+  }
   const id = (await recordings(lang, who))[word];
   // Most ids are "<recId>" (a .webm file); newer exports give the whole file name ("<recId>.mp4").
-  if (id) return `${dir(who)}/${lang}/${id.includes(".") ? id : `${id}.webm`}`;
-  // 🧠 No real recording yet: Rodas's AI voice (made on the GPU, copied to /voices/ai/<lang>/ with an index
-  // public/voices/ai/<lang>.json = { "text": "file.mp3" }). Only for Rodas; other characters stay silent.
-  if (who && who !== "rodas") return null;
-  const ai = (await recordings(lang, "ai"))[word];
-  return ai ? `${BASE}/ai/${lang}/${ai}` : null;
+  return id ? `${dir(who)}/${lang}/${id.includes(".") ? id : `${id}.webm`}` : null;
 }
 
 // The recordings have up to 3 seconds of quiet before and after Rodas speaks. Find where her voice starts and
