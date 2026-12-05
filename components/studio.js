@@ -2,12 +2,16 @@
 // Everything here is example data. Nothing is generated or charged yet: the real pictures, video and voices come
 // later from Amazon Bedrock (Claude for scripts, picture and video models) and our own trained voices.
 
-// 1 credit = $0.10. Prices (2026-11-25): video = Hailuo 02 for normal shots (80%) + Kling 3.0 for big moments
-// (20%) through fal.ai; pictures = AI picture + slow camera move. "Our cost" includes ~30% for clips made again.
+// 1 credit = $0.10. Prices (fal.ai, checked 2026-11-27):
+//  • Every scene starts as a PICTURE with the right characters in it (made from their character cards).
+//  • Video shots with ONE character: Hailuo 2.3 Standard animates that picture (768p, $0.28 per 6 s ≈ $2.80/min).
+//  • Video shots with TWO or more characters: Kling 3.0 Standard with the character cards as "elements"
+//    (720p, $0.084/s ≈ $5.04/min). Plan: about 80% Hailuo + 20% Kling.
+//  "Our cost" includes the scene pictures and ~30% for clips made again.
 export const CREDIT_USD = 0.1;
 export const PRICE = {
   picture: { perMin: 16, cost: 0.7, name: "Picture shots", note: "AI picture with a slow camera move" },
-  video: { perMin: 90, cost: 4.4, name: "Video shots", note: "Real AI video (Hailuo + Kling)" },
+  video: { perMin: 90, cost: 4.6, name: "Video shots", note: "Real AI video (Hailuo 2.3 + Kling 3.0)" },
   news: { perMin: 10, cost: 0.4, name: "News style", note: "Presenter, headlines, maps" },
   voice: { perMin: 5, cost: 0.02, name: "Voice only", note: "Text to speech, MP3" },
 };
@@ -27,6 +31,26 @@ export const SHOTS = {
   action: { icon: "🎥", name: "Action", kind: "video" },
 };
 export const SCENE_SECONDS = 8; // each demo scene is one 8-second shot
+
+// Which video tool makes a video shot: one character → Hailuo (cheap), two or more → Kling (keeps every face).
+export const ENGINES = {
+  picture: { name: "AI picture", note: "Picture of the scene + slow camera move" },
+  hailuo: { name: "Hailuo 2.3", note: "Animates the scene picture (1 character)" },
+  kling: { name: "Kling 3.0", note: "Keeps every face the same (2+ characters)" },
+};
+export const engineFor = (kind, people) => (kind !== "video" ? "picture" : people >= 2 ? "kling" : "hailuo");
+export const MAX_FACES = 4; // most video tools keep about 2-4 faces the same in one shot
+
+// 🎭 Characters (series): after the script, the Studio lists every character and asks for a picture of each:
+// upload a photo, or let the AI design one. The card (name, picture, look) is used in every scene of the season.
+// `looks` are the demo's "AI design" choices. Crowds (villagers) need no picture.
+export const DEMO_CHARACTERS = [
+  { id: "haile", name: "Haile", short: "Haile", role: "Main character · shepherd boy, 10", about: "Short curly hair, white shirt, brave eyes", looks: ["👦🏾", "🧒🏾", "👦🏽", "🧑🏾"], lines: 2 },
+  { id: "father", name: "Father Tesfamariam", short: "Father", role: "Haile's father", about: "Gray beard, white gabi, kind face", looks: ["👨🏾‍🦳", "🧔🏾", "👴🏾", "🧔🏾‍♂️"], lines: 1 },
+  { id: "mother", name: "Haile's mother", short: "Mother", role: "Mother", about: "Netsela shawl, braided hair", looks: ["👩🏾", "🧕🏾", "👩🏾‍🦱", "👵🏾"], lines: 1 },
+  { id: "doctor", name: "The doctor", short: "Doctor", role: "Clinic doctor", about: "White coat, glasses", looks: ["👩🏾‍⚕️", "👨🏾‍⚕️", "🧑🏾‍⚕️", "👨🏽‍⚕️"], lines: 1 },
+  { id: "village", name: "Neighbours", short: "Neighbours", role: "Crowd", about: "Villagers with lanterns", crowd: true, looks: ["👥"], lines: 1 },
+];
 
 export const AD_CREDITS = { 15: 150, 30: 300, 60: 600 }; // one ad, one language, sharp full video
 export const AD_COST = { 15: 3, 30: 6, 60: 12 };
@@ -71,12 +95,12 @@ export const VOICE_STEPS = ["Reading your text", "Choosing the voice", "Making t
 // and English. Other languages show the English line until their scripts and voices are ready.
 export const DEMOS = {
   series: [
-    { shotType: "slowmo", pic: "🔥", sky: "from-[#16305a] to-[#3a1f3d]", shot: "Night. Haile lights a fire with the match.", ti: "ሃይለ ዕንጨይቲ ኣከበ፡ ብክርቢት ድማ ሓዊ ኣጒደ።", am: "ሃይለ እንጨት ሰበሰበ፣ በክብሪትም እሳት አነደደ።", en: "Haile gathered wood and lit a fire with the match." },
-    { shotType: "pan", pic: "🐺", sky: "from-[#10223f] to-[#1b2e2a]", shot: "Wild animals far away, afraid of the fire.", ti: "ኣብ ርሑቕ ኣራዊት ተሰምዑ፡ ግን ነቲ ሓዊ ርእዮም ኣይቀረቡን።", am: "ከሩቅ የአውሬዎች ድምፅ ተሰማ፣ ነገር ግን እሳቱን አይተው አልቀረቡም።", en: "Wild animals were heard far away, but when they saw the fire, they did not come near." },
-    { shotType: "action", pic: "🗣️", sky: "from-[#16305a] to-[#2a2142]", shot: "Haile calls for help beside his father.", ti: "ሃይለ ኣብ ጥቓ ኣቦኡ ኮፍ ኢሉ ብሓይሊ ጸወዐ፡ \"ሓግዙና! ሓግዙና!\"", am: "ሃይለ ከአባቱ አጠገብ ተቀምጦ በኃይል ጮኸ፣ \"እርዱን! እርዱን!\"", en: "Haile sat near his father and called loudly, \"Help us! Help us!\"" },
-    { shotType: "action", pic: "🏮", sky: "from-[#1d2b4f] to-[#3b2a17]", shot: "The mother and neighbours run with lanterns.", ti: "ኣደ ሃይለን ጎረባብትን ፋኑስ ሒዞም ጐየዩ መጹ።", am: "የሃይለ እናትና ጎረቤቶች ፋኖስ ይዘው እየሮጡ መጡ።", en: "Haile's mother and the neighbors came running with lanterns." },
-    { shotType: "zoom", pic: "🩺", sky: "from-[#14304a] to-[#123a33]", shot: "At the clinic: the doctor gives medicine.", ti: "ሓኪም ፈውሲ ሃቦም፡ \"ብግዜኹም ስለ ዝመጻእኩም ኣብ ሓደጋ የለን\" በለ።", am: "ሐኪሙ መድኃኒት ሰጣቸውና፣ \"በጊዜ ስለመጣችሁ ከአደጋ ወጥተዋል\" አለ።", en: "The doctor gave him medicine and said, \"Because you came in time, he is out of danger.\"" },
-    { shotType: "zoom", pic: "🤗", sky: "from-[#2b3f6b] to-[#4a3a1a]", shot: "Morning. The father hugs Haile.", ti: "ንሃይለ ሓቚፎም፡ \"ወደይ፡ ጀግና ኢኻ\" በልዎ።", am: "ሃይለን አቅፈው፣ \"ልጄ፣ ጀግና ነህ\" አሉት።", en: "He hugged Haile and said, \"My son, you are a hero.\"" },
+    { shotType: "slowmo", pic: "🔥", sky: "from-[#16305a] to-[#3a1f3d]", chars: ["haile"], shot: "Night. Haile lights a fire with the match.", ti: "ሃይለ ዕንጨይቲ ኣከበ፡ ብክርቢት ድማ ሓዊ ኣጒደ።", am: "ሃይለ እንጨት ሰበሰበ፣ በክብሪትም እሳት አነደደ።", en: "Haile gathered wood and lit a fire with the match." },
+    { shotType: "pan", pic: "🐺", sky: "from-[#10223f] to-[#1b2e2a]", chars: [], shot: "Wild animals far away, afraid of the fire.", ti: "ኣብ ርሑቕ ኣራዊት ተሰምዑ፡ ግን ነቲ ሓዊ ርእዮም ኣይቀረቡን።", am: "ከሩቅ የአውሬዎች ድምፅ ተሰማ፣ ነገር ግን እሳቱን አይተው አልቀረቡም።", en: "Wild animals were heard far away, but when they saw the fire, they did not come near." },
+    { shotType: "action", pic: "🗣️", sky: "from-[#16305a] to-[#2a2142]", chars: ["haile", "father"], shot: "Haile calls for help beside his father.", ti: "ሃይለ ኣብ ጥቓ ኣቦኡ ኮፍ ኢሉ ብሓይሊ ጸወዐ፡ \"ሓግዙና! ሓግዙና!\"", am: "ሃይለ ከአባቱ አጠገብ ተቀምጦ በኃይል ጮኸ፣ \"እርዱን! እርዱን!\"", en: "Haile sat near his father and called loudly, \"Help us! Help us!\"" },
+    { shotType: "action", pic: "🏮", sky: "from-[#1d2b4f] to-[#3b2a17]", chars: ["mother", "village"], shot: "The mother and neighbours run with lanterns.", ti: "ኣደ ሃይለን ጎረባብትን ፋኑስ ሒዞም ጐየዩ መጹ።", am: "የሃይለ እናትና ጎረቤቶች ፋኖስ ይዘው እየሮጡ መጡ።", en: "Haile's mother and the neighbors came running with lanterns." },
+    { shotType: "zoom", pic: "🩺", sky: "from-[#14304a] to-[#123a33]", chars: ["doctor", "father"], shot: "At the clinic: the doctor gives medicine.", ti: "ሓኪም ፈውሲ ሃቦም፡ \"ብግዜኹም ስለ ዝመጻእኩም ኣብ ሓደጋ የለን\" በለ።", am: "ሐኪሙ መድኃኒት ሰጣቸውና፣ \"በጊዜ ስለመጣችሁ ከአደጋ ወጥተዋል\" አለ።", en: "The doctor gave him medicine and said, \"Because you came in time, he is out of danger.\"" },
+    { shotType: "zoom", pic: "🤗", sky: "from-[#2b3f6b] to-[#4a3a1a]", chars: ["father", "haile"], shot: "Morning. The father hugs Haile.", ti: "ንሃይለ ሓቚፎም፡ \"ወደይ፡ ጀግና ኢኻ\" በልዎ።", am: "ሃይለን አቅፈው፣ \"ልጄ፣ ጀግና ነህ\" አሉት።", en: "He hugged Haile and said, \"My son, you are a hero.\"" },
   ],
   news: [
     { shotType: "still", pic: "🎙️", sky: "from-[#16305a] to-[#10223f]", shot: "Presenter in the studio, logo behind her.", ti: "እንቋዕ ብደሓን መጻእኩም። እዚ ናይ ሎሚ ዜና እዩ።", am: "እንኳን ደህና መጣችሁ። ይህ የዛሬ ዜና ነው።", en: "Welcome. This is today's news." },

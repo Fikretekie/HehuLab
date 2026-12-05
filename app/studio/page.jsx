@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
 import {
-  AD_CREDITS, AD_EXTRA_LANG, DEMOS, MIXES, MODES, PACKS, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
-  VOICE_STEPS, credits, dollars, perMinFor,
+  AD_CREDITS, AD_EXTRA_LANG, DEMO_CHARACTERS, DEMOS, ENGINES, MAX_FACES, MIXES, MODES, PACKS, PRICE, RECOMMENDED_MIX,
+  SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS, VOICE_STEPS, credits, dollars, engineFor, perMinFor,
 } from "../../components/studio";
 
 // 🎬 HehuLab Studio (DEMO): movies, daily news, documentaries and ads in Tigrinya, Amharic, Tigre, Bilen, Somali
@@ -29,6 +29,9 @@ export default function Studio() {
   const [scenes, setScenes] = useState([]);
   const [chat, setChat] = useState("");
   const [notes, setNotes] = useState([]);
+  // 🎭 Characters: null until "Find the characters" is pressed; then one card per character.
+  // pic = null | { type: "photo", url } | { type: "ai", look }
+  const [cast, setCast] = useState(null);
   const timer = useRef(null);
   useEffect(() => () => clearInterval(timer.current), []);
 
@@ -99,6 +102,9 @@ export default function Studio() {
 
   const L = STUDIO_LANGS.find((l) => l.id === lang);
   const line = (x) => (lang === "ti" || lang === "am" ? x[lang] : null);
+  const card = (id) => cast?.find((c) => c.id === id);
+  // The people in a scene (crowds count as one), and which video tool would make it.
+  const peopleIn = (x) => (x.chars || []).length;
 
   return (
     <>
@@ -246,6 +252,9 @@ export default function Studio() {
           </aside>
         </section>
 
+        {/* 2a. 🎭 Characters: a picture for every character, so faces stay the same in every scene */}
+        {mode === "series" && <Characters cast={cast} setCast={setCast} />}
+
         {/* 2b. Compare every mix: full transparency before paying */}
         {isFilm && (
           <section className="card mt-6 overflow-x-auto p-6">
@@ -320,6 +329,13 @@ export default function Studio() {
                 <article key={x.id} className="card overflow-hidden">
                   <div className={`relative flex h-44 items-center justify-center bg-gradient-to-br ${x.sky}`}>
                     <span className="text-6xl">{x.pic}</span>
+                    {mode === "series" && x.chars?.length > 0 && (
+                      <span className="absolute bottom-3 left-3 flex -space-x-2">
+                        {x.chars.map((id) => (
+                          <Face key={id} c={card(id)} fallback={DEMO_CHARACTERS.find((d) => d.id === id).looks[0]} size="h-10 w-10 text-xl" ring />
+                        ))}
+                      </span>
+                    )}
                     <span className="absolute left-3 top-3 chip bg-panel/80 text-xs">{mode === "voice" ? `Line ${x.id + 1} · ▶ play (demo)` : `Scene ${x.id + 1} · AI ${x.kind === "video" ? "video" : "picture"} (demo)`}</span>
                     {x.redone > 0 && <span className="absolute right-3 top-3 chip bg-good text-xs text-white">Redone ✓</span>}
                   </div>
@@ -338,6 +354,23 @@ export default function Studio() {
                           ))}
                         </div>
                         <span className="text-xs text-muted">{n1((PRICE[x.kind].perMin * SCENE_SECONDS) / 60)} credits</span>
+                      </div>
+                    )}
+                    {mode === "series" && x.kind && (
+                      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                        {(x.chars || []).map((id) => {
+                          const c = card(id) || DEMO_CHARACTERS.find((d) => d.id === id);
+                          return (
+                            <span key={id} className="chip gap-1.5 py-1 text-xs" title={c.name}>
+                              <Face c={card(id)} fallback={c.looks[0]} size="h-6 w-6 text-sm" />
+                              {c.short || c.name}
+                            </span>
+                          );
+                        })}
+                        {!x.chars?.length && <span className="text-muted">No characters: landscape</span>}
+                        <span className="chip border border-brand/40 bg-brand/10 py-1 text-xs" title={ENGINES[engineFor(x.kind, peopleIn(x))].note}>
+                          ⚙️ {ENGINES[engineFor(x.kind, peopleIn(x))].name}
+                        </span>
                       </div>
                     )}
                     <p className="text-sm text-muted">{x.shot}</p>
@@ -456,6 +489,129 @@ function Row({ k, v, bold }) {
 }
 
 const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString();
+
+// A character's face: their uploaded photo, their chosen AI look, or (not set yet) a grey placeholder.
+function Face({ c, fallback, size = "h-16 w-16 text-3xl", ring }) {
+  const base = `flex shrink-0 items-center justify-center overflow-hidden rounded-full ${size} ${ring ? "ring-2 ring-panel" : ""}`;
+  if (c?.pic?.type === "photo") return <img src={c.pic.url} alt={c.name} className={`${base} object-cover`} />;
+  if (c?.pic?.type === "ai") return <span className={`${base} bg-brand/25`}>{c.pic.look}</span>;
+  return <span className={`${base} bg-line/60 opacity-70 grayscale`}>{fallback || "?"}</span>;
+}
+
+// 🎭 Step 2 for series: Claude reads the script, lists every character and asks "who is this?" for each one.
+// Upload a photo (with permission) or let the AI design them. Every scene then uses these same faces.
+function Characters({ cast, setCast }) {
+  const [busy, setBusy] = useState(false);
+  const [designing, setDesigning] = useState(null); // character id whose AI looks are open
+
+  function find() {
+    setBusy(true);
+    setTimeout(() => {
+      setCast(DEMO_CHARACTERS.map((c) => ({ ...c, pic: c.crowd ? { type: "ai", look: c.looks[0] } : null, ok: false })));
+      setBusy(false);
+    }, 900);
+  }
+  const update = (id, patch) => setCast((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  function upload(id, file) {
+    if (!file) return;
+    update(id, { pic: { type: "photo", url: URL.createObjectURL(file) }, ok: false });
+  }
+  function aiForAll() {
+    setCast((all) => all.map((c) => (c.pic ? c : { ...c, pic: { type: "ai", look: c.looks[0] } })));
+  }
+
+  const people = cast?.filter((c) => !c.crowd) || [];
+  const ready = (c) => c.pic && (c.pic.type === "ai" || c.ok);
+  const done = people.filter(ready).length;
+
+  return (
+    <section className="card mt-6 p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow text-brand">Step 2 · after the script</p>
+          <h2 className="text-2xl font-bold">🎭 Who are your characters?</h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted">
+            The Studio reads your script and lists every character. Give each one a picture: upload a photo, or let the
+            AI design them. The same face is then used in every scene and every episode of the season.
+          </p>
+        </div>
+        {!cast && (
+          <button onClick={find} disabled={busy} className="btn-brand disabled:opacity-60">
+            {busy ? "Reading the script…" : "🔎 Find the characters in my script"}
+          </button>
+        )}
+        {cast && (
+          <div className="text-right">
+            <p className="font-display text-2xl font-bold">{done} of {people.length} ready</p>
+            <div className="mt-1 h-2 w-48 overflow-hidden rounded-full bg-line">
+              <div className="h-full bg-good transition-all" style={{ width: `${people.length ? (done / people.length) * 100 : 0}%` }} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {cast && (
+        <>
+          <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {cast.map((c) => (
+              <div key={c.id} className={`rounded-2xl border-2 p-4 ${ready(c) || c.crowd ? "border-good/60" : "border-line"}`}>
+                <div className="flex gap-4">
+                  <Face c={c} fallback={c.looks[0]} />
+                  <div className="min-w-0 flex-1">
+                    <input value={c.name} onChange={(e) => update(c.id, { name: e.target.value, short: e.target.value })}
+                      className="w-full bg-transparent font-display text-lg font-bold outline-none focus:underline" aria-label="Character name" />
+                    <p className="text-xs text-muted">{c.role} · in {c.lines} {c.lines === 1 ? "scene" : "scenes"} of the sample</p>
+                    <span className={`mt-1 inline-block chip py-0.5 text-xs ${c.crowd || ready(c) ? "bg-good/20 text-good" : "bg-sun/20 text-sun"}`}>
+                      {c.crowd ? "✅ Crowd: no picture needed" : ready(c) ? `✅ Ready · ${c.pic.type === "photo" ? "your photo" : "AI design"}` : c.pic ? "⏳ Tick the permission box" : "⏳ Needs a picture"}
+                    </span>
+                  </div>
+                </div>
+                <textarea rows={2} value={c.about} onChange={(e) => update(c.id, { about: e.target.value })}
+                  className="input mt-3 py-2 text-sm" aria-label="How they look" />
+                {!c.crowd && (
+                  <>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <label className="btn-line cursor-pointer px-3 py-2 text-sm">
+                        📷 Upload a photo
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => upload(c.id, e.target.files?.[0])} />
+                      </label>
+                      <button onClick={() => setDesigning(designing === c.id ? null : c.id)} className="btn-line px-3 py-2 text-sm">✨ Let AI design</button>
+                    </div>
+                    {designing === c.id && (
+                      <div className="mt-3 flex gap-2">
+                        {c.looks.map((look) => (
+                          <button key={look} onClick={() => { update(c.id, { pic: { type: "ai", look } }); setDesigning(null); }}
+                            className={`flex h-14 w-14 items-center justify-center rounded-2xl border-2 text-3xl ${c.pic?.look === look ? "border-brand bg-brand/20" : "border-line"}`}>
+                            {look}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {c.pic?.type === "photo" && (
+                      <label className="mt-3 flex items-start gap-2 text-xs">
+                        <input type="checkbox" checked={c.ok} onChange={(e) => update(c.id, { ok: e.target.checked })} className="mt-0.5" />
+                        <span>This is me, or I have this person's permission to use their face. For a child, a parent agreed.</span>
+                      </label>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {done < people.length && <button onClick={aiForAll} className="btn-line px-4 py-2 text-sm">✨ AI design for everyone without a picture</button>}
+            <button onClick={() => setCast((all) => [...all, { id: "new" + all.length, name: "New character", role: "Added by you", about: "", looks: ["🧑🏾", "👩🏾", "👨🏾", "🧒🏾"], lines: 0, pic: null, ok: false }])}
+              className="btn-line px-4 py-2 text-sm">➕ Add a character</button>
+            <p className="text-xs text-muted">
+              Keep it to about {MAX_FACES} characters in one scene: video tools keep up to {MAX_FACES} faces the same. Scenes
+              with one character use Hailuo (cheaper); two or more use Kling, which keeps every face.
+            </p>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
 function SceneFix({ onFix }) {
   const [t, setT] = useState("");
