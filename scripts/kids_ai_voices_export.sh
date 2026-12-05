@@ -8,7 +8,7 @@
 set -e
 PITCH=${1:-same}
 B=hehulab-voices-data
-J=training/v2/rodas_$PITCH
+J=training/v2/rodas2_$PITCH
 aws s3 ls s3://$B/$J/library.json >/dev/null || { echo "STOP: no Rodas library for '$PITCH' yet (is the overnight run done?)"; exit 1; }
 rm -rf ~/kids_ai && mkdir -p ~/kids_ai/ai/ti
 echo "1. Downloading Rodas ($PITCH)…"
