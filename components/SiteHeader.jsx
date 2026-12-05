@@ -13,7 +13,7 @@ const MENUS = {
   ],
   studio: [
     { href: "/studio/#series", label: "Movies" },
-    { href: "/studio/#news", label: "News" },
+    { href: "/studio/news/", label: "News Builder" },
     { href: "/studio/#docu", label: "Documentaries" },
     { href: "/studio/#ad", label: "Ads" },
     { href: "/studio/#voice", label: "Voice" },

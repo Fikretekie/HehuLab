@@ -82,7 +82,12 @@ export function stop() {
 export async function recordingUrl(lang, word, who) {
   const id = (await recordings(lang, who))[word];
   // Most ids are "<recId>" (a .webm file); newer exports give the whole file name ("<recId>.mp4").
-  return id ? `${dir(who)}/${lang}/${id.includes(".") ? id : `${id}.webm`}` : null;
+  if (id) return `${dir(who)}/${lang}/${id.includes(".") ? id : `${id}.webm`}`;
+  // 🧠 No real recording yet: Rodas's AI voice (made on the GPU, copied to /voices/ai/<lang>/ with an index
+  // public/voices/ai/<lang>.json = { "text": "file.mp3" }). Only for Rodas; other characters stay silent.
+  if (who && who !== "rodas") return null;
+  const ai = (await recordings(lang, "ai"))[word];
+  return ai ? `${BASE}/ai/${lang}/${ai}` : null;
 }
 
 // The recordings have up to 3 seconds of quiet before and after Rodas speaks. Find where her voice starts and
