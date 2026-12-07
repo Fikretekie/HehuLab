@@ -146,7 +146,9 @@ else:
 PYEOF
 
 echo "7. Telling staging.hehulab.org where the Studio API is..."
-echo "{\"api\":\"$API\"}" > /tmp/studio-config.json
+# keep what is already in the file (for example the login settings from studio_auth.sh), only set "api"
+aws s3 cp s3://$STAGE_BUCKET/studio-config.json /tmp/studio-config.json --only-show-errors 2>/dev/null || echo "{}" > /tmp/studio-config.json
+python3 -c "import json,sys; f='/tmp/studio-config.json'; c=json.load(open(f)) if open(f).read().strip() else {}; c['api']=sys.argv[1]; json.dump(c,open(f,'w'))" "$API"
 aws s3 cp /tmp/studio-config.json s3://$STAGE_BUCKET/studio-config.json --content-type application/json \
   --cache-control "max-age=60" --only-show-errors
 aws cloudfront create-invalidation --distribution-id $CF --paths "/studio-config.json" >/dev/null

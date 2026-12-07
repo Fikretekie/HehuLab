@@ -85,7 +85,7 @@ export function studioConfig() {
     configPromise = fetch("/studio-config.json", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : {}))
       .catch(() => ({}))
-      .then((c) => ({ api: c.api || process.env.NEXT_PUBLIC_STUDIO_API || "" }));
+      .then((c) => ({ api: c.api || process.env.NEXT_PUBLIC_STUDIO_API || "", auth: c.auth || null }));
   }
   return configPromise;
 }

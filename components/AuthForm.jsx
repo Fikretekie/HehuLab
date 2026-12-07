@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SiteHeader from "./SiteHeader";
 import { PRICE, money, saveAccount } from "./Account";
+import { authReady, signUp, confirmSignUp, resendCode, signIn, forgotPassword, resetPassword } from "./auth";
 
 // Sign up and Log in share this page: social buttons on top (Google, Apple), then email.
 // DEMO: nothing is sent anywhere yet. Real accounts come with AWS Cognito (Google and Apple need their own app keys).
@@ -38,6 +39,33 @@ export default function AuthForm({ mode, area = "edu" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [note, setNote] = useState("");
+  // Studio uses REAL accounts (AWS Cognito) once studio_auth.sh has run; the kids' side is still a demo.
+  const [real, setReal] = useState(false);
+  const [stage, setStage] = useState("form"); // form · code (check your email) · forgot · reset
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (studio) authReady().then(setReal);
+  }, [studio]);
+
+  async function run(fn) {
+    setBusy(true);
+    setNote("");
+    try {
+      await fn();
+    } catch (e) {
+      if (e.message === "NOT_CONFIRMED") {
+        await resendCode(email).catch(() => {});
+        setStage("code");
+        setNote("Please confirm your email first. We just sent you a new code.");
+      } else setNote(e.message);
+    }
+    setBusy(false);
+  }
+  const logIn = () => run(async () => {
+    const u = await signIn(email, password);
+    router.push(`/studio/create/?welcome=${encodeURIComponent(u.name || "")}`);
+  });
 
   function done(account) {
     saveAccount({ ...account, since: new Date().toISOString().slice(0, 10) });
@@ -46,12 +74,21 @@ export default function AuthForm({ mode, area = "edu" }) {
   }
 
   function social(provider) {
+    if (real) return setNote(`${provider} login is coming very soon. For now, please use your email below.`);
     setNote(`${provider} sign-in is a demo for now. It works for real once HehuLab is online.`);
     setTimeout(() => done({ name: name || "Parent", email: email || `demo@${provider.toLowerCase()}`, provider }), 900);
   }
 
   function submit(e) {
     e.preventDefault();
+    if (real) {
+      if (signup) return run(async () => {
+        await signUp(email, password, name);
+        setStage("code");
+        setNote(`We sent a 6-number code to ${email}. Type it below.`);
+      });
+      return logIn();
+    }
     if (password.length < 8) return setNote("Please use at least 8 letters or numbers for the password.");
     done({ name: name || email.split("@")[0], email, provider: "email" }); // the password is never stored
   }
@@ -90,6 +127,48 @@ export default function AuthForm({ mode, area = "edu" }) {
               <span className="h-0.5 flex-1 bg-line" /> or with email <span className="h-0.5 flex-1 bg-line" />
             </div>
 
+            {real && stage !== "form" ? (
+              <form className="grid gap-4" onSubmit={(e) => {
+                e.preventDefault();
+                if (stage === "code") return run(async () => { await confirmSignUp(email, code); await signIn(email, password).then(() => router.push(`/studio/create/?welcome=${encodeURIComponent(name)}`)).catch(() => { setStage("form"); setNote("✅ Email confirmed! Now log in."); }); });
+                if (stage === "forgot") return run(async () => { await forgotPassword(email); setStage("reset"); setNote(`If ${email} has an account, we sent it a code.`); });
+                if (stage === "reset") return run(async () => { await resetPassword(email, code, password); await logIn(); });
+              }}>
+                <h2 className="text-2xl font-bold">
+                  {stage === "code" ? "📬 Check your email" : stage === "forgot" ? "Forgot your password?" : "Make a new password"}
+                </h2>
+                <label className="grid gap-1.5 font-extrabold">
+                  Email
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" disabled={stage === "code"}
+                    className="rounded-2xl border-2 border-line px-4 py-3 font-semibold outline-none focus:border-brand" />
+                </label>
+                {stage !== "forgot" && (
+                  <label className="grid gap-1.5 font-extrabold">
+                    The code from the email
+                    <input value={code} onChange={(e) => setCode(e.target.value)} required inputMode="numeric" autoComplete="one-time-code"
+                      className="rounded-2xl border-2 border-line px-4 py-3 text-2xl font-bold tracking-[0.4em] outline-none focus:border-brand" />
+                  </label>
+                )}
+                {stage === "reset" && (
+                  <label className="grid gap-1.5 font-extrabold">
+                    New password
+                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete="new-password"
+                      className="rounded-2xl border-2 border-line px-4 py-3 font-semibold outline-none focus:border-brand" />
+                    <span className="text-sm font-semibold text-muted">At least 8 letters, with at least one number</span>
+                  </label>
+                )}
+                {note && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">{note}</p>}
+                <button type="submit" disabled={busy} className="btn-brand w-full text-lg">
+                  {busy ? "One moment…" : stage === "code" ? "Confirm my email" : stage === "forgot" ? "Send me a code" : "Save and log in"}
+                </button>
+                <div className="flex justify-between text-sm font-bold">
+                  {stage === "code" ? (
+                    <button type="button" className="text-brand" onClick={() => run(async () => { await resendCode(email); setNote("A new code is on its way."); })}>Send a new code</button>
+                  ) : <span />}
+                  <button type="button" className="text-muted" onClick={() => { setStage("form"); setNote(""); }}>← Back</button>
+                </div>
+              </form>
+            ) : (
             <form onSubmit={submit} className="grid gap-4">
               {signup && (
                 <label className="grid gap-1.5 font-extrabold">
@@ -108,12 +187,18 @@ export default function AuthForm({ mode, area = "edu" }) {
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8}
                   autoComplete={signup ? "new-password" : "current-password"}
                   className="rounded-2xl border-2 border-line px-4 py-3 font-semibold outline-none focus:border-brand" />
-                {signup && <span className="text-sm font-semibold text-muted">At least 8 letters or numbers</span>}
+                {signup && <span className="text-sm font-semibold text-muted">At least 8 letters, with at least one number</span>}
               </label>
-              {!signup && <a href="#" className="-mt-2 text-sm font-bold text-brand">Forgot password?</a>}
+              {!signup && (
+                <button type="button" className="-mt-2 text-left text-sm font-bold text-brand"
+                  onClick={() => (real ? (setStage("forgot"), setNote("")) : setNote("Password reset works once accounts are switched on."))}>
+                  Forgot password?
+                </button>
+              )}
               {note && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">{note}</p>}
-              <button type="submit" className="btn-brand w-full text-lg">{signup ? "Create account" : "Log in"}</button>
+              <button type="submit" disabled={busy} className="btn-brand w-full text-lg">{busy ? "One moment…" : signup ? "Create account" : "Log in"}</button>
             </form>
+            )}
 
             <p className="mt-5 text-center font-semibold text-muted">
               {signup ? "Already have an account? " : "New to HehuLab? "}

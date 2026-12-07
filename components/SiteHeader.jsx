@@ -1,4 +1,5 @@
 import Link from "next/link";
+import StudioUser from "./StudioUser";
 
 // Two sides of HehuLab, each with its own menu:
 //   📚 Education = the kids' learning site (curriculum, stories, parents, pricing)
@@ -41,7 +42,7 @@ export default function SiteHeader({ area = "edu" }) {
         {MENUS[area].map((m) => (
           <a key={m.href} href={m.href} className="hover:text-brand">{m.label}</a>
         ))}
-        <Link href={studio ? "/studio/login/" : "/login/"} className="hover:text-brand">Log in</Link>
+        {studio ? <StudioUser /> : <Link href="/login/" className="hover:text-brand">Log in</Link>}
         {studio ? (
           <a href="/studio/try/" className="btn-brand px-5 py-2.5">Try it free</a>
         ) : (
