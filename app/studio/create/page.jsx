@@ -1,0 +1,526 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import SiteHeader from "../../../components/SiteHeader";
+import {
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getKey, setKey, getBrand, setBrand,
+  studioConfig, uploadPicture, createJob, waitForJob,
+} from "../../../components/studioApi";
+
+// 🎬 HehuLab Studio — guided creation for people who have never edited a video (Fik, Dec 7).
+// One question per screen, no timeline: the video is a list of scene cards with simple buttons.
+// Screens: 1 What · 2 Your idea · 3 Your look · 4 Pictures · 5 Check the plan · 6 Make it · 7 Publish.
+// The price and the ready time sit at the bottom of every screen.
+
+const KINDS = [
+  { id: "news", title: "Daily news", text: "Your news stories as a video with your logo.", example: "Today's 3 top stories" },
+  { id: "movie", title: "A story", text: "A short tale told scene by scene, with subtitles.", example: "A bedtime story, a legend" },
+  { id: "ad", title: "An ad for my shop", text: "15–60 seconds that make people come in.", example: "A restaurant's new menu" },
+  { id: "docu", title: "A documentary", text: "A place, a tradition or a person, in chapters.", example: "The coffee ceremony" },
+  { id: "voice", title: "Voice only", text: "Type the words, get an MP3 in our AI voice.", example: "A voice-over for your own video" },
+];
+
+const LANGS = [
+  { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
+  { id: "am", name: "አማርኛ · Amharic", ready: false },
+  { id: "so", name: "Soomaali · Somali", ready: false },
+  { id: "sw", name: "Kiswahili · Swahili", ready: false },
+];
+
+const VOICES = [
+  { id: "studio_same", name: "Studio", note: "Clear and calm — news, documentaries" },
+  { id: "studiolively_same", name: "Studio Lively", note: "Warm and lively — stories, ads" },
+];
+
+const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
+
+ቅድሚ ቡና ምፍላሕ፡ ጥረ ቡና ይሕጸብን ይቁላዕን። ጨና ቡና ንብዘሎ ገዛ ይመልኦ።
+
+ቡና ሰለስተ ግዜ ይፈልሕ፡ ኣቦል፡ ቶና፡ በረኸት። ኩሉ ሰብ ብሓባር ተኣኪቡ ይዛረብ።`;
+
+const STEPS = ["What", "Your idea", "Your look", "Pictures", "Check the plan", "Make it", "Publish"];
+
+function fileToDataUrl(file) {
+  return new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = no;
+    r.readAsDataURL(file);
+  });
+}
+
+// The idea text -> scenes: each paragraph is a scene; one long paragraph is cut every two sentences.
+function splitScenes(text) {
+  const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const pieces = [];
+  for (const p of paras.length > 1 ? paras : [text.trim()]) {
+    const sentences = p.split(/(?<=[።?!፧.])\s+/).filter(Boolean);
+    if (paras.length > 1 || sentences.length <= 2) pieces.push(p);
+    else for (let i = 0; i < sentences.length; i += 2) pieces.push(sentences.slice(i, i + 2).join(" "));
+  }
+  return pieces.filter(Boolean);
+}
+
+// Which scenes get real AI motion: about the share each kind uses (news 10%, documentary 30%, story 50%, ad all).
+function motionPlan(n, kind) {
+  const share = PRICES[kind]?.videoShare ?? 0;
+  const want = Math.max(share > 0 ? 1 : 0, Math.round(n * share));
+  return Array.from({ length: n }, (_, i) => (want >= n ? true : i % Math.max(1, Math.round(n / Math.max(1, want))) === 0 && want > 0));
+}
+
+function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled }) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-white shadow-2xl">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <span className="text-sm text-muted">{kind ? `${PRICES[kind].icon} ${PRICES[kind].label}` : "Pick what to make"}</span>
+          {kind && (
+            <>
+              <span className="font-display text-2xl font-bold">{money(q.price)}</span>
+              <span className="text-sm text-muted">
+                {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? ` · minimum order ${money(MINIMUM)}` : ""}
+              </span>
+            </>
+          )}
+        </div>
+        {onNext && (
+          <button className="btn-brand px-8" onClick={onNext} disabled={nextDisabled}>
+            {nextLabel || "Next →"}
+          </button>
+        )}
+      </div>
+      <div className="h-1 bg-soft">
+        <div className="h-full bg-brand transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function KeyBox() {
+  const [open, setOpen] = useState(false);
+  const [val, setVal] = useState("");
+  const [has, setHas] = useState(false);
+  useEffect(() => setHas(Boolean(getKey())), [open]);
+  return (
+    <div className="relative">
+      <button className="chip" onClick={() => setOpen(!open)}>🔑 Beta key {has ? "✓" : ""}</button>
+      {open && (
+        <div className="card absolute right-0 top-11 z-40 w-80 p-4 shadow-xl">
+          <p className="mb-2 text-sm text-muted">During the beta, making videos needs the private Studio key (from the deploy script).</p>
+          <input className="input mb-2" type="password" placeholder="hehu-…" value={val} onChange={(e) => setVal(e.target.value)} />
+          <div className="flex gap-2">
+            <button className="btn-brand py-2" onClick={() => { setKey(val); setVal(""); setOpen(false); }}>Save</button>
+            {has && <button className="btn-line py-2" onClick={() => { setKey(null); setOpen(false); }}>Remove</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function StudioCreate() {
+  const [step, setStep] = useState(0);
+  const [kind, setKind] = useState(null);
+  const [lang, setLang] = useState("ti");
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true });
+  const [savedBrand, setSavedBrand] = useState(null);
+  const [pics, setPics] = useState([]);
+  const [scenes, setScenes] = useState([]);
+  const [planFor, setPlanFor] = useState("");
+  const [delivery, setDelivery] = useState("standard");
+  const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
+  const [error, setError] = useState("");
+  const [server, setServer] = useState({ api: "", checked: false });
+  const isVoice = kind === "voice";
+
+  useEffect(() => {
+    const b = getBrand();
+    if (b) {
+      setSavedBrand(b);
+      setBrandState({ ...b, save: true });
+    }
+    studioConfig().then((c) => setServer({ api: c.api, checked: true }));
+  }, []);
+
+  const jobForQuote = useMemo(
+    () => (isVoice ? { kind: "voice", text } : { kind: "video", style: kind || "news", scenes, delivery }),
+    [isVoice, text, kind, scenes, delivery],
+  );
+  const q = quote(scenes.length || isVoice ? jobForQuote : { kind: "video", style: kind || "news", scenes: splitScenes(text || " ").map((t) => ({ text: t })), delivery });
+
+  // the steps a voice-only job skips
+  const order = isVoice ? [0, 1, 2, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
+  const pos = order.indexOf(step);
+  const next = () => setStep(order[Math.min(order.length - 1, pos + 1)]);
+  const back = () => setStep(order[Math.max(0, pos - 1)]);
+
+  function buildPlan() {
+    const parts = splitScenes(text);
+    const motion = motionPlan(parts.length, kind);
+    setScenes(parts.map((t, i) => ({
+      text: t,
+      pic: pics.length ? i % pics.length : null,
+      motion: motion[i] && pics.length > 0,
+      prompt: "",
+      seconds: 5,
+    })));
+    setPlanFor(text + "|" + pics.length);
+  }
+
+  function goPlan() {
+    if (planFor !== text + "|" + pics.length) buildPlan();
+    setStep(4);
+  }
+
+  const setScene = (i, patch) => setScenes(scenes.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+  const moveScene = (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= scenes.length) return;
+    const s = [...scenes];
+    [s[i], s[j]] = [s[j], s[i]];
+    setScenes(s);
+  };
+
+  async function addPics(files) {
+    const urls = await Promise.all([...files].filter((f) => f.type.startsWith("image/")).map(fileToDataUrl));
+    setPics((p) => [...p, ...urls].slice(0, 40));
+  }
+
+  async function make() {
+    setError("");
+    if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
+    if (!getKey()) return setError("Please add your Studio beta key first (🔑 at the top).");
+    if (brand.save) {
+      const { save, ...b } = brand;
+      setBrand(b);
+    }
+    try {
+      setJob({ status: "uploading", progress: 0, message: "Uploading your pictures" });
+      let body;
+      if (isVoice) {
+        body = { kind: "voice", voice: brand.voice, text, title };
+      } else {
+        const keys = {};
+        for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = await uploadPicture(pics[i]);
+        const logo = brand.logo ? await uploadPicture(brand.logo) : null;
+        body = {
+          kind: "video", style: kind, voice: brand.voice, title, logo, delivery, subtitles: true,
+          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds })),
+        };
+      }
+      const r = await createJob(body);
+      setJob({ id: r.id, status: "queued", progress: 0, message: "Waiting for the studio machine (about 10 minutes the first time)" });
+      const done = await waitForJob(r.id, (st) => setJob(st), window.__studioPollMs || 8000);
+      setJob(done);
+      setStep(6);
+    } catch (e) {
+      setError(e.message);
+      setJob((j) => (j ? { ...j, status: "failed" } : j));
+    }
+  }
+
+  const canNext =
+    (step === 0 && kind) ||
+    (step === 1 && text.trim().length > 0) ||
+    step === 2 ||
+    step === 3 ||
+    (step === 4 && scenes.length > 0 && scenes.every((s) => !s.motion || s.pic !== null || s.prompt.trim()));
+
+  const result = job?.downloads?.[0];
+
+  return (
+    <>
+      <SiteHeader area="studio" />
+      <main className="mx-auto max-w-6xl px-6 pb-40 pt-8">
+        {/* top: the steps + the beta key */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <ol className="flex flex-wrap gap-2">
+            {order.map((s, k) => (
+              <li key={s}>
+                <button
+                  className={`rounded-full px-3 py-1.5 text-sm font-extrabold ${s === step ? "bg-brand text-white" : k < pos ? "bg-soft text-ink" : "text-muted"}`}
+                  onClick={() => k < pos && setStep(s)}
+                  disabled={k > pos}
+                >
+                  {k + 1}. {STEPS[s]}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <KeyBox />
+        </div>
+
+        {/* 1. What */}
+        {step === 0 && (
+          <section>
+            <h1 className="mb-2 text-4xl font-bold">What would you like to make?</h1>
+            <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
+            <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-5">
+              {KINDS.map((k) => (
+                <button key={k.id} onClick={() => { setKind(k.id); setStep(1); }}
+                  className={`card flex flex-col p-5 text-left transition hover:-translate-y-1 hover:border-brand ${kind === k.id ? "border-brand" : ""}`}>
+                  <span className="mb-3 text-4xl" aria-hidden="true">{PRICES[k.id].icon}</span>
+                  <span className="mb-1 text-xl font-bold">{k.title}</span>
+                  <span className="mb-3 text-[15px] text-muted">{k.text}</span>
+                  <span className="mt-auto text-sm"><b>e.g.</b> <span className="text-muted">{k.example}</span></span>
+                  <span className="mt-3 text-sm font-extrabold text-brand">{money(PRICES[k.id].perMin)} a minute</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-6 text-sm text-muted">Every order is at least {money(MINIMUM)}. You always see the price before anything is made.</p>
+          </section>
+        )}
+
+        {/* 2. Your idea */}
+        {step === 1 && (
+          <section className="grid gap-8 lg:grid-cols-[1fr_280px]">
+            <div>
+              <h1 className="mb-2 text-4xl font-bold">Tell us your idea</h1>
+              <p className="mb-6 text-lg text-muted">
+                {isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene."}
+              </p>
+              <input className="input mb-3" placeholder="Title (for you and for YouTube)" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder="ኣብዚ ጽሓፉ…" value={text} onChange={(e) => setText(e.target.value)} />
+              <div className="mt-3 flex flex-wrap gap-3">
+                <button className="btn-line py-2" onClick={() => { setText(EXAMPLE); setTitle(title || "ቡና · The coffee ceremony"); }}>Use our example</button>
+                <button className="btn-line py-2 opacity-50" disabled title="Coming soon: speak your idea in Tigrinya">🎤 Speak it (soon)</button>
+              </div>
+            </div>
+            <aside className="card h-fit p-5">
+              <p className="mb-3 font-extrabold">Language</p>
+              {LANGS.map((l) => (
+                <label key={l.id} className={`mb-2 flex items-center gap-2 ${l.ready ? "" : "opacity-50"}`}>
+                  <input type="radio" name="lang" checked={lang === l.id} disabled={!l.ready} onChange={() => setLang(l.id)} />
+                  <span className="font-geez">{l.name}</span>
+                  {!l.ready && <span className="text-xs text-muted">soon</span>}
+                </label>
+              ))}
+              <p className="mt-4 text-sm text-muted">Tip: numbers like 2026 are read as words automatically.</p>
+            </aside>
+          </section>
+        )}
+
+        {/* 3. Your look */}
+        {step === 2 && (
+          <section>
+            <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
+            <p className="mb-6 text-lg text-muted">
+              {isVoice ? "Both are AI voices made for HehuLab." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
+            </p>
+            <div className={`grid gap-6 ${isVoice ? "" : "lg:grid-cols-2"}`}>
+              {!isVoice && (
+                <div className="card p-6">
+                  <p className="mb-3 font-extrabold">Logo and name</p>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-24 w-40 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-line bg-soft">
+                      {brand.logo ? <img src={brand.logo} alt="Your logo" className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-muted">No logo yet</span>}
+                    </div>
+                    <label className="btn-line cursor-pointer py-2">
+                      ⬆️ {brand.logo ? "Change logo" : "Upload logo"}
+                      <input type="file" accept="image/*" className="hidden"
+                        onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setBrandState({ ...brand, logo: await fileToDataUrl(f) }); }} />
+                    </label>
+                  </div>
+                  <input className="input mt-4" placeholder="Channel or shop name" value={brand.name} onChange={(e) => setBrandState({ ...brand, name: e.target.value })} />
+                  <label className="mt-4 flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={brand.save} onChange={(e) => setBrandState({ ...brand, save: e.target.checked })} />
+                    Remember my look for next time
+                  </label>
+                </div>
+              )}
+              <div className="card p-6">
+                <p className="mb-3 font-extrabold">Voice</p>
+                <div className="grid gap-3">
+                  {VOICES.map((v) => (
+                    <label key={v.id} className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${brand.voice === v.id ? "border-brand bg-soft" : "border-line"}`}>
+                      <input type="radio" name="voice" checked={brand.voice === v.id} onChange={() => setBrandState({ ...brand, voice: v.id })} />
+                      <span><b>🎙️ {v.name}</b><br /><span className="text-sm text-muted">{v.note}</span></span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-muted">AI voices blended from many speakers — they don't sound like any real person.</p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 4. Pictures */}
+        {step === 3 && (
+          <section>
+            <h1 className="mb-2 text-4xl font-bold">Your pictures</h1>
+            <p className="mb-6 text-lg text-muted">
+              Add your own photos — every scene starts from a picture, then our AI makes it move. About {splitScenes(text).length} fit your text.
+            </p>
+            <label
+              className="card flex cursor-pointer flex-col items-center justify-center border-dashed p-10 text-center hover:border-brand"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); addPics(e.dataTransfer.files); }}
+            >
+              <span className="mb-2 text-4xl">🖼️</span>
+              <span className="text-lg font-extrabold">Drop photos here, or click to choose</span>
+              <span className="text-sm text-muted">JPG or PNG · up to 40</span>
+              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { addPics([...e.target.files]); e.target.value = ""; }} />
+            </label>
+            {pics.length > 0 && (
+              <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-6">
+                {pics.map((p, i) => (
+                  <div key={i} className="group relative overflow-hidden rounded-2xl border-2 border-line">
+                    <img src={p} alt={`Picture ${i + 1}`} className="aspect-video w-full object-cover" />
+                    <button className="absolute right-1 top-1 rounded-full bg-black/60 px-2 text-white" onClick={() => setPics(pics.filter((_, k) => k !== i))} aria-label="Remove">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="mt-6 text-sm text-muted">
+              No photos? You can still go on: scenes without a picture show the words on a calm background, or you describe a scene in the next step and our AI makes it.
+              AI-made pictures that know our culture are coming soon.
+            </p>
+          </section>
+        )}
+
+        {/* 5. Check the plan */}
+        {step === 4 && (
+          <section>
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="mb-2 text-4xl font-bold">Check the plan</h1>
+                <p className="text-lg text-muted">Your video, scene by scene. Change anything with the buttons.</p>
+              </div>
+              <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
+            </div>
+            <div className="grid gap-4">
+              {scenes.map((s, i) => (
+                <div key={i} className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
+                  <div>
+                    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
+                      {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" /> : <span className="text-sm text-muted">No picture</span>}
+                    </div>
+                    {pics.length > 0 && (
+                      <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
+                        🖼️ Change picture
+                      </button>
+                    )}
+                  </div>
+                  <div>
+                    <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
+                    <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
+                    {s.motion && (
+                      <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
+                        placeholder={s.pic !== null ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
+                    )}
+                    {s.motion && s.pic === null && !s.prompt.trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
+                      🎥 AI motion {s.motion ? "on" : "off"}
+                    </button>
+                    <div className="flex gap-2">
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.max(3, s.seconds - 2) })}>Shorter</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.min(30, s.seconds + 2) })}>Longer</button>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, -1)} aria-label="Move up">↑</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, 1)} aria-label="Move down">↓</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
+            <p className="mt-4 text-sm text-muted">
+              🎥 = real AI video (it costs more). Other scenes show the picture with a slow zoom. The voice length decides how long each scene lasts.
+            </p>
+          </section>
+        )}
+
+        {/* 6. Make it */}
+        {step === 5 && (
+          <section className="grid gap-8 lg:grid-cols-[1fr_340px]">
+            <div>
+              <h1 className="mb-2 text-4xl font-bold">Make it</h1>
+              <p className="mb-6 text-lg text-muted">Check the price, pick when you need it, and press Make.</p>
+              {!job && (
+                <div className="card p-6">
+                  <p className="mb-3 font-extrabold">When do you need it?</p>
+                  {[["standard", "📦 Standard", `Ready in about ${quote({ ...jobForQuote, delivery: "standard" }).readyMinutes} minutes — we email you`],
+                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes`]].map(([id, name, note]) => (
+                    <label key={id} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${delivery === id ? "border-brand bg-soft" : "border-line"} ${isVoice && id === "fast" ? "hidden" : ""}`}>
+                      <input type="radio" name="delivery" checked={delivery === id} onChange={() => setDelivery(id)} />
+                      <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
+                    </label>
+                  ))}
+                  <button className="btn-brand mt-4 w-full text-lg" onClick={make}>✨ Make my {isVoice ? "voice" : "video"} · {money(q.price)}</button>
+                  {server.checked && !server.api && (
+                    <p className="mt-3 text-sm text-muted">The Studio server is not connected on this site yet. Meanwhile, try the <Link href="/studio/try/" className="font-extrabold text-brand">free preview</Link> made in your browser.</p>
+                  )}
+                  <p className="mt-3 text-xs text-muted">Beta: payment is not switched on yet — jobs run on the HehuLab beta key.</p>
+                </div>
+              )}
+              {job && (
+                <div className="card p-6">
+                  <p className="mb-2 text-lg font-extrabold">{job.status === "failed" ? "😕 It didn't work" : "⏳ Making it…"}</p>
+                  <p className="mb-4 text-muted">{job.message}</p>
+                  <div className="h-3 overflow-hidden rounded-full bg-soft">
+                    <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, job.progress || 0)}%` }} />
+                  </div>
+                  <p className="mt-3 text-sm text-muted">You can close this page — the job keeps going. Job number: {job.id || "…"}</p>
+                  {job.status === "failed" && <button className="btn-line mt-4" onClick={() => setJob(null)}>Try again</button>}
+                </div>
+              )}
+              {error && <p className="mt-4 rounded-2xl bg-accent/10 p-4 font-bold text-accent">{error}</p>}
+            </div>
+            <aside className="card h-fit p-5">
+              <p className="mb-3 font-extrabold">Your order</p>
+              <ul className="space-y-1 text-sm">
+                <li>{PRICES[kind].icon} {PRICES[kind].label}{title ? ` · ${title}` : ""}</li>
+                {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
+                <li>⏱️ about {minutesText(q.seconds)}</li>
+                <li>🎙️ {VOICES.find((v) => v.id === brand.voice)?.name}</li>
+                {!isVoice && <li>🔤 Subtitles{brand.logo ? " · 🏷️ your logo" : ""}</li>}
+              </ul>
+              <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{money(q.price)}</p>
+              <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""} · minimum {money(MINIMUM)}</p>
+            </aside>
+          </section>
+        )}
+
+        {/* 7. Publish */}
+        {step === 6 && (
+          <section>
+            <h1 className="mb-2 text-4xl font-bold">🎉 It's ready</h1>
+            <p className="mb-6 text-lg text-muted">Watch it, then download it or send it to YouTube.</p>
+            {result && (isVoice ? <audio controls src={result.url} className="w-full max-w-xl" /> : <video controls src={result.url} className="w-full max-w-3xl rounded-2xl" />)}
+            <div className="mt-6 flex flex-wrap gap-3">
+              {job?.downloads?.map((d) => (
+                <a key={d.name} href={d.url} className="btn-brand" download>⬇️ Download {d.name}</a>
+              ))}
+              <button className="btn-line opacity-60" disabled title="Coming soon: connect your channel once with Google">▶️ Send to YouTube (soon)</button>
+              <button className="btn-line" onClick={() => { setStep(4); setJob(null); }}>✏️ Change a scene</button>
+              <button className="btn-line" onClick={() => { setStep(0); setJob(null); setText(""); setTitle(""); setScenes([]); setPics([]); }}>+ Make another</button>
+            </div>
+            {job?.message && job.message !== "Ready" && <p className="mt-4 text-sm text-muted">ℹ️ {job.message}</p>}
+            <p className="mt-6 text-sm text-muted">Download links work for 2 hours. Every video is marked “Made with AI”.</p>
+          </section>
+        )}
+      </main>
+
+      {step !== 6 && !(step === 5 && job) && (
+        <PriceBar
+          q={q}
+          kind={kind}
+          step={pos}
+          onNext={step === 0 || step === 5 ? null : step === 3 ? goPlan : next}
+          nextDisabled={!canNext}
+          nextLabel={step === 3 ? "Make the plan →" : step === 4 ? "Looks good →" : undefined}
+        />
+      )}
+      {step > 0 && step < 6 && (
+        <button className="fixed bottom-24 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
+      )}
+    </>
+  );
+}

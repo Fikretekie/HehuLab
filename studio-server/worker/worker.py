@@ -1,0 +1,405 @@
+"""HehuLab Studio GPU worker: takes jobs from S3, makes voices and videos, switches itself off when idle.
+
+Started by boot.sh on the GPU machine:  python3 worker.py <bucket> <prefix>
+  - voice job  -> one MP3 in our AI voice (voice_job.py, Chatterbox environment /opt/tts)
+  - video job  -> per scene: our AI voice + an LTX-2.5 clip (or the picture with a slow zoom),
+                  then one MP4 with logo and subtitles (ffmpeg)
+The two AI programs run in their own environments (different PyTorch versions), so they are separate processes.
+Nothing here knows about prices or keys: the API checked those before the job reached the queue.
+"""
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import boto3
+
+HERE = Path(__file__).resolve().parent
+IDLE_MINUTES = float(os.environ.get("IDLE_MINUTES", "10"))
+W, H, FPS = 1280, 720, 30              # finished video
+LW, LH = 1344, 768                     # LTX clip size (divisible by 64), scaled to 1280x720 at the end
+MAX_CLIP_SECONDS = 10                  # one AI clip; a longer scene holds the last frame
+FONT = "Noto Sans Ethiopic"
+s3 = boto3.client("s3")
+T0 = time.time()
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S"), f"[{(time.time() - T0) / 60:5.1f} min]", msg, flush=True)
+
+
+def sh(cmd, **kw):
+    """Run a command; on failure keep the last lines of its output for the log."""
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode != 0:
+        tail = (r.stdout + r.stderr)[-1500:]
+        raise RuntimeError(f"{cmd[0]} failed: {tail}")
+    return r.stdout
+
+
+# ---------- S3 job helpers ----------
+class Jobs:
+    def __init__(self, bucket, prefix):
+        self.b, self.p = bucket, prefix
+
+    def get(self, key, default=None):
+        try:
+            return json.loads(s3.get_object(Bucket=self.b, Key=key)["Body"].read())
+        except s3.exceptions.NoSuchKey:
+            return default
+
+    def put(self, key, obj):
+        s3.put_object(Bucket=self.b, Key=key, Body=json.dumps(obj, ensure_ascii=False).encode(), ContentType="application/json")
+
+    def status(self, jid, **kw):
+        key = f"{self.p}jobs/{jid}/status.json"
+        st = self.get(key, {"id": jid})
+        st.update(kw)
+        self.put(key, st)
+        return st
+
+    def claim(self):
+        """The oldest waiting job (job ids start with the time), or None."""
+        r = s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}queue/")
+        for o in sorted(r.get("Contents", []), key=lambda x: x["Key"]):
+            jid = o["Key"].rsplit("/", 1)[-1]
+            s3.delete_object(Bucket=self.b, Key=o["Key"])
+            st = self.get(f"{self.p}jobs/{jid}/status.json", {})
+            if st.get("status") == "queued":
+                return jid
+        return None
+
+
+# ---------- one-time setup on the machine (only when a job needs it) ----------
+def gpu_driver():
+    try:
+        return int(sh(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"]).split(".")[0])
+    except Exception:
+        return 0
+
+
+def setup_tts():
+    py = Path("/opt/tts/bin/python")
+    if py.exists():
+        return py
+    log("📦 Installing the voice program (about 5 minutes)...")
+    sh(["uv", "venv", "-p", "3.10", "/opt/tts"])
+    sh(["uv", "pip", "install", "--python", str(py), "chatterbox-tts==0.1.7", "boto3", "soundfile", "pyloudnorm", "librosa"])
+    log("   ✅ voice program ready")
+    return py
+
+
+LTX = Path("/opt/ltx/LTX-2")
+M = "models/ltx-2.5"
+LTX_FILES = {
+    "transformer": f"{M}/diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+    "text": f"{M}/text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+    "vvae": f"{M}/vae/ltx-2.5-video-vae-bf16.safetensors",
+    "avae": f"{M}/vae/ltx-2.5-audio-vae-bf16.safetensors",
+    "up": f"{M}/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
+}
+
+
+def setup_ltx():
+    if (LTX / ".ready").exists():
+        return
+    if gpu_driver() < 580:
+        raise RuntimeError("the GPU driver is too old for AI video (needs 580+)")
+    log("📦 Installing AI video (LTX-2.5), about 10 minutes the first time...")
+    LTX.parent.mkdir(parents=True, exist_ok=True)
+    if not LTX.exists():
+        sh(["git", "clone", "-q", "--depth", "1", "https://github.com/Lightricks/LTX-2.git", str(LTX)])
+    try:
+        sh(["uv", "sync", "--extra", "natten"], cwd=LTX)
+    except RuntimeError:
+        sh(["uv", "sync"], cwd=LTX)
+    token = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
+                "--query", "Parameter.Value", "--output", "text"]).strip()
+    env = dict(os.environ, HF_TOKEN=token, HF_HUB_ENABLE_HF_TRANSFER="1")
+    files = [f.split(f"{M}/", 1)[1] for f in LTX_FILES.values()]
+    sh(["hf", "download", "Lightricks/LTX-2.5", *files, "--local-dir", M], cwd=LTX, env=env)
+    (LTX / ".ready").write_text("ok")
+    log("   ✅ AI video ready")
+
+
+LTX_BASE = ["--transformer-path", LTX_FILES["transformer"], "--text-encoder-path", LTX_FILES["text"],
+            "--video-vae-path", LTX_FILES["vvae"], "--audio-vae-path", LTX_FILES["avae"],
+            "--spatial-upsampler-path", LTX_FILES["up"], "--quantization", "fp8-cast", "--seed", "42"]
+
+
+# ---------- the two AI programs (replaceable in tests) ----------
+def run_voice(items, work):
+    """items: [{"text", "voice", "out"}] -> {out: seconds}. One process loads the voice model once."""
+    if not items:
+        return {}
+    py = setup_tts()
+    f = work / "voice_items.json"
+    f.write_text(json.dumps(items, ensure_ascii=False))
+    env = dict(os.environ, BUCKET=BUCKET)
+    out = sh([str(py), str(HERE / "voice_job.py"), str(f)], env=env)
+    done = {}
+    for line in out.splitlines():
+        if line.startswith("ITEM_DONE "):
+            _, path, sec, _pct = line.split(" ", 3)
+            done[path] = float(sec)
+        elif line.startswith("ITEM_FAIL "):
+            log("   ⚠️ " + line[:200])
+    return done
+
+
+def run_ltx(clips, work):
+    """clips: [{"prompt", "image"|None, "seconds", "out"}] -> set of outs made. Model loaded once (ltx_batch.py);
+    if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
+    if not clips:
+        return set()
+    setup_ltx()
+    spec = {"base": LTX_BASE, "clips": []}
+    for c in clips:
+        frames = 8 * max(1, round(c["seconds"] * 24 / 8)) + 1
+        args = ["--prompt", c["prompt"], "--height", str(LH), "--width", str(LW), "--num-frames", str(frames),
+                "--output-path", c["out"]]
+        if c.get("image"):
+            args += ["--image", c["image"], "0", "1.0"]
+        spec["clips"].append({"args": args, "out": c["out"]})
+    f = work / "clips.json"
+    f.write_text(json.dumps(spec, ensure_ascii=False))
+    made = set()
+    try:
+        shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
+        out = sh(["uv", "run", "python", "ltx_batch.py", str(f)], cwd=LTX)
+        made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
+    except RuntimeError as e:
+        log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
+        for c in spec["clips"]:
+            try:
+                sh(["uv", "run", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX)
+                made.add(c["out"])
+            except RuntimeError as e2:
+                log("   ⚠️ clip failed: " + str(e2)[-200:])
+    return made
+
+
+# ---------- ffmpeg pieces ----------
+def media_seconds(path):
+    return float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)]).strip())
+
+
+ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+       "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
+FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+
+
+def audio_input(narration, seconds):
+    """ffmpeg input args for the scene's sound: our voice, padded with quiet to the scene length."""
+    if narration:
+        return ["-i", str(narration)], f"[1:a]apad,atrim=0:{seconds:.3f},asetpts=N/SR/TB[a]"
+    return ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"], f"[1:a]atrim=0:{seconds:.3f},asetpts=N/SR/TB[a]"
+
+
+def segment_from_clip(clip, narration, seconds, out):
+    """An AI clip, held on its last frame if the scene is longer."""
+    ain, af = audio_input(narration, seconds)
+    vf = f"[0:v]{FIT},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f},trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip), *ain, "-filter_complex", f"{vf};{af}",
+        "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
+def segment_from_picture(picture, narration, seconds, out):
+    """A still picture with a slow zoom (the cheap scene: no AI video)."""
+    frames = int(math.ceil(seconds * FPS))
+    ain, af = audio_input(narration, seconds)
+    vf = (f"[0:v]scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},"
+          f"zoompan=z='min(zoom+0.0006,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
+          f"setsar=1,trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(picture), *ain, "-filter_complex", f"{vf};{af}",
+        "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
+def segment_card(narration, seconds, out):
+    """No picture and no AI video: a plain dark card (the words show as subtitles)."""
+    ain, af = audio_input(narration, seconds)
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x16305a:s={W}x{H}:r={FPS}", *ain,
+        "-filter_complex", f"[0:v]trim=0:{seconds:.3f},setsar=1[v];{af}", "-map", "[v]", "-map", "[a]", *ENC,
+        "-t", f"{seconds:.3f}", str(out)])
+
+
+def srt_time(t):
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def make_srt(scenes, durations):
+    """Subtitles: each scene's words in short pieces spread over its time."""
+    lines, t, n = [], 0.0, 1
+    for sc, d in zip(scenes, durations):
+        words = (sc.get("text") or "").split()
+        if words:
+            pieces = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+            step = d / len(pieces)
+            for k, p in enumerate(pieces):
+                a, b = t + k * step, t + (k + 1) * step - 0.05
+                lines.append(f"{n}\n{srt_time(a)} --> {srt_time(b)}\n{p}\n")
+                n += 1
+        t += d
+    return "\n".join(lines)
+
+
+def assemble(segments, srt, logo, out, work):
+    """Join the scenes, then put the logo in the corner and the subtitles at the bottom."""
+    lst = work / "segments.txt"
+    lst.write_text("".join(f"file '{s}'\n" for s in segments))
+    joined = work / "joined.mp4"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(joined)])
+    # every Studio video carries a small "Made with AI" mark (our promise on the website and in the terms)
+    filters, inputs = [f"[0:v]drawtext=font='DejaVu Sans':text='Made with AI · HehuLab':fontsize=18:fontcolor=white@0.85:"
+                       f"box=1:boxcolor=black@0.35:boxborderw=8:x=w-tw-24:y=h-th-20[vm]"], ["-i", str(joined)]
+    v = "[vm]"
+    if srt:
+        sub = work / "subs.srt"
+        sub.write_text(srt, encoding="utf-8")
+        style = f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=28"
+        filters.append(f"{v}subtitles={sub}:force_style='{style}'[vs]")
+        v = "[vs]"
+    if logo:
+        inputs += ["-i", str(logo)]
+        filters.append(f"[1:v]scale=180:-1[lg];{v}[lg]overlay=W-w-28:28[vl]")
+        v = "[vl]"
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, "-map", "0:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy",
+        "-movflags", "+faststart", str(out)])
+
+
+# ---------- the two kinds of job ----------
+def do_voice(jobs, jid, job, work):
+    """One text -> voice.mp3; several texts (one per news story) -> voice_1.mp3, voice_2.mp3 ... (same order)."""
+    jobs.status(jid, status="running", progress=10, message="Making the voice")
+    texts = job.get("texts") or [job["text"]]
+    names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]
+    items = [{"text": t, "voice": job["voice"], "out": str(work / n)} for t, n in zip(texts, names)]
+    done = run_voice(items, work)
+    keys = []
+    for it, n in zip(items, names):
+        if it["out"] not in done:
+            raise RuntimeError("the voice could not be made" + (f" for part {names.index(n) + 1}" if len(names) > 1 else ""))
+        key = f"{jobs.p}jobs/{jid}/out/{n}"
+        s3.upload_file(it["out"], jobs.b, key, ExtraArgs={"ContentType": "audio/mpeg"})
+        keys.append(key)
+    return keys
+
+
+def do_video(jobs, jid, job, work):
+    scenes = job["scenes"]
+    jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
+    # 1) voice per scene
+    items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3")}
+             for i, sc in enumerate(scenes) if sc.get("text")]
+    voiced = run_voice(items, work)
+    narr, dur = [], []
+    for i, sc in enumerate(scenes):
+        p = str(work / f"voice_{i}.mp3")
+        narr.append(p if p in voiced else None)
+        dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + 0.4) if p in voiced else 0, 2.0), 3))
+    # 2) pictures
+    pics = []
+    for i, sc in enumerate(scenes):
+        if sc.get("image"):
+            local = work / f"pic_{i}{Path(sc['image']).suffix}"
+            s3.download_file(jobs.b, sc["image"], str(local))
+            fitted = work / f"pic_{i}_fit.jpg"
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(local), "-vf",
+                f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}", "-q:v", "2", str(fitted)])
+            pics.append(fitted)
+        else:
+            pics.append(None)
+    # 3) AI clips
+    clips = []
+    for i, sc in enumerate(scenes):
+        if sc.get("motion"):
+            prompt = sc.get("prompt") or "Slow, calm cinematic camera movement over the scene, realistic, natural light."
+            clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
+                          "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4")})
+    if clips:
+        jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
+    made = run_ltx(clips, work)
+    # 4) scenes -> segments
+    segs = []
+    for i, sc in enumerate(scenes):
+        jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
+        seg = work / f"seg_{i:03d}.mp4"
+        clip = str(work / f"clip_{i}.mp4")
+        if clip in made:
+            segment_from_clip(clip, narr[i], dur[i], seg)
+        elif pics[i]:
+            segment_from_picture(pics[i], narr[i], dur[i], seg)
+        else:
+            segment_card(narr[i], dur[i], seg)
+        segs.append(seg)
+    # 5) logo + subtitles
+    logo = None
+    if job.get("logo"):
+        logo = work / f"logo{Path(job['logo']).suffix}"
+        s3.download_file(jobs.b, job["logo"], str(logo))
+    srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
+    final = work / "video.mp4"
+    assemble(segs, srt, logo, final, work)
+    keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
+    s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
+    if srt:
+        keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
+        s3.put_object(Bucket=jobs.b, Key=keys[1], Body=srt.encode(), ContentType="text/plain; charset=utf-8")
+    missing = len(clips) - len(made)
+    return keys, (f"{missing} AI clip(s) could not be made; those scenes use the picture instead." if missing else "")
+
+
+def process(jobs, jid, root):
+    work = root / jid
+    work.mkdir(parents=True, exist_ok=True)
+    job = jobs.get(f"{jobs.p}jobs/{jid}/job.json")
+    t = time.time()
+    try:
+        note = ""
+        if job["kind"] == "voice":
+            outs = do_voice(jobs, jid, job, work)
+        else:
+            outs, note = do_video(jobs, jid, job, work)
+        jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
+                    took_seconds=round(time.time() - t))
+        log(f"✅ {jid} done in {time.time() - t:.0f} s")
+    except Exception as e:
+        log(f"❌ {jid}: {e}")
+        jobs.status(jid, status="failed", message="Something went wrong while making it. Your credits are not used. "
+                    + str(e)[:160])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main(bucket, prefix):
+    global BUCKET
+    BUCKET = bucket
+    jobs = Jobs(bucket, prefix)
+    root = Path("/opt/dlami/nvme/studio") if Path("/opt/dlami/nvme").exists() else Path("/data/studio")
+    root.mkdir(parents=True, exist_ok=True)
+    log(f"🖥️ Studio worker ready (driver {gpu_driver()}) · switches off after {IDLE_MINUTES:.0f} idle minutes")
+    idle_since = time.time()
+    while True:
+        jid = jobs.claim()
+        if jid:
+            log(f"🎬 job {jid}")
+            process(jobs, jid, root)
+            idle_since = time.time()
+            continue
+        if time.time() - idle_since > IDLE_MINUTES * 60:
+            log("💤 no jobs, switching off")
+            return
+        time.sleep(15)
+
+
+BUCKET = os.environ.get("BUCKET", "hehulab-voices-data")
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

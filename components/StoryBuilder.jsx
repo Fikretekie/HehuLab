@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "./SiteHeader";
+import { createJob, getKey, studioConfig, waitForJob } from "./studioApi";
 
 // 🎬 HehuLab Studio — the Story Builder: News, Documentary or Short movie (same steps, different words).
 // `free` = the free try (Fik, Dec 5: "demo free play before they start purchasing"): up to 3 parts, 4 pictures each,
@@ -11,8 +12,10 @@ import SiteHeader from "./SiteHeader";
 // 1. How many news?  2. Your logo  3. Each news: pictures + text (pictures recommended from the text length)
 // 4. Intro, outro and an optional break between news  5. Make video (voice + pictures in sync, logo in the corner)
 // 6. Preview → Edit (back to any step) or Approve → Download.
-// The AI voice service is not connected yet: until then each news can use an uploaded recording (any audio file),
-// or plays silently with timing from the text length. The video is made right in the browser (no upload).
+// AI voice (Dec 7): "Studio" / "Studio Lively" send each part's text to the Studio server (studio-server/), which
+// returns an MP3 in that voice; it is then used like an uploaded recording. Without the server (or the beta key)
+// each part can still use an uploaded recording, or play silently with timing from the text length.
+// The video itself is made right in the browser (no upload).
 
 const W = 1280;
 const H = 720;
@@ -22,8 +25,8 @@ const BREAK_SEC = 2.5;
 const CARD_SEC = 4;
 
 const VOICES = [
-  { id: "studio-b", name: "Studio B · clear newsreader", note: "AI voice (coming soon)" },
-  { id: "studio-a", name: "Studio A · lively", note: "AI voice (coming soon)" },
+  { id: "studio-b", name: "Studio · clear newsreader", note: "AI voice · made on the Studio server", card: "studio_same" },
+  { id: "studio-a", name: "Studio Lively · warm", note: "AI voice · made on the Studio server", card: "studiolively_same" },
   { id: "own", name: "My own recording", note: "Upload an audio file for each part" },
 ];
 
@@ -139,6 +142,12 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState("");
   const canvas = useRef(null);
+  const [aiVoice, setAiVoice] = useState(null); // {done, total, message} while the Studio server makes the voices
+  const [serverOk, setServerOk] = useState(false);
+  useEffect(() => {
+    studioConfig().then((c) => setServerOk(Boolean(c.api)));
+  }, []);
+  const voiceCard = VOICES.find((v) => v.id === show.voice)?.card;
 
   const steps = useMemo(
     () => [`How many ${K.parts}`, "Logo & voice", ...Array.from({ length: count }, (_, i) => `${K.part} ${i + 1}`), K.breaks || kind === "news" ? "Intro & breaks" : "Start & end", "Make video"],
@@ -168,6 +177,33 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
     if (!file) return;
     const url = await fileToDataUrl(file);
     setItem(i, { audio: url, audioSec: await audioSeconds(url) });
+  }
+
+  // ---------- AI voice: one Studio job per part, all waited for together ----------
+  async function makeAiVoices() {
+    setError("");
+    if (!getKey()) return setError("Add your Studio beta key first (on the Create page, 🔑 Beta key).");
+    const todo = news.map((n, i) => [n, i]).filter(([n]) => n.text.trim());
+    if (!todo.length) return setError("Write some text first.");
+    try {
+      setAiVoice({ done: 0, total: todo.length, message: "Sending the text to the Studio" });
+      // one job for all parts (one order, one minimum): voice_1.mp3 … in the same order as the parts
+      const { id } = await createJob({ kind: "voice", voice: voiceCard, texts: todo.map(([n]) => n.text), title: show.name });
+      setAiVoice({ done: 0, total: todo.length, message: "Waiting for the studio machine (about 10 minutes the first time)" });
+      const st = await waitForJob(id, (x) => x.status === "running" && setAiVoice((v) => ({ ...v, message: x.message })));
+      const files = [...(st.downloads || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      let done = 0;
+      for (const [k, f] of files.entries()) {
+        if (!todo[k]) break;
+        setItem(todo[k][1], { audio: f.url, audioSec: await audioSeconds(f.url) });
+        done += 1;
+        setAiVoice((v) => ({ ...v, done }));
+      }
+      setAiVoice((v) => ({ ...v, message: "✅ The AI voice is ready for every part" }));
+    } catch (e) {
+      setError(e.message);
+      setAiVoice(null);
+    }
   }
 
   // ---------- the timeline: intro card → (news, break) × N → outro card ----------
@@ -505,8 +541,18 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
               </ul>
               <p className="mt-3 text-muted">
                 Total ≈ {Math.floor(total / 60)} min {Math.round(total % 60)} s.{" "}
-                {show.voice !== "own" && (free ? "Free try: pictures, logo and words, without sound. Add your own recording for sound." : "The AI voice is coming soon: until it is connected, the video has the pictures, logo, titles and timing, without sound.")}
+                {show.voice !== "own" && free && "Free try: pictures, logo and words, without sound. Add your own recording for sound."}
+                {voiceCard && !free && !serverOk && "The Studio server is not connected on this site yet: the video has the pictures, logo, titles and timing, without sound."}
               </p>
+              {voiceCard && !free && serverOk && (
+                <div className="mt-4 rounded-2xl border-2 border-line p-4">
+                  <p className="font-extrabold">🎙️ AI voice</p>
+                  <p className="text-sm text-muted">
+                    {aiVoice ? `${aiVoice.done} of ${aiVoice.total} ready · ${aiVoice.message}` : "First make the voice for every part, then the video (about 10–15 minutes the first time)."}
+                  </p>
+                  {!aiVoice && <button className="btn-line mt-3 py-2" onClick={makeAiVoices}>🎙️ Make the AI voice</button>}
+                </div>
+              )}
               <div className="mt-4 flex flex-wrap gap-3">
                 <button className="btn-brand" onClick={makeVideo} disabled={!!making}>
                   {making ? `${making.pct}% · ${making.what}` : video ? "🔁 Make again" : "🎬 Make video"}

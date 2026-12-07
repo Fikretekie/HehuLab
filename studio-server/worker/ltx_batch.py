@@ -1,0 +1,62 @@
+"""HehuLab Studio worker — video part (runs inside the LTX-2 project with `uv run python ltx_batch.py clips.json`).
+
+Loads LTX-2.5 ONCE and makes many clips, instead of reloading the 66 GB model for every clip (the Dec 7 test
+reloaded each time: ~3.5 minutes a clip). It follows ltx_pipelines.distilled.main() step by step.
+
+clips.json = {"base": [model flags...], "clips": [{"args": ["--prompt", "...", "--num-frames", "121",
+              "--output-path", "/x/clip.mp4", ("--image", "/x/pic.jpg", "0", "1.0")], "out": "/x/clip.mp4"}, ...]}
+Prints "CLIP_DONE <out>" or "CLIP_FAIL <out> <reason>" per clip; worker.py falls back to the plain CLI if
+this whole program fails to start.
+"""
+import json
+import logging
+import sys
+
+import torch
+import ltx_pipelines.distilled as D
+
+logging.basicConfig(level=logging.WARNING)
+spec = json.load(open(sys.argv[1]))
+base, clips = spec["base"], spec["clips"]
+if not clips:
+    sys.exit(0)
+
+# the parser reads the checkpoint named on the command line, so give it the first clip's full command line
+sys.argv = ["ltx_batch"] + base + clips[0]["args"]
+params = D.resolve_cli_params(distilled=True)
+parser = D.add_chunk_layout_args(D.add_keyframe_decode_arg(D.add_generated_keyframes_arg(
+    D.default_2_stage_distilled_arg_parser(params=params, supports_auto_duration=True))))
+
+pipe = None
+for clip in clips:
+    out = clip["out"]
+    try:
+        args = parser.parse_args(base + clip["args"])
+        hdr = D.resolve_hdr_color_space(images=args.images, hdr=args.hdr)
+        video_marker, audio_marker = D.markers_from_args(args, device=D.get_device(), color_space=hdr)
+        if pipe is None:
+            pipe = D.DistilledPipeline(
+                model_paths=args.model_paths,
+                spatial_upsampler_path=args.spatial_upsampler_path,
+                loras=tuple(args.lora) if args.lora else (),
+                quantization=args.quantization,
+                compilation_config=args.compile,
+                offload_mode=args.offload_mode,
+                prompt_enhancer_gemma_root=args.prompt_enhancer_gemma_root,
+                diffvae_optimization=args.diffvae_optimization,
+            )
+        chunks, _, _ = pipe.stream_chunks(
+            prompt=args.prompt, seed=args.seed, height=args.height, width=args.width,
+            num_frames=args.num_frames, frame_rate=args.frame_rate, images=args.images,
+            vae_dtype=D.vae_dtype_for_hdr(hdr, torch.bfloat16), color_space=hdr,
+            enhance_prompt=args.enhance_prompt, enhance_static_cache=args.enhance_static_cache,
+            tiling_config=D.AUTO_TILING, generated_keyframes=args.num_generated_keyframes,
+            decode_with_keyframes=args.decode_with_keyframes, chunk_config=D.chunk_config_from_args(args),
+        )
+        D.encode_media_segments(chunks, fps=args.frame_rate, output_path=args.output_path, video_chunks_number=None,
+                                color_space=hdr, video_marker=video_marker, audio_marker=audio_marker)
+        print(f"CLIP_DONE {out}", flush=True)
+    except Exception as e:  # one bad clip never stops the others
+        print(f"CLIP_FAIL {out} {str(e)[:200]}", flush=True)
+        if pipe is None:
+            raise  # the model itself did not load: let worker.py use the plain CLI instead

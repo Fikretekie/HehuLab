@@ -11,3 +11,5 @@ public/voices/*/
 hehulab-update*.zip
 .claude/clone-test/
 hehulab-rodas-intro.zip
+__pycache__/
+.pytest_cache/

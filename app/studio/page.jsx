@@ -101,8 +101,8 @@ export default function StudioHome() {
               Just your words and your pictures.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/studio/try/" className="btn-brand px-7 text-lg">🎁 Try it free</Link>
-              <a href="#how" className="btn-line px-7 text-lg">See how it works</a>
+              <Link href="/studio/create/" className="btn-brand px-7 text-lg">✨ Make a video</Link>
+              <Link href="/studio/try/" className="btn-line px-7 text-lg">🎁 Try it free</Link>
             </div>
             <p className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-bold text-muted">
               <span>✓ Free try, no account, no card</span>

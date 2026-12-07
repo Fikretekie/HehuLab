@@ -12,12 +12,10 @@ const MENUS = {
     { href: "/#pricing", label: "Pricing" },
   ],
   studio: [
+    { href: "/studio/create/", label: "Create" },
     { href: "/studio/#how", label: "How it works" },
     { href: "/studio/news/", label: "Daily news" },
-    { href: "/studio/make/#voice", label: "Voice" },
-    { href: "/studio/make/#ad", label: "Ads" },
-    { href: "/studio/try/#movie", label: "Movies" },
-    { href: "/studio/try/#docu", label: "Documentaries" },
+    { href: "/studio/try/", label: "Free try" },
     { href: "/studio/#prices", label: "Prices" },
   ],
 };

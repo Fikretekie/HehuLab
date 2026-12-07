@@ -1,0 +1,236 @@
+"""HehuLab Studio worker — voice part (runs in the Chatterbox environment /opt/tts).
+Loads our Tigrinya language base ONCE, then reads every item in a list:
+  python voice_job.py items.json     items = [{"text": ..., "voice": "studio_same", "out": "/path/file.mp3"}, ...]
+Each item becomes one MP3 (sentences made one by one, checked by our listening AI, up to 3 tries).
+Prints "ITEM_DONE <out> <seconds> <pct>" or "ITEM_FAIL <out> <reason>" per item, for worker.py to read.
+Made from the tested news-voice program (ai_studio_news.sh, Dec 5–6).
+"""
+import json, os, re, subprocess, time
+from pathlib import Path
+
+import boto3
+import numpy as np
+import torch
+import librosa
+import soundfile as sf
+
+BUCKET = os.environ.get("BUCKET", "hehulab-voices-data")
+CARDS = os.environ.get("CARDS", "training/v2/cards2/cards")
+BASE = os.environ.get("BASE", "training/v2/full/model")
+DATA = Path("/opt/dlami/nvme/data") if Path("/opt/dlami/nvme").exists() else Path("/data")
+OUT = DATA / "out"
+OUT.mkdir(parents=True, exist_ok=True)
+s3 = boto3.client("s3")
+T0 = time.time()
+dev = "cuda"
+torch.set_grad_enabled(False)
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S"), f"[{(time.time() - T0) / 60:4.1f} min]", msg, flush=True)
+
+
+# ---------- 2. load Chatterbox + our ⭐ best language base ----------
+from chatterbox.mtl_tts import ChatterboxMultilingualTTS, punc_norm
+from chatterbox.models.t3.modules.cond_enc import T3Cond
+from chatterbox.models.s3tokenizer import drop_invalid_tokens
+from chatterbox.models.s3gen import S3GEN_SR
+from tokenizers import Tokenizer
+
+log("🧠 Loading Chatterbox + our language base…")
+tts = ChatterboxMultilingualTTS.from_pretrained(device=dev)
+t3, s3gen, ve = tts.t3, tts.s3gen, tts.ve
+for f in ("t3_hehu.pt", "tokenizer_hehu.json"):
+    s3.download_file(BUCKET, f"{BASE}/{f}", str(DATA / f))
+ck = torch.load(DATA / "t3_hehu.pt", map_location="cpu")
+n = ck["text_vocab"]
+d = t3.text_emb.weight.shape[1]
+t3.text_emb = torch.nn.Embedding(n, d).to(dev)
+t3.text_head = torch.nn.Linear(d, n, bias=False).to(dev)
+t3.load_state_dict(ck["t3"])
+t3.eval()
+tok = Tokenizer.from_file(str(DATA / "tokenizer_hehu.json"))
+log("   ✅ language base loaded")
+
+VOWELS = [f"[v{i}]" for i in range(1, 9)]
+PUNCT = {"።": ".", "፡": " ", "፣": ",", "፤": ",", "፥": ",", "፦": ",", "፧": "?", "፨": "."}
+
+
+def text_ids(text, lang="ti"):
+    out = []
+    t = "".join(PUNCT.get(c, c) for c in str(text))
+    for ch in punc_norm(" ".join(t.split())):
+        cp = ord(ch)
+        if 0x1200 <= cp < 0x1358:
+            o = (cp - 0x1200) % 8
+            out.append(chr(cp - o) + VOWELS[o])
+        elif 0x1358 <= cp < 0x1400:
+            continue
+        else:
+            out.append(ch.lower())
+    s = (f"[{lang}]" + "".join(out)).replace(" ", "[SPACE]")
+    return [t3.hp.start_text_token] + tok.encode(s).ids + [t3.hp.stop_text_token]
+
+
+
+s3tok = s3gen.tokenizer
+_cards = {}
+
+
+def load_card(name):
+    """A voice card = the saved AI voice (blend, style, pitch). Loaded once, then kept."""
+    if name not in _cards:
+        path = DATA / f"card_{name}.pt"
+        s3.download_file(BUCKET, f"{CARDS}/{name}.pt", str(path))
+        card = torch.load(path, map_location="cpu")
+        cond = T3Cond(speaker_emb=card["speaker_emb"], cond_prompt_speech_tokens=card["prompt_tokens"],
+                      emotion_adv=card["emotion"] * torch.ones(1, 1, 1)).to(device=dev)
+        ref = {k: (v.to(dev) if torch.is_tensor(v) else v) for k, v in card["ref"].items()}
+        _cards[name] = (cond, ref, card["cfg"], card["temperature"])
+        log(f"🎙️ Voice card: {card['voice']} · {card['pitch']} pitch")
+    return _cards[name]
+
+
+def speak(text, cond, ref, cfg=0.5, temp=0.7, max_new=1000):
+    ids = torch.tensor([text_ids(text)], device=dev)
+    ids = torch.cat([ids, ids], dim=0)
+    with torch.inference_mode():
+        st = t3.inference(t3_cond=cond, text_tokens=ids, max_new_tokens=max_new, temperature=temp, cfg_weight=cfg,
+                          repetition_penalty=1.5, min_p=0.05, top_p=1.0)[0]
+        st = drop_invalid_tokens(st).to(dev)
+        wav, _ = s3gen.inference(speech_tokens=st, ref_dict=ref)
+    return wav.squeeze(0).float().cpu().numpy()
+
+
+
+# ---------- 5. our listening AI (for the cut-off check) ----------
+from transformers import Wav2Vec2BertForCTC, Wav2Vec2BertProcessor
+asr_dir = DATA / "asr_w2v"
+asr_dir.mkdir(exist_ok=True)
+for o in s3.list_objects_v2(Bucket=BUCKET, Prefix="training/v1/asr_w2v/").get("Contents", []):
+    f = asr_dir / Path(o["Key"]).name
+    if not f.exists():
+        s3.download_file(BUCKET, o["Key"], str(f))
+proc = Wav2Vec2BertProcessor.from_pretrained(str(asr_dir))
+asr = Wav2Vec2BertForCTC.from_pretrained(str(asr_dir)).to(dev).eval()
+
+
+def heard(wav24):
+    w = librosa.resample(wav24, orig_sr=S3GEN_SR, target_sr=16000)
+    inp = proc(audio=w, sampling_rate=16000, return_tensors="pt").to(dev)
+    with torch.no_grad():
+        return proc.batch_decode(asr(**inp).logits.argmax(-1))[0]
+
+
+try:
+    import pyloudnorm as pyln
+    _meter = pyln.Meter(S3GEN_SR)
+except Exception:
+    pyln = None
+
+
+def polish(wav):
+    """Even, gentle volume (-20 LUFS) — no stretching, no robotic sound."""
+    if pyln is None:
+        return (wav / max(1e-6, float(np.abs(wav).max())) * 0.8).astype(np.float32)
+    try:
+        return np.clip(pyln.normalize.loudness(wav, _meter.integrated_loudness(wav), -20.0), -0.98, 0.98).astype(np.float32)
+    except Exception:
+        return wav
+
+
+def right_pct(a, b):
+    a, b = "".join(a.split()), "".join(b.split())
+    d = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, d[0] = d[0], i
+        for j, cb in enumerate(b, 1):
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (ca != cb))
+    return round(100 * (1 - min(1, d[len(b)] / max(1, len(a)))))
+
+
+
+def mp3(wav, path):
+    w = path.with_suffix(".wav")
+    sf.write(w, wav, S3GEN_SR)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(w), "-ac", "1", "-b:a", "64k", str(path)], check=True)
+    w.unlink()
+
+
+def say(text, cond, ref, cfg, temp, check=True):
+    """Make one line; our listening AI checks it and it is made again (up to 3 tries) if words are missing."""
+    clean = "".join(c for c in text if c not in "።፡፣?!.,\"“”")
+    best = None
+    for attempt in range(3 if check else 1):
+        wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000)
+        if not check:
+            return polish(wav), "", None, 1
+        h = heard(wav)
+        pct = right_pct(clean, h)
+        if best is None or pct > best[2]:
+            best = (wav, h, pct, attempt + 1)
+        if pct >= 85:
+            break
+    return polish(best[0]), best[1], best[2], best[3]
+
+
+ONES = ["", "ሓደ", "ክልተ", "ሰለስተ", "ኣርባዕተ", "ሓሙሽተ", "ሽዱሽተ", "ሸውዓተ", "ሸሞንተ", "ትሽዓተ"]
+TENS = ["", "ዓሰርተ", "ዕስራ", "ሰላሳ", "ኣርብዓ", "ሓምሳ", "ሱሳ", "ሰብዓ", "ሰማንያ", "ተስዓ"]
+
+
+def num_words(n):
+    """Numbers → Tigrinya words (up to 999,999), so the AI reads them right: 1200 → ሓደ ሽሕን ክልተ ሚእትን."""
+    n = int(n)
+    if n == 0:
+        return "ዜሮ"
+    parts = []
+    if n >= 1000:
+        th = n // 1000
+        parts.append(("ሽሕ" if th == 1 else num_words(th) + " ሽሕ"))
+        n %= 1000
+    if n >= 100:
+        h = n // 100
+        parts.append(("ሚእቲ" if h == 1 else ONES[h] + " ሚእቲ"))
+        n %= 100
+    if n >= 10:
+        parts.append(TENS[n // 10])
+        n %= 10
+    if n:
+        parts.append(ONES[n])
+    return "ን ".join(parts) + ("ን" if len(parts) > 1 else "")
+
+
+def normalize(text):
+    text = re.sub(r"(\d),(\d{3})", r"\1\2", text)
+    return re.sub(r"\d+", lambda m: num_words(m.group()), text)
+
+
+def sentences(block):
+    parts = re.split(r"(?<=[።?!፧])\s*", block.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+
+import sys
+
+items = json.load(open(sys.argv[1]))
+log(f"🎙️ {len(items)} voice item(s)")
+gap = np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)
+for it in items:
+    out = Path(it["out"])
+    try:
+        cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
+        pieces, scores = [], []
+        for s in sentences(normalize(it["text"])):
+            w, _h, pct, _tries = say(s, cond, ref, cfg, temp)
+            pieces += [w, gap]
+            if pct is not None:
+                scores.append(pct)
+        wav = np.concatenate(pieces) if pieces else gap
+        out.parent.mkdir(parents=True, exist_ok=True)
+        mp3(wav, out)
+        pct = round(float(np.mean(scores))) if scores else 0
+        print(f"ITEM_DONE {out} {len(wav) / S3GEN_SR:.2f} {pct}", flush=True)
+    except Exception as e:  # one bad item never stops the others
+        print(f"ITEM_FAIL {out} {str(e)[:200]}", flush=True)
+log("✅ voice items done")

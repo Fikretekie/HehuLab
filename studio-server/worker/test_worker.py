@@ -1,0 +1,110 @@
+"""Local test of the worker with fake AWS (moto) and fake AI programs (a tone for the voice, a test pattern for
+the AI clip). It checks the real ffmpeg steps: scenes, held last frame, zoom on pictures, subtitles, logo.
+Run:  python3 -m pytest -q studio-server/worker"""
+import json
+import os
+import subprocess
+import sys
+
+import boto3
+import pytest
+from moto import mock_aws
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+
+def tone(path, seconds):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+                    "-ac", "1", str(path)], check=True)
+
+
+@pytest.fixture()
+def env(monkeypatch, tmp_path):
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "x")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
+    with mock_aws():
+        s3 = boto3.client("s3")
+        s3.create_bucket(Bucket="bkt")
+        import importlib
+        import worker
+        importlib.reload(worker)
+
+        def fake_voice(items, work):
+            for it in items:
+                tone(it["out"], 2.5)
+            return {it["out"]: 2.5 for it in items}
+
+        def fake_ltx(clips, work):
+            for c in clips:
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                                f"testsrc=size=1344x768:rate=24:duration={c['seconds']}", str(c["out"])], check=True)
+            return {c["out"] for c in clips}
+
+        monkeypatch.setattr(worker, "run_voice", fake_voice)
+        monkeypatch.setattr(worker, "run_ltx", fake_ltx)
+        pic = tmp_path / "p.jpg"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1600x900", "-frames:v", "1", str(pic)], check=True)
+        logo = tmp_path / "logo.png"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=400x160", "-frames:v", "1", str(logo)], check=True)
+        s3.upload_file(str(pic), "bkt", "studio/uploads/p.jpg")
+        s3.upload_file(str(logo), "bkt", "studio/uploads/logo.png")
+        yield worker, s3, tmp_path
+
+
+def add_job(s3, jid, job):
+    s3.put_object(Bucket="bkt", Key=f"studio/jobs/{jid}/job.json", Body=json.dumps(job).encode())
+    s3.put_object(Bucket="bkt", Key=f"studio/jobs/{jid}/status.json", Body=json.dumps({"id": jid, "status": "queued"}).encode())
+    s3.put_object(Bucket="bkt", Key=f"studio/queue/{jid}", Body=b"")
+
+
+def test_video_job(env):
+    worker, s3, tmp = env
+    job = {"kind": "video", "voice": "studio_same", "logo": "studio/uploads/logo.png", "subtitles": True, "scenes": [
+        {"text": "ሰላም ኩልኹም። እዚ ናይ ሎሚ ዜና እዩ።", "prompt": "a camel walking", "image": None, "motion": True, "seconds": 3},
+        {"text": "ጽቡቕ ኩነታት ኣየር", "prompt": "", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 4},
+        {"text": "", "prompt": "", "image": None, "motion": False, "seconds": 2},
+    ]}
+    add_job(s3, "1207-080000-aaaaaa", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    jid = jobs.claim()
+    assert jid == "1207-080000-aaaaaa" and jobs.claim() is None
+    worker.process(jobs, jid, tmp / "work")
+    st = jobs.get(f"studio/jobs/{jid}/status.json")
+    assert st["status"] == "done", st
+    out = tmp / "video.mp4"
+    s3.download_file("bkt", f"studio/jobs/{jid}/out/video.mp4", str(out))
+    dur = worker.media_seconds(out)
+    # scene 1: max(3, 2.5 + 0.4) = 3 · scene 2: max(4, 2.9) = 4 · scene 3: 2  -> 9 seconds
+    assert 8.7 < dur < 9.4, dur
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)],
+                                     capture_output=True, text=True).stdout)
+    v = [s for s in info["streams"] if s["codec_type"] == "video"][0]
+    assert (v["width"], v["height"]) == (1280, 720)
+    assert any(s["codec_type"] == "audio" for s in info["streams"])
+    srt = s3.get_object(Bucket="bkt", Key=f"studio/jobs/{jid}/out/subtitles.srt")["Body"].read().decode()
+    assert "ሰላም" in srt and "00:00:03,000" in srt
+
+
+def test_voice_job_and_failure(env):
+    worker, s3, tmp = env
+    add_job(s3, "1207-080001-bbbbbb", {"kind": "voice", "voice": "studio_same", "text": "ሰላም"})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1207-080001-bbbbbb/status.json")
+    assert st["status"] == "done" and st["outputs"] == ["studio/jobs/1207-080001-bbbbbb/out/voice.mp3"]
+    # a voice that fails -> the job is marked failed with a plain message
+    worker.run_voice = lambda items, work: {}
+    add_job(s3, "1207-080002-cccccc", {"kind": "voice", "voice": "studio_same", "text": "ሰላም"})
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1207-080002-cccccc/status.json")
+    assert st["status"] == "failed" and "credits are not used" in st["message"]
+
+
+def test_voice_many_texts(env):
+    worker, s3, tmp = env
+    add_job(s3, "1207-080003-dddddd", {"kind": "voice", "voice": "studio_same", "texts": ["ሰላም", "ሓደ", "ክልተ"]})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1207-080003-dddddd/status.json")
+    assert st["status"] == "done" and [k.rsplit("/", 1)[1] for k in st["outputs"]] == ["voice_1.mp3", "voice_2.mp3", "voice_3.mp3"]
