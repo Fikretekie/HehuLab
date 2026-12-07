@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -316,11 +316,18 @@ export default function StudioCreate() {
                   <span className="mb-1 text-xl font-bold">{k.title}</span>
                   <span className="mb-3 text-[15px] text-muted">{k.text}</span>
                   <span className="mt-auto text-sm"><b>e.g.</b> <span className="text-muted">{k.example}</span></span>
-                  <span className="mt-3 text-sm font-extrabold text-brand">{money(PRICES[k.id].perMin)} a minute</span>
+                  <span className="mt-3 text-sm font-extrabold text-brand">
+                    {owner ? `👑 our cost about ${money(costPerMinute(k.id))} a minute` : `${money(PRICES[k.id].perMin)} a minute`}
+                  </span>
+                  {owner && <span className="text-xs text-muted">customers pay {money(PRICES[k.id].perMin)} a minute</span>}
                 </button>
               ))}
             </div>
-            <p className="mt-6 text-sm text-muted">Every order is at least {money(MINIMUM)}. You always see the price before anything is made.</p>
+            <p className="mt-6 text-sm text-muted">
+              {owner
+                ? `👑 Owner: you are never charged. Our cost is the GPU time, plus about ${money(startupCost())} when the GPU has to start (it was off).`
+                : `Every order is at least ${money(MINIMUM)}. You always see the price before anything is made.`}
+            </p>
           </section>
         )}
 

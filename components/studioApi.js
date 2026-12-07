@@ -123,6 +123,11 @@ async function call(path, { method = "GET", body } = {}) {
 
 // Logged in (or the owner's key)?
 export const signedIn = () => Boolean(currentUser() || getKey());
+// Our GPU cost for one minute of finished video (same rule as quote(): 2 GPU-minutes a minute + 4 per 5-second AI clip),
+// without the ~10-minute start-up (about ${(10 / 60) * GPU_RATE} per order when the GPU was off).
+export const costPerMinute = (style) => ((2 + ((PRICES[style].videoShare * 60) / 5) * 4) / 60) * GPU_RATE;
+export const startupCost = () => (10 / 60) * GPU_RATE;
+
 // The owner's prices from the server (so a change on the Owner page shows everywhere).
 let pricesPromise = null;
 export function loadPrices() {
