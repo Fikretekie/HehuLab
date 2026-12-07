@@ -76,8 +76,11 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook"]},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},
-    {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"}]))
-print("   ✓ API: read/write studio/ files, start the GPU worker, read the Stripe keys, count accounts")
+    {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"},
+    {"Effect": "Allow", "Action": ["ses:SendEmail", "ses:SendRawEmail"], "Resource": f"arn:aws:ses:*:{ACC}:identity/*"},
+    {"Effect": "Allow", "Action": ["ses:GetAccount", "cloudwatch:GetMetricStatistics"], "Resource": "*"},
+    {"Effect": "Allow", "Action": "logs:FilterLogEvents", "Resource": f"arn:aws:logs:*:{ACC}:log-group:/aws/lambda/hehulab-studio-api:*"}]))
+print("   ✓ API: studio files, GPU worker, Stripe keys, count accounts, send email, read its own health")
 # the GPU machine's role (already used by the AI voice runs) + the Studio extras, in their own policy
 if aws("iam", "get-role", "--role-name", "hehu-gpu-role", ok=True).returncode:
     aws("iam", "create-role", "--role-name", "hehu-gpu-role", "--assume-role-policy-document",
@@ -108,7 +111,7 @@ ENVV="Variables={BUCKET=$B,PREFIX=$P,STUDIO_KEY=$KEY,MAX_JOBS_PER_DAY=30,USER_PO
 if aws lambda get-function --function-name $FN >/dev/null 2>&1; then
   aws lambda update-function-code --function-name $FN --zip-file fileb:///tmp/studio_api.zip >/dev/null
   aws lambda wait function-updated --function-name $FN
-  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 30 >/dev/null
+  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 60 >/dev/null
   aws lambda wait function-updated --function-name $FN
   echo "   ✓ API updated"
 else
@@ -137,6 +140,14 @@ else
 fi
 API=$(aws apigatewayv2 get-api --api-id $API_ID --query ApiEndpoint --output text)
 echo "   🌐 $API"
+
+echo "   ⏰ the health watch (new sign-ups, alerts, daily summary, Monday promo reports) every 15 minutes..."
+RULE_ARN=$(aws events put-rule --name hehulab-studio-watch --schedule-expression "rate(15 minutes)" \
+  --description "HehuLab: sign-up emails, early warnings, daily summary, promo reports" --query RuleArn --output text)
+aws lambda add-permission --function-name $FN --statement-id events-watch --action lambda:InvokeFunction \
+  --principal events.amazonaws.com --source-arn "$RULE_ARN" >/dev/null 2>&1 || true
+aws events put-targets --rule hehulab-studio-watch --targets "[{\"Id\":\"studio\",\"Arn\":\"$FN_ARN\",\"Input\":\"{\\\"hehu_watch\\\": true}\"}]" >/dev/null
+echo "   ✓ every 15 minutes"
 
 echo "6. Letting the website upload pictures (bucket CORS, your existing rules are kept)..."
 python3 - "$B" <<'PYEOF'

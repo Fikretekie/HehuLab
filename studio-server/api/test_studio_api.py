@@ -296,3 +296,72 @@ def test_owner_team_prices_discount(acc):
     assert len(orders["orders"]) == 2
     code, cu = ucall(acc, "GET", "/studio/admin/customers", owner)
     assert {u["email"] for u in cu["users"]} == {"fik@hehulab.org", "cust@test.com"}
+
+
+def test_promo_codes_and_reports(acc, monkeypatch):
+    mails = []
+    monkeypatch.setattr(acc, "send_email", lambda to, subject, lines, button=None: mails.append((to, subject, lines)) or True)
+    assert call(acc, "POST", "/studio/admin/team", {"email": "fik@hehulab.org", "role": "owner"})[0] == 200
+    owner = token(acc, str(uuid.uuid4()), "fik@hehulab.org", "Fik", email_verified=True)
+    # make a code for an influencer: 20% off for 3 months, up to 2 people, report to her
+    code, r = ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "selam-amen", "person_name": "Amen", "person_email": "amen@test.com",
+                    "kind": "percent", "value": 20, "months": 3, "expires": "2099-12-31", "max_people": 2, "report_to_person": True})
+    assert code == 200 and r["codes"][0]["code"] == "SELAM-AMEN"
+    assert ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "x", "kind": "percent", "value": 5, "expires": "2099-01-01"})[0] == 400
+    assert ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "NOEND", "kind": "percent", "value": 5})[0] == 400
+    assert ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "OLD1", "kind": "amount", "value": 2, "expires": "2020-01-01"})[0] == 200
+    # anyone can check a code (sign-up page)
+    assert call(acc, "GET", "/studio/promo/check", key=None)[1]["valid"] is False
+    ev = {"rawPath": "/studio/promo/check", "requestContext": {"http": {"method": "GET"}}, "headers": {},
+          "queryStringParameters": {"code": "selam-amen"}}
+    chk = json.loads(acc.handler(ev)["body"])
+    assert chk["valid"] and chk["text"].startswith("20% off") and chk["from"] == "Amen"
+    ev["queryStringParameters"] = {"code": "OLD1"}
+    assert "ended" in json.loads(acc.handler(ev)["body"])["error"]
+    # two people use it, the third cannot
+    users = [token(acc, str(uuid.uuid4()), f"u{i}@test.com", f"U{i}", email_verified=True) for i in range(3)]
+    for t in users[:2]:
+        code, r = ucall(acc, "POST", "/studio/promo", t, {"code": "SELAM-AMEN", "how": "signup"})
+        assert code == 200 and r["until"]
+    assert "most people" in ucall(acc, "POST", "/studio/promo", users[2], {"code": "SELAM-AMEN"})[1]["error"]
+    # the code lowers the price: $5 -> $4 ; with payments off an approved user makes it
+    call(acc, "POST", "/studio/admin/customers", {"email": "u0@test.com", "status": "approved"})
+    code, b = ucall(acc, "POST", "/studio/jobs", users[0], {"kind": "voice", "text": "ሰላም"})
+    assert code == 200 and b["quote"]["price_usd"] == 4.0 and b["quote"]["promo"] == "SELAM-AMEN"
+    assert ucall(acc, "GET", "/studio/me", users[0])[1]["promo"]["code"] == "SELAM-AMEN"
+    # $5 off -> free: with payments on, no Stripe page, the job just starts
+    acc.PAYMENTS = "test"
+    ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "FREE5", "kind": "amount", "value": 5, "expires": "2099-01-01"})
+    code, _ = ucall(acc, "POST", "/studio/promo", users[2], {"code": "FREE5"})
+    code, b = ucall(acc, "POST", "/studio/jobs", users[2], {"kind": "voice", "text": "ሰላም"})
+    assert b["status"] == "queued" and b["quote"]["price_usd"] == 0
+    acc.PAYMENTS = "off"
+    # stats + reports: one email to the owners, one to Amen
+    code, st = ucall(acc, "GET", "/studio/admin/promos", owner)
+    amen = next(c for c in st["codes"] if c["code"] == "SELAM-AMEN")
+    assert amen["signups"] == 2 and amen["orders"] == 1 and amen["signups_week"] == 2
+    code, r = ucall(acc, "POST", "/studio/admin/promos/report", owner, {})
+    assert r["sent"] == 2 and mails[0][0] == ["fik@hehulab.org"] and mails[1][0] == "amen@test.com"
+    assert any("SELAM-AMEN (Amen): 2 new" in l for l in mails[0][2])
+    # switch a code off
+    ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "SELAM-AMEN", "active": False})
+    assert ucall(acc, "GET", "/studio/me", users[0])[1]["promo"] is None
+
+
+def test_watch_alerts_once(acc, monkeypatch):
+    mails = []
+    monkeypatch.setattr(acc, "send_email", lambda to, subject, lines, button=None: mails.append(subject) or True)
+    call(acc, "POST", "/studio/admin/team", {"email": "fik@hehulab.org", "role": "owner"})
+    monkeypatch.setattr(acc, "USER_POOL_ID", "")  # no Cognito in this test
+    s3 = boto3.client("s3")
+    s3.put_object(Bucket="hehulab-voices-data", Key="studio/worker/started.json", Body=json.dumps({"at": 0, "error": "no capacity"}).encode())
+    r = acc.handler({"hehu_watch": True})
+    assert any(c["key"] == "gpu_start" and not c["ok"] for c in r["checks"])
+    assert any("needs a look" in m for m in mails)
+    n = len([m for m in mails if "needs a look" in m])
+    acc.handler({"hehu_watch": True})  # the same problem 15 minutes later: no second email
+    assert len([m for m in mails if "needs a look" in m]) == n
+    monkeypatch.setattr(acc, "USER_POOL_ID", "us-east-1_pool")
+    owner = token(acc, str(uuid.uuid4()), "fik@hehulab.org", "Fik", email_verified=True)
+    code, h = ucall(acc, "GET", "/studio/admin/health", owner)
+    assert code == 200 and h["last_run"] and "gpu_log" in h and h["owners"] == ["fik@hehulab.org"]

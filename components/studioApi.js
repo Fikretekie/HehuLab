@@ -26,7 +26,7 @@ export function readSeconds(text) {
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
-export function quote(job, discountPct = 0) {
+export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
   let seconds = 0;
   if (job.kind === "voice") {
@@ -43,6 +43,9 @@ export function quote(job, discountPct = 0) {
   price = Math.max(MINIMUM, Math.round(price * 100) / 100);
   const listPrice = price;
   if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
+  if (promo?.kind === "percent") price = Math.round(price * (1 - Math.min(100, promo.value) / 100) * 100) / 100;
+  if (promo?.kind === "amount") price = Math.max(0, Math.round((price - promo.value) * 100) / 100);
+  if (price > 0 && price < 0.5) price = 0.5;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   const work = 10 + clips * 4 + minutes * 2;
   return {
@@ -50,6 +53,7 @@ export function quote(job, discountPct = 0) {
     price,
     listPrice,
     discountPct: discountPct || 0,
+    promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     cost: Math.round((work / 60) * GPU_RATE * 100) / 100, // our GPU cost (owner videos)
     minimumApplied: listPrice === MINIMUM,
     clips,
@@ -144,6 +148,29 @@ export const serverReady = async () => Boolean((await studioConfig()).api) && si
 export const getMe = () => call("/studio/me");
 export const saveMyLook = (brand) => call("/studio/me", { method: "POST", body: { brand } });
 export const myJobs = () => call("/studio/my/jobs");
+// 🎁 promo codes. A code typed at sign-up (or from a link ?promo=CODE) waits in this browser until the person
+// is logged in, then it goes on their account.
+const PROMO_STORE = "hehu.promo";
+export async function promoCheck(code) {
+  const { api } = await studioConfig();
+  if (!api || !code) return { valid: false };
+  return fetch(`${api}/studio/promo/check?code=${encodeURIComponent(code.trim())}`).then((r) => r.json()).catch(() => ({ valid: false }));
+}
+export const promoApply = (code, how = "create") => call("/studio/promo", { method: "POST", body: { code: code.trim(), how } });
+export const rememberPromo = (code) => store(PROMO_STORE, code ? code.trim().toUpperCase() : null);
+export async function applyRememberedPromo() {
+  const code = store(PROMO_STORE);
+  if (!code || !currentUser()) return null;
+  try {
+    const r = await promoApply(code, "signup");
+    store(PROMO_STORE, null);
+    return r;
+  } catch (e) {
+    if (!/log in/i.test(e.message)) store(PROMO_STORE, null); // a code that does not work is not tried again
+    return null;
+  }
+}
+
 // ⚙️ Owner page
 export const adminGet = (what) => call(`/studio/admin/${what}`);
 export const adminPost = (what, data) => call(`/studio/admin/${what}`, { method: "POST", body: data });

@@ -21,8 +21,12 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/my/jobs                -> my orders, newest first, with download links when done
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
+  GET  /studio/promo/check?code=X     -> is this promo code good? (no login needed)
+  POST /studio/promo                  -> put a promo code on my account  {code}
   ⚙️ Owner page (the team in studio/config/team.json, or the owner's beta key):
-  GET  /studio/admin/me | overview | customers | orders | prices | team
+  GET  /studio/admin/me | overview | customers | orders | prices | promos | health | team
+  POST /studio/admin/promos           -> make or change a code; POST /studio/admin/promos/report -> email the numbers now
+  POST /studio/admin/health           -> run the checks now (they also run every 15 minutes: {"hehu_watch": true})
   POST /studio/admin/customers        -> {email, status: approved|waiting|blocked, discount_pct}
   POST /studio/admin/prices           -> new prices (saved in studio/config/prices.json)
   POST /studio/admin/team             -> {email, role: owner|admin|staff, areas: [...]}  or  {email, remove: true}
@@ -47,7 +51,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 
@@ -63,6 +67,9 @@ USER_POOL_ID = os.environ.get("USER_POOL_ID", "")    # from studio_auth.sh (Cogn
 CLIENT_ID = os.environ.get("CLIENT_ID", "")
 PAYMENTS = os.environ.get("PAYMENTS", "off")          # off · test · live  (studio_payments.sh switches it)
 GPU_RATE = float(os.environ.get("GPU_RATE", "2.24"))  # $ per GPU hour (g6e.2xlarge on-demand) -> "our cost"
+MAIL_FROM = os.environ.get("MAIL_FROM", "HehuLab <no-reply@hehulab.org>")
+OWNER_EMAILS = [e.strip().lower() for e in os.environ.get("OWNER_EMAILS", "").split(",") if e.strip()]
+FN_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "hehulab-studio-api")
 SITES = ["https://staging.hehulab.org", "https://hehulab.org", "https://www.hehulab.org", "http://localhost:3000"]
 
 s3 = boto3.client("s3", region_name=REGION)
@@ -155,7 +162,7 @@ def read_seconds(text):
     return max(3.0, letters * 0.11)
 
 
-def quote(job, discount_pct=0):
+def quote(job, discount_pct=0, promo=None):
     kind = job.get("kind")
     if kind == "voice":
         texts = job.get("texts") or [job.get("text", "")]
@@ -177,12 +184,19 @@ def quote(job, discount_pct=0):
     list_price = price
     if discount_pct:
         price = round(price * (1 - min(100, max(0, float(discount_pct))) / 100.0), 2)
+    if promo and promo.get("kind") == "percent":
+        price = round(price * (1 - min(100, float(promo["value"])) / 100.0), 2)
+    elif promo and promo.get("kind") == "amount":
+        price = max(0.0, round(price - float(promo["value"]), 2))
+    if 0 < price < 0.5:
+        price = 0.5  # the smallest card payment Stripe takes
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
     clips = 0 if style == "voice" else int(round(seconds * PRICES[style]["video_share"] / CLIP_SECONDS))
     work_min = 10 + clips * 4 + minutes * 2
     ready_min = int(round(work_min / (4 if fast else 1)))
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
+            "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
             "minimum_applied": list_price == MINIMUM, "delivery": "fast" if fast else "standard",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
             "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
@@ -448,6 +462,8 @@ def me(user, data=None):
             "get_object", Params={"Bucket": BUCKET, "Key": out["brand"]["logo"]}, ExpiresIn=7200)}
     out.update({"can_order": can_order(prof) or user["admin"], "payments": PAYMENTS, "admin": user["admin"],
                 "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": prof.get("discount_pct", 0)})
+    pr = active_promo(prof, "studio")
+    out["promo"] = {**pr, "text": promo_text(pr), "until": prof["promo"].get("until")} if pr else None
     return _json(200, out)
 
 
@@ -491,6 +507,7 @@ def all_jobs(limit=400):
                     "seconds": q.get("seconds"), "price_usd": q.get("price_usd"), "cost_usd": q.get("cost_usd"),
                     "owner_video": bool(q.get("owner_video") or job.get("owner") == "admin"),
                     "paid_usd": (job.get("payment") or {}).get("amount_usd", 0), "status": st.get("status"),
+                    "promo": job.get("promo"),
                     "message": st.get("message", "")})
     return sorted(out, key=lambda x: x.get("created") or "", reverse=True)
 
@@ -689,7 +706,8 @@ def create_job(data, user, site=SITES[0]):
         return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
                            "waiting": True})
     job = validate(data)
-    q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0))
+    promo = None if user["admin"] else active_promo(prof, "studio")
+    q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
     if user["admin"]:
         q["owner_video"] = True  # made at our cost, never charged
     today = _now().strftime("%Y-%m-%d")
@@ -697,11 +715,12 @@ def create_job(data, user, site=SITES[0]):
     if used >= MAX_JOBS_PER_DAY:
         return _json(429, {"error": f"Daily limit of {MAX_JOBS_PER_DAY} jobs reached. Try again tomorrow."})
     jid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    job.update({"id": jid, "created": _now().isoformat(), "quote": q, "owner": user["sub"], "email": user.get("email", "")})
+    job.update({"id": jid, "created": _now().isoformat(), "quote": q, "owner": user["sub"], "email": user.get("email", ""),
+                "promo": q.get("promo")})
     _put(f"{P}jobs/{jid}/job.json", job)
     s3.put_object(Bucket=BUCKET, Key=f"{P}users/{user['sub']}/jobs/{jid}", Body=b"")
     # pay first: everyone except the owner (beta key), and approved beta testers while payments are off
-    if PAYMENTS in ("test", "live") and not user["admin"]:
+    if PAYMENTS in ("test", "live") and not user["admin"] and q["price_usd"] > 0:
         _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "awaiting_payment", "progress": 0,
                                              "message": "Waiting for the payment", "outputs": [], "quote": q})
         sess = checkout(job, user, site)
@@ -823,6 +842,359 @@ def library_edit(iid, data, delete=False):
     return _json(200, {"ok": True, "deleted": delete, "item": item})
 
 
+
+# ---------- 🎁 promo codes (studio/config/promos.json) ----------
+# A code has a person's name (influencer or campaign), % off / $ off (Studio) or free months (Education, later),
+# how long it lasts for each person, a last day to enter it, and a limit of people. People enter it at sign-up
+# (link: /studio/signup/?promo=CODE) or on the Create page; it then stays on their account until it ends.
+PROMO_KINDS = ("percent", "amount", "free_months")
+
+
+def promos():
+    return _get(P + "config/promos.json", {"codes": []}) or {"codes": []}
+
+
+def promo_by_code(code):
+    code = str(code or "").strip().upper()
+    return next((c for c in promos()["codes"] if c["code"] == code), None)
+
+
+def promo_text(c):
+    if not c:
+        return ""
+    v = c["value"]
+    what = {"percent": f"{v:g}% off", "amount": f"${v:g} off each order", "free_months": f"{v:g} free month{'s' if v != 1 else ''}"}[c["kind"]]
+    where = {"studio": "Studio videos", "education": "Education", "both": "Studio and Education"}[c.get("applies", "studio")]
+    long_ = f" for {c['months']} month{'s' if c['months'] != 1 else ''}" if c.get("months") and c["kind"] != "free_months" else ""
+    return f"{what} · {where}{long_}"
+
+
+def promo_open(c):
+    """Can someone still start using this code? -> error text, or "" when it is fine."""
+    if not c or not c.get("active", True):
+        return "This promo code does not exist or has ended."
+    if c.get("expires") and _now().strftime("%Y-%m-%d") > c["expires"]:
+        return "This promo code has ended."
+    if c.get("max_people"):
+        used = sum(1 for p in all_profiles() if (p.get("promo") or {}).get("code") == c["code"])
+        if used >= int(c["max_people"]):
+            return "This promo code has been used by the most people allowed."
+    return ""
+
+
+def active_promo(prof, area):
+    """The code on this account, if it still works for this area (studio / education)."""
+    pr = prof.get("promo") or {}
+    c = promo_by_code(pr.get("code")) if pr else None
+    if not c or not c.get("active", True) or c.get("applies", "studio") not in (area, "both"):
+        return None
+    if pr.get("until") and _now().isoformat() > pr["until"]:
+        return None
+    return c
+
+
+def promo_apply(user, data):
+    if user["sub"] == "admin":
+        raise ValueError("log in with an account to use a promo code")
+    c = promo_by_code(data.get("code"))
+    err = promo_open(c)
+    if err:
+        return _json(400, {"error": err})
+    prof = profile(user)
+    old = active_promo(prof, c.get("applies", "studio")) or active_promo(prof, "studio")
+    if old and old["code"] != c["code"]:
+        return _json(400, {"error": f"Your account already uses the code {old['code']} ({promo_text(old)})."})
+    if (prof.get("promo") or {}).get("code") != c["code"]:
+        until = None
+        if c.get("months") and c["kind"] != "free_months":
+            until = (_now() + timedelta(days=30 * int(c["months"]))).isoformat()
+        prof["promo"] = {"code": c["code"], "since": _now().isoformat(), "until": until, "how": str(data.get("how") or "")[:20]}
+        _put(f"{P}users/{user['sub']}/profile.json", prof)
+    return _json(200, {"code": c["code"], "text": promo_text(c), "until": prof["promo"].get("until")})
+
+
+def promo_check(query):
+    c = promo_by_code((query or {}).get("code"))
+    err = promo_open(c)
+    if err:
+        return _json(200, {"valid": False, "error": err})
+    return _json(200, {"valid": True, "code": c["code"], "text": promo_text(c), "from": c.get("person_name", "")})
+
+
+def promo_stats():
+    profs, jobs = all_profiles(), all_jobs(5000)
+    out = []
+    for c in promos()["codes"]:
+        people = [p for p in profs if (p.get("promo") or {}).get("code") == c["code"]]
+        used = [j for j in jobs if j.get("promo") == c["code"] and j["status"] not in ("awaiting_payment",)]
+        week = [p for p in people if (p["promo"].get("since") or "") > (_now() - timedelta(days=7)).isoformat()]
+        out.append({**c, "text": promo_text(c), "signups": len(people), "signups_week": len(week), "orders": len(used),
+                    "revenue_usd": round(sum(j["paid_usd"] or 0 for j in used), 2),
+                    "last_used": max([p["promo"].get("since") or "" for p in people], default=None),
+                    "open": not promo_open(c) if c.get("active", True) else False})
+    out.sort(key=lambda x: (-x["signups"], x["code"]))
+    return out
+
+
+def promo_save(data, user):
+    code = str(data.get("code") or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{2,29}", code):
+        raise ValueError("the code needs 3–30 letters, numbers or dashes (for example SELAM-AMEN)")
+    cfg = promos()
+    old = next((c for c in cfg["codes"] if c["code"] == code), None)
+    if set(data.keys()) <= {"code", "active"} and old:  # switch on / off only
+        old["active"] = bool(data.get("active"))
+    else:
+        kind = data.get("kind")
+        if kind not in PROMO_KINDS:
+            raise ValueError("kind must be percent, amount or free_months")
+        value = float(data.get("value") or 0)
+        if value <= 0 or (kind == "percent" and value > 100) or value > 1000:
+            raise ValueError("please give a value above 0 (and at most 100%)")
+        expires = str(data.get("expires") or "")
+        if not re.fullmatch(r"20\d\d-\d\d-\d\d", expires):
+            raise ValueError("every code needs a last day (end date)")
+        applies = data.get("applies") or ("education" if kind == "free_months" else "studio")
+        if applies not in ("studio", "education", "both") or (kind == "free_months" and applies == "studio"):
+            raise ValueError("free months are for Education")
+        email = str(data.get("person_email") or "").strip().lower()
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise ValueError("the person's email does not look right")
+        item = {"code": code, "person_name": str(data.get("person_name") or "")[:60], "person_email": email,
+                "kind": kind, "value": value, "months": int(data.get("months") or 0), "expires": expires,
+                "max_people": int(data.get("max_people") or 0), "applies": applies,
+                "report_to_person": bool(data.get("report_to_person")) and bool(email),
+                "active": bool(data.get("active", True)),
+                "created": (old or {}).get("created") or _now().isoformat(), "by": user.get("email") or "owner key"}
+        cfg["codes"] = [c for c in cfg["codes"] if c["code"] != code] + [item]
+    _put(P + "config/promos.json", cfg)
+    return _json(200, {"codes": promo_stats()})
+
+
+# ---------- 📧 email (Amazon SES, from no-reply@hehulab.org) ----------
+def owner_emails():
+    team_ = [m["email"] for m in team()["members"] if m["role"] in ("owner", "admin")]
+    return sorted(set(team_ + OWNER_EMAILS))
+
+
+def send_email(to, subject, lines, button=None):
+    """A simple branded email. lines = list of text lines (first one bold). Returns True when sent."""
+    to = [t for t in ([to] if isinstance(to, str) else to) if t]
+    if not to:
+        return False
+    esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    rows = "".join(f'<p style="margin:0 0 10px;{"font-weight:700;font-size:17px" if i == 0 else ""}">{esc(l)}</p>'
+                   for i, l in enumerate(lines))
+    btn = (f'<p style="margin:18px 0"><a href="{button[1]}" style="background:#1760CF;color:#fff;padding:11px 20px;'
+           f'border-radius:12px;text-decoration:none;font-weight:700">{esc(button[0])}</a></p>') if button else ""
+    html = (f'<div style="font-family:Nunito,Arial,sans-serif;color:#102542;max-width:560px;margin:auto;padding:24px">'
+            f'<p style="font-size:20px;font-weight:800;color:#1760CF;margin:0 0 16px">HehuLab</p>{rows}{btn}'
+            f'<p style="color:#4D5E78;font-size:12px;margin-top:24px">HehuLab · hehulab.org</p></div>')
+    text = "\n".join(lines) + (f"\n\n{button[0]}: {button[1]}" if button else "")
+    boto3.client("sesv2", region_name=REGION).send_email(
+        FromEmailAddress=MAIL_FROM, Destination={"ToAddresses": to},
+        Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
+                            "Body": {"Html": {"Data": html, "Charset": "UTF-8"}, "Text": {"Data": text, "Charset": "UTF-8"}}}})
+    return True
+
+
+def promo_report_lines(c):
+    return [f"Promo code {c['code']}" + (f" · {c['person_name']}" if c.get("person_name") else ""),
+            f"{c['text']}",
+            f"Sign-ups this week: {c['signups_week']} · all time: {c['signups']}",
+            f"Orders with the code: {c['orders']}",
+            f"Code ends on {c['expires']}" + (f" · up to {c['max_people']} people" if c.get("max_people") else "")]
+
+
+def promo_reports(only=None):
+    """Email every code's numbers to the owners in one email, and each influencer their own numbers."""
+    stats = [c for c in promo_stats() if c.get("active", True) and (not only or c["code"] == only)]
+    if not stats:
+        return 0
+    sent = 0
+    summary = ["🎁 Promo codes this week"] + [
+        f"{c['code']}{' (' + c['person_name'] + ')' if c.get('person_name') else ''}: {c['signups_week']} new · {c['signups']} total sign-ups · {c['orders']} orders · ${c['revenue_usd']:g}"
+        for c in stats]
+    if send_email(owner_emails(), "HehuLab promo codes: this week", summary, ("Open the Owner page", f"{SITES[0]}/admin/")):
+        sent += 1
+    for c in stats:
+        if c.get("report_to_person") and c.get("person_email"):
+            hi = f"Selam {c['person_name']}!" if c.get("person_name") else "Selam!"
+            send_email(c["person_email"], f"Your HehuLab code {c['code']}: this week",
+                       [hi] + promo_report_lines(c) + ["Thank you for sharing HehuLab! 💙"])
+            sent += 1
+    return sent
+
+
+# ---------- 🩺 health watch (every 15 minutes, from EventBridge) ----------
+def lambda_errors(minutes=15):
+    cw = boto3.client("cloudwatch", region_name=REGION)
+    r = cw.get_metric_statistics(Namespace="AWS/Lambda", MetricName="Errors", Dimensions=[{"Name": "FunctionName", "Value": FN_NAME}],
+                                 StartTime=_now() - timedelta(minutes=minutes), EndTime=_now(), Period=minutes * 60, Statistics=["Sum"])
+    return int(sum(x["Sum"] for x in r.get("Datapoints", [])))
+
+
+def email_health():
+    ses = boto3.client("sesv2", region_name=REGION)
+    acc = ses.get_account()
+    out = {"production": acc.get("ProductionAccessEnabled"), "status": acc.get("EnforcementStatus"),
+           "sent_24h": acc.get("SendQuota", {}).get("SentLast24Hours"), "per_day": acc.get("SendQuota", {}).get("Max24HourSend")}
+    cw = boto3.client("cloudwatch", region_name=REGION)
+    for name, key in (("Reputation.BounceRate", "bounce_rate"), ("Reputation.ComplaintRate", "complaint_rate")):
+        r = cw.get_metric_statistics(Namespace="AWS/SES", MetricName=name, StartTime=_now() - timedelta(days=1), EndTime=_now(),
+                                     Period=86400, Statistics=["Maximum"])
+        out[key] = round(max([x["Maximum"] for x in r.get("Datapoints", [])], default=0) * 100, 3)
+    return out
+
+
+def gpu_machines():
+    r = ec2.describe_instances(Filters=[{"Name": "tag:Name", "Values": [WORKER_NAME]},
+                                        {"Name": "instance-state-name", "Values": ["pending", "running"]}])
+    out = []
+    for res in r.get("Reservations", []):
+        for i in res.get("Instances", []):
+            out.append({"id": i["InstanceId"], "type": i["InstanceType"],
+                        "hours": round((_now() - i["LaunchTime"]).total_seconds() / 3600, 2)})
+    return out
+
+
+def health_checks():
+    """Every check -> {"key", "ok", "text"}. One check failing to run never stops the others."""
+    checks = []
+
+    def add(key, ok, text):
+        checks.append({"key": key, "ok": ok, "text": text})
+    try:
+        m = gpu_machines()
+        long_ = [x for x in m if x["hours"] > 3.5]
+        add("gpu_long", not long_, f"GPU on for {long_[0]['hours']} hours (it should switch off when idle; 4-hour safety stop)" if long_
+            else (f"GPU on · {len(m)} machine(s)" if m else "GPU off (switches on when an order comes)"))
+    except Exception as e:
+        add("gpu_check", False, f"could not check the GPU: {str(e)[:120]}")
+    try:
+        jobs = all_jobs(300)
+        waiting = [j for j in jobs if j["status"] == "queued"]
+        oldest = max([(_now() - datetime.fromisoformat(j["created"])).total_seconds() / 60 for j in waiting if j.get("created")], default=0)
+        add("queue_stuck", oldest <= 30, f"an order has waited {round(oldest)} minutes for the GPU" if oldest > 30
+            else f"{len(waiting)} order(s) waiting" if waiting else "no orders waiting")
+        day_ago = (_now() - timedelta(days=1)).isoformat()
+        failed = [j for j in jobs if j["status"] == "failed" and (j.get("created") or "") > day_ago]
+        add("failed:" + ",".join(j["id"] for j in failed), not failed,
+            f"{len(failed)} order(s) failed in the last day: " + "; ".join(f"#{j['id']} {j['message'][:60]}" for j in failed[:3])
+            if failed else "no failed orders in the last day")
+    except Exception as e:
+        add("orders_check", False, f"could not check orders: {str(e)[:120]}")
+    w = _get(P + "worker/started.json", {}) or {}
+    add("gpu_start", not w.get("error"), f"the GPU could not start: {w['error'][:160]}" if w.get("error") else "GPU start: OK")
+    try:
+        n = lambda_errors(15)
+        add("server_errors", n == 0, f"the Studio server had {n} error(s) in the last 15 minutes" if n else "server: no errors")
+    except Exception as e:
+        add("server_check", True, f"server errors not checked ({str(e)[:80]})")
+    try:
+        eh = email_health()
+        bad = eh["status"] not in ("HEALTHY", None) or eh["bounce_rate"] > 4 or eh["complaint_rate"] > 0.08
+        add("email", not bad, f"email: {eh['status']} · bounces {eh['bounce_rate']}% · complaints {eh['complaint_rate']}% · sent today {eh['sent_24h']:g}")
+    except Exception as e:
+        add("email_check", True, f"email not checked ({str(e)[:80]})")
+    return checks
+
+
+def watch(send=True):
+    """Runs every 15 minutes: new sign-ups -> email the owners; problems -> early-warning email (once per problem
+    every 6 hours); 8 am New York -> daily summary; Monday 9 am -> promo code reports."""
+    state = _get(P + "watch/state.json", {}) or {}
+    now = _now()
+    last = state.get("last_run") or (now - timedelta(minutes=15)).isoformat()
+    sent = []
+    # 1. new sign-ups
+    try:
+        if USER_POOL_ID:
+            idp = boto3.client("cognito-idp", region_name=REGION)
+            new, total = [], 0
+            for page in idp.get_paginator("list_users").paginate(UserPoolId=USER_POOL_ID):
+                for u in page["Users"]:
+                    total += 1
+                    if u["UserCreateDate"].isoformat() > last:
+                        a = {x["Name"]: x["Value"] for x in u.get("Attributes", [])}
+                        new.append(f"{a.get('name', '')} · {a.get('email', '')}".strip(" ·"))
+            if new and send:
+                studio = len(all_profiles())
+                lines = [f"🎉 {len(new)} new HehuLab sign-up{'s' if len(new) > 1 else ''}"] + new + [
+                    f"All accounts: {total} · Studio: {studio} · Education: 0 (demo)"]
+                if send_email(owner_emails(), f"New HehuLab sign-up: {new[0]}" + (f" +{len(new) - 1}" if len(new) > 1 else ""),
+                              lines, ("Open the Owner page", f"{SITES[0]}/admin/")):
+                    sent.append("signups")
+    except Exception as e:
+        print("ERROR watch signups", e)
+    # 2. health alerts (each problem at most once every 6 hours)
+    checks = health_checks()
+    alerted = state.get("alerted", {})
+    fresh = [c for c in checks if not c["ok"] and alerted.get(c["key"], "") < (now - timedelta(hours=6)).isoformat()]
+    if fresh and send:
+        if send_email(owner_emails(), "⚠️ HehuLab needs a look: " + fresh[0]["text"][:70],
+                      ["⚠️ Early warning from HehuLab"] + [c["text"] for c in fresh] + ["Details are on the Owner page → Health."],
+                      ("Open Health", f"{SITES[0]}/admin/?tab=health")):
+            sent.append("alerts")
+            for c in fresh:
+                alerted[c["key"]] = now.isoformat()
+    ny = now - timedelta(hours=5)  # New York (winter time is close enough for a morning email)
+    # 3. daily summary at 8 am New York
+    if send and ny.hour >= 8 and state.get("last_daily") != ny.strftime("%Y-%m-%d"):
+        try:
+            ov = json.loads(admin_overview()["body"])
+            a = ov.get("accounts") or {}
+            send_email(owner_emails(), f"HehuLab today: {a.get('total', '?')} accounts · {ov['orders']['total']} orders", [
+                "☀️ Good morning! HehuLab yesterday and today",
+                f"Accounts: {a.get('total', '?')} (+{a.get('today', 0)} in the last day, +{a.get('week', 0)} this week)",
+                f"Studio: {ov['studio']['total']} · ⏳ {ov['studio']['waiting']} waiting for approval · Education: 0 (demo)",
+                f"Orders: {ov['orders']['total']} (+{ov['orders']['week']} this week) · paid this month ${ov['money']['paid_month']:g}",
+                f"GPU cost so far ${ov['money']['gpu_cost_total']:g} (your own videos ${ov['money']['gpu_cost_owner']:g})",
+                "Health: " + ("all OK ✅" if all(c["ok"] for c in checks) else "⚠️ " + "; ".join(c["text"] for c in checks if not c["ok"]))],
+                ("Open the Owner page", f"{SITES[0]}/admin/"))
+            sent.append("daily")
+        except Exception as e:
+            print("ERROR watch daily", e)
+        state["last_daily"] = ny.strftime("%Y-%m-%d")
+    # 4. promo reports on Monday at 9 am New York
+    if send and ny.weekday() == 0 and ny.hour >= 9 and state.get("last_weekly") != ny.strftime("%Y-%m-%d"):
+        try:
+            if promo_reports():
+                sent.append("promo_reports")
+        except Exception as e:
+            print("ERROR watch promos", e)
+        state["last_weekly"] = ny.strftime("%Y-%m-%d")
+    state.update({"last_run": now.isoformat(), "alerted": alerted, "checks": checks, "sent": sent})
+    _put(P + "watch/state.json", state)
+    return {"checks": checks, "sent": sent}
+
+
+def admin_health(run=False):
+    if run:
+        watch(send=True)
+    state = _get(P + "watch/state.json", {}) or {}
+    out = {"last_run": state.get("last_run"), "checks": state.get("checks") or health_checks(), "sent": state.get("sent", []),
+           "owners": owner_emails()}
+    try:  # the last part of the GPU machine's log
+        obj = s3.get_object(Bucket=BUCKET, Key=P + "worker/log.txt", Range="bytes=-6000")
+        out["gpu_log"] = obj["Body"].read().decode("utf-8", "replace").splitlines()[-40:]
+    except Exception:
+        out["gpu_log"] = []
+    try:  # server errors in the last day (CloudWatch Logs)
+        logs = boto3.client("logs", region_name=REGION)
+        r = logs.filter_log_events(logGroupName=f"/aws/lambda/{FN_NAME}", startTime=int((time.time() - 86400) * 1000),
+                                   filterPattern="?ERROR ?Traceback ?\"Task timed out\"", limit=30)
+        out["server_errors"] = [{"at": datetime.fromtimestamp(e["timestamp"] / 1000, timezone.utc).isoformat(),
+                                 "text": e["message"].strip()[:300]} for e in r.get("events", [])][-20:]
+    except Exception as e:
+        out["server_errors"] = [{"at": "", "text": f"(could not read the server log: {str(e)[:100]})"}]
+    try:
+        out["email"] = email_health()
+    except Exception:
+        out["email"] = None
+    return _json(200, out)
+
+
 def admin_route(path, method, event, user):
     if not user.get("areas"):
         return _json(403, {"error": "This page is for the HehuLab team only."})
@@ -843,6 +1215,16 @@ def admin_route(path, method, event, user):
             need(user, "prices")
             return save_prices(body(event), user)
         return _json(200, {**prices_public(), "changed": (_get(P + "config/prices.json", {}) or {}).get("changed")})
+    if path == "/studio/admin/promos":
+        need(user, "promos")
+        return promo_save(body(event), user) if post else _json(200, {"codes": promo_stats()})
+    if path == "/studio/admin/promos/report" and post:
+        need(user, "promos")
+        n = promo_reports(only=str(body(event).get("code") or "").upper() or None)
+        return _json(200, {"sent": n, "to": owner_emails()})
+    if path == "/studio/admin/health":
+        need(user, "health")
+        return admin_health(run=post)
     if path == "/studio/admin/team":
         need(user, "team")
         return team_save(body(event), user) if post else _json(200, {**team(), "areas": AREAS})
@@ -850,6 +1232,8 @@ def admin_route(path, method, event, user):
 
 
 def handler(event, context=None):
+    if event.get("hehu_watch"):  # EventBridge, every 15 minutes
+        return watch()
     http = (event.get("requestContext") or {}).get("http") or {}
     method = http.get("method", event.get("httpMethod", "GET"))
     path = event.get("rawPath") or event.get("path") or "/"
@@ -863,6 +1247,8 @@ def handler(event, context=None):
             return _json(200, prices_public())
         if path == "/studio/quote" and method == "POST":
             return _json(200, quote(validate(body(event))))
+        if path == "/studio/promo/check":
+            return promo_check(event.get("queryStringParameters"))
         if path == "/studio/stripe/webhook" and method == "POST":
             return stripe_webhook(event)
         try:
@@ -875,6 +1261,8 @@ def handler(event, context=None):
             return admin_route(path, method, event, user)
         if path == "/studio/me":
             return me(user, body(event) if method == "POST" else None)
+        if path == "/studio/promo" and method == "POST":
+            return promo_apply(user, body(event))
         if path == "/studio/my/jobs" and method == "GET":
             return my_jobs(user)
         m = re.fullmatch(r"/studio/jobs/([^/]+)", path)

@@ -7,7 +7,8 @@ import { PRICES, money, adminGet, adminPost, signedIn } from "../../components/s
 
 // ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
 // Overview · Customers (top spenders first, approve/block, personal discount) · Orders · Prices · Team (owner/admin/staff)
-// Coming next: Promo codes · Health (GPU, errors, email) · Education · Voices counts.
+// · Promo codes (person's name, % / $ off or free months, end date, people limit, reports) · Health (checks, logs, email)
+// Coming next: Education (when its accounts are real) · Voices counts.
 // Who sees what comes from the server (studio/config/team.json); this page only hides tabs you cannot use.
 
 const TABS = [
@@ -15,8 +16,8 @@ const TABS = [
   { id: "customers", name: "Customers", icon: "👥" },
   { id: "orders", name: "Orders", icon: "🎞️" },
   { id: "prices", name: "Prices", icon: "💲" },
-  { id: "promos", name: "Promo codes", icon: "🎁", soon: true },
-  { id: "health", name: "Health", icon: "🩺", soon: true },
+  { id: "promos", name: "Promo codes", icon: "🎁" },
+  { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
 ];
 const AREA_NAMES = { overview: "Overview", customers: "Customers", orders: "Orders", prices: "Prices", promos: "Promo codes", health: "Health" };
@@ -225,6 +226,148 @@ function Prices({ canEdit }) {
   );
 }
 
+
+const PROMO_BLANK = { code: "", person_name: "", person_email: "", kind: "percent", value: 20, months: 3, expires: "", max_people: 0,
+  applies: "studio", report_to_person: true };
+
+function Promos() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [f, setF] = useState(() => ({ ...PROMO_BLANK, expires: new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10) }));
+  const load = () => adminGet("promos").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const save = async (data) => {
+    setErr(""); setMsg("");
+    try { setD(await adminPost("promos", data)); if (data.kind) { setMsg(`✅ ${data.code.toUpperCase()} saved`); setF({ ...PROMO_BLANK, expires: f.expires }); } }
+    catch (e) { setErr(e.message); }
+  };
+  const report = async (code) => {
+    setErr(""); setMsg("");
+    try { const r = await adminPost("promos/report", { code }); setMsg(`📧 Sent ${r.sent} email(s)`); } catch (e) { setErr(e.message); }
+  };
+  const link = (code) => `${typeof window !== "undefined" ? window.location.origin : ""}/studio/signup/?promo=${code}`;
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  return (
+    <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <div>
+        {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+        {msg && <p className="mb-3 font-bold text-good">{msg}</p>}
+        <div className="card overflow-x-auto p-0">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b-2 border-line text-muted">
+              <tr><th className="p-3">Code</th><th className="p-3">For</th><th className="p-3">Gives</th><th className="p-3">Sign-ups</th><th className="p-3">Orders</th><th className="p-3">Paid</th><th className="p-3">Ends</th><th className="p-3"></th></tr>
+            </thead>
+            <tbody>
+              {(d?.codes || []).map((c) => (
+                <tr key={c.code} className={`border-b border-line ${c.open ? "" : "opacity-60"}`}>
+                  <td className="p-3"><b>{c.code}</b><br /><button className="text-xs text-brand" onClick={() => navigator.clipboard?.writeText(link(c.code))}>📋 copy sign-up link</button></td>
+                  <td className="p-3">{c.person_name || "—"}<br /><span className="text-xs text-muted">{c.person_email}{c.report_to_person ? " · gets reports" : ""}</span></td>
+                  <td className="p-3">{c.text}</td>
+                  <td className="p-3 font-bold">{c.signups}{c.max_people ? ` / ${c.max_people}` : ""}<br /><span className="text-xs font-normal text-muted">+{c.signups_week} this week</span></td>
+                  <td className="p-3">{c.orders}</td>
+                  <td className="p-3">{money(c.revenue_usd)}</td>
+                  <td className="p-3">{c.expires}<br /><span className="text-xs text-muted">{!c.active ? "⏸ off" : c.open ? "🟢 open" : "⛔ ended / full"}</span></td>
+                  <td className="whitespace-nowrap p-3 font-bold">
+                    <button className="mr-3 text-brand" onClick={() => report(c.code)}>📧 Report</button>
+                    <button className={c.active ? "text-accent" : "text-good"} onClick={() => save({ code: c.code, active: !c.active })}>{c.active ? "Switch off" : "Switch on"}</button>
+                  </td>
+                </tr>
+              ))}
+              {d && d.codes.length === 0 && <tr><td className="p-6 text-muted" colSpan="8">No promo codes yet. Make the first one on the right →</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted">
+          <button className="btn-line py-2" onClick={() => report("")}>📧 Send all reports now</button>
+          Reports also go out by themselves every Monday at 9 am (to you, and to each person who “gets reports”).
+        </div>
+      </div>
+      <div className="card h-fit p-5">
+        <p className="mb-3 text-lg font-bold">🎁 New promo code</p>
+        <div className="grid gap-2">
+          <input className="input uppercase" placeholder="CODE, for example SELAM-AMEN" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
+          <input className="input" placeholder="Person or campaign name (optional)" value={f.person_name} onChange={set("person_name")} />
+          <input className="input" placeholder="Their email, for reports (optional)" value={f.person_email} onChange={set("person_email")} />
+          <div className="grid grid-cols-2 gap-2">
+            <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, applies: e.target.value === "free_months" ? "education" : "studio" })}>
+              <option value="percent">% off</option><option value="amount">$ off each order</option><option value="free_months">Free months (Education)</option>
+            </select>
+            <input className="input" type="number" min="1" value={f.value} onChange={set("value")} />
+          </div>
+          <select className="input" value={f.applies} onChange={set("applies")}>
+            {f.kind !== "free_months" && <option value="studio">🎬 Studio</option>}
+            <option value="education">📚 Education (when payments are live)</option>
+            <option value="both">Both</option>
+          </select>
+          {f.kind !== "free_months" && (
+            <label className="text-sm font-bold">How long it lasts for each person
+              <select className="input mt-1" value={f.months} onChange={set("months")}>
+                <option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="0">until the code ends</option>
+              </select>
+            </label>
+          )}
+          <label className="text-sm font-bold">Last day people can use the code<input className="input mt-1" type="date" value={f.expires} onChange={set("expires")} /></label>
+          <label className="text-sm font-bold">Most people (0 = no limit)<input className="input mt-1" type="number" min="0" value={f.max_people} onChange={set("max_people")} /></label>
+          <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={f.report_to_person} onChange={set("report_to_person")} /> Email this person their numbers every Monday</label>
+          <button className="btn-brand mt-2" disabled={f.code.length < 3 || !f.expires}
+            onClick={() => save({ ...f, value: Number(f.value), months: Number(f.months), max_people: Number(f.max_people) })}>Save code</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Health() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = (run) => { setBusy(true); (run ? adminPost("health", {}) : adminGet("health")).then(setD).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(() => { load(false); }, []);
+  if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
+  const bad = d.checks.filter((c) => !c.ok);
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`text-2xl font-bold ${bad.length ? "text-accent" : "text-good"}`}>{bad.length ? `⚠️ ${bad.length} thing(s) need a look` : "✅ All good"}</span>
+        <span className="text-muted">last check {time(d.last_run)} · checks run every 15 minutes · alerts go to {d.owners.join(", ") || "nobody yet (add yourself in Team)"}</span>
+        <button className="btn-line py-2" onClick={() => load(true)} disabled={busy}>{busy ? "Checking…" : "🔄 Check now"}</button>
+      </div>
+      <div className="card p-0">
+        {d.checks.map((c) => (
+          <div key={c.key} className="flex gap-3 border-b border-line p-4 last:border-0">
+            <span>{c.ok ? "✅" : "⚠️"}</span><span className={c.ok ? "" : "font-bold text-accent"}>{c.text}</span>
+          </div>
+        ))}
+      </div>
+      {d.email && (
+        <div className="grid gap-4 md:grid-cols-4">
+          <Stat label="📧 Email status" value={d.email.status || "?"} note={d.email.production ? "out of the sandbox" : "sandbox"} />
+          <Stat label="Sent in 24 hours" value={d.email.sent_24h ?? "—"} note={`limit ${d.email.per_day ?? "?"} a day`} />
+          <Stat label="Bounces" value={`${d.email.bounce_rate}%`} note="keep under 2% (AWS warns at 5%)" />
+          <Stat label="Complaints" value={`${d.email.complaint_rate}%`} note="keep under 0.08%" />
+        </div>
+      )}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="card p-5">
+          <p className="mb-2 font-bold">🖥️ Server errors (last 24 hours)</p>
+          {d.server_errors.length === 0 ? <p className="text-muted">None 🎉</p> : (
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{d.server_errors.map((e) => `${time(e.at)}  ${e.text}`).join("\n\n")}</pre>
+          )}
+        </div>
+        <div className="card p-5">
+          <p className="mb-2 font-bold">🎛️ GPU machine log (last lines)</p>
+          {d.gpu_log.length === 0 ? <p className="text-muted">No log yet (the GPU has not run).</p> : (
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{d.gpu_log.join("\n")}</pre>
+          )}
+        </div>
+      </div>
+      <p className="text-sm text-muted">CloudShell keeps no history, so the real logs are here: the Studio server (CloudWatch) and the GPU machine.</p>
+    </div>
+  );
+}
+
 function Team({ me }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -283,7 +426,8 @@ export default function OwnerPage() {
     if (!signedIn()) return setErr("login");
     adminGet("me").then((m) => {
       setMe(m);
-      setTab(TABS.find((t) => m.areas.includes(t.id) && !t.soon)?.id || "overview");
+      const want = new URLSearchParams(window.location.search).get("tab");
+      setTab(m.areas.includes(want) ? want : TABS.find((t) => m.areas.includes(t.id) && !t.soon)?.id || "overview");
     }).catch((e) => setErr(e.message));
   }, []);
   const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.id)), [me]);
@@ -316,6 +460,8 @@ export default function OwnerPage() {
               {tab === "orders" && <Orders />}
               {tab === "prices" && <Prices canEdit={me.areas.includes("prices")} />}
               {tab === "team" && <Team me={me} />}
+              {tab === "promos" && <Promos />}
+              {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (
                 <div className="card p-8 text-lg text-muted">
                   {tab === "promos" ? "🎁 Promo codes with a person's name, % or $ off, end date, use limit and reports to you and the influencer — the next part." : "🩺 Health: GPU, stuck orders, server errors, email bounces, with early-warning emails — coming after promo codes."}

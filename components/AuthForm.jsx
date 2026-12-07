@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SiteHeader from "./SiteHeader";
 import { PRICE, money, saveAccount } from "./Account";
+import { promoCheck, rememberPromo, applyRememberedPromo } from "./studioApi";
 import { authReady, signUp, confirmSignUp, resendCode, signIn, forgotPassword, resetPassword, socialReady, socialStart, socialFinish } from "./auth";
 
 // Sign up and Log in share this page: social buttons on top (Google, Apple), then email.
@@ -44,16 +45,20 @@ export default function AuthForm({ mode, area = "edu" }) {
   const [stage, setStage] = useState("form"); // form · code (check your email) · forgot · reset
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [promo, setPromo] = useState(""); // 🎁 Studio promo code (from a link ?promo=CODE or typed)
+  const [promoInfo, setPromoInfo] = useState(null);
   useEffect(() => {
     if (!studio) return;
     authReady().then(setReal);
+    const fromLink = new URLSearchParams(window.location.search).get("promo");
+    if (fromLink) setPromo(fromLink.toUpperCase());
     // back from Google / Facebook: finish the login here
     const qs = new URLSearchParams(window.location.search);
     if (qs.get("code")) {
       setBusy(true);
       setNote("Logging you in…");
       socialFinish(qs.get("code"), qs.get("state"))
-        .then((u) => router.replace(`/studio/create/?welcome=${encodeURIComponent(u?.name || "")}`))
+        .then(async (u) => { await applyRememberedPromo(); router.replace(`/studio/create/?welcome=${encodeURIComponent(u?.name || "")}`); })
         .catch((e) => { setNote(e.message); setBusy(false); });
     } else if (qs.get("error")) {
       setNote("The login was stopped. You can try again, or use your email.");
@@ -74,8 +79,15 @@ export default function AuthForm({ mode, area = "edu" }) {
     }
     setBusy(false);
   }
+  useEffect(() => {
+    if (!studio || promo.trim().length < 3) return setPromoInfo(null);
+    const t = setTimeout(() => promoCheck(promo).then(setPromoInfo), 400);
+    return () => clearTimeout(t);
+  }, [promo, studio]);
   const logIn = () => run(async () => {
+    if (promo.trim()) rememberPromo(promo);
     const u = await signIn(email, password);
+    await applyRememberedPromo();
     router.push(`/studio/create/?welcome=${encodeURIComponent(u.name || "")}`);
   });
 
@@ -88,7 +100,7 @@ export default function AuthForm({ mode, area = "edu" }) {
   function social(provider) {
     if (real) {
       return socialReady(provider).then((ok) =>
-        ok ? socialStart(provider) : setNote(`${provider} login is coming very soon. For now, please use your email below.`));
+        ok ? (promo.trim() && rememberPromo(promo), socialStart(provider)) : setNote(`${provider} login is coming very soon. For now, please use your email below.`));
     }
     setNote(`${provider} sign-in is a demo for now. It works for real once HehuLab is online.`);
     setTimeout(() => done({ name: name || "Parent", email: email || `demo@${provider.toLowerCase()}`, provider }), 900);
@@ -98,6 +110,7 @@ export default function AuthForm({ mode, area = "edu" }) {
     e.preventDefault();
     if (real) {
       if (signup) return run(async () => {
+        if (promo.trim()) rememberPromo(promo);
         await signUp(email, password, name);
         setStage("code");
         setNote(`We sent a 6-number code to ${email}. Type it below.`);
@@ -145,7 +158,7 @@ export default function AuthForm({ mode, area = "edu" }) {
             {real && stage !== "form" ? (
               <form className="grid gap-4" onSubmit={(e) => {
                 e.preventDefault();
-                if (stage === "code") return run(async () => { await confirmSignUp(email, code); await signIn(email, password).then(() => router.push(`/studio/create/?welcome=${encodeURIComponent(name)}`)).catch(() => { setStage("form"); setNote("✅ Email confirmed! Now log in."); }); });
+                if (stage === "code") return run(async () => { await confirmSignUp(email, code); await signIn(email, password).then(async () => { await applyRememberedPromo(); router.push(`/studio/create/?welcome=${encodeURIComponent(name)}`); }).catch(() => { setStage("form"); setNote("✅ Email confirmed! Now log in."); }); });
                 if (stage === "forgot") return run(async () => { await forgotPassword(email); setStage("reset"); setNote(`If ${email} has an account, we sent it a code.`); });
                 if (stage === "reset") return run(async () => { await resetPassword(email, code, password); await logIn(); });
               }}>
@@ -211,6 +224,15 @@ export default function AuthForm({ mode, area = "edu" }) {
                 </button>
               )}
               {note && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">{note}</p>}
+              {studio && signup && (
+                <label className="grid gap-1.5 font-extrabold">
+                  🎁 Promo code <span className="-mt-1 text-sm font-semibold text-muted">(optional)</span>
+                  <input value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} placeholder="for example SELAM-AMEN"
+                    className="rounded-2xl border-2 border-line px-4 py-3 font-semibold uppercase outline-none focus:border-brand" />
+                  {promoInfo?.valid && <span className="text-sm font-bold text-good">✅ {promoInfo.text}{promoInfo.from ? ` · from ${promoInfo.from}` : ""}</span>}
+                  {promoInfo && !promoInfo.valid && promoInfo.error && <span className="text-sm font-bold text-accent">{promoInfo.error}</span>}
+                </label>
+              )}
               <button type="submit" disabled={busy} className="btn-brand w-full text-lg">{busy ? "One moment…" : signup ? "Create account" : "Log in"}</button>
             </form>
             )}

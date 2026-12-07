@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -82,6 +82,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
               <span className="font-display text-2xl font-bold">{owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
               {owner && <span className="text-sm font-bold text-muted">our cost · not charged</span>}
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
+              {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               <span className="text-sm text-muted">
                 {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? ` · minimum order ${money(MINIMUM)}` : ""}
               </span>
@@ -122,7 +123,19 @@ export default function StudioCreate() {
   const [accountLogo, setAccountLogo] = useState(null); // {url, key}: the logo already saved on my account
   const [loggedIn, setLoggedIn] = useState(false);
   const [hasUser, setHasUser] = useState(false);
-  const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive // logged in with an account (not only the owner key)
+  const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive
+  const [promoCode, setPromoCode] = useState("");
+  const [promoMsg, setPromoMsg] = useState("");
+  const usePromo = async () => {
+    setPromoMsg("");
+    try {
+      const r = await promoApply(promoCode);
+      setPromoMsg(`✅ ${r.code}: ${r.text}`);
+      setAccount(await getMe());
+    } catch (e) {
+      setPromoMsg(`⚠️ ${e.message}`);
+    }
+  }; // logged in with an account (not only the owner key)
 
   const openLib = async () => {
     setLib({ items: null, group: "" });
@@ -152,7 +165,8 @@ export default function StudioCreate() {
       setLoggedIn(signedIn());
       setHasUser(Boolean(currentUser()));
       if (c.api && signedIn()) {
-        getMe()
+        applyRememberedPromo()
+          .then(() => getMe())
           .then((m) => {
             setAccount(m);
             // my look saved on my account (works on any computer), used when this browser has none
@@ -172,7 +186,7 @@ export default function StudioCreate() {
     [isVoice, text, kind, scenes, delivery],
   );
   const q = quote(scenes.length || isVoice ? jobForQuote : { kind: "video", style: kind || "news", scenes: splitScenes(text || " ").map((t) => ({ text: t })), delivery },
-    account?.admin ? 0 : account?.discount_pct || 0);
+    account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
 
   // the steps a voice-only job skips
@@ -527,6 +541,19 @@ export default function StudioCreate() {
                   </button>
                   {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our GPU cost is about {money(q.cost)} (customers would pay {money(q.listPrice)}).</p>}
                   {!owner && q.discountPct > 0 && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
+                  {!owner && account?.promo && (
+                    <p className="mt-3 text-sm font-bold text-good">🎁 Promo {account.promo.code}: {account.promo.text}{account.promo.until ? ` · until ${new Date(account.promo.until).toLocaleDateString()}` : ""} ({money(q.listPrice)} → {money(q.price)})</p>
+                  )}
+                  {!owner && hasUser && !account?.promo && (
+                    <details className="mt-3 text-sm">
+                      <summary className="cursor-pointer font-bold text-brand">🎁 Have a promo code?</summary>
+                      <div className="mt-2 flex gap-2">
+                        <input className="input py-2 uppercase" placeholder="CODE" value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} />
+                        <button className="btn-line py-2" onClick={usePromo} disabled={promoCode.trim().length < 3}>Use it</button>
+                      </div>
+                      {promoMsg && <p className="mt-2 font-bold">{promoMsg}</p>}
+                    </details>
+                  )}
                   {server.checked && !server.api && (
                     <p className="mt-3 text-sm text-muted">The Studio server is not connected on this site yet. Meanwhile, try the <Link href="/studio/try/" className="font-extrabold text-brand">free preview</Link> made in your browser.</p>
                   )}
