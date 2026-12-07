@@ -17,14 +17,22 @@ const Google = () => (
     <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
   </svg>
 );
+const Facebook = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#fff" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v2.9h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z" />
+  </svg>
+);
 const Apple = () => (
   <svg width="20" height="22" viewBox="0 0 384 512" aria-hidden="true">
     <path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
   </svg>
 );
 
-export default function AuthForm({ mode }) {
+// area="studio": the same form for Studio creators (its own menu, wording and links).
+export default function AuthForm({ mode, area = "edu" }) {
   const signup = mode === "signup";
+  const studio = area === "studio";
+  const base = studio ? "/studio" : "";
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -34,7 +42,7 @@ export default function AuthForm({ mode }) {
   function done(account) {
     saveAccount({ ...account, since: new Date().toISOString().slice(0, 10) });
     // New families choose a plan; returning families go straight to learning.
-    router.push(signup ? "/checkout/" : "/app/");
+    router.push(studio ? "/studio/create/" : signup ? "/checkout/" : "/app/");
   }
 
   function social(provider) {
@@ -50,19 +58,28 @@ export default function AuthForm({ mode }) {
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader area={area} />
       <main className="bg-soft">
         <div className="wrap grid items-center gap-10 py-14 md:grid-cols-[1fr_0.9fr]">
           <section className="card mx-auto w-full max-w-lg p-8">
-            <p className="eyebrow text-brand">{signup ? "For parents and grown-up learners" : "Welcome back"}</p>
-            <h1 className="mt-1 text-4xl font-bold">{signup ? "Create your family account" : "Log in"}</h1>
+            <p className="eyebrow text-brand">
+              {studio ? (signup ? "🎬 HehuLab Studio · for creators" : "🎬 HehuLab Studio") : signup ? "For parents and grown-up learners" : "Welcome back"}
+            </p>
+            <h1 className="mt-1 text-4xl font-bold">
+              {studio ? (signup ? "Create your Studio account" : "Log in to Studio") : signup ? "Create your family account" : "Log in"}
+            </h1>
             <p className="mt-2 text-muted">
-              {signup ? "One account for the whole family. Add each child after." : "Pick up where you left off."}
+              {studio
+                ? signup ? "Free to join. Pay only for the videos you make." : "Your videos, your look and your pictures are waiting."
+                : signup ? "One account for the whole family. Add each child after." : "Pick up where you left off."}
             </p>
 
             <div className="mt-6 grid gap-3">
               <button type="button" onClick={() => social("Google")} className="btn-line w-full">
                 <Google /> Continue with Google
+              </button>
+              <button type="button" onClick={() => social("Facebook")} className="btn w-full bg-[#1877F2] text-white hover:bg-[#0f63d6]">
+                <Facebook /> Continue with Facebook
               </button>
               <button type="button" onClick={() => social("Apple")} className="btn w-full bg-ink text-white hover:bg-black">
                 <Apple /> Continue with Apple
@@ -100,27 +117,42 @@ export default function AuthForm({ mode }) {
 
             <p className="mt-5 text-center font-semibold text-muted">
               {signup ? "Already have an account? " : "New to HehuLab? "}
-              <Link href={signup ? "/login/" : "/signup/"} className="font-extrabold text-brand">
+              <Link href={signup ? `${base}/login/` : `${base}/signup/`} className="font-extrabold text-brand">
                 {signup ? "Log in" : "Create an account"}
               </Link>
             </p>
             {signup && (
               <p className="mt-3 text-center text-xs text-muted">
-                By creating an account you agree to the Terms and Privacy policy. We never show ads to children.
+                By creating an account you agree to the Terms and Privacy policy. {studio ? "Videos made with AI are marked “Made with AI”." : "We never show ads to children."}
               </p>
             )}
           </section>
 
-          <aside className="hidden md:block">
-            <img src="/images/rodas.jpg" alt="Rodas, the AI teacher, smiling in a white zuria"
-              className="aspect-[4/5] w-full max-w-sm rounded-[28px] border-[6px] border-white object-cover" />
-            <ul className="mt-6 space-y-2 text-lg font-bold">
-              <li>⭐ A short placement test finds the right level</li>
-              <li>🎮 Games, stories and lessons for every grade</li>
-              <li>📬 A report for parents every Friday</li>
-              <li>💳 {money(PRICE)} a month per child · cancel any time</li>
-            </ul>
-          </aside>
+          {studio ? (
+            <aside className="hidden md:block">
+              <div className="card p-8">
+                <p className="text-5xl">🎬</p>
+                <h2 className="mt-3 text-3xl font-bold">Make videos in our languages</h2>
+                <ul className="mt-5 space-y-3 text-lg font-bold">
+                  <li>📰 News, stories, ads and documentaries</li>
+                  <li>🎙️ AI voices in Tigrinya, more languages coming</li>
+                  <li>📸 Your own pictures, or our culture library</li>
+                  <li>💳 Pay per video, from {"$"}5 · no monthly plan needed</li>
+                </ul>
+              </div>
+            </aside>
+          ) : (
+        <aside className="hidden md:block">
+              <img src="/images/rodas.jpg" alt="Rodas, the AI teacher, smiling in a white zuria"
+                className="aspect-[4/5] w-full max-w-sm rounded-[28px] border-[6px] border-white object-cover" />
+              <ul className="mt-6 space-y-2 text-lg font-bold">
+                <li>⭐ A short placement test finds the right level</li>
+                <li>🎮 Games, stories and lessons for every grade</li>
+                <li>📬 A report for parents every Friday</li>
+                <li>💳 {money(PRICE)} a month per child · cancel any time</li>
+              </ul>
+            </aside>
+          )}
         </div>
       </main>
     </>
