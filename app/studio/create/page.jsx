@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
+import StudioKeyBox from "../../../components/StudioKeyBox";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getKey, setKey, getBrand, setBrand,
-  studioConfig, uploadPicture, createJob, waitForJob,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getKey, getBrand, setBrand,
+  studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
 // 🎬 HehuLab Studio — guided creation for people who have never edited a video (Fik, Dec 7).
@@ -97,28 +98,6 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled }) {
   );
 }
 
-function KeyBox() {
-  const [open, setOpen] = useState(false);
-  const [val, setVal] = useState("");
-  const [has, setHas] = useState(false);
-  useEffect(() => setHas(Boolean(getKey())), [open]);
-  return (
-    <div className="relative">
-      <button className="chip" onClick={() => setOpen(!open)}>🔑 Beta key {has ? "✓" : ""}</button>
-      {open && (
-        <div className="card absolute right-0 top-11 z-40 w-80 p-4 shadow-xl">
-          <p className="mb-2 text-sm text-muted">During the beta, making videos needs the private Studio key (from the deploy script).</p>
-          <input className="input mb-2" type="password" placeholder="hehu-…" value={val} onChange={(e) => setVal(e.target.value)} />
-          <div className="flex gap-2">
-            <button className="btn-brand py-2" onClick={() => { setKey(val); setVal(""); setOpen(false); }}>Save</button>
-            {has && <button className="btn-line py-2" onClick={() => { setKey(null); setOpen(false); }}>Remove</button>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function StudioCreate() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState(null);
@@ -128,12 +107,29 @@ export default function StudioCreate() {
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true });
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
+  const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
+  const [lib, setLib] = useState(null); // the library picker: {items, group, error}
   const [scenes, setScenes] = useState([]);
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
+
+  const openLib = async () => {
+    setLib({ items: null, group: "" });
+    try {
+      setLib({ items: (await libraryList()).items || [], group: "" });
+    } catch (e) {
+      setLib({ items: null, group: "", error: e.message });
+    }
+  };
+  const pickLib = (it) => {
+    if (pics.includes(it.url)) return setPics(pics.filter((p) => p !== it.url));
+    if (pics.length >= 40) return;
+    setLibKeys((k) => ({ ...k, [it.url]: it.key }));
+    setPics([...pics, it.url]);
+  };
   const isVoice = kind === "voice";
 
   useEffect(() => {
@@ -204,7 +200,7 @@ export default function StudioCreate() {
         body = { kind: "voice", voice: brand.voice, text, title };
       } else {
         const keys = {};
-        for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = await uploadPicture(pics[i]);
+        for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
         const logo = brand.logo ? await uploadPicture(brand.logo) : null;
         body = {
           kind: "video", style: kind, voice: brand.voice, title, logo, delivery, subtitles: true,
@@ -250,7 +246,7 @@ export default function StudioCreate() {
               </li>
             ))}
           </ol>
-          <KeyBox />
+          <StudioKeyBox />
         </div>
 
         {/* 1. What */}
@@ -364,6 +360,39 @@ export default function StudioCreate() {
               <span className="text-sm text-muted">JPG or PNG · up to 40</span>
               <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { addPics([...e.target.files]); e.target.value = ""; }} />
             </label>
+            <button className="btn-line mt-4" onClick={openLib}>📚 Pick from the HehuLab picture library</button>
+            {lib && (
+              <div className="card mt-4 p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-xl font-bold">📚 HehuLab picture library</h2>
+                  <button className="text-muted" onClick={() => setLib(null)} aria-label="Close">✕</button>
+                </div>
+                {lib.error ? <p className="font-bold text-accent">⚠️ {lib.error}</p> : !lib.items ? <p className="text-muted">Loading…</p> : (
+                  <>
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      <button className={`chip ${!lib.group ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: "" })}>All</button>
+                      {LIBRARY_GROUPS.filter((g) => lib.items.some((it) => it.group === g.id)).map((g) => (
+                        <button key={g.id} className={`chip ${lib.group === g.id ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: g.id })}>{g.icon} {g.name}</button>
+                      ))}
+                    </div>
+                    {lib.items.length === 0 && <p className="text-muted">The library is empty for now.</p>}
+                    <div className="grid max-h-96 grid-cols-3 gap-3 overflow-y-auto md:grid-cols-5">
+                      {lib.items.filter((it) => !lib.group || it.group === lib.group).map((it) => {
+                        const on = pics.includes(it.url);
+                        return (
+                          <button key={it.id} title={it.caption || ""} onClick={() => pickLib(it)}
+                            className={`relative overflow-hidden rounded-2xl border-4 text-left ${on ? "border-brand" : "border-transparent"}`}>
+                            <img src={it.url} alt={it.caption || ""} className="aspect-video w-full object-cover" />
+                            {on && <span className="absolute right-1 top-1 rounded-full bg-brand px-2 text-white">✓</span>}
+                            {it.caption && <span className="block truncate px-1 text-xs text-muted">{it.caption}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             {pics.length > 0 && (
               <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-6">
                 {pics.map((p, i) => (

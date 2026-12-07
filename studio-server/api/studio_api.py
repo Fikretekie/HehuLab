@@ -7,6 +7,11 @@ Routes (all need the header  x-studio-key: <beta key>,  except /studio/health an
   POST /studio/uploads                -> a one-time upload link for a picture (or a logo)
   POST /studio/jobs                   -> make a voice (MP3) or a video (MP4); starts the GPU worker if it is off
   GET  /studio/jobs/{id}              -> status, progress, and download links when done
+  GET  /studio/library                -> the 📸 picture library (photos + optional explanations, by group)
+  POST /studio/library                -> save a photo's explanation and group  {key, caption, group}
+  POST /studio/library/{id}           -> change a photo's explanation or group
+  POST /studio/library/{id}/delete    -> remove a photo
+  (photos are uploaded first with POST /studio/uploads {"type": ..., "purpose": "library"})
 
 Where things live (S3 bucket BUCKET, folder studio/):
   studio/jobs/<id>/job.json      what was asked
@@ -146,7 +151,7 @@ def validate(job):
         text = str(sc.get("text") or "").strip()
         prompt = str(sc.get("prompt") or "").strip()[:600]
         image = sc.get("image")
-        if image and not str(image).startswith(P + "uploads/"):
+        if image and not (str(image).startswith(P + "uploads/") or str(image).startswith(P + "library/photos/")):
             raise ValueError(f"scene {i + 1}: picture must be an uploaded file")
         motion = bool(sc.get("motion", True))
         if motion and not (prompt or image):
@@ -276,9 +281,75 @@ def upload_link(data):
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(ctype)
     if not ext:
         return _json(400, {"error": "only JPG, PNG or WEBP pictures"})
-    key = f"{P}uploads/{_now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:12]}.{ext}"
+    folder = "library/photos" if data.get("purpose") == "library" else "uploads"
+    key = f"{P}{folder}/{_now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:12]}.{ext}"
     url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)
     return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 15})
+
+
+# ---------- 📸 picture library ----------
+# One small index file holds every photo's explanation (caption) and group. The captions are what the AI will
+# learn from later ("ጀበና · black clay coffee pot"), and creators can pick these photos for their scenes.
+GROUPS = {"coffee", "clothes", "food", "places", "animals", "people", "crafts", "other"}
+INDEX = "library/index.json"
+
+
+def library_index():
+    return _get(P + INDEX, {"items": []})
+
+
+def library_list(query):
+    group = (query or {}).get("group")
+    items = library_index()["items"]
+    if group:
+        items = [x for x in items if x.get("group") == group]
+    out = []
+    for x in sorted(items, key=lambda x: x.get("created", ""), reverse=True):
+        out.append({**x, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": x["key"]}, ExpiresIn=7200)})
+    counts = {}
+    for x in library_index()["items"]:
+        counts[x.get("group", "other")] = counts.get(x.get("group", "other"), 0) + 1
+    return _json(200, {"items": out, "counts": counts, "groups": sorted(GROUPS)})
+
+
+def _clean_item(data):
+    caption = str(data.get("caption") or "").strip()[:500]
+    group = data.get("group") or "other"
+    if group not in GROUPS:
+        raise ValueError("unknown group")
+    return caption, group
+
+
+def library_add(data):
+    key = str(data.get("key") or "")
+    if not key.startswith(P + "library/photos/"):
+        raise ValueError("upload the photo first (purpose: library)")
+    try:
+        s3.head_object(Bucket=BUCKET, Key=key)
+    except Exception:
+        raise ValueError("the photo is not uploaded yet")
+    caption, group = _clean_item(data)
+    idx = library_index()
+    item = {"id": uuid.uuid4().hex[:10], "key": key, "caption": caption, "group": group, "created": _now().isoformat()}
+    idx["items"].append(item)
+    _put(P + INDEX, idx)
+    return _json(200, item)
+
+
+def library_edit(iid, data, delete=False):
+    idx = library_index()
+    found = [x for x in idx["items"] if x["id"] == iid]
+    if not found:
+        return _json(404, {"error": "photo not found"})
+    item = found[0]
+    if delete:
+        idx["items"] = [x for x in idx["items"] if x["id"] != iid]
+        s3.delete_object(Bucket=BUCKET, Key=item["key"])
+    else:
+        item["caption"], item["group"] = _clean_item({"caption": data.get("caption", item["caption"]),
+                                                       "group": data.get("group", item["group"])})
+    _put(P + INDEX, idx)
+    return _json(200, {"ok": True, "deleted": delete, "item": item})
 
 
 def handler(event, context=None):
@@ -303,6 +374,11 @@ def handler(event, context=None):
         m = re.fullmatch(r"/studio/jobs/([^/]+)", path)
         if m and method == "GET":
             return get_job(m.group(1))
+        if path == "/studio/library":
+            return library_list(event.get("queryStringParameters")) if method == "GET" else library_add(body(event))
+        m = re.fullmatch(r"/studio/library/([0-9a-f]{10})(/delete)?", path)
+        if m and method == "POST":
+            return library_edit(m.group(1), body(event), delete=bool(m.group(2)))
         return _json(404, {"error": "not found"})
     except ValueError as e:
         return _json(400, {"error": str(e)})

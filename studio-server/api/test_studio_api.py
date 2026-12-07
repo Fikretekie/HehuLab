@@ -112,3 +112,24 @@ def test_voice_many_texts_is_one_order(api):
     job = json.loads(boto3.client("s3").get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
     assert job["texts"] == ["ሰላም", "ሓደ ክልተ", "ጽቡቕ"] and "text" not in job
     assert call(api, "POST", "/studio/jobs", {"kind": "voice", "texts": ["ok", ""]})[0] == 400
+
+
+def test_picture_library(api):
+    code, u = call(api, "POST", "/studio/uploads", {"type": "image/jpeg", "purpose": "library"})
+    assert code == 200 and u["key"].startswith("studio/library/photos/")
+    assert call(api, "POST", "/studio/library", {"key": u["key"], "caption": "ጀበና"})[0] == 400  # not uploaded yet
+    boto3.client("s3").put_object(Bucket="hehulab-voices-data", Key=u["key"], Body=b"jpg")
+    code, item = call(api, "POST", "/studio/library", {"key": u["key"], "caption": "ጀበና · black clay coffee pot", "group": "coffee"})
+    assert code == 200 and item["group"] == "coffee"
+    assert call(api, "POST", "/studio/library", {"key": "studio/uploads/x.jpg"})[0] == 400
+    assert call(api, "POST", "/studio/library", {"key": u["key"], "group": "weapons"})[0] == 400
+    code, lib = call(api, "GET", "/studio/library")
+    assert code == 200 and lib["counts"] == {"coffee": 1} and "Signature" in lib["items"][0]["url"]
+    code, _ = call(api, "POST", f"/studio/library/{item['id']}", {"caption": "ጀበና ቡና"})
+    assert call(api, "GET", "/studio/library")[1]["items"][0]["caption"] == "ጀበና ቡና"
+    # a library photo can be used in a scene
+    code, b = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": [{"text": "ቡና", "image": u["key"], "motion": True}]}, key=None)
+    assert code == 200
+    code, _ = call(api, "POST", f"/studio/library/{item['id']}/delete", {})
+    assert call(api, "GET", "/studio/library")[1]["items"] == []
+    assert call(api, "GET", "/studio/library", key="wrong")[0] == 401

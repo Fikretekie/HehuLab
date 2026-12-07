@@ -129,3 +129,31 @@ export async function waitForJob(id, onStatus, everyMs = 8000) {
     await new Promise((r) => setTimeout(r, everyMs));
   }
 }
+
+// ---------- 📸 picture library: photos + optional explanation + group ----------
+export const LIBRARY_GROUPS = [
+  { id: "coffee", name: "Coffee", icon: "☕", hint: "jebena, fenjal, coffee ceremony" },
+  { id: "clothes", name: "Clothes", icon: "👗", hint: "zuria, netsela, traditional dress" },
+  { id: "food", name: "Food", icon: "🍲", hint: "injera, mesob, tsebhi" },
+  { id: "places", name: "Places", icon: "🏞️", hint: "Asmara, villages, highlands, sea" },
+  { id: "animals", name: "Animals", icon: "🐪", hint: "camels, goats, donkeys" },
+  { id: "people", name: "People & events", icon: "🎉", hint: "weddings, holidays, markets" },
+  { id: "crafts", name: "Crafts", icon: "🧺", hint: "baskets, pottery, jewellery" },
+  { id: "other", name: "Other", icon: "📦", hint: "anything else" },
+];
+
+export async function libraryList(group) {
+  return call(`/studio/library${group ? `?group=${encodeURIComponent(group)}` : ""}`);
+}
+
+export async function libraryAdd(src, caption, group) {
+  const blob = src instanceof Blob ? src : await (await fetch(src)).blob();
+  const type = ["image/jpeg", "image/png", "image/webp"].includes(blob.type) ? blob.type : "image/jpeg";
+  const { key, url } = await call("/studio/uploads", { method: "POST", body: { type, purpose: "library" } });
+  const put = await fetch(url, { method: "PUT", headers: { "content-type": type }, body: blob });
+  if (!put.ok) throw new Error("A photo could not be uploaded. Please try again.");
+  return call("/studio/library", { method: "POST", body: { key, caption, group } });
+}
+
+export const libraryEdit = (id, patch) => call(`/studio/library/${id}`, { method: "POST", body: patch });
+export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { method: "POST", body: {} });
