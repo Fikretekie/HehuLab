@@ -18,10 +18,9 @@ POOL=$(aws cognito-idp list-user-pools --max-results 60 --query "UserPools[?Name
 if [ "$POOL" = "None" ] || [ -z "$POOL" ]; then
   POOL=$(aws cognito-idp create-user-pool --pool-name $POOL_NAME \
     --username-attributes email --auto-verified-attributes email \
-    --policies 'PasswordPolicy={MinimumLength=8,RequireUppercase=false,RequireLowercase=true,RequireNumbers=true,RequireSymbols=false}' \
-    --schema Name=name,AttributeDataType=String,Mutable=true,Required=false \
-    --account-recovery-setting 'RecoveryMechanisms=[{Priority=1,Name=verified_email}]' \
-    --verification-message-template 'DefaultEmailOption=CONFIRM_WITH_CODE,EmailSubject=Your HehuLab code,EmailMessage=Your HehuLab code is {####}' \
+    --policies '{"PasswordPolicy":{"MinimumLength":8,"RequireUppercase":false,"RequireLowercase":true,"RequireNumbers":true,"RequireSymbols":false}}' \
+    --account-recovery-setting '{"RecoveryMechanisms":[{"Priority":1,"Name":"verified_email"}]}' \
+    --verification-message-template '{"DefaultEmailOption":"CONFIRM_WITH_CODE","EmailSubject":"Your HehuLab code","EmailMessage":"Your HehuLab code is {####}"}' \
     --deletion-protection ACTIVE \
     --query UserPool.Id --output text)
   echo "   ✓ made $POOL"
