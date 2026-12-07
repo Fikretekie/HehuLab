@@ -1,6 +1,10 @@
 """HehuLab Studio API (AWS Lambda behind an HTTP API).
 
-Routes (all need the header  x-studio-key: <beta key>,  except /studio/health and /studio/prices):
+Who may call (Dec 7): a logged-in HehuLab account (header  authorization: Bearer <Cognito ID token>)
+or the owner's beta key (header  x-studio-key, = admin). Until payments are switched on, only accounts the owner
+approved can order (everyone else is on the waiting list); with payments on, every account pays per video (Stripe).
+
+Routes (all need a login or the key, except health, prices, quote and the Stripe webhook):
   GET  /studio/health                 -> {"ok": true}
   GET  /studio/prices                 -> the price list the website shows
   POST /studio/quote                  -> price + ready time for a job, nothing is made
@@ -12,6 +16,13 @@ Routes (all need the header  x-studio-key: <beta key>,  except /studio/health an
   POST /studio/library/{id}           -> change a photo's explanation or group
   POST /studio/library/{id}/delete    -> remove a photo
   (photos are uploaded first with POST /studio/uploads {"type": ..., "purpose": "library"})
+  GET  /studio/me                     -> my account: name, email, waiting/approved, my saved look, payments on/off
+  POST /studio/me                     -> save my look  {brand: {name, logo, voice}}
+  GET  /studio/my/jobs                -> my orders, newest first, with download links when done
+  POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
+  POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
+  GET  /studio/admin/users            -> (beta key only) every account and its status
+  POST /studio/admin/users            -> (beta key only) {email, status: approved|waiting|blocked}
 
 Where things live (S3 bucket BUCKET, folder studio/):
   studio/jobs/<id>/job.json      what was asked
@@ -19,14 +30,19 @@ Where things live (S3 bucket BUCKET, folder studio/):
   studio/queue/<id>              a small marker: "this job waits for the worker"
   studio/days/<date>/<id>        one marker per job, to keep the daily limit
   studio/uploads/<file>          pictures people upload
+  studio/users/<sub>/profile.json   an account: email, name, status, saved look
+  studio/users/<sub>/jobs/<id>      one marker per order, for "My videos"
 The GPU worker (studio-server/worker/worker.py) picks jobs from studio/queue/ and switches itself off when idle.
 """
 import base64
+import hashlib
 import hmac
 import json
 import os
 import re
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 
@@ -40,6 +56,10 @@ WORKER_NAME = os.environ.get("WORKER_NAME", "hehu-studio-worker")
 WORKER_PROFILE = os.environ.get("WORKER_PROFILE", "hehu-gpu-profile")
 WORKER_TYPES = os.environ.get("WORKER_TYPES", "g6e.2xlarge,g6e.xlarge").split(",")
 REGION = os.environ.get("AWS_REGION", "us-east-1")
+USER_POOL_ID = os.environ.get("USER_POOL_ID", "")    # from studio_auth.sh (Cognito)
+CLIENT_ID = os.environ.get("CLIENT_ID", "")
+PAYMENTS = os.environ.get("PAYMENTS", "off")          # off · test · live  (studio_payments.sh switches it)
+SITES = ["https://staging.hehulab.org", "https://hehulab.org", "https://www.hehulab.org", "http://localhost:3000"]
 
 s3 = boto3.client("s3", region_name=REGION)
 ec2 = boto3.client("ec2", region_name=REGION)
@@ -225,12 +245,218 @@ def ensure_worker():
     raise RuntimeError(f"GPU worker could not start: {last}")
 
 
+
+# ---------- 🔐 logins (AWS Cognito ID tokens, checked here with Amazon's public keys) ----------
+_KEYS = {}
+
+
+def _b64(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def cognito_keys(refresh=False):
+    if refresh or not _KEYS:
+        url = f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}/.well-known/jwks.json"
+        with urllib.request.urlopen(url, timeout=5) as r:
+            _KEYS.update({k["kid"]: k for k in json.load(r)["keys"]})
+    return _KEYS
+
+
+SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+def verify_token(token):
+    """RS256 check (PKCS#1 v1.5) without extra libraries; returns the claims or raises ValueError."""
+    try:
+        h, p, sig = token.split(".")
+        header, claims = json.loads(_b64(h)), json.loads(_b64(p))
+    except Exception:
+        raise ValueError("bad login token")
+    if header.get("alg") != "RS256" or not USER_POOL_ID:
+        raise ValueError("bad login token")
+    key = cognito_keys().get(header.get("kid")) or cognito_keys(refresh=True).get(header.get("kid"))
+    if not key:
+        raise ValueError("bad login token")
+    n, e = int.from_bytes(_b64(key["n"]), "big"), int.from_bytes(_b64(key["e"]), "big")
+    k = (n.bit_length() + 7) // 8
+    got = pow(int.from_bytes(_b64(sig), "big"), e, n).to_bytes(k, "big")
+    digest = hashlib.sha256(f"{h}.{p}".encode()).digest()
+    want = b"\x00\x01" + b"\xff" * (k - len(SHA256_PREFIX) - len(digest) - 3) + b"\x00" + SHA256_PREFIX + digest
+    if not hmac.compare_digest(got, want):
+        raise ValueError("bad login token")
+    if claims.get("iss") != f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}" or claims.get("token_use") != "id" \
+            or claims.get("aud") != CLIENT_ID or float(claims.get("exp", 0)) < time.time():
+        raise ValueError("login expired")
+    return claims
+
+
+def who(event):
+    """The caller: {"admin": True} for the owner's beta key, an account dict for a login, or None."""
+    hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    key = hdr.get("x-studio-key", "")
+    if key and STUDIO_KEY and hmac.compare_digest(key, STUDIO_KEY):
+        return {"admin": True, "sub": "admin", "email": "", "name": "HehuLab"}
+    auth = hdr.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        c = verify_token(auth[7:].strip())
+        return {"admin": False, "sub": c["sub"], "email": c.get("email", ""), "name": c.get("name") or c.get("email", "").split("@")[0]}
+    return None
+
+
+def profile(user):
+    """The account's file, made on the first visit (status "waiting" until the owner approves it)."""
+    if user["admin"]:
+        return {"sub": "admin", "email": "", "name": "HehuLab", "status": "approved", "brand": None}
+    if not re.fullmatch(r"[0-9a-f-]{36}", user["sub"]):
+        raise ValueError("bad account")
+    key = f"{P}users/{user['sub']}/profile.json"
+    prof = _get(key)
+    if not prof:
+        prof = {"sub": user["sub"], "email": user["email"], "name": user["name"], "status": "waiting",
+                "created": _now().isoformat(), "brand": None}
+        _put(key, prof)
+    elif prof.get("email") != user["email"] or prof.get("name") != user["name"]:
+        prof["email"], prof["name"] = user["email"], user["name"]
+        _put(key, prof)
+    return prof
+
+
+def can_order(prof):
+    if prof["status"] == "blocked":
+        return False
+    return prof["status"] == "approved" or PAYMENTS in ("test", "live")
+
+
+def me(user, data=None):
+    prof = profile(user)
+    if data is not None:  # save my look
+        b = data.get("brand") or {}
+        logo = b.get("logo")
+        if logo and not str(logo).startswith(P + "uploads/"):
+            raise ValueError("logo must be an uploaded file")
+        voice = b.get("voice") or "studio_same"
+        if voice not in VOICES:
+            raise ValueError("unknown voice")
+        prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice}
+        if not user["admin"]:
+            _put(f"{P}users/{user['sub']}/profile.json", prof)
+    out = dict(prof)
+    if out.get("brand") and out["brand"].get("logo"):
+        out["brand"] = {**out["brand"], "logo_url": s3.generate_presigned_url(
+            "get_object", Params={"Bucket": BUCKET, "Key": out["brand"]["logo"]}, ExpiresIn=7200)}
+    out.update({"can_order": can_order(prof), "payments": PAYMENTS, "admin": user["admin"]})
+    return _json(200, out)
+
+
+def my_jobs(user):
+    folder = f"{P}users/{user['sub']}/jobs/"
+    keys = [o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=folder).get("Contents", [])]
+    out = []
+    for k in sorted(keys, reverse=True)[:50]:
+        jid = k.rsplit("/", 1)[-1]
+        job = _get(f"{P}jobs/{jid}/job.json", {})
+        st = json.loads(get_job(jid, user)["body"])
+        out.append({"id": jid, "kind": job.get("kind"), "style": job.get("style", "voice"), "title": job.get("title", ""),
+                    "created": job.get("created"), "status": st.get("status"), "progress": st.get("progress", 0),
+                    "message": st.get("message", ""), "price_usd": (job.get("quote") or {}).get("price_usd"),
+                    "downloads": st.get("downloads", [])})
+    return _json(200, {"jobs": out})
+
+
+def admin_users(data=None):
+    if data is not None:
+        email = str(data.get("email") or "").strip().lower()
+        status = data.get("status")
+        if status not in ("approved", "waiting", "blocked"):
+            raise ValueError("status must be approved, waiting or blocked")
+    out, changed = [], None
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}users/").get("Contents", []):
+        if not o["Key"].endswith("/profile.json"):
+            continue
+        prof = _get(o["Key"])
+        if data is not None and prof.get("email", "").lower() == email:
+            prof["status"] = status
+            _put(o["Key"], prof)
+            changed = prof
+        out.append({k: prof.get(k) for k in ("email", "name", "status", "created")})
+    if data is not None and not changed:
+        return _json(404, {"error": f"no account with {email} yet (they must log in to the Studio once)"})
+    return _json(200, {"users": sorted(out, key=lambda x: x.get("created") or ""), "changed": changed})
+
+
+# ---------- 💳 payments (Stripe Checkout; the keys live in SSM, set by studio_payments.sh) ----------
+_SECRETS = {}
+
+
+def secret(name):
+    if name not in _SECRETS:
+        ssm = boto3.client("ssm", region_name=REGION)
+        _SECRETS[name] = ssm.get_parameter(Name=f"/hehulab/{name}", WithDecryption=True)["Parameter"]["Value"]
+    return _SECRETS[name]
+
+
+def stripe(path, fields):
+    req = urllib.request.Request("https://api.stripe.com/v1/" + path, data=urllib.parse.urlencode(fields).encode(),
+                                 headers={"authorization": "Bearer " + secret("stripe_secret")})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("Stripe: " + json.loads(e.read() or b"{}").get("error", {}).get("message", str(e)))
+
+
+def checkout(job, user, site):
+    q = job["quote"]
+    what = PRICES[q["style"]]["label"]
+    name = f"HehuLab Studio · {what}" + (f" · {job['title']}" if job.get("title") else "")
+    fields = {
+        "mode": "payment",
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": int(round(q["price_usd"] * 100)),
+        "line_items[0][price_data][product_data][name]": name[:120],
+        "line_items[0][price_data][product_data][description]":
+            f"{q['seconds']} seconds · {'Fast' if q['delivery'] == 'fast' else 'Standard'} delivery · ready in about {q['ready_in_minutes']} min",
+        "client_reference_id": job["id"],
+        "metadata[job_id]": job["id"],
+        "success_url": f"{site}/studio/my/?paid={job['id']}",
+        "cancel_url": f"{site}/studio/my/?cancelled={job['id']}",
+    }
+    if user.get("email"):
+        fields["customer_email"] = user["email"]
+    return stripe("checkout/sessions", fields)
+
+
+def stripe_webhook(event):
+    raw = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    parts = dict(x.split("=", 1) for x in hdr.get("stripe-signature", "").split(",") if "=" in x)
+    sigs = [x.split("=", 1)[1] for x in hdr.get("stripe-signature", "").split(",") if x.startswith("v1=")]
+    t = parts.get("t", "0")
+    want = hmac.new(secret("stripe_webhook").encode(), f"{t}.{raw}".encode(), hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(want, s_) for s_ in sigs) or abs(time.time() - int(t)) > 600:
+        return _json(400, {"error": "bad signature"})
+    ev = json.loads(raw)
+    if ev.get("type") != "checkout.session.completed":
+        return _json(200, {"ok": True, "ignored": ev.get("type")})
+    sess = ev["data"]["object"]
+    jid = (sess.get("metadata") or {}).get("job_id", "")
+    if sess.get("payment_status") != "paid" or not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid):
+        return _json(200, {"ok": True, "ignored": "not paid"})
+    st = _get(f"{P}jobs/{jid}/status.json")
+    if not st or st.get("status") != "awaiting_payment":
+        return _json(200, {"ok": True, "already": st and st.get("status")})
+    job = _get(f"{P}jobs/{jid}/job.json")
+    job["payment"] = {"session": sess.get("id"), "amount_usd": (sess.get("amount_total") or 0) / 100,
+                      "intent": sess.get("payment_intent"), "paid": _now().isoformat()}
+    _put(f"{P}jobs/{jid}/job.json", job)
+    start_job(jid, job["quote"])
+    return _json(200, {"ok": True, "queued": jid})
+
+
 # ---------- routes ----------
-def authed(event):
-    got = (event.get("headers") or {}).get("x-studio-key", "")
-    return bool(STUDIO_KEY) and hmac.compare_digest(got, STUDIO_KEY)
-
-
 def body(event):
     b = event.get("body") or "{}"
     if event.get("isBase64Encoded"):
@@ -238,7 +464,27 @@ def body(event):
     return json.loads(b)
 
 
-def create_job(data):
+def start_job(jid, q):
+    """Put a job in line for the GPU worker and wake the worker up."""
+    today = _now().strftime("%Y-%m-%d")
+    _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0,
+                                         "message": "Waiting for the studio machine", "outputs": [], "quote": q})
+    s3.put_object(Bucket=BUCKET, Key=f"{P}queue/{jid}", Body=b"")
+    s3.put_object(Bucket=BUCKET, Key=f"{P}days/{today}/{jid}", Body=b"")
+    try:
+        return ensure_worker()
+    except Exception as e:
+        st = _get(f"{P}jobs/{jid}/status.json")
+        st["message"] = "The studio machine could not start yet; the job stays in line. " + str(e)[:160]
+        _put(f"{P}jobs/{jid}/status.json", st)
+        return "error"
+
+
+def create_job(data, user, site=SITES[0]):
+    prof = profile(user)
+    if not can_order(prof):
+        return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
+                           "waiting": True})
     job = validate(data)
     q = quote(job)
     today = _now().strftime("%Y-%m-%d")
@@ -246,28 +492,48 @@ def create_job(data):
     if used >= MAX_JOBS_PER_DAY:
         return _json(429, {"error": f"Daily limit of {MAX_JOBS_PER_DAY} jobs reached. Try again tomorrow."})
     jid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    job["id"], job["created"], job["quote"] = jid, _now().isoformat(), q
+    job.update({"id": jid, "created": _now().isoformat(), "quote": q, "owner": user["sub"], "email": user.get("email", "")})
     _put(f"{P}jobs/{jid}/job.json", job)
-    _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0,
-                                         "message": "Waiting for the studio machine", "outputs": [], "quote": q})
-    s3.put_object(Bucket=BUCKET, Key=f"{P}queue/{jid}", Body=b"")
-    s3.put_object(Bucket=BUCKET, Key=f"{P}days/{today}/{jid}", Body=b"")
-    try:
-        w = ensure_worker()
-    except Exception as e:
-        w = "error"
-        st = _get(f"{P}jobs/{jid}/status.json")
-        st["message"] = "The studio machine could not start yet; the job stays in line. " + str(e)[:160]
-        _put(f"{P}jobs/{jid}/status.json", st)
+    s3.put_object(Bucket=BUCKET, Key=f"{P}users/{user['sub']}/jobs/{jid}", Body=b"")
+    # pay first: everyone except the owner (beta key), and approved beta testers while payments are off
+    if PAYMENTS in ("test", "live") and not user["admin"]:
+        _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "awaiting_payment", "progress": 0,
+                                             "message": "Waiting for the payment", "outputs": [], "quote": q})
+        sess = checkout(job, user, site)
+        job["checkout_session"] = sess.get("id")
+        _put(f"{P}jobs/{jid}/job.json", job)
+        return _json(200, {"id": jid, "status": "awaiting_payment", "checkout_url": sess["url"], "quote": q,
+                           "test_mode": PAYMENTS == "test"})
+    w = start_job(jid, q)
     return _json(200, {"id": jid, "status": "queued", "worker": w, "quote": q})
 
 
-def get_job(jid):
+def pay_again(jid, user, site):
+    """A new Stripe payment page for an order that was not paid yet (the person stopped or closed the page)."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
+        return _json(400, {"error": "bad job id"})
+    job = _get(f"{P}jobs/{jid}/job.json")
+    st = _get(f"{P}jobs/{jid}/status.json") or {}
+    if not job or job.get("owner") != user["sub"]:
+        return _json(404, {"error": "job not found"})
+    if st.get("status") != "awaiting_payment" or PAYMENTS not in ("test", "live"):
+        return _json(400, {"error": "this order does not need a payment"})
+    sess = checkout(job, user, site)
+    job["checkout_session"] = sess.get("id")
+    _put(f"{P}jobs/{jid}/job.json", job)
+    return _json(200, {"id": jid, "checkout_url": sess["url"]})
+
+
+def get_job(jid, user):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         return _json(400, {"error": "bad job id"})
     st = _get(f"{P}jobs/{jid}/status.json")
     if not st:
         return _json(404, {"error": "job not found"})
+    if not user["admin"]:
+        owner = (_get(f"{P}jobs/{jid}/job.json") or {}).get("owner")
+        if owner != user["sub"]:
+            return _json(404, {"error": "job not found"})
     links = []
     for key in st.get("outputs", []):
         links.append({"name": key.rsplit("/", 1)[-1], "url": s3.generate_presigned_url(
@@ -365,22 +631,55 @@ def handler(event, context=None):
             return _json(200, {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA})
         if path == "/studio/quote" and method == "POST":
             return _json(200, quote(validate(body(event))))
-        if not authed(event):
-            return _json(401, {"error": "Studio beta key is missing or wrong."})
-        if path == "/studio/uploads" and method == "POST":
-            return upload_link(body(event))
-        if path == "/studio/jobs" and method == "POST":
-            return create_job(body(event))
+        if path == "/studio/stripe/webhook" and method == "POST":
+            return stripe_webhook(event)
+        try:
+            user = who(event)
+        except ValueError as e:
+            return _json(401, {"error": "Please log in again (" + str(e) + ")."})
+        if not user:
+            return _json(401, {"error": "Please log in to use the Studio."})
+        if path.startswith("/studio/admin/"):
+            if not user["admin"]:
+                return _json(403, {"error": "owner only"})
+            if path == "/studio/admin/users":
+                return admin_users(body(event) if method == "POST" else None)
+        if path == "/studio/me":
+            return me(user, body(event) if method == "POST" else None)
+        if path == "/studio/my/jobs" and method == "GET":
+            return my_jobs(user)
         m = re.fullmatch(r"/studio/jobs/([^/]+)", path)
         if m and method == "GET":
-            return get_job(m.group(1))
-        if path == "/studio/library":
-            return library_list(event.get("queryStringParameters")) if method == "GET" else library_add(body(event))
+            return get_job(m.group(1), user)
+        if path == "/studio/library" and method == "GET":
+            return library_list(event.get("queryStringParameters"))
+        # everything below makes or changes something: approved accounts (or paying ones) only
+        prof = profile(user)
+        if not can_order(prof):
+            return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
+                               "waiting": True})
+        if path == "/studio/uploads" and method == "POST":
+            return upload_link(body(event))
+        hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+        site = hdr.get("origin") if hdr.get("origin") in SITES else SITES[0]
+        if path == "/studio/jobs" and method == "POST":
+            return create_job(body(event), user, site)
+        m = re.fullmatch(r"/studio/jobs/([^/]+)/pay", path)
+        if m and method == "POST":
+            return pay_again(m.group(1), user, site)
+        if path == "/studio/library" and method == "POST":
+            if not (user["admin"] or prof["status"] == "approved"):
+                return _json(403, {"error": "Only approved accounts can add to the library."})
+            return library_add(body(event))
         m = re.fullmatch(r"/studio/library/([0-9a-f]{10})(/delete)?", path)
         if m and method == "POST":
+            if not (user["admin"] or prof["status"] == "approved"):
+                return _json(403, {"error": "Only approved accounts can change the library."})
             return library_edit(m.group(1), body(event), delete=bool(m.group(2)))
         return _json(404, {"error": "not found"})
     except ValueError as e:
         return _json(400, {"error": str(e)})
     except json.JSONDecodeError:
         return _json(400, {"error": "body must be JSON"})
+    except RuntimeError as e:
+        return _json(502, {"error": str(e)[:300]})

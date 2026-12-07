@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "./SiteHeader";
-import { createJob, getKey, studioConfig, waitForJob } from "./studioApi";
+import { createJob, signedIn, studioConfig, waitForJob } from "./studioApi";
 
 // 🎬 HehuLab Studio — the Story Builder: News, Documentary or Short movie (same steps, different words).
 // `free` = the free try (Fik, Dec 5: "demo free play before they start purchasing"): up to 3 parts, 4 pictures each,
@@ -182,13 +182,19 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
   // ---------- AI voice: one Studio job per part, all waited for together ----------
   async function makeAiVoices() {
     setError("");
-    if (!getKey()) return setError("Add your Studio beta key first (on the Create page, 🔑 Beta key).");
+    if (!signedIn()) return setError("Please log in first (Log in, top right) to make the AI voice.");
     const todo = news.map((n, i) => [n, i]).filter(([n]) => n.text.trim());
     if (!todo.length) return setError("Write some text first.");
     try {
       setAiVoice({ done: 0, total: todo.length, message: "Sending the text to the Studio" });
       // one job for all parts (one order, one minimum): voice_1.mp3 … in the same order as the parts
-      const { id } = await createJob({ kind: "voice", voice: voiceCard, texts: todo.map(([n]) => n.text), title: show.name });
+      const { id, checkout_url } = await createJob({ kind: "voice", voice: voiceCard, texts: todo.map(([n]) => n.text), title: show.name });
+      if (checkout_url) {
+        // payments are on: pay first; the voice files then wait in "My videos"
+        setAiVoice({ done: 0, total: todo.length, message: "Opening the secure payment page (Stripe)…" });
+        window.location.href = checkout_url;
+        return;
+      }
       setAiVoice({ done: 0, total: todo.length, message: "Waiting for the studio machine (about 10 minutes the first time)" });
       const st = await waitForJob(id, (x) => x.status === "running" && setAiVoice((v) => ({ ...v, message: x.message })));
       const files = [...(st.downloads || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));

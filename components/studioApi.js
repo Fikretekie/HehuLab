@@ -1,6 +1,6 @@
 // 🎬 HehuLab Studio — talks to the Studio server (studio-server/api/studio_api.py).
 // Where the server is: /studio-config.json on the website ({"api": "https://..."}), written by studio_deploy.sh.
-// During the beta every job needs the private Studio key, typed once and kept in this browser.
+// Who is calling: a logged-in account (Cognito login token, see auth.js) — or the owner's private beta key.
 // The price rules below are the SAME as the server's (the server has the final word when a job is sent).
 
 export const PRICES = {
@@ -12,6 +12,8 @@ export const PRICES = {
 };
 export const MINIMUM = 5;
 export const FAST_EXTRA = 0.15;
+
+import { getIdToken, currentUser } from "./auth";
 
 const KEY_STORE = "hehu.studioKey";
 const BRAND_STORE = "hehu.studioBrand";
@@ -93,18 +95,30 @@ export function studioConfig() {
 async function call(path, { method = "GET", body } = {}) {
   const { api } = await studioConfig();
   if (!api) throw new Error("The Studio server is not connected yet.");
-  const r = await fetch(api + path, {
-    method,
-    headers: { "content-type": "application/json", "x-studio-key": getKey() },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const headers = { "content-type": "application/json" };
+  const token = await getIdToken();
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (getKey()) headers["x-studio-key"] = getKey();
+  const r = await fetch(api + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401) throw new Error("Your Studio beta key is missing or wrong. Press 🔑 Beta key at the top.");
-  if (!r.ok) throw new Error(data.error || `The Studio server answered ${r.status}.`);
+  if (r.status === 401) throw new Error("Please log in to use the Studio (Log in, top right).");
+  if (!r.ok) {
+    const err = new Error(data.error || `The Studio server answered ${r.status}.`);
+    err.waiting = Boolean(data.waiting);
+    throw err;
+  }
   return data;
 }
 
-export const serverReady = async () => Boolean((await studioConfig()).api) && Boolean(getKey());
+// Logged in (or the owner's key)?
+export const signedIn = () => Boolean(currentUser() || getKey());
+export const serverReady = async () => Boolean((await studioConfig()).api) && signedIn();
+
+// My account: {name, email, status: waiting|approved|blocked, can_order, payments: off|test|live, brand}
+export const getMe = () => call("/studio/me");
+export const saveMyLook = (brand) => call("/studio/me", { method: "POST", body: { brand } });
+export const myJobs = () => call("/studio/my/jobs");
+export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.
 export async function uploadPicture(src) {

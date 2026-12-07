@@ -73,7 +73,7 @@ try:
     c = json.load(open(f))
 except Exception:
     c = {}
-c["auth"] = {"userPoolId": sys.argv[1], "clientId": sys.argv[2], "domain": sys.argv[3], "region": sys.argv[4]}
+c["auth"] = {**c.get("auth", {}), "userPoolId": sys.argv[1], "clientId": sys.argv[2], "domain": sys.argv[3], "region": sys.argv[4]}
 json.dump(c, open(f, "w"))
 print("   " + json.dumps(c))
 PY

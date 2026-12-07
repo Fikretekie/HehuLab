@@ -72,8 +72,11 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": f"arn:aws:s3:::{B}/{P}*"},
     {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": f"arn:aws:s3:::{B}", "Condition": {"StringLike": {"s3:prefix": [f"{P}*"]}}},
     {"Effect": "Allow", "Action": ["ec2:RunInstances", "ec2:CreateTags", "ec2:DescribeInstances", "ec2:DescribeImages"], "Resource": "*"},
-    {"Effect": "Allow", "Action": "iam:PassRole", "Resource": f"arn:aws:iam::{ACC}:role/hehu-gpu-role"}]))
-print("   ✓ API: read/write studio/ files, start the GPU worker")
+    {"Effect": "Allow", "Action": "iam:PassRole", "Resource": f"arn:aws:iam::{ACC}:role/hehu-gpu-role"},
+    {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook"]},
+    {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}}]))
+print("   ✓ API: read/write studio/ files, start the GPU worker, read the Stripe keys")
 # the GPU machine's role (already used by the AI voice runs) + the Studio extras, in their own policy
 if aws("iam", "get-role", "--role-name", "hehu-gpu-role", ok=True).returncode:
     aws("iam", "create-role", "--role-name", "hehu-gpu-role", "--assume-role-policy-document",
@@ -94,7 +97,13 @@ PYEOF
 echo "5. The Studio API..."
 cd $W/studio-server/api && rm -f /tmp/studio_api.zip && zip -q /tmp/studio_api.zip studio_api.py && cd - >/dev/null
 ROLE_ARN=arn:aws:iam::$ACCOUNT:role/$ROLE
-ENVV="Variables={BUCKET=$B,PREFIX=$P,STUDIO_KEY=$KEY,MAX_JOBS_PER_DAY=30}"
+# the login settings (from studio_auth.sh) and the payment switch (from studio_payments.sh), if they exist yet
+AUTHCFG=$(aws s3 cp s3://$STAGE_BUCKET/studio-config.json - 2>/dev/null || echo "{}")
+POOL_ID=$(echo "$AUTHCFG" | python3 -c "import json,sys; print((json.load(sys.stdin).get('auth') or {}).get('userPoolId',''))" 2>/dev/null)
+CLIENT_ID=$(echo "$AUTHCFG" | python3 -c "import json,sys; print((json.load(sys.stdin).get('auth') or {}).get('clientId',''))" 2>/dev/null)
+PAYMENTS=$(aws ssm get-parameter --name /hehulab/studio_payments --query Parameter.Value --output text 2>/dev/null || echo off)
+echo "   logins: ${POOL_ID:-not switched on yet (run studio_auth.sh)} · payments: $PAYMENTS"
+ENVV="Variables={BUCKET=$B,PREFIX=$P,STUDIO_KEY=$KEY,MAX_JOBS_PER_DAY=30,USER_POOL_ID=$POOL_ID,CLIENT_ID=$CLIENT_ID,PAYMENTS=$PAYMENTS}"
 if aws lambda get-function --function-name $FN >/dev/null 2>&1; then
   aws lambda update-function-code --function-name $FN --zip-file fileb:///tmp/studio_api.zip >/dev/null
   aws lambda wait function-updated --function-name $FN
@@ -114,7 +123,7 @@ else
 fi
 FN_ARN=$(aws lambda get-function --function-name $FN --query Configuration.FunctionArn --output text)
 API_ID=$(aws apigatewayv2 get-apis --query "Items[?Name=='hehulab-studio'].ApiId | [0]" --output text)
-CORS='{"AllowOrigins":["https://staging.hehulab.org","https://hehulab.org","https://www.hehulab.org","http://localhost:3000"],"AllowMethods":["GET","POST","OPTIONS"],"AllowHeaders":["content-type","x-studio-key"],"MaxAge":600}'
+CORS='{"AllowOrigins":["https://staging.hehulab.org","https://hehulab.org","https://www.hehulab.org","http://localhost:3000"],"AllowMethods":["GET","POST","OPTIONS"],"AllowHeaders":["content-type","x-studio-key","authorization"],"MaxAge":600}'
 if [ "$API_ID" = "None" ] || [ -z "$API_ID" ]; then
   API_ID=$(aws apigatewayv2 create-api --name hehulab-studio --protocol-type HTTP --target $FN_ARN \
             --cors-configuration "$CORS" --query ApiId --output text)

@@ -42,11 +42,13 @@ export default function SiteHeader({ area = "edu" }) {
         {MENUS[area].map((m) => (
           <a key={m.href} href={m.href} className="hover:text-brand">{m.label}</a>
         ))}
-        {studio ? <StudioUser /> : <Link href="/login/" className="hover:text-brand">Log in</Link>}
         {studio ? (
-          <a href="/studio/try/" className="btn-brand px-5 py-2.5">Try it free</a>
+          <StudioUser />
         ) : (
-          <Link href="/app/" className="btn-brand px-5 py-2.5">Try it free</Link>
+          <>
+            <Link href="/login/" className="hover:text-brand">Log in</Link>
+            <Link href="/app/" className="btn-brand px-5 py-2.5">Try it free</Link>
+          </>
         )}
       </nav>
     </header>

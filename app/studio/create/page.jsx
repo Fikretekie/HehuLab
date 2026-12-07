@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
+import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getKey, getBrand, setBrand,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -115,6 +116,10 @@ export default function StudioCreate() {
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
+  const [account, setAccount] = useState(null); // my account from the server (waiting/approved, payments, my look)
+  const [accountLogo, setAccountLogo] = useState(null); // {url, key}: the logo already saved on my account
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [hasUser, setHasUser] = useState(false); // logged in with an account (not only the owner key)
 
   const openLib = async () => {
     setLib({ items: null, group: "" });
@@ -138,7 +143,24 @@ export default function StudioCreate() {
       setSavedBrand(b);
       setBrandState({ ...b, save: true });
     }
-    studioConfig().then((c) => setServer({ api: c.api, checked: true }));
+    studioConfig().then((c) => {
+      setServer({ api: c.api, checked: true });
+      setLoggedIn(signedIn());
+      setHasUser(Boolean(currentUser()));
+      if (c.api && signedIn()) {
+        getMe()
+          .then((m) => {
+            setAccount(m);
+            // my look saved on my account (works on any computer), used when this browser has none
+            if (m.brand && !b) {
+              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true });
+              setSavedBrand(m.brand);
+            }
+            if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
+          })
+          .catch(() => {});
+      }
+    });
   }, []);
 
   const jobForQuote = useMemo(
@@ -188,7 +210,8 @@ export default function StudioCreate() {
   async function make() {
     setError("");
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
-    if (!getKey()) return setError("Please add your Studio beta key first (🔑 at the top).");
+    if (!signedIn()) return setError("Please log in first (Log in, top right). Making an account is free.");
+    if (account && !account.can_order) return setError("You are on the waiting list. We will email you when your account can make videos.");
     if (brand.save) {
       const { save, ...b } = brand;
       setBrand(b);
@@ -196,18 +219,29 @@ export default function StudioCreate() {
     try {
       setJob({ status: "uploading", progress: 0, message: "Uploading your pictures" });
       let body;
+      let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
       if (isVoice) {
         body = { kind: "voice", voice: brand.voice, text, title };
       } else {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
-        const logo = brand.logo ? await uploadPicture(brand.logo) : null;
+        if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo, delivery, subtitles: true,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds })),
         };
       }
+      // keep my look on my account too (logo, name, voice), so it is there on any computer
+      if (brand.save && account && !account.admin) {
+        saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice }).catch(() => {});
+      }
       const r = await createJob(body);
+      if (r.checkout_url) {
+        // pay first (Stripe); after paying, "My videos" shows the job being made
+        setJob({ id: r.id, status: "paying", progress: 0, message: "Opening the secure payment page (Stripe)…" });
+        window.location.href = r.checkout_url;
+        return;
+      }
       setJob({ id: r.id, status: "queued", progress: 0, message: "Waiting for the studio machine (about 10 minutes the first time)" });
       const done = await waitForJob(r.id, (st) => setJob(st), window.__studioPollMs || 8000);
       setJob(done);
@@ -246,7 +280,7 @@ export default function StudioCreate() {
               </li>
             ))}
           </ol>
-          <StudioKeyBox />
+          {!hasUser && <StudioKeyBox />}
         </div>
 
         {/* 1. What */}
@@ -486,7 +520,20 @@ export default function StudioCreate() {
                   {server.checked && !server.api && (
                     <p className="mt-3 text-sm text-muted">The Studio server is not connected on this site yet. Meanwhile, try the <Link href="/studio/try/" className="font-extrabold text-brand">free preview</Link> made in your browser.</p>
                   )}
-                  <p className="mt-3 text-xs text-muted">Beta: payment is not switched on yet — jobs run on the HehuLab beta key.</p>
+                  {server.checked && server.api && !loggedIn && (
+                    <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">
+                      👤 <Link href="/studio/login/" className="text-brand">Log in</Link> or <Link href="/studio/signup/" className="text-brand">make a free account</Link> to make it. Your text stays here.
+                    </p>
+                  )}
+                  {account && !account.can_order && (
+                    <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">⏳ You are on the waiting list. We will email you when your account can make videos.</p>
+                  )}
+                  <p className="mt-3 text-xs text-muted">
+                    {account?.payments === "test" ? "💳 Test payments: use the card 4242 4242 4242 4242 (no real money)."
+                      : account?.payments === "live" ? "💳 Secure payment with Stripe. If a video fails, your money is not used."
+                      : "Beta: free for approved testers while payments are not switched on."}
+                    {" "}<Link href="/studio/my/" className="font-bold text-brand">My videos →</Link>
+                  </p>
                 </div>
               )}
               {job && (

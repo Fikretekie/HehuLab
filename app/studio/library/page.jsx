@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
-import StudioKeyBox from "../../../components/StudioKeyBox";
-import { LIBRARY_GROUPS, libraryList, libraryAdd, libraryEdit, libraryDelete, getKey } from "../../../components/studioApi";
+import { LIBRARY_GROUPS, libraryList, libraryAdd, libraryEdit, libraryDelete, signedIn } from "../../../components/studioApi";
 
 // 📸 HehuLab picture library (Fik, Dec 7): our own culture photos — jebena, zuria, injera, camels…
 // Each photo can have an explanation (optional) and a group. Creators pick them in Studio → Create → Pictures,
@@ -32,7 +31,7 @@ export default function PictureLibrary() {
     }
   };
   useEffect(() => {
-    setHasKey(Boolean(getKey()));
+    setHasKey(signedIn());
     load();
   }, []);
 
@@ -95,11 +94,10 @@ export default function PictureLibrary() {
               and later it teaches our AI what a jebena or a zuria looks like.
             </p>
           </div>
-          <StudioKeyBox onChange={(k) => { setHasKey(k); load(); }} />
         </div>
 
         {!hasKey && (
-          <div className="card mb-6 p-5 text-lg">🔑 Press <b>Beta key</b> at the top right and paste the Studio key to see and add photos.</div>
+          <div className="card mb-6 p-5 text-lg">👤 Please <a href="/studio/login/" className="font-extrabold text-brand">log in</a> to see and add photos.</div>
         )}
         {error && <div className="card mb-6 border-accent p-4 font-bold text-accent">⚠️ {error}</div>}
 
@@ -160,7 +158,7 @@ export default function PictureLibrary() {
         {/* The library */}
         {shown.length === 0 ? (
           <div className="card p-10 text-center text-lg text-muted">
-            {hasKey ? "No photos here yet. Add the first one above! ☕" : "Photos show here after you add the beta key."}
+            {hasKey ? "No photos here yet. Add the first one above! ☕" : "Photos show here after you log in."}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SiteHeader from "./SiteHeader";
 import { PRICE, money, saveAccount } from "./Account";
-import { authReady, signUp, confirmSignUp, resendCode, signIn, forgotPassword, resetPassword } from "./auth";
+import { authReady, signUp, confirmSignUp, resendCode, signIn, forgotPassword, resetPassword, socialReady, socialStart, socialFinish } from "./auth";
 
 // Sign up and Log in share this page: social buttons on top (Google, Apple), then email.
 // DEMO: nothing is sent anywhere yet. Real accounts come with AWS Cognito (Google and Apple need their own app keys).
@@ -45,7 +45,19 @@ export default function AuthForm({ mode, area = "edu" }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (studio) authReady().then(setReal);
+    if (!studio) return;
+    authReady().then(setReal);
+    // back from Google / Facebook: finish the login here
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("code")) {
+      setBusy(true);
+      setNote("Logging you in…");
+      socialFinish(qs.get("code"), qs.get("state"))
+        .then((u) => router.replace(`/studio/create/?welcome=${encodeURIComponent(u?.name || "")}`))
+        .catch((e) => { setNote(e.message); setBusy(false); });
+    } else if (qs.get("error")) {
+      setNote("The login was stopped. You can try again, or use your email.");
+    }
   }, [studio]);
 
   async function run(fn) {
@@ -74,7 +86,10 @@ export default function AuthForm({ mode, area = "edu" }) {
   }
 
   function social(provider) {
-    if (real) return setNote(`${provider} login is coming very soon. For now, please use your email below.`);
+    if (real) {
+      return socialReady(provider).then((ok) =>
+        ok ? socialStart(provider) : setNote(`${provider} login is coming very soon. For now, please use your email below.`));
+    }
     setNote(`${provider} sign-in is a demo for now. It works for real once HehuLab is online.`);
     setTimeout(() => done({ name: name || "Parent", email: email || `demo@${provider.toLowerCase()}`, provider }), 900);
   }

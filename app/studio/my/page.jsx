@@ -1,0 +1,157 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import SiteHeader from "../../../components/SiteHeader";
+import { PRICES, money, myJobs, getMe, signedIn, payAgain } from "../../../components/studioApi";
+
+// 🎞️ My videos (Fik, Dec 7): every order on my account, from any computer — status, progress and downloads.
+// Stripe sends people back here after paying (?paid=<job>) or when they stop (?cancelled=<job>).
+
+const STATUS = {
+  awaiting_payment: { icon: "💳", text: "Waiting for payment", tone: "text-muted" },
+  queued: { icon: "⏳", text: "In line", tone: "text-brand" },
+  running: { icon: "⚙️", text: "Being made", tone: "text-brand" },
+  done: { icon: "✅", text: "Ready", tone: "text-good" },
+  failed: { icon: "😕", text: "Didn't work", tone: "text-accent" },
+};
+
+function when(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+export default function MyVideos() {
+  const [me, setMe] = useState(null);
+  const [jobs, setJobs] = useState(null);
+  const [error, setError] = useState("");
+  const [banner, setBanner] = useState(null);
+  const [logged, setLogged] = useState(true);
+  const [open, setOpen] = useState(null); // the job whose video is shown
+
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("paid")) setBanner({ good: true, text: "🎉 Thank you! Your payment went through. Your order is in line — this page updates by itself." });
+    if (qs.get("cancelled")) setBanner({ good: false, text: "The payment was stopped, so nothing was charged. You can pay again below whenever you like." });
+    if (!signedIn()) {
+      setLogged(false);
+      return;
+    }
+    let stop = false;
+    const load = async () => {
+      try {
+        const [m, j] = await Promise.all([getMe(), myJobs()]);
+        if (stop) return;
+        setMe(m);
+        setJobs(j.jobs);
+        setError("");
+        // keep checking while something is still being made
+        const busy = j.jobs.some((x) => ["queued", "running"].includes(x.status)) || (qs.get("paid") && j.jobs.some((x) => x.status === "awaiting_payment"));
+        if (busy) setTimeout(load, window.__studioPollMs || 10000);
+      } catch (e) {
+        if (!stop) setError(e.message);
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  return (
+    <>
+      <SiteHeader area="studio" />
+      <main className="min-h-screen bg-soft">
+        <div className="mx-auto max-w-5xl px-6 py-10">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-4xl font-bold">🎞️ My videos</h1>
+              {me && (
+                <p className="mt-2 text-lg text-muted">
+                  {me.name}{me.email ? ` · ${me.email}` : ""}
+                  {me.status === "waiting" && !me.can_order && " · ⏳ on the waiting list"}
+                  {me.payments === "test" && " · 💳 test payments"}
+                </p>
+              )}
+            </div>
+            <Link href="/studio/create/" className="btn-brand">✨ Make a new video</Link>
+          </div>
+
+          {banner && <div className={`card mb-6 p-5 text-lg font-bold ${banner.good ? "text-good" : ""}`}>{banner.text}</div>}
+          {error && <div className="card mb-6 p-4 font-bold text-accent">⚠️ {error}</div>}
+
+          {!logged && (
+            <div className="card p-10 text-center text-lg">
+              👤 Please <Link href="/studio/login/" className="font-extrabold text-brand">log in</Link> to see your videos.
+              New here? <Link href="/studio/signup/" className="font-extrabold text-brand">Make a free account</Link>.
+            </div>
+          )}
+
+          {me && me.status === "waiting" && !me.can_order && (
+            <div className="card mb-6 p-5">
+              <p className="text-lg font-bold">⏳ You are on the waiting list</p>
+              <p className="text-muted">The Studio is in beta. We will email you when your account can make videos. Meanwhile, try the <Link href="/studio/try/" className="font-bold text-brand">free preview</Link>.</p>
+            </div>
+          )}
+
+          {logged && jobs === null && !error && <p className="text-muted">Loading your videos…</p>}
+          {jobs && jobs.length === 0 && (
+            <div className="card p-10 text-center text-lg text-muted">No videos yet. Your first one is a few clicks away! 🎬</div>
+          )}
+
+          <div className="grid gap-4">
+            {(jobs || []).map((j) => {
+              const st = STATUS[j.status] || STATUS.queued;
+              const kind = PRICES[j.kind === "voice" ? "voice" : j.style] || PRICES.news;
+              const media = j.downloads?.find((d) => /\.(mp4|mp3)$/.test(d.name));
+              return (
+                <div key={j.id} className="card p-5">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="text-3xl">{kind.icon}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-lg font-extrabold">{j.title || kind.label}</p>
+                      <p className="text-sm text-muted">{kind.label} · {when(j.created)}{j.price_usd ? ` · ${money(j.price_usd)}` : ""} · #{j.id}</p>
+                    </div>
+                    <span className={`font-extrabold ${st.tone}`}>{st.icon} {st.text}</span>
+                  </div>
+                  {["queued", "running"].includes(j.status) && (
+                    <div className="mt-3">
+                      <div className="h-2.5 overflow-hidden rounded-full bg-soft">
+                        <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, j.progress || 0)}%` }} />
+                      </div>
+                      <p className="mt-1 text-sm text-muted">{j.message}</p>
+                    </div>
+                  )}
+                  {j.status === "failed" && <p className="mt-2 text-sm text-muted">{j.message}</p>}
+                  {j.status === "awaiting_payment" && (
+                    <button className="btn-brand mt-3 py-2" onClick={async () => {
+                      try { window.location.href = (await payAgain(j.id)).checkout_url; } catch (e) { setError(e.message); }
+                    }}>💳 Pay {j.price_usd ? money(j.price_usd) : ""} and make it</button>
+                  )}
+                  {j.status === "done" && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {media && (
+                        <button className="btn-line py-2" onClick={() => setOpen(open === j.id ? null : j.id)}>
+                          {open === j.id ? "Hide" : j.kind === "voice" ? "▶️ Listen" : "▶️ Watch"}
+                        </button>
+                      )}
+                      {j.downloads.map((d) => (
+                        <a key={d.name} href={d.url} download className="btn-brand py-2">⬇️ {d.name}</a>
+                      ))}
+                    </div>
+                  )}
+                  {open === j.id && media && (
+                    j.kind === "voice"
+                      ? <audio controls autoPlay src={media.url} className="mt-3 w-full" />
+                      : <video controls autoPlay src={media.url} className="mt-3 w-full max-w-3xl rounded-2xl" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {jobs && jobs.length > 0 && <p className="mt-6 text-sm text-muted">Download links are made fresh each time you open this page. Every video is marked “Made with AI”.</p>}
+        </div>
+      </main>
+    </>
+  );
+}

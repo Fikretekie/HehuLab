@@ -86,6 +86,77 @@ export async function signIn(email, password) {
   return currentUser();
 }
 
+// A fresh login token for the Studio server (renewed with the refresh token when it is old). null = not logged in.
+export async function getIdToken() {
+  let s;
+  try {
+    s = JSON.parse(localStorage.getItem(STORE) || "null");
+  } catch {
+    return null;
+  }
+  if (!s) return null;
+  if (s.expires - Date.now() > 2 * 60 * 1000) return s.idToken;
+  try {
+    const r = await cognito("InitiateAuth", { AuthFlow: "REFRESH_TOKEN_AUTH", AuthParameters: { REFRESH_TOKEN: s.refreshToken } });
+    const t = r.AuthenticationResult;
+    save({ ...s, idToken: t.IdToken, accessToken: t.AccessToken, expires: Date.now() + t.ExpiresIn * 1000 });
+    return t.IdToken;
+  } catch {
+    save(null); // the login is too old: log in again
+    return null;
+  }
+}
+
 export function signOut() {
   save(null);
+}
+
+// ---------- Google / Facebook / Apple (Cognito's login pages, with PKCE) ----------
+// studio_social.sh switches each one on and lists it in /studio-config.json  auth.providers  (e.g. ["Google"]).
+const COGNITO_NAME = { Google: "Google", Facebook: "Facebook", Apple: "SignInWithApple" };
+const PKCE = "hehu.pkce";
+
+function b64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const back = () => `${window.location.origin}/studio/login/`;
+
+export async function socialReady(provider) {
+  const { auth } = await studioConfig();
+  return Boolean(auth && (auth.providers || []).includes(COGNITO_NAME[provider]));
+}
+
+export async function socialStart(provider) {
+  const { auth } = await studioConfig();
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  try {
+    sessionStorage.setItem(PKCE, JSON.stringify({ verifier, state }));
+  } catch {}
+  const q = new URLSearchParams({
+    identity_provider: COGNITO_NAME[provider], response_type: "code", client_id: auth.clientId, redirect_uri: back(),
+    scope: "openid email profile", state, code_challenge: challenge, code_challenge_method: "S256",
+  });
+  window.location.href = `https://${auth.domain}/oauth2/authorize?${q}`;
+}
+
+// Back from Google: swap the one-time code for the login tokens.
+export async function socialFinish(code, state) {
+  const { auth } = await studioConfig();
+  let saved = {};
+  try {
+    saved = JSON.parse(sessionStorage.getItem(PKCE) || "{}");
+    sessionStorage.removeItem(PKCE);
+  } catch {}
+  if (!saved.verifier || saved.state !== state) throw new Error("The login took too long or came from somewhere else. Please try again.");
+  const r = await fetch(`https://${auth.domain}/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: auth.clientId, code, redirect_uri: back(), code_verifier: saved.verifier }),
+  });
+  const t = await r.json().catch(() => ({}));
+  if (!r.ok || !t.id_token) throw new Error("The login did not finish. Please try again.");
+  save({ idToken: t.id_token, accessToken: t.access_token, refreshToken: t.refresh_token, expires: Date.now() + t.expires_in * 1000 });
+  return currentUser();
 }

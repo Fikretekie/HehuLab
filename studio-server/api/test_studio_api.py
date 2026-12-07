@@ -133,3 +133,120 @@ def test_picture_library(api):
     code, _ = call(api, "POST", f"/studio/library/{item['id']}/delete", {})
     assert call(api, "GET", "/studio/library")[1]["items"] == []
     assert call(api, "GET", "/studio/library", key="wrong")[0] == 401
+
+
+# ---------- logins, waiting list, my videos, payments (Dec 7) ----------
+import base64 as _b64m
+import hashlib
+import hmac
+import time
+import uuid
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+_PRIV = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def _u(b):
+    return _b64m.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def token(api, sub, email, name="Test", **over):
+    claims = {"sub": sub, "email": email, "name": name, "token_use": "id", "aud": "client1",
+              "iss": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool", "exp": time.time() + 3600, **over}
+    h = _u(json.dumps({"alg": "RS256", "kid": "k1"}).encode())
+    p = _u(json.dumps(claims).encode())
+    sig = _PRIV.sign(f"{h}.{p}".encode(), padding.PKCS1v15(), hashes.SHA256())
+    return f"{h}.{p}.{_u(sig)}"
+
+
+@pytest.fixture()
+def acc(api, monkeypatch):
+    pub = _PRIV.public_key().public_numbers()
+    jwk = {"kid": "k1", "n": _u(pub.n.to_bytes(256, "big")), "e": _u(pub.e.to_bytes(3, "big"))}
+    monkeypatch.setattr(api, "USER_POOL_ID", "us-east-1_pool")
+    monkeypatch.setattr(api, "CLIENT_ID", "client1")
+    monkeypatch.setattr(api, "cognito_keys", lambda refresh=False: {"k1": jwk})
+    return api
+
+
+def ucall(api, method, path, tok, body=None, extra=None):
+    ev = {"rawPath": path, "requestContext": {"http": {"method": method}},
+          "headers": {"authorization": f"Bearer {tok}", **(extra or {})}, "body": json.dumps(body) if body is not None else None}
+    r = api.handler(ev)
+    return r["statusCode"], json.loads(r["body"])
+
+
+def test_login_waiting_then_approved(acc):
+    sub = str(uuid.uuid4())
+    t = token(acc, sub, "amen@test.com", "Amen")
+    code, me = ucall(acc, "GET", "/studio/me", t)
+    assert code == 200 and me["status"] == "waiting" and not me["can_order"] and me["name"] == "Amen"
+    code, b = ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"})
+    assert code == 403 and b["waiting"]
+    # a forged or expired token is refused
+    assert ucall(acc, "GET", "/studio/me", t[:-4] + "AAAA")[0] == 401
+    assert ucall(acc, "GET", "/studio/me", token(acc, sub, "amen@test.com", exp=time.time() - 5))[0] == 401
+    assert ucall(acc, "GET", "/studio/me", token(acc, sub, "amen@test.com", aud="other"))[0] == 401
+    # only the owner's key can approve
+    assert ucall(acc, "POST", "/studio/admin/users", t, {"email": "amen@test.com", "status": "approved"})[0] == 403
+    code, r = call(acc, "POST", "/studio/admin/users", {"email": "AMEN@test.com", "status": "approved"})
+    assert code == 200 and r["changed"]["status"] == "approved"
+    assert call(acc, "POST", "/studio/admin/users", {"email": "nobody@test.com", "status": "approved"})[0] == 404
+    code, b = ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"})
+    assert code == 200 and b["status"] == "queued"
+    # my videos + my look
+    code, mine = ucall(acc, "GET", "/studio/my/jobs", t)
+    assert code == 200 and [j["id"] for j in mine["jobs"]] == [b["id"]] and mine["jobs"][0]["status"] == "queued"
+    code, me = ucall(acc, "POST", "/studio/me", t, {"brand": {"name": "Amen News", "logo": None, "voice": "studiolively_same"}})
+    assert code == 200 and me["brand"]["name"] == "Amen News"
+    assert ucall(acc, "GET", "/studio/me", t)[1]["brand"]["voice"] == "studiolively_same"
+    # someone else cannot see my job
+    other = token(acc, str(uuid.uuid4()), "x@test.com")
+    assert ucall(acc, "GET", f"/studio/jobs/{b['id']}", other)[0] == 404
+    assert ucall(acc, "GET", f"/studio/jobs/{b['id']}", t)[0] == 200
+
+
+def test_payments_flow(acc, monkeypatch):
+    monkeypatch.setattr(acc, "PAYMENTS", "test")
+    monkeypatch.setattr(acc, "_SECRETS", {"stripe_secret": "sk_test_x", "stripe_webhook": "whsec_abc"})
+    sent = {}
+
+    def fake_stripe(path, fields):
+        sent.update(fields)
+        return {"id": "cs_test_1", "url": "https://checkout.stripe.com/c/pay/cs_test_1"}
+    monkeypatch.setattr(acc, "stripe", fake_stripe)
+    t = token(acc, str(uuid.uuid4()), "buyer@test.com")
+    # with payments on, a new account can order — but pays first; nothing goes to the GPU yet
+    code, b = ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"}, {"origin": "http://localhost:3000"})
+    assert code == 200 and b["status"] == "awaiting_payment" and b["checkout_url"].startswith("https://checkout.stripe.com")
+    assert sent["line_items[0][price_data][unit_amount]"] == 500 and sent["success_url"].startswith("http://localhost:3000/studio/my/")
+    s3 = boto3.client("s3")
+    assert s3.list_objects_v2(Bucket="hehulab-voices-data", Prefix="studio/queue/")["KeyCount"] == 0
+
+    def hook(payload, secret="whsec_abc", t_=None):
+        raw = json.dumps(payload)
+        ts = str(int(t_ or time.time()))
+        sig = hmac.new(secret.encode(), f"{ts}.{raw}".encode(), hashlib.sha256).hexdigest()
+        ev = {"rawPath": "/studio/stripe/webhook", "requestContext": {"http": {"method": "POST"}},
+              "headers": {"stripe-signature": f"t={ts},v1={sig}"}, "body": raw}
+        r = acc.handler(ev)
+        return r["statusCode"], json.loads(r["body"])
+    paid = {"type": "checkout.session.completed", "data": {"object": {"id": "cs_test_1", "payment_status": "paid",
+            "amount_total": 500, "metadata": {"job_id": b["id"]}}}}
+    # pay again (a new payment page) — only the owner, only while unpaid
+    assert ucall(acc, "POST", f"/studio/jobs/{b['id']}/pay", t)[1]["checkout_url"].startswith("https://checkout")
+    assert ucall(acc, "POST", f"/studio/jobs/{b['id']}/pay", token(acc, str(uuid.uuid4()), "z@test.com"))[0] == 404
+    assert hook(paid, secret="whsec_wrong")[0] == 400
+    assert hook(paid, t_=time.time() - 3600)[0] == 400
+    code, r = hook(paid)
+    assert code == 200 and r["queued"] == b["id"]
+    assert s3.list_objects_v2(Bucket="hehulab-voices-data", Prefix="studio/queue/")["KeyCount"] == 1
+    assert hook(paid)[1]["already"] == "queued"  # Stripe may send it twice: only one job
+    assert ucall(acc, "POST", f"/studio/jobs/{b['id']}/pay", t)[0] == 400
+    job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
+    assert job["payment"]["amount_usd"] == 5.0
+    # the owner's key never pays
+    code, b2 = call(acc, "POST", "/studio/jobs", {"kind": "voice", "text": "ሰላም"})
+    assert b2["status"] == "queued"

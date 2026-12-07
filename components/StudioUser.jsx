@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { currentUser, signOut } from "./auth";
 
-// Studio header: "Log in" when nobody is logged in, or "👤 Name · Log out" when someone is.
+// Studio header: "Log in · Try it free" when nobody is logged in, or "👤 Name (→ My videos) · Log out" when someone is.
 export default function StudioUser() {
   const [user, setUser] = useState(null);
   useEffect(() => {
@@ -16,10 +16,17 @@ export default function StudioUser() {
       window.removeEventListener("storage", read);
     };
   }, []);
-  if (!user) return <a href="/studio/login/" className="hover:text-brand">Log in</a>;
+  if (!user) {
+    return (
+      <>
+        <a href="/studio/login/" className="hover:text-brand">Log in</a>
+        <a href="/studio/try/" className="btn-brand px-5 py-2.5">Try it free</a>
+      </>
+    );
+  }
   return (
     <span className="flex items-center gap-2">
-      <span className="chip" title={user.email}>👤 {user.name}</span>
+      <a href="/studio/my/" className="chip" title={`${user.email} · My videos`}>👤 {user.name}</a>
       <button className="text-muted hover:text-brand" onClick={() => { signOut(); window.location.href = "/studio/"; }}>Log out</button>
     </span>
   );
