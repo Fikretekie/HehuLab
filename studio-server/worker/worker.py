@@ -229,6 +229,33 @@ def segment_card(narration, seconds, out):
         "-t", f"{seconds:.3f}", str(out)])
 
 
+def segment_logo_card(logo, name, narration, seconds, out):
+    """The saved intro / outro: the logo big in the middle of a dark card, the channel name under it, a soft fade."""
+    ain, af = audio_input(narration, seconds)
+    inputs = ["-f", "lavfi", "-i", f"color=c=0x0b1a33:s={W}x{H}:r={FPS}"]
+    vf = f"[0:v]trim=0:{seconds:.3f},setsar=1[bg]"
+    last = "[bg]"
+    if logo:
+        inputs += ["-loop", "1", "-i", str(logo)]
+        vf += f";[2:v]scale={int(W * 0.5)}:{int(H * 0.42)}:force_original_aspect_ratio=decrease[lg];[bg][lg]overlay=(W-w)/2:(H-h)/2-50:shortest=1[v1]"
+        last = "[v1]"
+    if name:
+        # the name goes through the subtitle engine (libass): it picks a font per letter, so Tigrinya + English mix fine
+        ass = Path(str(out) + ".ass")
+        clean = name.replace("{", "(").replace("}", ")").replace("\n", " ")
+        ass.write_text(
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Alignment, MarginV, BorderStyle, Outline, Shadow\n"
+            "Style: N,%s,52,&H00FFFFFF,1,2,110,1,0,0\n\n[Events]\n"
+            "Format: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,9:00:00.00,N,%s\n" % (W, H, FONT, clean), encoding="utf-8")
+        vf += f";{last}subtitles='{ass}'[v2]"
+        last = "[v2]"
+    vf += f";{last}fade=t=in:st=0:d=0.6,fade=t=out:st={max(0.0, seconds - 0.6):.3f}:d=0.6[v]"
+    # input order: 0 = background, 1 = voice (from audio_input), 2 = logo
+    sh(["ffmpeg", "-y", "-loglevel", "error", inputs[0], inputs[1], inputs[2], inputs[3], *ain, *inputs[4:],
+        "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
 def srt_time(t):
     ms = int(round(t * 1000))
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
@@ -294,7 +321,14 @@ def do_voice(jobs, jid, job, work):
 
 
 def do_video(jobs, jid, job, work):
-    scenes = job["scenes"]
+    scenes = list(job["scenes"])
+    # 🎬 the saved intro / outro become a logo card at the start / end
+    if job.get("intro"):
+        scenes.insert(0, {"text": job["intro"].get("text", ""), "card": "logo", "name": job["intro"].get("name", ""),
+                          "seconds": 4, "motion": False, "image": None})
+    if job.get("outro"):
+        scenes.append({"text": job["outro"].get("text", ""), "card": "logo", "name": job["outro"].get("name", ""),
+                       "seconds": 4, "motion": False, "image": None})
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     # 1) voice per scene
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3")}
@@ -328,23 +362,25 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
     made = run_ltx(clips, work)
     # 4) scenes -> segments
+    logo = None
+    if job.get("logo"):
+        logo = work / f"logo{Path(job['logo']).suffix}"
+        s3.download_file(jobs.b, job["logo"], str(logo))
     segs = []
     for i, sc in enumerate(scenes):
         jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
         seg = work / f"seg_{i:03d}.mp4"
         clip = str(work / f"clip_{i}.mp4")
-        if clip in made:
+        if sc.get("card") == "logo":
+            segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg)
+        elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
         elif pics[i]:
             segment_from_picture(pics[i], narr[i], dur[i], seg)
         else:
             segment_card(narr[i], dur[i], seg)
         segs.append(seg)
-    # 5) logo + subtitles
-    logo = None
-    if job.get("logo"):
-        logo = work / f"logo{Path(job['logo']).suffix}"
-        s3.download_file(jobs.b, job["logo"], str(logo))
+    # 5) subtitles
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
     final = work / "video.mp4"
     assemble(segs, srt, logo, final, work)

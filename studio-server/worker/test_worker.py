@@ -108,3 +108,22 @@ def test_voice_many_texts(env):
     worker.process(jobs, jobs.claim(), tmp / "w")
     st = jobs.get("studio/jobs/1207-080003-dddddd/status.json")
     assert st["status"] == "done" and [k.rsplit("/", 1)[1] for k in st["outputs"]] == ["voice_1.mp3", "voice_2.mp3", "voice_3.mp3"]
+
+
+def test_video_with_saved_intro_and_outro(env):
+    worker, s3, tmp = env
+    job = {"kind": "video", "voice": "studio_same", "logo": "studio/uploads/logo.png", "subtitles": True,
+           "intro": {"text": "ሰላም! እዚ ዜና ፊክረ እዩ።", "name": "Fikre News"},
+           "outro": {"text": "የቐንየልና።", "name": "ዜና ፊክረ"},
+           "scenes": [{"text": "ጽቡቕ ኩነታት ኣየር", "prompt": "", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3}]}
+    add_job(s3, "1207-090000-eeeeee", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w2")
+    st = jobs.get("studio/jobs/1207-090000-eeeeee/status.json")
+    assert st["status"] == "done", st
+    out = tmp / "v2.mp4"
+    s3.download_file("bkt", "studio/jobs/1207-090000-eeeeee/out/video.mp4", str(out))
+    # intro max(4, 2.9) + scene max(3, 2.9) + outro 4 -> 11 seconds
+    assert 10.6 < worker.media_seconds(out) < 11.5
+    srt = s3.get_object(Bucket="bkt", Key="studio/jobs/1207-090000-eeeeee/out/subtitles.srt")["Body"].read().decode()
+    assert srt.index("ሰላም") < srt.index("ጽቡቕ") < srt.index("የቐንየልና")

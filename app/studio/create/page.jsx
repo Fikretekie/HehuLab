@@ -108,7 +108,8 @@ export default function StudioCreate() {
   const [lang, setLang] = useState("ti");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true });
+  const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
+    intro: "", outro: "", use_intro: false, use_outro: false }); // 🎬 saved intro/outro: logo card + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -171,7 +172,8 @@ export default function StudioCreate() {
             setAccount(m);
             // my look saved on my account (works on any computer), used when this browser has none
             if (m.brand && !b) {
-              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true });
+              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
+                intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro) });
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -182,10 +184,17 @@ export default function StudioCreate() {
   }, []);
 
   const jobForQuote = useMemo(
-    () => (isVoice ? { kind: "voice", text } : { kind: "video", style: kind || "news", scenes, delivery }),
-    [isVoice, text, kind, scenes, delivery],
+    () => {
+      if (isVoice) return { kind: "voice", text };
+      // the saved intro / outro count in the price and length like one more scene each (no AI motion)
+      const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
+      const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
+      return { kind: "video", style: kind || "news", delivery,
+        scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
+    },
+    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro],
   );
-  const q = quote(scenes.length || isVoice ? jobForQuote : { kind: "video", style: kind || "news", scenes: splitScenes(text || " ").map((t) => ({ text: t })), delivery },
+  const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
 
@@ -248,12 +257,15 @@ export default function StudioCreate() {
         if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
         body = {
           kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true,
+          intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
+          outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds })),
         };
       }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
-      if (brand.save && account && !account.admin) {
-        saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice }).catch(() => {});
+      if (brand.save && account) {
+        saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
+          intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro }).catch(() => {});
       }
       const r = await createJob(body);
       if (r.checkout_url) {
@@ -382,9 +394,28 @@ export default function StudioCreate() {
                     </label>
                   </div>
                   <input className="input mt-4" placeholder="Channel or shop name" value={brand.name} onChange={(e) => setBrandState({ ...brand, name: e.target.value })} />
+                  <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
+                    <p className="font-extrabold">🎬 Intro and outro <span className="text-sm font-semibold text-muted">(your logo big + these words, every video)</span></p>
+                    <label className="flex items-center gap-2 text-sm font-bold">
+                      <input type="checkbox" checked={brand.use_intro} onChange={(e) => setBrandState({ ...brand, use_intro: e.target.checked })} />
+                      Start every video with my intro
+                    </label>
+                    {brand.use_intro && (
+                      <textarea className="input" rows={2} maxLength={400} placeholder="e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News."
+                        value={brand.intro} onChange={(e) => setBrandState({ ...brand, intro: e.target.value })} />
+                    )}
+                    <label className="flex items-center gap-2 text-sm font-bold">
+                      <input type="checkbox" checked={brand.use_outro} onChange={(e) => setBrandState({ ...brand, use_outro: e.target.checked })} />
+                      End every video with my outro
+                    </label>
+                    {brand.use_outro && (
+                      <textarea className="input" rows={2} maxLength={400} placeholder="e.g. የቐንየልና! Subscribe for tomorrow's news."
+                        value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
+                    )}
+                  </div>
                   <label className="mt-4 flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={brand.save} onChange={(e) => setBrandState({ ...brand, save: e.target.checked })} />
-                    Remember my look for next time
+                    Remember my look (logo, name, intro, outro, voice) for next time
                   </label>
                 </div>
               )}

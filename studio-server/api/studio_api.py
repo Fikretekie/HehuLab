@@ -175,6 +175,9 @@ def quote(job, discount_pct=0, promo=None):
         seconds = 0.0
         for sc in scenes:
             seconds += max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", "")) if sc.get("text") else 0, 3.0)
+        for part in (job.get("intro"), job.get("outro")):  # my saved intro / outro (logo card + voice)
+            if part:
+                seconds += max(4.0, read_seconds(part.get("text", "")) if part.get("text") else 0)
     minutes = seconds / 60.0
     price = PRICES[style]["per_min"] * minutes
     fast = job.get("delivery") == "fast"
@@ -248,9 +251,17 @@ def validate(job):
     logo = job.get("logo")
     if logo and not str(logo).startswith(P + "uploads/"):
         raise ValueError("logo must be an uploaded file")
+    ends = {}
+    for part in ("intro", "outro"):  # 🎬 the saved opening / closing: logo + channel name + spoken words
+        v = job.get(part)
+        if v:
+            text = str(v.get("text") or "").strip()[:400]
+            if not text and not logo:
+                raise ValueError(f"the {part} needs words or a logo")
+            ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
-            "subtitles": bool(job.get("subtitles", True))}
+            "subtitles": bool(job.get("subtitles", True)), **ends}
 
 
 # ---------- GPU worker ----------
@@ -446,14 +457,16 @@ def can_order(prof):
 def me(user, data=None):
     prof = profile(user)
     if data is not None:  # save my look
-        b = data.get("brand") or {}
+        b = data.get("brand") or data  # {brand: {...}} or the look itself
         logo = b.get("logo")
         if logo and not str(logo).startswith(P + "uploads/"):
             raise ValueError("logo must be an uploaded file")
         voice = b.get("voice") or "studio_same"
         if voice not in VOICES:
             raise ValueError("unknown voice")
-        prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice}
+        prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
+                         "intro": str(b.get("intro") or "")[:400], "outro": str(b.get("outro") or "")[:400],
+                         "use_intro": bool(b.get("use_intro")), "use_outro": bool(b.get("use_outro"))}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
