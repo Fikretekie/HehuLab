@@ -1,0 +1,330 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import SiteHeader from "../../components/SiteHeader";
+import { PRICES, money, adminGet, adminPost, signedIn } from "../../components/studioApi";
+
+// ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
+// Overview · Customers (top spenders first, approve/block, personal discount) · Orders · Prices · Team (owner/admin/staff)
+// Coming next: Promo codes · Health (GPU, errors, email) · Education · Voices counts.
+// Who sees what comes from the server (studio/config/team.json); this page only hides tabs you cannot use.
+
+const TABS = [
+  { id: "overview", name: "Overview", icon: "📊" },
+  { id: "customers", name: "Customers", icon: "👥" },
+  { id: "orders", name: "Orders", icon: "🎞️" },
+  { id: "prices", name: "Prices", icon: "💲" },
+  { id: "promos", name: "Promo codes", icon: "🎁", soon: true },
+  { id: "health", name: "Health", icon: "🩺", soon: true },
+  { id: "team", name: "Team", icon: "🔑" },
+];
+const AREA_NAMES = { overview: "Overview", customers: "Customers", orders: "Orders", prices: "Prices", promos: "Promo codes", health: "Health" };
+const STATUS_ICON = { approved: "✅", waiting: "⏳", blocked: "⛔", done: "✅", queued: "⏳", running: "⚙️", failed: "😕", awaiting_payment: "💳" };
+
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—");
+const time = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+
+function Stat({ label, value, note }) {
+  return (
+    <div className="card p-5">
+      <p className="text-sm font-bold text-muted">{label}</p>
+      <p className="mt-1 font-display text-4xl font-bold">{value}</p>
+      {note && <p className="mt-1 text-sm text-muted">{note}</p>}
+    </div>
+  );
+}
+
+function Overview() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { adminGet("overview").then(setD).catch((e) => setErr(e.message)); }, []);
+  if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
+  const a = d.accounts || {};
+  return (
+    <div className="grid gap-8">
+      <section>
+        <h2 className="mb-3 text-2xl font-bold">People</h2>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Stat label="All HehuLab accounts" value={a.total ?? "—"} note={a.error ? "could not count (permission)" : `+${a.today} today · +${a.week} this week`} />
+          <Stat label="🎬 Studio" value={d.studio.total} note={`✅ ${d.studio.approved} approved · ⏳ ${d.studio.waiting} waiting`} />
+          <Stat label="📚 Education" value={d.education.total} note="demo — counts once connected" />
+          <Stat label="New this week" value={`+${a.week ?? d.studio.week}`} note={`+${a.today ?? d.studio.today} today`} />
+        </div>
+      </section>
+      <section>
+        <h2 className="mb-3 text-2xl font-bold">Money</h2>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Stat label="Paid this month" value={money(d.money.paid_month)} note={`payments: ${d.payments}`} />
+          <Stat label="Paid in total" value={money(d.money.paid_total)} />
+          <Stat label="GPU cost (all done orders)" value={money(d.money.gpu_cost_total)} note="estimate" />
+          <Stat label="👑 Your own videos cost" value={money(d.money.gpu_cost_owner)} note={`${d.orders.owner_videos} owner videos`} />
+        </div>
+      </section>
+      <section>
+        <h2 className="mb-3 text-2xl font-bold">Orders and the GPU</h2>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Stat label="Orders" value={d.orders.total} note={`+${d.orders.week} this week`} />
+          <Stat label="By status" value={Object.values(d.orders.by_status).reduce((x, y) => x + y, 0)}
+            note={Object.entries(d.orders.by_status).map(([k, v]) => `${STATUS_ICON[k] || ""} ${v}`).join(" · ") || "none yet"} />
+          <Stat label="GPU machine" value={d.gpu.on === null ? "?" : d.gpu.on ? "🟢 On" : "⚪ Off"}
+            note={d.gpu.queue ? `${d.gpu.queue} waiting · oldest ${d.gpu.oldest_wait_min} min` : "nothing waiting"} />
+          <Stat label="🎙️ Voices (recordings)" value="soon" note="counts from voices.hehulab.org" />
+        </div>
+        {d.gpu.start_error && <p className="mt-3 rounded-2xl bg-accent/10 p-4 font-bold text-accent">⚠️ The GPU could not start: {d.gpu.start_error}</p>}
+        {d.gpu.oldest_wait_min > 30 && <p className="mt-3 rounded-2xl bg-accent/10 p-4 font-bold text-accent">⚠️ An order has waited {d.gpu.oldest_wait_min} minutes. Check the GPU.</p>}
+      </section>
+    </div>
+  );
+}
+
+function Customers() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [find, setFind] = useState("");
+  const [disc, setDisc] = useState({});
+  const load = () => adminGet("customers").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const change = async (email, patch) => {
+    setErr("");
+    try { await adminPost("customers", { email, ...patch }); await load(); } catch (e) { setErr(e.message); }
+  };
+  const rows = (d?.users || []).filter((u) => !find || `${u.email} ${u.name}`.toLowerCase().includes(find.toLowerCase()));
+  return (
+    <div>
+      <div className="mb-4 flex items-center gap-3">
+        <input className="input max-w-sm" placeholder="🔎 Find by name or email" value={find} onChange={(e) => setFind(e.target.value)} />
+        <span className="text-muted">{d ? `${d.users.length} accounts · top spenders first` : "Loading…"}</span>
+      </div>
+      {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+      <div className="card overflow-x-auto p-0">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b-2 border-line text-muted">
+            <tr><th className="p-3">#</th><th className="p-3">Customer</th><th className="p-3">Status</th><th className="p-3">Orders</th><th className="p-3">Spent</th><th className="p-3">Last order</th><th className="p-3">Joined</th><th className="p-3">Discount</th><th className="p-3"></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((u, i) => (
+              <tr key={u.email} className="border-b border-line">
+                <td className="p-3 text-muted">{i + 1}</td>
+                <td className="p-3"><b>{u.name}</b><br /><span className="text-muted">{u.email}</span></td>
+                <td className="p-3">{STATUS_ICON[u.status]} {u.status}</td>
+                <td className="p-3">{u.orders}</td>
+                <td className="p-3 font-bold">{money(u.spent_usd)}</td>
+                <td className="p-3">{day(u.last_order)}</td>
+                <td className="p-3">{day(u.created)}</td>
+                <td className="p-3">
+                  <span className="flex items-center gap-1">
+                    <input className="input w-16 py-1" type="number" min="0" max="100" value={disc[u.email] ?? u.discount_pct ?? 0}
+                      onChange={(e) => setDisc({ ...disc, [u.email]: e.target.value })} />%
+                    {disc[u.email] !== undefined && Number(disc[u.email]) !== Number(u.discount_pct || 0) && (
+                      <button className="font-bold text-brand" onClick={() => change(u.email, { discount_pct: Number(disc[u.email]) })}>Save</button>
+                    )}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap p-3 font-bold">
+                  {u.status !== "approved" && <button className="mr-3 text-good" onClick={() => change(u.email, { status: "approved" })}>Approve</button>}
+                  {u.status !== "blocked" && <button className="text-accent" onClick={() => change(u.email, { status: "blocked" })}>Block</button>}
+                  {u.status === "blocked" && <button className="text-muted" onClick={() => change(u.email, { status: "waiting" })}>Unblock</button>}
+                </td>
+              </tr>
+            ))}
+            {d && rows.length === 0 && <tr><td className="p-6 text-muted" colSpan="9">No accounts yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Orders() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { adminGet("orders").then(setD).catch((e) => setErr(e.message)); }, []);
+  if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
+  return (
+    <div className="card overflow-x-auto p-0">
+      <table className="w-full text-left text-sm">
+        <thead className="border-b-2 border-line text-muted">
+          <tr><th className="p-3">When</th><th className="p-3">Who</th><th className="p-3">What</th><th className="p-3">Length</th><th className="p-3">Price</th><th className="p-3">Paid</th><th className="p-3">Our cost</th><th className="p-3">Status</th></tr>
+        </thead>
+        <tbody>
+          {d.orders.map((o) => (
+            <tr key={o.id} className="border-b border-line">
+              <td className="p-3">{time(o.created)}<br /><span className="text-xs text-muted">#{o.id}</span></td>
+              <td className="p-3">{o.owner_video ? "👑 owner" : o.email || "—"}</td>
+              <td className="p-3">{(PRICES[o.style] || PRICES.voice).icon} {o.title || (PRICES[o.style] || PRICES.voice).label}</td>
+              <td className="p-3">{o.seconds ? `${o.seconds} s` : "—"}</td>
+              <td className="p-3">{o.owner_video ? "—" : money(o.price_usd || 0)}</td>
+              <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}</td>
+              <td className="p-3">{o.cost_usd != null ? money(o.cost_usd) : "—"}</td>
+              <td className="p-3" title={o.message}>{STATUS_ICON[o.status] || ""} {o.status}</td>
+            </tr>
+          ))}
+          {d.orders.length === 0 && <tr><td className="p-6 text-muted" colSpan="8">No orders yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Prices({ canEdit }) {
+  const [d, setD] = useState(null);
+  const [form, setForm] = useState(null);
+  const [msg, setMsg] = useState("");
+  const load = () => adminGet("prices").then((x) => {
+    setD(x);
+    setForm({ ...Object.fromEntries(Object.entries(x.prices).map(([k, v]) => [k, v.per_min])), minimum: x.minimum_usd, fast: Math.round(x.fast_extra * 100) });
+  }).catch((e) => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+  if (!form) return <p className="text-muted">{msg || "Loading…"}</p>;
+  const save = async () => {
+    setMsg("");
+    try {
+      await adminPost("prices", { prices: Object.fromEntries(Object.keys(d.prices).map((k) => [k, { per_min: Number(form[k]) }])),
+        minimum_usd: Number(form.minimum), fast_extra: Number(form.fast) / 100 });
+      setMsg("✅ Saved. Customers see the new prices within a minute.");
+      load();
+    } catch (e) { setMsg("⚠️ " + e.message); }
+  };
+  return (
+    <div className="grid max-w-3xl gap-4">
+      <div className="card p-6">
+        <table className="w-full text-left">
+          <thead className="text-sm text-muted"><tr><th className="pb-2">Service</th><th className="pb-2">Price per minute</th><th className="pb-2">Our cost per minute (about)</th></tr></thead>
+          <tbody>
+            {Object.entries(d.prices).map(([k, v]) => (
+              <tr key={k} className="border-t border-line">
+                <td className="py-3 font-bold">{PRICES[k]?.icon} {v.label}</td>
+                <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.05" min="0" disabled={!canEdit}
+                  value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></td>
+                <td className="py-3 text-muted">{money(((2 + (v.video_share * 60 / 5) * 4) / 60) * d.gpu_rate)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-line">
+              <td className="py-3 font-bold">Minimum per order</td>
+              <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.5" min="0" disabled={!canEdit} value={form.minimum} onChange={(e) => setForm({ ...form, minimum: e.target.value })} /></td>
+              <td className="py-3 text-muted">covers GPU start-up and card fees</td>
+            </tr>
+            <tr className="border-t border-line">
+              <td className="py-3 font-bold">🚀 Fast delivery extra</td>
+              <td className="py-3"><input className="input inline w-24 py-1" type="number" step="1" min="0" disabled={!canEdit} value={form.fast} onChange={(e) => setForm({ ...form, fast: e.target.value })} /> %</td>
+              <td className="py-3 text-muted">4 GPUs at once</td>
+            </tr>
+          </tbody>
+        </table>
+        {canEdit && <button className="btn-brand mt-4" onClick={save}>💾 Save prices</button>}
+        {msg && <p className="mt-3 font-bold">{msg}</p>}
+        <p className="mt-4 text-sm text-muted">
+          GPU: {money(d.gpu_rate)} an hour. “Our cost” is a rough estimate for one machine (about 4 GPU-minutes per 5-second AI clip).
+          {d.changed ? ` Last change: ${time(d.changed)}.` : ""} For one person’s discount, use Customers. For codes, Promo codes (next).
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Team({ me }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [f, setF] = useState({ email: "", name: "", role: "staff", areas: ["customers"] });
+  const load = () => adminGet("team").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const save = async (data) => {
+    setErr("");
+    try { await adminPost("team", data); setF({ email: "", name: "", role: "staff", areas: ["customers"] }); await load(); } catch (e) { setErr(e.message); }
+  };
+  const tick = (a) => setF({ ...f, areas: f.areas.includes(a) ? f.areas.filter((x) => x !== a) : [...f.areas, a] });
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="card overflow-x-auto p-0">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b-2 border-line text-muted"><tr><th className="p-3">Person</th><th className="p-3">Access</th><th className="p-3">Can see</th><th className="p-3"></th></tr></thead>
+          <tbody>
+            {(d?.members || []).map((m) => (
+              <tr key={m.email} className="border-b border-line">
+                <td className="p-3"><b>{m.name || m.email.split("@")[0]}</b><br /><span className="text-muted">{m.email}</span></td>
+                <td className="p-3 font-bold">{m.role === "owner" ? "👑 Owner" : m.role === "admin" ? "🔑 Admin (full)" : "🧩 Staff (partial)"}</td>
+                <td className="p-3">{m.role === "staff" ? m.areas.map((a) => AREA_NAMES[a]).join(", ") || "nothing yet" : "everything"}</td>
+                <td className="p-3">{m.email !== me.email && <button className="font-bold text-accent" onClick={() => save({ email: m.email, remove: true })}>Remove</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="card h-fit p-5">
+        <p className="mb-3 text-lg font-bold">➕ Give someone access</p>
+        <p className="mb-3 text-sm text-muted">They log in with this email (they must confirm it). Then they see the Owner page.</p>
+        <input className="input mb-2" placeholder="Their email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <input className="input mb-3" placeholder="Name (optional)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        {[["staff", "🧩 Staff — only the parts I tick"], ...(me.role === "owner" ? [["admin", "🔑 Admin — full access"], ["owner", "👑 Owner — full access + team"]] : [])].map(([id, label]) => (
+          <label key={id} className="mb-1 flex items-center gap-2 font-bold"><input type="radio" name="role" checked={f.role === id} onChange={() => setF({ ...f, role: id })} /> {label}</label>
+        ))}
+        {f.role === "staff" && (
+          <div className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-soft p-3">
+            {Object.entries(AREA_NAMES).map(([a, n]) => (
+              <label key={a} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.areas.includes(a)} onChange={() => tick(a)} /> {n}</label>
+            ))}
+          </div>
+        )}
+        <button className="btn-brand mt-4 w-full" onClick={() => save(f)} disabled={!f.email}>Save access</button>
+        {err && <p className="mt-3 font-bold text-accent">⚠️ {err}</p>}
+      </div>
+    </div>
+  );
+}
+
+export default function OwnerPage() {
+  const [me, setMe] = useState(null);
+  const [err, setErr] = useState("");
+  const [tab, setTab] = useState("overview");
+  useEffect(() => {
+    if (!signedIn()) return setErr("login");
+    adminGet("me").then((m) => {
+      setMe(m);
+      setTab(TABS.find((t) => m.areas.includes(t.id) && !t.soon)?.id || "overview");
+    }).catch((e) => setErr(e.message));
+  }, []);
+  const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.id)), [me]);
+
+  return (
+    <>
+      <SiteHeader area="studio" />
+      <main className="min-h-screen bg-soft">
+        <div className="mx-auto max-w-7xl px-6 py-10">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-4xl font-bold">⚙️ HehuLab Owner page</h1>
+              {me && <p className="mt-1 text-muted">{me.email || "owner key"} · {me.role === "owner" ? "👑 Owner" : me.role === "admin" ? "🔑 Admin" : "🧩 Staff"}</p>}
+            </div>
+            <Link href="/studio/create/" className="btn-line">✨ Make a video (at cost)</Link>
+          </div>
+          {err === "login" && <div className="card p-8 text-lg">👤 Please <Link href="/studio/login/" className="font-bold text-brand">log in</Link> first.</div>}
+          {err && err !== "login" && <div className="card p-8 text-lg">🔒 {err}</div>}
+          {me && (
+            <>
+              <div className="mb-6 flex flex-wrap gap-2">
+                {tabs.map((t) => (
+                  <button key={t.id} className={`chip ${tab === t.id ? "border-brand text-brand" : ""}`} onClick={() => setTab(t.id)}>
+                    {t.icon} {t.name}{t.soon ? " · soon" : ""}
+                  </button>
+                ))}
+              </div>
+              {tab === "overview" && <Overview />}
+              {tab === "customers" && <Customers />}
+              {tab === "orders" && <Orders />}
+              {tab === "prices" && <Prices canEdit={me.areas.includes("prices")} />}
+              {tab === "team" && <Team me={me} />}
+              {TABS.find((t) => t.id === tab)?.soon && (
+                <div className="card p-8 text-lg text-muted">
+                  {tab === "promos" ? "🎁 Promo codes with a person's name, % or $ off, end date, use limit and reports to you and the influencer — the next part." : "🩺 Health: GPU, stuck orders, server errors, email bounces, with early-warning emails — coming after promo codes."}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+    </>
+  );
+}

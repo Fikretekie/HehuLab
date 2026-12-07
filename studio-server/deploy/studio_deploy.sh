@@ -75,8 +75,9 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": "iam:PassRole", "Resource": f"arn:aws:iam::{ACC}:role/hehu-gpu-role"},
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook"]},
-    {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}}]))
-print("   ✓ API: read/write studio/ files, start the GPU worker, read the Stripe keys")
+    {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},
+    {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"}]))
+print("   ✓ API: read/write studio/ files, start the GPU worker, read the Stripe keys, count accounts")
 # the GPU machine's role (already used by the AI voice runs) + the Studio extras, in their own policy
 if aws("iam", "get-role", "--role-name", "hehu-gpu-role", ok=True).returncode:
     aws("iam", "create-role", "--role-name", "hehu-gpu-role", "--assume-role-policy-document",

@@ -21,8 +21,11 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/my/jobs                -> my orders, newest first, with download links when done
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
-  GET  /studio/admin/users            -> (beta key only) every account and its status
-  POST /studio/admin/users            -> (beta key only) {email, status: approved|waiting|blocked}
+  ⚙️ Owner page (the team in studio/config/team.json, or the owner's beta key):
+  GET  /studio/admin/me | overview | customers | orders | prices | team
+  POST /studio/admin/customers        -> {email, status: approved|waiting|blocked, discount_pct}
+  POST /studio/admin/prices           -> new prices (saved in studio/config/prices.json)
+  POST /studio/admin/team             -> {email, role: owner|admin|staff, areas: [...]}  or  {email, remove: true}
 
 Where things live (S3 bucket BUCKET, folder studio/):
   studio/jobs/<id>/job.json      what was asked
@@ -59,6 +62,7 @@ REGION = os.environ.get("AWS_REGION", "us-east-1")
 USER_POOL_ID = os.environ.get("USER_POOL_ID", "")    # from studio_auth.sh (Cognito)
 CLIENT_ID = os.environ.get("CLIENT_ID", "")
 PAYMENTS = os.environ.get("PAYMENTS", "off")          # off · test · live  (studio_payments.sh switches it)
+GPU_RATE = float(os.environ.get("GPU_RATE", "2.24"))  # $ per GPU hour (g6e.2xlarge on-demand) -> "our cost"
 SITES = ["https://staging.hehulab.org", "https://hehulab.org", "https://www.hehulab.org", "http://localhost:3000"]
 
 s3 = boto3.client("s3", region_name=REGION)
@@ -103,6 +107,47 @@ def _put(key, obj):
     s3.put_object(Bucket=BUCKET, Key=key, Body=json.dumps(obj, ensure_ascii=False).encode(), ContentType="application/json")
 
 
+# ---------- editable prices (the Owner page saves studio/config/prices.json; this file has the defaults) ----------
+DEFAULT_PRICES = json.loads(json.dumps(PRICES))
+DEFAULT_MINIMUM, DEFAULT_FAST = MINIMUM, FAST_EXTRA
+_PRICES_AT = [0.0]
+
+
+def load_prices(force=False):
+    global MINIMUM, FAST_EXTRA
+    if not force and time.time() - _PRICES_AT[0] < 60:
+        return
+    cfg = _get(P + "config/prices.json", {}) or {}
+    for k, v in DEFAULT_PRICES.items():
+        PRICES[k] = {**v, **{x: float(y) for x, y in (cfg.get("prices", {}).get(k) or {}).items() if x in ("per_min",)}}
+    MINIMUM = float(cfg.get("minimum_usd", DEFAULT_MINIMUM))
+    FAST_EXTRA = float(cfg.get("fast_extra", DEFAULT_FAST))
+    _PRICES_AT[0] = time.time()
+
+
+def save_prices(data, user):
+    prices = {}
+    for k in DEFAULT_PRICES:
+        v = (data.get("prices") or {}).get(k, {}).get("per_min", PRICES[k]["per_min"])
+        v = float(v)
+        if not 0 <= v <= 100:
+            raise ValueError(f"{k}: price per minute must be between 0 and 100")
+        prices[k] = {"per_min": round(v, 2)}
+    minimum = float(data.get("minimum_usd", MINIMUM))
+    fast = float(data.get("fast_extra", FAST_EXTRA))
+    if not 0 <= minimum <= 100 or not 0 <= fast <= 2:
+        raise ValueError("minimum must be 0–100 dollars and fast extra 0–200%")
+    cfg = {"prices": prices, "minimum_usd": round(minimum, 2), "fast_extra": round(fast, 3),
+           "changed": _now().isoformat(), "by": user.get("email") or "owner key"}
+    _put(P + "config/prices.json", cfg)
+    load_prices(force=True)
+    return _json(200, {**prices_public(), "saved": True})
+
+
+def prices_public():
+    return {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "gpu_rate": GPU_RATE}
+
+
 # ---------- price ----------
 def read_seconds(text):
     """About how long our voice takes to read a text (same rule as the News Builder)."""
@@ -110,7 +155,7 @@ def read_seconds(text):
     return max(3.0, letters * 0.11)
 
 
-def quote(job):
+def quote(job, discount_pct=0):
     kind = job.get("kind")
     if kind == "voice":
         texts = job.get("texts") or [job.get("text", "")]
@@ -129,13 +174,18 @@ def quote(job):
     if fast:
         price *= 1 + FAST_EXTRA
     price = max(MINIMUM, round(price + 1e-9, 2))
+    list_price = price
+    if discount_pct:
+        price = round(price * (1 - min(100, max(0, float(discount_pct))) / 100.0), 2)
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
     clips = 0 if style == "voice" else int(round(seconds * PRICES[style]["video_share"] / CLIP_SECONDS))
     work_min = 10 + clips * 4 + minutes * 2
     ready_min = int(round(work_min / (4 if fast else 1)))
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
-            "minimum_applied": price == MINIMUM, "delivery": "fast" if fast else "standard",
-            "ai_clips": clips, "ready_in_minutes": max(10, ready_min)}
+            "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
+            "minimum_applied": list_price == MINIMUM, "delivery": "fast" if fast else "standard",
+            "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
+            "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
 
 
 # ---------- checks ----------
@@ -295,17 +345,69 @@ def who(event):
     hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     key = hdr.get("x-studio-key", "")
     if key and STUDIO_KEY and hmac.compare_digest(key, STUDIO_KEY):
-        return {"admin": True, "sub": "admin", "email": "", "name": "HehuLab"}
+        return {"admin": True, "sub": "admin", "email": "", "name": "HehuLab", "role": "owner", "areas": AREAS}
     auth = hdr.get("authorization", "")
     if auth.lower().startswith("bearer "):
         c = verify_token(auth[7:].strip())
-        return {"admin": False, "sub": c["sub"], "email": c.get("email", ""), "name": c.get("name") or c.get("email", "").split("@")[0]}
+        email = c.get("email", "").lower()
+        verified = str(c.get("email_verified", "")).lower() == "true" or c.get("identities")  # Google/Facebook emails count
+        member = team_member(email) if verified else None
+        role = member["role"] if member else None
+        areas = AREAS if role in ("owner", "admin") else (member or {}).get("areas", [])
+        return {"admin": role in ("owner", "admin"), "sub": c["sub"], "email": email,
+                "name": c.get("name") or email.split("@")[0], "role": role, "areas": areas}
     return None
+
+
+# ---------- 👥 the HehuLab team (studio/config/team.json): owner · admin (everything) · staff (ticked parts) ----------
+AREAS = ["overview", "customers", "orders", "prices", "promos", "health", "team"]
+
+
+def team():
+    return _get(P + "config/team.json", {"members": []}) or {"members": []}
+
+
+def team_member(email):
+    return next((m for m in team()["members"] if m["email"] == email), None) if email else None
+
+
+def team_save(data, user):
+    email = str(data.get("email") or "").strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("please type a full email address")
+    t = team()
+    old = next((m for m in t["members"] if m["email"] == email), None)
+    owners = [m for m in t["members"] if m["role"] == "owner"]
+    if data.get("remove"):
+        if old and old["role"] == "owner" and len(owners) <= 1:
+            raise ValueError("HehuLab needs at least one owner")
+        if old and old["role"] in ("owner", "admin") and user["role"] != "owner":
+            raise ValueError("only the owner can remove an admin")
+        t["members"] = [m for m in t["members"] if m["email"] != email]
+    else:
+        role = data.get("role")
+        if role not in ("owner", "admin", "staff"):
+            raise ValueError("role must be owner, admin or staff")
+        if role in ("owner", "admin") and user["role"] != "owner":
+            raise ValueError("only the owner can give full access")
+        if old and old["role"] == "owner" and role != "owner" and len(owners) <= 1:
+            raise ValueError("HehuLab needs at least one owner")
+        areas = [a for a in (data.get("areas") or []) if a in AREAS and a != "team"] if role == "staff" else AREAS
+        member = {"email": email, "role": role, "areas": areas, "name": str(data.get("name") or "")[:60],
+                  "added": (old or {}).get("added") or _now().isoformat(), "by": user.get("email") or "owner key"}
+        t["members"] = [m for m in t["members"] if m["email"] != email] + [member]
+    _put(P + "config/team.json", t)
+    return _json(200, t)
+
+
+def need(user, area):
+    if area not in (user.get("areas") or []):
+        raise PermissionError(f"You don't have access to “{area}”. Ask the owner.")
 
 
 def profile(user):
     """The account's file, made on the first visit (status "waiting" until the owner approves it)."""
-    if user["admin"]:
+    if user["sub"] == "admin":
         return {"sub": "admin", "email": "", "name": "HehuLab", "status": "approved", "brand": None}
     if not re.fullmatch(r"[0-9a-f-]{36}", user["sub"]):
         raise ValueError("bad account")
@@ -322,7 +424,7 @@ def profile(user):
 
 
 def can_order(prof):
-    if prof["status"] == "blocked":
+    if prof.get("status") == "blocked":
         return False
     return prof["status"] == "approved" or PAYMENTS in ("test", "live")
 
@@ -338,13 +440,14 @@ def me(user, data=None):
         if voice not in VOICES:
             raise ValueError("unknown voice")
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice}
-        if not user["admin"]:
+        if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
     if out.get("brand") and out["brand"].get("logo"):
         out["brand"] = {**out["brand"], "logo_url": s3.generate_presigned_url(
             "get_object", Params={"Bucket": BUCKET, "Key": out["brand"]["logo"]}, ExpiresIn=7200)}
-    out.update({"can_order": can_order(prof), "payments": PAYMENTS, "admin": user["admin"]})
+    out.update({"can_order": can_order(prof) or user["admin"], "payments": PAYMENTS, "admin": user["admin"],
+                "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": prof.get("discount_pct", 0)})
     return _json(200, out)
 
 
@@ -363,25 +466,125 @@ def my_jobs(user):
     return _json(200, {"jobs": out})
 
 
-def admin_users(data=None):
-    if data is not None:
+# ---------- ⚙️ Owner page data ----------
+def all_profiles():
+    out = []
+    pages = s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}users/")
+    for page in pages:
+        for o in page.get("Contents", []):
+            if o["Key"].endswith("/profile.json"):
+                out.append(_get(o["Key"]) or {})
+    return out
+
+
+def all_jobs(limit=400):
+    ids = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
+        ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
+    out = []
+    for jid in sorted(ids, reverse=True)[:limit]:
+        job = _get(f"{P}jobs/{jid}/job.json") or {}
+        st = _get(f"{P}jobs/{jid}/status.json") or {}
+        q = job.get("quote") or {}
+        out.append({"id": jid, "created": job.get("created"), "owner": job.get("owner"), "email": job.get("email", ""),
+                    "kind": job.get("kind"), "style": q.get("style"), "title": job.get("title", ""),
+                    "seconds": q.get("seconds"), "price_usd": q.get("price_usd"), "cost_usd": q.get("cost_usd"),
+                    "owner_video": bool(q.get("owner_video") or job.get("owner") == "admin"),
+                    "paid_usd": (job.get("payment") or {}).get("amount_usd", 0), "status": st.get("status"),
+                    "message": st.get("message", "")})
+    return sorted(out, key=lambda x: x.get("created") or "", reverse=True)
+
+
+def cognito_accounts():
+    """Every HehuLab account (Studio and, later, Education share this list): total, new today, new this week."""
+    if not USER_POOL_ID:
+        return None
+    idp = boto3.client("cognito-idp", region_name=REGION)
+    now, total, today, week = _now(), 0, 0, 0
+    for page in idp.get_paginator("list_users").paginate(UserPoolId=USER_POOL_ID):
+        for u in page["Users"]:
+            total += 1
+            age = (now - u["UserCreateDate"]).total_seconds() / 86400
+            today += age < 1
+            week += age < 7
+    return {"total": total, "today": today, "week": week}
+
+
+def admin_overview():
+    profs = all_profiles()
+    jobs = all_jobs()
+    now = _now()
+
+    def age_days(iso):
+        try:
+            return (now - datetime.fromisoformat(iso)).total_seconds() / 86400
+        except Exception:
+            return 999
+    try:
+        acc = cognito_accounts()
+    except Exception as e:
+        acc = {"error": str(e)[:120]}
+    month = now.strftime("%Y-%m")
+    by_status = {}
+    for j in jobs:
+        by_status[j["status"]] = by_status.get(j["status"], 0) + 1
+    queued = [j for j in jobs if j["status"] == "queued"]
+    oldest = max([age_days(j["created"]) * 1440 for j in queued], default=0)
+    try:
+        gpu_on = worker_running()
+    except Exception:
+        gpu_on = None
+    return _json(200, {
+        "accounts": acc,
+        "studio": {"total": len(profs), "today": sum(age_days(p.get("created")) < 1 for p in profs),
+                   "week": sum(age_days(p.get("created")) < 7 for p in profs),
+                   "waiting": sum(p.get("status") == "waiting" for p in profs),
+                   "approved": sum(p.get("status") == "approved" for p in profs)},
+        "education": {"total": 0, "note": "Education accounts are still a demo in the browser; they count here once connected."},
+        "orders": {"total": len(jobs), "week": sum(age_days(j["created"]) < 7 for j in jobs), "by_status": by_status,
+                   "owner_videos": sum(j["owner_video"] for j in jobs)},
+        "money": {"paid_total": round(sum(j["paid_usd"] or 0 for j in jobs), 2),
+                  "paid_month": round(sum(j["paid_usd"] or 0 for j in jobs if (j["created"] or "").startswith(month)), 2),
+                  "gpu_cost_total": round(sum(j["cost_usd"] or 0 for j in jobs if j["status"] == "done"), 2),
+                  "gpu_cost_owner": round(sum(j["cost_usd"] or 0 for j in jobs if j["status"] == "done" and j["owner_video"]), 2)},
+        "gpu": {"on": gpu_on, "queue": len(queued), "oldest_wait_min": round(oldest),
+                "last_start": (_get(P + "worker/started.json", {}) or {}).get("at"),
+                "start_error": (_get(P + "worker/started.json", {}) or {}).get("error")},
+        "payments": PAYMENTS,
+    })
+
+
+def admin_customers(data=None):
+    if data is not None:  # approve / block / waiting, and a personal discount
         email = str(data.get("email") or "").strip().lower()
         status = data.get("status")
-        if status not in ("approved", "waiting", "blocked"):
+        if status is not None and status not in ("approved", "waiting", "blocked"):
             raise ValueError("status must be approved, waiting or blocked")
+        disc = data.get("discount_pct")
+        if disc is not None and not 0 <= float(disc) <= 100:
+            raise ValueError("discount must be 0–100%")
+    jobs = all_jobs(2000)
     out, changed = [], None
     for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}users/").get("Contents", []):
         if not o["Key"].endswith("/profile.json"):
             continue
         prof = _get(o["Key"])
         if data is not None and prof.get("email", "").lower() == email:
-            prof["status"] = status
+            if status is not None:
+                prof["status"] = status
+            if disc is not None:
+                prof["discount_pct"] = round(float(disc), 1)
             _put(o["Key"], prof)
             changed = prof
-        out.append({k: prof.get(k) for k in ("email", "name", "status", "created")})
+        mine = [j for j in jobs if j["owner"] == prof.get("sub")]
+        out.append({"email": prof.get("email"), "name": prof.get("name"), "status": prof.get("status"),
+                    "created": prof.get("created"), "discount_pct": prof.get("discount_pct", 0),
+                    "orders": len(mine), "spent_usd": round(sum(j["paid_usd"] or 0 for j in mine), 2),
+                    "last_order": max([j["created"] or "" for j in mine], default=None)})
     if data is not None and not changed:
         return _json(404, {"error": f"no account with {email} yet (they must log in to the Studio once)"})
-    return _json(200, {"users": sorted(out, key=lambda x: x.get("created") or ""), "changed": changed})
+    out.sort(key=lambda x: (-x["spent_usd"], -x["orders"], x.get("created") or ""))
+    return _json(200, {"users": out, "changed": changed})
 
 
 # ---------- 💳 payments (Stripe Checkout; the keys live in SSM, set by studio_payments.sh) ----------
@@ -482,11 +685,13 @@ def start_job(jid, q):
 
 def create_job(data, user, site=SITES[0]):
     prof = profile(user)
-    if not can_order(prof):
+    if not (can_order(prof) or user["admin"]):
         return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
                            "waiting": True})
     job = validate(data)
-    q = quote(job)
+    q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0))
+    if user["admin"]:
+        q["owner_video"] = True  # made at our cost, never charged
     today = _now().strftime("%Y-%m-%d")
     used = s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}days/{today}/").get("KeyCount", 0)
     if used >= MAX_JOBS_PER_DAY:
@@ -618,17 +823,44 @@ def library_edit(iid, data, delete=False):
     return _json(200, {"ok": True, "deleted": delete, "item": item})
 
 
+def admin_route(path, method, event, user):
+    if not user.get("areas"):
+        return _json(403, {"error": "This page is for the HehuLab team only."})
+    post = method == "POST"
+    if path == "/studio/admin/me":
+        return _json(200, {"email": user["email"], "role": user["role"], "areas": user["areas"]})
+    if path == "/studio/admin/overview":
+        need(user, "overview")
+        return admin_overview()
+    if path in ("/studio/admin/customers", "/studio/admin/users"):
+        need(user, "customers")
+        return admin_customers(body(event) if post else None)
+    if path == "/studio/admin/orders":
+        need(user, "orders")
+        return _json(200, {"orders": all_jobs()})
+    if path == "/studio/admin/prices":
+        if post:
+            need(user, "prices")
+            return save_prices(body(event), user)
+        return _json(200, {**prices_public(), "changed": (_get(P + "config/prices.json", {}) or {}).get("changed")})
+    if path == "/studio/admin/team":
+        need(user, "team")
+        return team_save(body(event), user) if post else _json(200, {**team(), "areas": AREAS})
+    return _json(404, {"error": "not found"})
+
+
 def handler(event, context=None):
     http = (event.get("requestContext") or {}).get("http") or {}
     method = http.get("method", event.get("httpMethod", "GET"))
     path = event.get("rawPath") or event.get("path") or "/"
     try:
+        load_prices()
         if method == "OPTIONS":
             return _json(204, {})
         if path == "/studio/health":
             return _json(200, {"ok": True})
         if path == "/studio/prices":
-            return _json(200, {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA})
+            return _json(200, prices_public())
         if path == "/studio/quote" and method == "POST":
             return _json(200, quote(validate(body(event))))
         if path == "/studio/stripe/webhook" and method == "POST":
@@ -640,10 +872,7 @@ def handler(event, context=None):
         if not user:
             return _json(401, {"error": "Please log in to use the Studio."})
         if path.startswith("/studio/admin/"):
-            if not user["admin"]:
-                return _json(403, {"error": "owner only"})
-            if path == "/studio/admin/users":
-                return admin_users(body(event) if method == "POST" else None)
+            return admin_route(path, method, event, user)
         if path == "/studio/me":
             return me(user, body(event) if method == "POST" else None)
         if path == "/studio/my/jobs" and method == "GET":
@@ -681,5 +910,7 @@ def handler(event, context=None):
         return _json(400, {"error": str(e)})
     except json.JSONDecodeError:
         return _json(400, {"error": "body must be JSON"})
+    except PermissionError as e:
+        return _json(403, {"error": str(e)})
     except RuntimeError as e:
         return _json(502, {"error": str(e)[:300]})

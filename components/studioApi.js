@@ -10,8 +10,10 @@ export const PRICES = {
   ad: { perMin: 4, videoShare: 1, label: "Ad", icon: "📣" },
   voice: { perMin: 0.5, videoShare: 0, label: "Voice only", icon: "🎙️" },
 };
-export const MINIMUM = 5;
-export const FAST_EXTRA = 0.15;
+// These change when the owner edits prices on the Owner page: loadPrices() reads them from the server.
+export let MINIMUM = 5;
+export let FAST_EXTRA = 0.15;
+export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
 
 import { getIdToken, currentUser } from "./auth";
 
@@ -23,8 +25,8 @@ export function readSeconds(text) {
   return Math.max(3, letters * 0.11);
 }
 
-// Price and ready time, shown live on every screen.
-export function quote(job) {
+// Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
+export function quote(job, discountPct = 0) {
   let style = "voice";
   let seconds = 0;
   if (job.kind === "voice") {
@@ -39,12 +41,17 @@ export function quote(job) {
   const fast = job.delivery === "fast";
   let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1);
   price = Math.max(MINIMUM, Math.round(price * 100) / 100);
+  const listPrice = price;
+  if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   const work = 10 + clips * 4 + minutes * 2;
   return {
     seconds: Math.round(seconds),
     price,
-    minimumApplied: price === MINIMUM,
+    listPrice,
+    discountPct: discountPct || 0,
+    cost: Math.round((work / 60) * GPU_RATE * 100) / 100, // our GPU cost (owner videos)
+    minimumApplied: listPrice === MINIMUM,
     clips,
     readyMinutes: Math.max(10, Math.round(work / (fast ? 4 : 1))),
   };
@@ -112,12 +119,34 @@ async function call(path, { method = "GET", body } = {}) {
 
 // Logged in (or the owner's key)?
 export const signedIn = () => Boolean(currentUser() || getKey());
+// The owner's prices from the server (so a change on the Owner page shows everywhere).
+let pricesPromise = null;
+export function loadPrices() {
+  if (!pricesPromise) {
+    pricesPromise = studioConfig()
+      .then(({ api }) => (api ? fetch(api + "/studio/prices").then((r) => r.json()) : null))
+      .then((d) => {
+        if (!d?.prices) return false;
+        for (const [k, v] of Object.entries(d.prices)) if (PRICES[k]) PRICES[k].perMin = v.per_min;
+        MINIMUM = d.minimum_usd;
+        FAST_EXTRA = d.fast_extra;
+        GPU_RATE = d.gpu_rate || GPU_RATE;
+        return true;
+      })
+      .catch(() => false);
+  }
+  return pricesPromise;
+}
+
 export const serverReady = async () => Boolean((await studioConfig()).api) && signedIn();
 
 // My account: {name, email, status: waiting|approved|blocked, can_order, payments: off|test|live, brand}
 export const getMe = () => call("/studio/me");
 export const saveMyLook = (brand) => call("/studio/me", { method: "POST", body: { brand } });
 export const myJobs = () => call("/studio/my/jobs");
+// ⚙️ Owner page
+export const adminGet = (what) => call(`/studio/admin/${what}`);
+export const adminPost = (what, data) => call(`/studio/admin/${what}`, { method: "POST", body: data });
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.

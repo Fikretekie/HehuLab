@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -71,7 +71,7 @@ function motionPlan(n, kind) {
   return Array.from({ length: n }, (_, i) => (want >= n ? true : i % Math.max(1, Math.round(n / Math.max(1, want))) === 0 && want > 0));
 }
 
-function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled }) {
+function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-white shadow-2xl">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
@@ -79,7 +79,9 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled }) {
           <span className="text-sm text-muted">{kind ? `${PRICES[kind].icon} ${PRICES[kind].label}` : "Pick what to make"}</span>
           {kind && (
             <>
-              <span className="font-display text-2xl font-bold">{money(q.price)}</span>
+              <span className="font-display text-2xl font-bold">{owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
+              {owner && <span className="text-sm font-bold text-muted">our cost · not charged</span>}
+              {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               <span className="text-sm text-muted">
                 {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? ` · minimum order ${money(MINIMUM)}` : ""}
               </span>
@@ -119,7 +121,8 @@ export default function StudioCreate() {
   const [account, setAccount] = useState(null); // my account from the server (waiting/approved, payments, my look)
   const [accountLogo, setAccountLogo] = useState(null); // {url, key}: the logo already saved on my account
   const [loggedIn, setLoggedIn] = useState(false);
-  const [hasUser, setHasUser] = useState(false); // logged in with an account (not only the owner key)
+  const [hasUser, setHasUser] = useState(false);
+  const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive // logged in with an account (not only the owner key)
 
   const openLib = async () => {
     setLib({ items: null, group: "" });
@@ -143,6 +146,7 @@ export default function StudioCreate() {
       setSavedBrand(b);
       setBrandState({ ...b, save: true });
     }
+    loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     studioConfig().then((c) => {
       setServer({ api: c.api, checked: true });
       setLoggedIn(signedIn());
@@ -167,7 +171,9 @@ export default function StudioCreate() {
     () => (isVoice ? { kind: "voice", text } : { kind: "video", style: kind || "news", scenes, delivery }),
     [isVoice, text, kind, scenes, delivery],
   );
-  const q = quote(scenes.length || isVoice ? jobForQuote : { kind: "video", style: kind || "news", scenes: splitScenes(text || " ").map((t) => ({ text: t })), delivery });
+  const q = quote(scenes.length || isVoice ? jobForQuote : { kind: "video", style: kind || "news", scenes: splitScenes(text || " ").map((t) => ({ text: t })), delivery },
+    account?.admin ? 0 : account?.discount_pct || 0);
+  const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
 
   // the steps a voice-only job skips
   const order = isVoice ? [0, 1, 2, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
@@ -516,7 +522,11 @@ export default function StudioCreate() {
                       <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
                     </label>
                   ))}
-                  <button className="btn-brand mt-4 w-full text-lg" onClick={make}>✨ Make my {isVoice ? "voice" : "video"} · {money(q.price)}</button>
+                  <button className="btn-brand mt-4 w-full text-lg" onClick={make}>
+                    ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : money(q.price)}
+                  </button>
+                  {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our GPU cost is about {money(q.cost)} (customers would pay {money(q.listPrice)}).</p>}
+                  {!owner && q.discountPct > 0 && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
                   {server.checked && !server.api && (
                     <p className="mt-3 text-sm text-muted">The Studio server is not connected on this site yet. Meanwhile, try the <Link href="/studio/try/" className="font-extrabold text-brand">free preview</Link> made in your browser.</p>
                   )}
@@ -558,7 +568,8 @@ export default function StudioCreate() {
                 <li>🎙️ {VOICES.find((v) => v.id === brand.voice)?.name}</li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo ? " · 🏷️ your logo" : ""}</li>}
               </ul>
-              <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{money(q.price)}</p>
+              <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
+              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged</p>}
               <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""} · minimum {money(MINIMUM)}</p>
             </aside>
           </section>
@@ -586,6 +597,7 @@ export default function StudioCreate() {
 
       {step !== 6 && !(step === 5 && job) && (
         <PriceBar
+          owner={owner}
           q={q}
           kind={kind}
           step={pos}

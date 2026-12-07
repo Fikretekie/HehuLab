@@ -250,3 +250,49 @@ def test_payments_flow(acc, monkeypatch):
     # the owner's key never pays
     code, b2 = call(acc, "POST", "/studio/jobs", {"kind": "voice", "text": "ሰላም"})
     assert b2["status"] == "queued"
+
+
+def test_owner_team_prices_discount(acc):
+    s3 = boto3.client("s3")
+    owner_sub, staff_sub, cust_sub = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    owner = token(acc, owner_sub, "fik@hehulab.org", "Fik", email_verified=True)
+    staff = token(acc, staff_sub, "helper@test.com", "Helper", email_verified=True)
+    cust = token(acc, cust_sub, "cust@test.com", "Cust", email_verified=True)
+    # nobody is on the team yet: the Owner page is closed
+    assert ucall(acc, "GET", "/studio/admin/overview", owner)[0] == 403
+    # the owner key makes Fik the owner (studio_users.sh owner EMAIL)
+    assert call(acc, "POST", "/studio/admin/team", {"email": "fik@hehulab.org", "role": "owner"})[0] == 200
+    code, me = ucall(acc, "GET", "/studio/admin/me", owner)
+    assert code == 200 and me["role"] == "owner" and "team" in me["areas"]
+    # an unverified email never gets the role
+    assert ucall(acc, "GET", "/studio/admin/me", token(acc, owner_sub, "fik@hehulab.org", email_verified=False))[0] == 403
+    # staff with only "customers"
+    assert ucall(acc, "POST", "/studio/admin/team", owner, {"email": "helper@test.com", "role": "staff", "areas": ["customers", "team"]})[0] == 200
+    assert ucall(acc, "GET", "/studio/admin/me", staff)[1]["areas"] == ["customers"]  # "team" is never given to staff
+    assert ucall(acc, "GET", "/studio/admin/overview", staff)[0] == 403
+    assert ucall(acc, "POST", "/studio/admin/team", staff, {"email": "x@test.com", "role": "admin"})[0] == 403
+    assert ucall(acc, "POST", "/studio/admin/team", owner, {"email": "fik@hehulab.org", "remove": True})[0] == 400  # last owner stays
+    # the owner's own video: never charged, cost shown, even with payments on
+    acc.PAYMENTS = "test"
+    code, b = ucall(acc, "POST", "/studio/jobs", owner, {"kind": "voice", "text": "ሰላም"})
+    assert code == 200 and b["status"] == "queued" and b["quote"]["owner_video"] and b["quote"]["cost_usd"] > 0
+    acc.PAYMENTS = "off"
+    # customer: approve + 20% discount from the Owner page
+    ucall(acc, "GET", "/studio/me", cust)
+    code, r = ucall(acc, "POST", "/studio/admin/customers", staff, {"email": "cust@test.com", "status": "approved", "discount_pct": 20})
+    assert code == 200 and r["changed"]["discount_pct"] == 20
+    code, b = ucall(acc, "POST", "/studio/jobs", cust, {"kind": "voice", "text": "ሰላም"})
+    assert b["quote"]["price_usd"] == 4.0 and b["quote"]["list_price_usd"] == 5.0
+    # prices: the owner changes them, everyone sees them
+    code, pr = ucall(acc, "POST", "/studio/admin/prices", owner, {"prices": {"news": {"per_min": 2.5}}, "minimum_usd": 4, "fast_extra": 0.2})
+    assert code == 200 and pr["prices"]["news"]["per_min"] == 2.5
+    assert call(acc, "GET", "/studio/prices", key=None)[1]["minimum_usd"] == 4.0
+    assert ucall(acc, "POST", "/studio/admin/prices", staff, {"minimum_usd": 1})[0] == 403
+    assert ucall(acc, "POST", "/studio/admin/prices", owner, {"minimum_usd": -1})[0] == 400
+    # overview + orders + customers sorted
+    code, ov = ucall(acc, "GET", "/studio/admin/overview", owner)
+    assert code == 200 and ov["studio"]["total"] == 2 and ov["orders"]["owner_videos"] == 1 and ov["gpu"]["queue"] == 2
+    code, orders = ucall(acc, "GET", "/studio/admin/orders", owner)
+    assert len(orders["orders"]) == 2
+    code, cu = ucall(acc, "GET", "/studio/admin/customers", owner)
+    assert {u["email"] for u in cu["users"]} == {"fik@hehulab.org", "cust@test.com"}
