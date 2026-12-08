@@ -21,6 +21,7 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/my/jobs                -> my orders, newest first, with download links when done
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
+  GET  /studio/presenters             -> our AI presenters (name + photo link), no login needed
   GET  /studio/promo/check?code=X     -> is this promo code good? (no login needed)
   POST /studio/promo                  -> put a promo code on my account  {code}
   ⚙️ Owner page (the team in studio/config/team.json, or the owner's beta key):
@@ -192,6 +193,10 @@ def quote(job, discount_pct=0, promo=None):
         price *= 1 + FAST_EXTRA
     price = max(MINIMUM, round(price + 1e-9, 2))
     list_price = price
+    corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
+    if corner:  # 🎤 the presenter in a corner box during every scene: lip sync of the whole video
+        price = round(price + PRESENTER_CORNER_PER_MIN * minutes * (1 + FAST_EXTRA if fast else 1), 2)
+        list_price = price
     if discount_pct:
         price = round(price * (1 - min(100, max(0, float(discount_pct))) / 100.0), 2)
     if promo and promo.get("kind") == "percent":
@@ -203,6 +208,8 @@ def quote(job, discount_pct=0, promo=None):
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
     clips = 0 if style == "voice" else int(round(seconds * PRICES[style]["video_share"] / CLIP_SECONDS))
     work_min = 10 + clips * 4 + minutes * 2
+    if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
+        work_min += 5 + (minutes * 15 if corner else 0)
     ready_min = int(round(work_min / (4 if fast else 1)))
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
@@ -267,6 +274,18 @@ def validate(job):
             if not text and not logo:
                 raise ValueError(f"the {part} needs words or a logo")
             ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
+    pres = None
+    if job.get("presenter"):  # 🎤 one of our AI presenters talks (lip sync): intro + outro, or also a corner box
+        pr = job["presenter"]
+        pick = next((x for x in presenters_cfg() if x["id"] == pr.get("id") and x["active"]), None)
+        if not pick:
+            raise ValueError("unknown presenter")
+        mode = pr.get("mode") or "ends"
+        if mode not in PRESENTER_MODES:
+            raise ValueError("presenter mode must be ends or corner")
+        pres = {"id": pick["id"], "name": pick["name"], "mode": mode, "photo": presenter_photo_key(pick["id"], pick["version"])}
+    if pres:
+        ends["presenter"] = pres
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
@@ -404,7 +423,7 @@ def who(event):
 
 
 # ---------- 👥 the HehuLab team (studio/config/team.json): owner · admin (everything) · staff (ticked parts) ----------
-AREAS = ["overview", "customers", "orders", "prices", "promos", "health", "team"]
+AREAS = ["overview", "customers", "orders", "prices", "promos", "presenters", "health", "team"]
 
 
 def team():
@@ -486,7 +505,9 @@ def me(user, data=None):
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
                          "intro": str(b.get("intro") or "")[:400], "outro": str(b.get("outro") or "")[:400],
                          "use_intro": bool(b.get("use_intro")), "use_outro": bool(b.get("use_outro")),
-                         "use_sting": bool(b.get("use_sting", True))}
+                         "use_sting": bool(b.get("use_sting", True)),
+                         "presenter": b.get("presenter") if b.get("presenter") in PRESENTER_IDS else "",
+                         "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends"}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
@@ -876,6 +897,79 @@ def library_edit(iid, data, delete=False):
 
 
 
+
+# ---------- 🎤 AI presenters (studio/config/presenters.json; photos in studio/presenters/) ----------
+# Our own AI-made presenters (never real people). Each has 2 photo versions made on our GPU
+# (studio/presenters/src/<id>_1.jpg, _2.jpg, copied there by studio_deploy.sh); the owner picks one,
+# names her and switches her on or off on the Owner page.
+PRESENTER_IDS = ["rodas", "bilen", "tigre", "kunama", "somali"]
+PRESENTER_MODES = ("ends", "corner")      # ends = intro + outro · corner = also a small box during every scene
+PRESENTER_CORNER_PER_MIN = 2.0            # extra per minute for the corner box (lip sync of every scene)
+
+
+def presenters_cfg():
+    cfg = _get(P + "config/presenters.json", {}) or {}
+    have = {x["id"]: x for x in cfg.get("presenters", [])}
+    out = []
+    for pid in PRESENTER_IDS:
+        x = have.get(pid) or {}
+        out.append({"id": pid, "name": x.get("name") or pid.capitalize(), "version": int(x.get("version") or 1),
+                    "active": x.get("active", True)})
+    return out
+
+
+def presenter_photo_key(pid, version):
+    return f"{P}presenters/src/{pid}_{int(version)}.jpg"
+
+
+def _exists(key):
+    try:
+        s3.head_object(Bucket=BUCKET, Key=key)
+        return True
+    except Exception:
+        return False
+
+
+def presenters_list(admin=False):
+    out = []
+    for x in presenters_cfg():
+        if not admin and not x["active"]:
+            continue
+        key = presenter_photo_key(x["id"], x["version"])
+        if not _exists(key):
+            continue
+        item = {**x, "photo": key, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key},
+                                                                     ExpiresIn=7200)}
+        if admin:  # both versions, so the owner can compare
+            item["versions"] = {str(v): s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET,
+                                "Key": presenter_photo_key(x["id"], v)}, ExpiresIn=7200)
+                                for v in (1, 2) if _exists(presenter_photo_key(x["id"], v))}
+        out.append(item)
+    return _json(200, {"presenters": out, "corner_per_min": PRESENTER_CORNER_PER_MIN})
+
+
+def presenters_save(data):
+    pid = data.get("id")
+    if pid not in PRESENTER_IDS:
+        raise ValueError("unknown presenter")
+    cfg = presenters_cfg()
+    for x in cfg:
+        if x["id"] == pid:
+            if "name" in data:
+                name = str(data["name"]).strip()[:30]
+                if not name:
+                    raise ValueError("the presenter needs a name")
+                x["name"] = name
+            if "version" in data:
+                if int(data["version"]) not in (1, 2):
+                    raise ValueError("version must be 1 or 2")
+                x["version"] = int(data["version"])
+            if "active" in data:
+                x["active"] = bool(data["active"])
+    _put(P + "config/presenters.json", {"presenters": cfg})
+    return presenters_list(admin=True)
+
+
 # ---------- 🎁 promo codes (studio/config/promos.json) ----------
 # A code has a person's name (influencer or campaign), % off / $ off (Studio) or free months (Education, later),
 # how long it lasts for each person, a last day to enter it, and a limit of people. People enter it at sign-up
@@ -1262,6 +1356,9 @@ def admin_route(path, method, event, user):
         need(user, "promos")
         n = promo_reports(only=str(body(event).get("code") or "").upper() or None)
         return _json(200, {"sent": n, "to": owner_emails()})
+    if path == "/studio/admin/presenters":
+        need(user, "presenters")
+        return presenters_save(body(event)) if post else presenters_list(admin=True)
     if path == "/studio/admin/health":
         need(user, "health")
         return admin_health(run=post)
@@ -1287,6 +1384,8 @@ def handler(event, context=None):
             return _json(200, prices_public())
         if path == "/studio/quote" and method == "POST":
             return _json(200, quote(validate(body(event))))
+        if path == "/studio/presenters" and method == "GET":
+            return presenters_list()
         if path == "/studio/promo/check":
             return promo_check(event.get("queryStringParameters"))
         if path == "/studio/stripe/webhook" and method == "POST":

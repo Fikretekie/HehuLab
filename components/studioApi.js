@@ -14,6 +14,7 @@ export const PRICES = {
 export let MINIMUM = 5;
 export let FAST_EXTRA = 0.15;
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
+export const PRESENTER_CORNER_PER_MIN = 2; // 🎤 extra per minute for the presenter's corner box (same as the server)
 
 import { getIdToken, currentUser } from "./auth";
 
@@ -46,13 +47,17 @@ export function quote(job, discountPct = 0, promo = null) {
   const fast = job.delivery === "fast";
   let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1);
   price = Math.max(MINIMUM, Math.round(price * 100) / 100);
+  const minimumApplied = price === MINIMUM;
+  // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
+  if (job.presenter?.mode === "corner") price = Math.round((price + PRESENTER_CORNER_PER_MIN * minutes * (fast ? 1 + FAST_EXTRA : 1)) * 100) / 100;
   const listPrice = price;
   if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
   if (promo?.kind === "percent") price = Math.round(price * (1 - Math.min(100, promo.value) / 100) * 100) / 100;
   if (promo?.kind === "amount") price = Math.max(0, Math.round((price - promo.value) * 100) / 100);
   if (price > 0 && price < 0.5) price = 0.5;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
-  const work = 10 + clips * 4 + minutes * 2;
+  let work = 10 + clips * 4 + minutes * 2;
+  if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   return {
     seconds: Math.round(seconds),
     price,
@@ -60,7 +65,7 @@ export function quote(job, discountPct = 0, promo = null) {
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     cost: Math.round((work / 60) * GPU_RATE * 100) / 100, // our GPU cost (owner videos)
-    minimumApplied: listPrice === MINIMUM,
+    minimumApplied,
     clips,
     readyMinutes: Math.max(10, Math.round(work / (fast ? 4 : 1))),
   };
@@ -184,6 +189,13 @@ export async function applyRememberedPromo() {
 // ⚙️ Owner page
 export const adminGet = (what) => call(`/studio/admin/${what}`);
 export const adminPost = (what, data) => call(`/studio/admin/${what}`, { method: "POST", body: data });
+// 🎤 our AI presenters (public list with photo links)
+export async function presentersList() {
+  const { api } = await studioConfig();
+  if (!api) return { presenters: [] };
+  return fetch(api + "/studio/presenters").then((r) => r.json()).catch(() => ({ presenters: [] }));
+}
+
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.

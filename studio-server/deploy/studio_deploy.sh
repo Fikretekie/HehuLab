@@ -149,6 +149,17 @@ aws lambda add-permission --function-name $FN --statement-id events-watch --acti
 aws events put-targets --rule hehulab-studio-watch --targets "[{\"Id\":\"studio\",\"Arn\":\"$FN_ARN\",\"Input\":\"{\\\"hehu_watch\\\": true}\"}]" >/dev/null
 echo "   ✓ every 15 minutes"
 
+echo "   🎤 the AI presenter photos (from the GPU test of Dec 8)..."
+SRC=s3://$B/training/v2/presenters_1208_1725/photos
+for ID in rodas bilen tigre kunama somali; do
+  for V in 1 2; do
+    if ! aws s3 ls s3://$B/${P}presenters/src/${ID}_$V.jpg >/dev/null 2>&1; then
+      aws s3 cp $SRC/${ID}_news_$V.jpg s3://$B/${P}presenters/src/${ID}_$V.jpg --only-show-errors 2>/dev/null && printf " ✓ ${ID}_$V" || printf " ✗ ${ID}_$V"
+    fi
+  done
+done
+echo; echo "   ✓ presenters ready (names and versions: Owner page → 🎤 Presenters)"
+
 echo "6. Letting the website upload pictures (bucket CORS, your existing rules are kept)..."
 python3 - "$B" <<'PYEOF'
 import json, subprocess, sys

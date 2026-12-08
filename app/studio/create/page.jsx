@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -116,7 +116,8 @@ export default function StudioCreate() {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
-    intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true }); // 🎬 saved intro/outro: logo card + spoken words
+    intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
+    presenter: "", presenter_mode: "ends" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -132,6 +133,8 @@ export default function StudioCreate() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [hasUser, setHasUser] = useState(false);
   const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive
+  const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
+  useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
   const usePromo = async () => {
@@ -181,7 +184,7 @@ export default function StudioCreate() {
             if (m.brand && !b) {
               setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
-                use_sting: m.brand.use_sting !== false });
+                use_sting: m.brand.use_sting !== false, presenter: m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends" });
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -198,10 +201,11 @@ export default function StudioCreate() {
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
-      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings,
+      const presenter = brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null;
+      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting],
+    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -270,6 +274,7 @@ export default function StudioCreate() {
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
+          presenter: brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
@@ -277,7 +282,8 @@ export default function StudioCreate() {
       // keep my look on my account too (logo, name, voice), so it is there on any computer
       if (brand.save && account) {
         saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
-          intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting }).catch(() => {});
+          intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting,
+          presenter: brand.presenter, presenter_mode: brand.presenter_mode }).catch(() => {});
       }
       const r = await createJob(body);
       if (r.checkout_url) {
@@ -425,6 +431,38 @@ export default function StudioCreate() {
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
+                  {presenters.length > 0 && (
+                    <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
+                      <p className="font-extrabold">🎤 AI presenter <span className="text-sm font-semibold text-muted">(she says your intro and outro, her lips move with the voice)</span></p>
+                      <div className="grid grid-cols-3 gap-2 md:grid-cols-6">
+                        <button onClick={() => setBrandState({ ...brand, presenter: "" })}
+                          className={`flex aspect-[4/5] flex-col items-center justify-center rounded-2xl border-4 text-sm font-bold ${!brand.presenter ? "border-brand" : "border-line"}`}>
+                          <span className="text-2xl">🚫</span>No presenter
+                        </button>
+                        {presenters.map((pr) => (
+                          <button key={pr.id} onClick={() => setBrandState({ ...brand, presenter: pr.id, use_intro: true })}
+                            className={`overflow-hidden rounded-2xl border-4 text-left ${brand.presenter === pr.id ? "border-brand" : "border-transparent"}`}>
+                            <img src={pr.url} alt={pr.name} className="aspect-[4/5] w-full object-cover" />
+                            <span className="block truncate px-2 py-1 text-sm font-extrabold">{pr.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {brand.presenter && (
+                        <div className="grid gap-1 text-sm font-bold">
+                          <label className="flex items-center gap-2">
+                            <input type="radio" name="pmode" checked={brand.presenter_mode !== "corner"} onChange={() => setBrandState({ ...brand, presenter_mode: "ends" })} />
+                            Intro and outro <span className="font-semibold text-muted">(included)</span>
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input type="radio" name="pmode" checked={brand.presenter_mode === "corner"} onChange={() => setBrandState({ ...brand, presenter_mode: "corner" })} />
+                            Intro, outro + a small box in the corner while the stories play <span className="font-semibold text-muted">(+{money(PRESENTER_CORNER_PER_MIN)} a minute)</span>
+                          </label>
+                          {!brand.intro.trim() && <p className="text-xs font-bold text-accent">✍️ Type your intro words above, so she has something to say.</p>}
+                          <p className="text-xs font-semibold text-muted">Our presenters are made by AI — they are not real people. Every video is marked “Made with AI”.</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {kind === "news" && (
                     <label className="mt-4 flex items-start gap-2 text-sm font-bold">
                       <input type="checkbox" className="mt-1" checked={brand.use_sting !== false} onChange={(e) => setBrandState({ ...brand, use_sting: e.target.checked })} />

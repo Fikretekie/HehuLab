@@ -17,10 +17,11 @@ const TABS = [
   { id: "orders", name: "Orders", icon: "🎞️" },
   { id: "prices", name: "Prices", icon: "💲" },
   { id: "promos", name: "Promo codes", icon: "🎁" },
+  { id: "presenters", name: "Presenters", icon: "🎤" },
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
 ];
-const AREA_NAMES = { overview: "Overview", customers: "Customers", orders: "Orders", prices: "Prices", promos: "Promo codes", health: "Health" };
+const AREA_NAMES = { overview: "Overview", customers: "Customers", orders: "Orders", prices: "Prices", promos: "Promo codes", presenters: "Presenters", health: "Health" };
 const STATUS_ICON = { approved: "✅", waiting: "⏳", blocked: "⛔", done: "✅", queued: "⏳", running: "⚙️", failed: "😕", awaiting_payment: "💳" };
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—");
@@ -318,6 +319,51 @@ function Promos() {
   );
 }
 
+
+function Presenters() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [names, setNames] = useState({});
+  const load = () => adminGet("presenters").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const save = async (data) => {
+    setErr("");
+    try { setD(await adminPost("presenters", data)); } catch (e) { setErr(e.message); }
+  };
+  if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
+  if (d.presenters.length === 0) return <div className="card p-8 text-lg text-muted">No presenter photos yet — run go.sh once (it copies them from the GPU test).</div>;
+  return (
+    <div>
+      <p className="mb-4 text-muted">Our AI presenters (not real people). Pick the photo version, give her a name, switch her on or off. Creators choose one in Create → Your look.</p>
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {d.presenters.map((p) => (
+          <div key={p.id} className={`card p-4 ${p.active ? "" : "opacity-60"}`}>
+            <div className="grid grid-cols-2 gap-2">
+              {Object.entries(p.versions || {}).map(([v, url]) => (
+                <button key={v} onClick={() => save({ id: p.id, version: Number(v) })}
+                  className={`overflow-hidden rounded-xl border-4 ${p.version === Number(v) ? "border-brand" : "border-transparent"}`}>
+                  <img src={url} alt={`${p.name} version ${v}`} className="aspect-video w-full object-cover" />
+                  <span className="block py-1 text-xs font-bold">{p.version === Number(v) ? "✓ in use" : `version ${v}`}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <input className="input py-2" maxLength={30} value={names[p.id] ?? p.name} onChange={(e) => setNames({ ...names, [p.id]: e.target.value })} />
+              {names[p.id] !== undefined && names[p.id] !== p.name && (
+                <button className="btn-brand py-2" onClick={() => save({ id: p.id, name: names[p.id] })}>Save</button>
+              )}
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-sm font-bold">
+              <input type="checkbox" checked={p.active} onChange={(e) => save({ id: p.id, active: e.target.checked })} /> Creators can choose her
+            </label>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Health() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -461,6 +507,7 @@ export default function OwnerPage() {
               {tab === "prices" && <Prices canEdit={me.areas.includes("prices")} />}
               {tab === "team" && <Team me={me} />}
               {tab === "promos" && <Promos />}
+              {tab === "presenters" && <Presenters />}
               {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (
                 <div className="card p-8 text-lg text-muted">

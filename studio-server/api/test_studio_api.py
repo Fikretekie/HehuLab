@@ -396,3 +396,34 @@ def test_gpu_tries_every_zone(api, monkeypatch):
     with pytest.raises(RuntimeError):
         api.ensure_worker()
     assert len(calls) == len(api.WORKER_TYPES)
+
+
+def test_presenters(acc):
+    s3 = boto3.client("s3")
+    for pid in ("rodas", "bilen"):
+        for v in (1, 2):
+            s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/presenters/src/{pid}_{v}.jpg", Body=b"jpg")
+    code, r = call(acc, "GET", "/studio/presenters", key=None)
+    assert code == 200 and [x["id"] for x in r["presenters"]] == ["rodas", "bilen"]  # only those with photos
+    # the owner names her, picks version 2, switches Bilen off
+    owner = "beta-123"
+    code, r = call(acc, "POST", "/studio/admin/presenters", {"id": "rodas", "name": "Rodas", "version": 2}, key=owner)
+    assert code == 200 and r["presenters"][0]["version"] == 2 and set(r["presenters"][0]["versions"]) == {"1", "2"}
+    call(acc, "POST", "/studio/admin/presenters", {"id": "bilen", "active": False}, key=owner)
+    assert [x["id"] for x in call(acc, "GET", "/studio/presenters", key=None)[1]["presenters"]] == ["rodas"]
+    assert call(acc, "POST", "/studio/admin/presenters", {"id": "x"}, key=owner)[0] == 400
+    # a job with the presenter: corner costs more and takes longer than intro/outro only
+    scenes = [{"text": "ሰላም " * 30, "image": None, "motion": False, "seconds": 30}] * 4  # ~2 minutes
+    _, q0 = call(acc, "POST", "/studio/quote", {"kind": "video", "style": "news", "scenes": scenes}, key=None)
+    _, q1 = call(acc, "POST", "/studio/quote", {"kind": "video", "style": "news", "scenes": scenes,
+                                                 "presenter": {"id": "rodas", "mode": "ends"}}, key=None)
+    _, q2 = call(acc, "POST", "/studio/quote", {"kind": "video", "style": "news", "scenes": scenes,
+                                                 "presenter": {"id": "rodas", "mode": "corner"}}, key=None)
+    assert q1["price_usd"] == q0["price_usd"] and q2["price_usd"] == round(q0["price_usd"] + 2.0 * q0["minutes"], 2)
+    assert q0["ready_in_minutes"] < q1["ready_in_minutes"] < q2["ready_in_minutes"]
+    code, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "news", "scenes": scenes,
+                                                 "presenter": {"id": "rodas", "mode": "corner"}})
+    job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
+    assert job["presenter"] == {"id": "rodas", "name": "Rodas", "mode": "corner", "photo": "studio/presenters/src/rodas_2.jpg"}
+    assert call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "news", "scenes": scenes,
+                                              "presenter": {"id": "bilen"}})[0] == 400  # switched off

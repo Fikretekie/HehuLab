@@ -191,6 +191,79 @@ def run_ltx(clips, work):
     return made
 
 
+# ---------- 🎤 the talking AI presenter (LatentSync 1.6 by ByteDance, Apache 2.0) ----------
+# Tested on Dec 8 (lipsync_test): her photo + our Tigrinya voice -> her lips follow the voice.
+LS_DIR = Path("/opt/LatentSync")
+
+
+def setup_lipsync():
+    py = LS_DIR / ".venv/bin/python"
+    if (LS_DIR / ".ready").exists():
+        return py
+    log("📦 Installing the talking-presenter program (about 5 minutes the first time)...")
+    if not LS_DIR.exists():
+        sh(["git", "clone", "-q", "--depth", "1", "https://github.com/bytedance/LatentSync.git", str(LS_DIR)])
+    req = LS_DIR / "requirements.txt"
+    # LatentSync pins mediapipe==0.10.11, which is gone from PyPI for Python 3.10 Linux (Dec 8): use 0.10.15
+    req.write_text(re.sub(r"mediapipe==[\d.]+", "mediapipe==0.10.15", req.read_text()))
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.10", str(LS_DIR / ".venv")])
+    sh(["uv", "pip", "install", "-p", str(py), "-r", str(req)], cwd=LS_DIR)
+    env = dict(os.environ, HF_HUB_ENABLE_HF_TRANSFER="1")
+    sh(["hf", "download", "ByteDance/LatentSync-1.6", "whisper/tiny.pt", "latentsync_unet.pt", "--local-dir", "checkpoints"],
+       cwd=LS_DIR, env=env)
+    (LS_DIR / ".ready").write_text("ok")
+    log("   ✅ talking-presenter program ready")
+    return py
+
+
+def presenter_frame(photo, out):
+    """Her photo on a wide 16:9 frame (a soft blurred copy fills the sides)."""
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(photo), "-filter_complex",
+        f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:3,eq=brightness=-0.15[bg];"
+        f"[0:v]scale=-2:{H}[fg];[bg][fg]overlay=(W-w)/2:0", "-q:v", "2", str(out)])
+
+
+def run_lipsync(items, work):
+    """items: [{"frame": jpg, "voice": mp3, "out": mp4}] -> the set of outs made. One that fails is skipped
+    (that scene then shows without the presenter); the job still finishes."""
+    if not items:
+        return set()
+    try:
+        py = setup_lipsync()
+    except Exception as e:
+        log(f"⚠️ presenter program could not install: {str(e)[:300]}")
+        return set()
+    made = set()
+    for k, it in enumerate(items):
+        try:
+            wav = Path(work) / f"lip_{k}.wav"
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(it["voice"]), "-ar", "16000", "-ac", "1", str(wav)])
+            secs = media_seconds(wav)
+            still = Path(work) / f"lip_{k}_in.mp4"
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(it["frame"]), "-t", f"{secs + 0.3:.2f}", "-r", "25",
+                "-vf", f"scale={W}:{H}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(still)])
+            t = time.time()
+            sh([str(py), "-m", "scripts.inference", "--unet_config_path", "configs/unet/stage2_512.yaml",
+                "--inference_ckpt_path", "checkpoints/latentsync_unet.pt", "--inference_steps", "20", "--guidance_scale", "1.5",
+                "--enable_deepcache", "--video_path", str(still), "--audio_path", str(wav), "--video_out_path", str(it["out"])],
+               cwd=LS_DIR)
+            made.add(str(it["out"]))
+            log(f"   👄 presenter {k + 1}/{len(items)}: {secs:.1f} s of talking in {time.time() - t:.0f} s")
+        except Exception as e:
+            log(f"   ⚠️ presenter {k + 1} failed: {str(e)[-300:]}")
+    return made
+
+
+def add_corner(seg, talking, out):
+    """The presenter in a small box at the bottom left during a scene (her face from the middle of the frame)."""
+    bw, bh = 264, 352
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-i", str(talking), "-filter_complex",
+        f"[1:v]crop=ih*3/4:ih:(iw-ih*3/4)/2:0,scale={bw}:{bh},setsar=1,fps={FPS},"
+        f"pad={bw + 8}:{bh + 8}:4:4:color=white@0.9[p];"
+        f"[0:v][p]overlay=24:H-h-24:eof_action=pass[v]", "-map", "[v]", "-map", "0:a", *ENC, str(out)])
+
+
 # ---------- ffmpeg pieces ----------
 def media_seconds(path):
     return float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)]).strip())
@@ -342,7 +415,7 @@ def make_srt(scenes, durations):
     return "\n".join(lines)
 
 
-def assemble(segments, srt, logo, out, work):
+def assemble(segments, srt, logo, out, work, shift_subs=False):
     """Join the scenes, then put the logo in the corner and the subtitles at the bottom."""
     lst = work / "segments.txt"
     lst.write_text("".join(f"file '{s}'\n" for s in segments))
@@ -356,6 +429,8 @@ def assemble(segments, srt, logo, out, work):
         sub = work / "subs.srt"
         sub.write_text(srt, encoding="utf-8")
         style = f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=28"
+        if shift_subs:  # the presenter's corner box is at the bottom left: keep the subtitles to its right
+            style += ",MarginL=90"  # SRT subtitles use a 384-wide grid: 90 = about 300 pixels of 1280
         filters.append(f"{v}subtitles={sub}:force_style='{style}'[vs]")
         v = "[vs]"
     if logo:
@@ -420,6 +495,27 @@ def do_video(jobs, jid, job, work):
             dur.append(STING_SECONDS)
             continue
         dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
+    # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
+    talk = {}
+    pres = job.get("presenter")
+    if pres:
+        jobs.status(jid, progress=15, message=f"{pres.get('name', 'The presenter')} is learning her lines (lip sync)")
+        photo = work / "presenter.jpg"
+        lip_items = []
+        try:
+            s3.download_file(jobs.b, pres["photo"], str(photo))
+            frame = work / "presenter_frame.jpg"
+            presenter_frame(photo, frame)
+            for i, sc in enumerate(scenes):
+                wanted = sc.get("card") == "logo" or (pres.get("mode") == "corner" and not sc.get("card"))
+                if wanted and narr[i]:
+                    lip_items.append({"frame": frame, "voice": narr[i], "out": str(work / f"talk_{i}.mp4"), "i": i})
+        except Exception as e:
+            log(f"⚠️ presenter photo: {e}")
+        made_talk = run_lipsync(lip_items, work)
+        talk = {it["i"]: it["out"] for it in lip_items if it["out"] in made_talk}
+        if lip_items and len(talk) < len(lip_items):
+            pres["note"] = f"{len(lip_items) - len(talk)} presenter part(s) could not be made; those show without her."
     # 2) pictures
     pics = []
     for i, sc in enumerate(scenes):
@@ -456,7 +552,14 @@ def do_video(jobs, jid, job, work):
             segment_sting(logo, (job.get("intro") or {}).get("name") or job.get("title", ""), seg)
             segs.append(seg)
             continue
-        if sc.get("card") == "logo":
+        if sc.get("card") == "logo" and i in talk:
+            # the presenter says the intro / outro, full screen, with the channel name at the top
+            segment_from_clip(talk[i], narr[i], dur[i], seg)
+            if sc.get("name"):
+                named = work / f"seg_{i:03d}_n.mp4"
+                add_headline(seg, sc["name"], named)
+                seg = named
+        elif sc.get("card") == "logo":
             segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg)
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
@@ -464,6 +567,10 @@ def do_video(jobs, jid, job, work):
             segment_from_picture(pics[i], narr[i], dur[i], seg)
         else:
             segment_card(narr[i], dur[i], seg)
+        if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box
+            cornered = work / f"seg_{i:03d}_c.mp4"
+            add_corner(seg, talk[i], cornered)
+            seg = cornered
         if sc.get("label"):
             labeled = work / f"seg_{i:03d}_h.mp4"
             add_headline(seg, sc["label"], labeled)
@@ -472,14 +579,17 @@ def do_video(jobs, jid, job, work):
     # 5) subtitles
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
     final = work / "video.mp4"
-    assemble(segs, srt, logo, final, work)
+    assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
     if srt:
         keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
         s3.put_object(Bucket=jobs.b, Key=keys[1], Body=srt.encode(), ContentType="text/plain; charset=utf-8")
     missing = len(clips) - len(made)
-    return keys, (f"{missing} AI clip(s) could not be made; those scenes use the picture instead." if missing else "")
+    notes = [f"{missing} AI clip(s) could not be made; those scenes use the picture instead."] if missing else []
+    if pres and pres.get("note"):
+        notes.append(pres["note"])
+    return keys, " ".join(notes)
 
 
 def process(jobs, jid, root):

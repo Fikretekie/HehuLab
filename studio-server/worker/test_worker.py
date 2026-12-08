@@ -160,3 +160,35 @@ def test_news_stings_headlines_and_style_pace(env):
     out2 = tmp / "v4.mp4"
     s3.download_file("bkt", "studio/jobs/1208-090001-aaaaaa/out/video.mp4", str(out2))
     assert seen[0]["tune"]["cfg_add"] < 0 and 3.2 < worker.media_seconds(out2) < 3.7  # 2.5 + 0.9
+
+
+def test_presenter_intro_and_corner(env, monkeypatch):
+    worker, s3, tmp = env
+    s3.upload_file(str(tmp / "p.jpg"), "bkt", "studio/presenters/src/rodas_1.jpg")
+    asked = []
+
+    def fake_lipsync(items, work):  # a moving test picture as long as the voice, instead of LatentSync
+        for it in items:
+            asked.append(it["i"])
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=2.6",
+                            str(it["out"])], check=True)
+        return {it["out"] for it in items}
+    monkeypatch.setattr(worker, "run_lipsync", fake_lipsync)
+    job = {"kind": "video", "style": "news", "voice": "studio_same", "logo": "studio/uploads/logo.png", "subtitles": True,
+           "intro": {"text": "ሰላም! እዚ ዜና እዩ።", "name": "Fikre News"},
+           "presenter": {"id": "rodas", "name": "Rodas", "mode": "corner", "photo": "studio/presenters/src/rodas_1.jpg"},
+           "scenes": [{"text": "ቀዳማይ ዜና", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3},
+                      {"text": "", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3}]}
+    add_job(s3, "1208-100000-aaaaaa", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w5")
+    st = jobs.get("studio/jobs/1208-100000-aaaaaa/status.json")
+    assert st["status"] == "done", st
+    assert asked == [0, 1]  # the intro and the scene with words (a silent scene needs no lip sync)
+    out = tmp / "v5.mp4"
+    s3.download_file("bkt", "studio/jobs/1208-100000-aaaaaa/out/video.mp4", str(out))
+    assert 9.6 < worker.media_seconds(out) < 10.4  # intro 4 + 3 + 3
+    # inside the scene with words: the presenter's corner box (with its white frame) is at the bottom left
+    px = subprocess.run(["ffmpeg", "-v", "error", "-ss", "5.5", "-i", str(out), "-frames:v", "1", "-vf", "crop=2:2:26:340,scale=1:1",
+                         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True).stdout
+    assert len(px) == 3 and min(px) > 200, px  # white-ish = the frame of the presenter box
