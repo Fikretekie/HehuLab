@@ -36,11 +36,20 @@ log("📦 1/3 Installing the image editor (~5 min) and downloading Qwen-Image-Ed
 V = Path("/opt/qie")
 sh(["uv", "venv", "-p", "3.11", str(V)])
 py = str(V / "bin/python")
-sh(["uv", "pip", "install", "-p", py, "torch==2.5.1", "torchvision==0.20.1", "--index-url", "https://download.pytorch.org/whl/cu124"])
-# fixed, released versions that fit together (checked with uv pip compile on Dec 8: diffusers 0.38.0,
-# transformers 4.57.6, huggingface-hub 0.36.2) — the newest diffusers from GitHub needs transformers 5 and clashes
-sh(["uv", "pip", "install", "-p", py, "diffusers==0.38.0", "transformers>=4.57,<5", "accelerate", "bitsandbytes",
-    "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"])
+# ONE install from PyPI with fixed versions that fit together (tested on Dec 8 in a clean Python 3.11:
+# torch 2.6.0+cu124, transformers 4.57.6, diffusers 0.38.0 -> every import below works)
+sh(["uv", "pip", "install", "-p", py, "torch==2.6.0", "torchvision==0.21.0", "diffusers==0.38.0", "transformers>=4.57,<5",
+    "accelerate", "bitsandbytes", "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"])
+# pre-check BEFORE the 55 GB download: if anything is missing, the log shows the real reason
+r = subprocess.run([py, "-c", "import torch, transformers, diffusers; print(torch.__version__, torch.cuda.is_available(), "
+                    "transformers.__version__, diffusers.__version__); import transformers.models.qwen2_5_vl.modeling_qwen2_5_vl; "
+                    "from diffusers import QwenImageEditPlusPipeline, QwenImageTransformer2DModel; print('IMPORTS_OK')"],
+                   capture_output=True, text=True)
+log("   pre-check: " + (r.stdout.strip().replace("\n", " · ") or "(nothing)"))
+if "IMPORTS_OK" not in r.stdout:
+    log("❌ the image editor did not install right:\n" + r.stderr[-3000:])
+    log("❌ JOB FAILED")
+    sys.exit(1)
 for name, key in SRC.items():
     sh(["aws", "s3", "cp", f"s3://{B}/{key}", str(W / f"{name}.jpg"), "--only-show-errors"])
 log("   ✅ installed; photos: " + ", ".join(SRC))
