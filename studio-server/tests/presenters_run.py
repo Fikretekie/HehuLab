@@ -37,8 +37,10 @@ V = Path("/opt/qie")
 sh(["uv", "venv", "-p", "3.11", str(V)])
 py = str(V / "bin/python")
 sh(["uv", "pip", "install", "-p", py, "torch==2.5.1", "torchvision==0.20.1", "--index-url", "https://download.pytorch.org/whl/cu124"])
-sh(["uv", "pip", "install", "-p", py, "git+https://github.com/huggingface/diffusers", "transformers>=4.51,<5", "accelerate",
-    "bitsandbytes", "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"])
+# fixed, released versions that fit together (checked with uv pip compile on Dec 8: diffusers 0.38.0,
+# transformers 4.57.6, huggingface-hub 0.36.2) — the newest diffusers from GitHub needs transformers 5 and clashes
+sh(["uv", "pip", "install", "-p", py, "diffusers==0.38.0", "transformers>=4.57,<5", "accelerate", "bitsandbytes",
+    "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"])
 for name, key in SRC.items():
     sh(["aws", "s3", "cp", f"s3://{B}/{key}", str(W / f"{name}.jpg"), "--only-show-errors"])
 log("   ✅ installed; photos: " + ", ".join(SRC))
