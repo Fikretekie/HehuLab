@@ -86,12 +86,18 @@ def gpu_driver():
 
 def setup_tts():
     py = Path("/opt/tts/bin/python")
-    if py.exists():
+    if py.exists() and (Path("/opt/tts") / ".ready").exists():
         return py
     log("📦 Installing the voice program (about 5 minutes)...")
-    sh(["uv", "venv", "-p", "3.10", "/opt/tts"])
-    sh(["uv", "pip", "install", "--python", str(py), "chatterbox-tts==0.1.7", "boto3", "soundfile", "pyloudnorm", "librosa"])
-    log("   ✅ voice program ready")
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.10", "/opt/tts"])
+    # setuptools<80: the AI-audio watermark (resemble-perth) still imports pkg_resources; a fresh uv venv has none,
+    # and then the watermarker is silently None and the voice crashes ("'NoneType' object is not callable").
+    sh(["uv", "pip", "install", "--python", str(py), "chatterbox-tts==0.1.7", "setuptools<80", "boto3", "soundfile",
+        "pyloudnorm", "librosa"])
+    sh([str(py), "-c", "import perth; assert perth.PerthImplicitWatermarker is not None, 'AI-audio watermark missing'"])
+    (Path("/opt/tts") / ".ready").write_text("ok")
+    log("   ✅ voice program ready (with the AI-audio watermark)")
     return py
 
 
