@@ -302,20 +302,30 @@ def ensure_worker():
     ami = latest_ami()
     ud = USER_DATA.format(bucket=BUCKET, p=P)
     last = None
+    # AWS can run out of L40S GPUs in one data center (zone) at busy hours: try every zone, then the next size
+    try:
+        subnets = [x["SubnetId"] for x in ec2.describe_subnets(
+            Filters=[{"Name": "default-for-az", "Values": ["true"]}])["Subnets"]] or [None]
+    except Exception:
+        subnets = [None]
     for t in WORKER_TYPES:
-        try:
-            ec2.run_instances(
-                ImageId=ami, InstanceType=t.strip(), MinCount=1, MaxCount=1,
-                IamInstanceProfile={"Name": WORKER_PROFILE},
-                InstanceInitiatedShutdownBehavior="terminate",
-                BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 250, "VolumeType": "gp3",
-                                      "Throughput": 500, "Iops": 6000, "DeleteOnTermination": True}}],
-                UserData=ud,
-                TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": WORKER_NAME}]}],
-            )
-            return "started"
-        except Exception as e:  # capacity or limit: try the next type
-            last = e
+        for sn in subnets:
+            try:
+                ec2.run_instances(
+                    ImageId=ami, InstanceType=t.strip(), MinCount=1, MaxCount=1,
+                    IamInstanceProfile={"Name": WORKER_PROFILE},
+                    InstanceInitiatedShutdownBehavior="terminate",
+                    BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 250, "VolumeType": "gp3",
+                                          "Throughput": 500, "Iops": 6000, "DeleteOnTermination": True}}],
+                    UserData=ud,
+                    TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": WORKER_NAME}]}],
+                    **({"SubnetId": sn} if sn else {}),
+                )
+                return "started"
+            except Exception as e:  # no capacity in this zone -> next zone; over the quota -> no zone helps
+                last = e
+                if "VcpuLimitExceeded" in str(e):
+                    break
     _put(P + "worker/started.json", {"at": 0, "error": str(last)[:300]})
     raise RuntimeError(f"GPU worker could not start: {last}")
 
@@ -1140,7 +1150,14 @@ def watch(send=True):
                     sent.append("signups")
     except Exception as e:
         print("ERROR watch signups", e)
-    # 2. health alerts (each problem at most once every 6 hours)
+    # 2. orders waiting but no GPU (it could not start earlier, e.g. no free GPUs): try again
+    try:
+        if s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}queue/", MaxKeys=1).get("KeyCount") and not worker_running():
+            r = ensure_worker()
+            print("watch: queue waiting, GPU", r)
+    except Exception as e:
+        print("watch: GPU retry failed", str(e)[:200])
+    # 3. health alerts (each problem at most once every 6 hours)
     checks = health_checks()
     alerted = state.get("alerted", {})
     fresh = [c for c in checks if not c["ok"] and alerted.get(c["key"], "") < (now - timedelta(hours=6)).isoformat()]

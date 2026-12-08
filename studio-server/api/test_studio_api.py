@@ -365,3 +365,34 @@ def test_watch_alerts_once(acc, monkeypatch):
     owner = token(acc, str(uuid.uuid4()), "fik@hehulab.org", "Fik", email_verified=True)
     code, h = ucall(acc, "GET", "/studio/admin/health", owner)
     assert code == 200 and h["last_run"] and "gpu_log" in h and h["owners"] == ["fik@hehulab.org"]
+
+
+def test_gpu_tries_every_zone(api, monkeypatch):
+    calls = []
+
+    class FakeEC2:
+        def describe_subnets(self, **kw):
+            return {"Subnets": [{"SubnetId": "subnet-a"}, {"SubnetId": "subnet-b"}, {"SubnetId": "subnet-c"}]}
+
+        def describe_instances(self, **kw):
+            return {"Reservations": []}
+
+        def run_instances(self, **kw):
+            calls.append((kw["InstanceType"], kw.get("SubnetId")))
+            if kw.get("SubnetId") != "subnet-c":
+                raise Exception("InsufficientInstanceCapacity: Insufficient capacity.")
+            return {}
+    monkeypatch.setattr(api, "ec2", FakeEC2())
+    assert api.ensure_worker() == "started"
+    assert calls == [("g6e.2xlarge", "subnet-a"), ("g6e.2xlarge", "subnet-b"), ("g6e.2xlarge", "subnet-c")]
+    # over the quota: no point trying other zones
+    calls.clear()
+    api._put(api.P + "worker/started.json", {"at": 0})
+
+    def quota(**kw):
+        calls.append(kw.get("SubnetId"))
+        raise Exception("VcpuLimitExceeded")
+    monkeypatch.setattr(api.ec2, "run_instances", quota)
+    with pytest.raises(RuntimeError):
+        api.ensure_worker()
+    assert len(calls) == len(api.WORKER_TYPES)
