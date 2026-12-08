@@ -427,3 +427,26 @@ def test_presenters(acc):
     assert job["presenter"] == {"id": "rodas", "name": "Rodas", "mode": "corner", "photo": "studio/presenters/src/rodas_2.jpg"}
     assert call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "news", "scenes": scenes,
                                               "presenter": {"id": "bilen"}})[0] == 400  # switched off
+
+
+def test_one_account_per_email(acc):
+    # before Dec 8: an email+password account (its own id), approved, with a video and a saved look
+    old_sub = str(uuid.uuid4())
+    old = token(acc, old_sub, "speryamo@gmail.com", "Fikre", email_verified=False)  # old style: id = the login
+    ucall(acc, "GET", "/studio/me", old)
+    call(acc, "POST", "/studio/admin/customers", {"email": "speryamo@gmail.com", "status": "approved", "discount_pct": 10})
+    ucall(acc, "POST", "/studio/me", old, {"brand": {"name": "Fikre News", "voice": "studio_same"}})
+    _, b = ucall(acc, "POST", "/studio/jobs", old, {"kind": "voice", "text": "ሰላም"})
+    # now: Google login with the same email -> the SAME HehuLab account (approved, discount, look, the video)
+    google = token(acc, str(uuid.uuid4()), "SPERYAMO@gmail.com", "Fikre Tewelde", email_verified="true",
+                   identities=[{"providerName": "Google"}])
+    code, me = ucall(acc, "GET", "/studio/me", google)
+    assert code == 200 and me["status"] == "approved" and me["discount_pct"] == 10 and me["brand"]["name"] == "Fikre News"
+    assert [j["id"] for j in ucall(acc, "GET", "/studio/my/jobs", google)[1]["jobs"]] == [b["id"]]
+    assert ucall(acc, "GET", f"/studio/jobs/{b['id']}", google)[0] == 200
+    # email+password, now verified, is the same account too
+    pw = token(acc, old_sub, "speryamo@gmail.com", "Fikre", email_verified="true")
+    assert ucall(acc, "GET", "/studio/me", pw)[1]["sub"] == me["sub"]
+    # the Owner page counts one customer, not two
+    users = call(acc, "GET", "/studio/admin/customers")[1]["users"]
+    assert [u["email"] for u in users] == ["speryamo@gmail.com"] and users[0]["orders"] == 1

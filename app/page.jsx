@@ -165,7 +165,7 @@ export default function Home() {
         <div className="wrap flex flex-wrap justify-between gap-4 py-8 text-sm">
           <span className="font-display text-xl font-bold">HehuLab</span>
           <span>Rodas and the animal friends are AI teachers. Every voice is a real family voice.</span>
-          <span>hehulab.org · Mesob International · Privacy · Terms · Credits</span>
+          <span>hehulab.org · Mesob International · <a href="/privacy/" className="underline">Privacy</a> · <a href="/terms/" className="underline">Terms</a> · Credits</span>
         </div>
       </footer>
     </>

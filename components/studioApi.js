@@ -186,6 +186,37 @@ export async function applyRememberedPromo() {
   }
 }
 
+// 👤 sign-up details (country, what they came for): kept in this browser until the person is logged in
+const ABOUT_STORE = "hehu.signupAbout";
+export const rememberSignupAbout = (about) => store(ABOUT_STORE, about ? JSON.stringify(about) : null);
+export async function applySignupAbout() {
+  const raw = store(ABOUT_STORE);
+  if (!raw || !currentUser()) return;
+  try {
+    await call("/studio/me", { method: "POST", body: { about: JSON.parse(raw) } });
+    store(ABOUT_STORE, null);
+  } catch {}
+}
+
+// a good first guess of the country from the computer's time zone (the person can change it)
+export function guessCountry() {
+  let tz = "";
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
+  const map = { "Africa/Asmara": "Eritrea", "Africa/Addis_Ababa": "Ethiopia", "Africa/Mogadishu": "Somalia",
+    "Africa/Nairobi": "Kenya", "Africa/Kampala": "Uganda", "Africa/Khartoum": "Sudan", "Africa/Juba": "South Sudan",
+    "Africa/Djibouti": "Djibouti", "Africa/Dar_es_Salaam": "Tanzania", "Europe/London": "United Kingdom",
+    "Europe/Berlin": "Germany", "Europe/Stockholm": "Sweden", "Europe/Oslo": "Norway", "Europe/Amsterdam": "Netherlands",
+    "Europe/Rome": "Italy", "Europe/Zurich": "Switzerland", "Europe/Paris": "France", "Asia/Dubai": "United Arab Emirates",
+    "Asia/Riyadh": "Saudi Arabia", "Asia/Jerusalem": "Israel", "Australia/Sydney": "Australia", "Australia/Melbourne": "Australia" };
+  if (map[tz]) return map[tz];
+  if (/^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax|Regina)/.test(tz)) return "Canada";
+  if (/^America\//.test(tz) || /^US\//.test(tz)) return "United States";
+  return "";
+}
+export const COUNTRIES = ["Eritrea", "Ethiopia", "Somalia", "Sudan", "South Sudan", "Djibouti", "Kenya", "Uganda", "Tanzania",
+  "United States", "Canada", "United Kingdom", "Germany", "Sweden", "Norway", "Netherlands", "Switzerland", "Italy", "France",
+  "Israel", "United Arab Emirates", "Saudi Arabia", "Australia", "Other"];
+
 // ⚙️ Owner page
 export const adminGet = (what) => call(`/studio/admin/${what}`);
 export const adminPost = (what, data) => call(`/studio/admin/${what}`, { method: "POST", body: data });

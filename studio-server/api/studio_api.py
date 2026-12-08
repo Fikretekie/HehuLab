@@ -417,7 +417,9 @@ def who(event):
         member = team_member(email) if verified else None
         role = member["role"] if member else None
         areas = AREAS if role in ("owner", "admin") else (member or {}).get("areas", [])
-        return {"admin": role in ("owner", "admin"), "sub": c["sub"], "email": email,
+        # 👤 one HehuLab account per email: Google, Facebook or email+password with the same email = the same account
+        acct = account_id(email) if verified and email else c["sub"]
+        return {"admin": role in ("owner", "admin"), "sub": acct, "login_sub": c["sub"], "email": email,
                 "name": c.get("name") or email.split("@")[0], "role": role, "areas": areas}
     return None
 
@@ -468,17 +470,53 @@ def need(user, area):
         raise PermissionError(f"You don't have access to “{area}”. Ask the owner.")
 
 
+def account_id(email):
+    return "u" + hashlib.sha256(email.strip().lower().encode()).hexdigest()[:24]
+
+
+STATUS_RANK = {"blocked": 3, "approved": 2, "waiting": 1}
+
+
+def merge_old_accounts(new_id, email):
+    """Before Dec 8 an account was one login (Google and email+password were two). Bring the old ones with this
+    email into the new one-per-email account: settings, approval, discount, promo and every order."""
+    olds = [p for p in all_profiles() if p.get("email", "").lower() == email and p.get("sub") != new_id
+            and not p.get("merged_into") and re.fullmatch(r"[0-9a-f-]{36}", p.get("sub", ""))]
+    if not olds:
+        return None
+    olds.sort(key=lambda p: p.get("created") or "")
+    prof = {"sub": new_id, "email": email, "name": olds[0].get("name"), "created": olds[0].get("created"),
+            "status": max((p.get("status", "waiting") for p in olds), key=lambda x: STATUS_RANK.get(x, 0)),
+            "brand": next((p["brand"] for p in reversed(olds) if p.get("brand")), None)}
+    for k in ("discount_pct", "promo"):
+        v = next((p[k] for p in olds if p.get(k)), None)
+        if v:
+            prof[k] = v
+    for old in olds:
+        for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}users/{old['sub']}/jobs/").get("Contents", []):
+            jid = o["Key"].rsplit("/", 1)[-1]
+            s3.put_object(Bucket=BUCKET, Key=f"{P}users/{new_id}/jobs/{jid}", Body=b"")
+            job = _get(f"{P}jobs/{jid}/job.json")
+            if job and job.get("owner") == old["sub"]:
+                job["owner"] = new_id
+                _put(f"{P}jobs/{jid}/job.json", job)
+        old["merged_into"] = new_id
+        _put(f"{P}users/{old['sub']}/profile.json", old)
+    return prof
+
+
 def profile(user):
     """The account's file, made on the first visit (status "waiting" until the owner approves it)."""
     if user["sub"] == "admin":
         return {"sub": "admin", "email": "", "name": "HehuLab", "status": "approved", "brand": None}
-    if not re.fullmatch(r"[0-9a-f-]{36}", user["sub"]):
+    if not re.fullmatch(r"[0-9a-f-]{36}|u[0-9a-f]{24}", user["sub"]):
         raise ValueError("bad account")
     key = f"{P}users/{user['sub']}/profile.json"
     prof = _get(key)
     if not prof:
-        prof = {"sub": user["sub"], "email": user["email"], "name": user["name"], "status": "waiting",
-                "created": _now().isoformat(), "brand": None}
+        prof = (merge_old_accounts(user["sub"], user["email"]) if user["sub"].startswith("u") else None) or {
+            "sub": user["sub"], "email": user["email"], "name": user["name"], "status": "waiting",
+            "created": _now().isoformat(), "brand": None}
         _put(key, prof)
     elif prof.get("email") != user["email"] or prof.get("name") != user["name"]:
         prof["email"], prof["name"] = user["email"], user["name"]
@@ -494,6 +532,15 @@ def can_order(prof):
 
 def me(user, data=None):
     prof = profile(user)
+    if data is not None and data.get("about"):  # from the sign-up form: country + what they came for
+        ab = data["about"]
+        if ab.get("country"):
+            prof["country"] = str(ab["country"])[:56]
+        if ab.get("product") in ("studio", "education", "both"):
+            prof["product"] = ab["product"]
+        if user["sub"] != "admin":
+            _put(f"{P}users/{user['sub']}/profile.json", prof)
+        data = None if not data.get("brand") else data
     if data is not None:  # save my look
         b = data.get("brand") or data  # {brand: {...}} or the look itself
         logo = b.get("logo")
@@ -543,7 +590,9 @@ def all_profiles():
     for page in pages:
         for o in page.get("Contents", []):
             if o["Key"].endswith("/profile.json"):
-                out.append(_get(o["Key"]) or {})
+                p = _get(o["Key"]) or {}
+                if not p.get("merged_into"):
+                    out.append(p)
     return out
 
 
@@ -640,6 +689,8 @@ def admin_customers(data=None):
         if not o["Key"].endswith("/profile.json"):
             continue
         prof = _get(o["Key"])
+        if prof.get("merged_into"):
+            continue
         if data is not None and prof.get("email", "").lower() == email:
             if status is not None:
                 prof["status"] = status
@@ -649,6 +700,7 @@ def admin_customers(data=None):
             changed = prof
         mine = [j for j in jobs if j["owner"] == prof.get("sub")]
         out.append({"email": prof.get("email"), "name": prof.get("name"), "status": prof.get("status"),
+                    "country": prof.get("country", ""), "product": prof.get("product", ""),
                     "created": prof.get("created"), "discount_pct": prof.get("discount_pct", 0),
                     "orders": len(mine), "spent_usd": round(sum(j["paid_usd"] or 0 for j in mine), 2),
                     "last_order": max([j["created"] or "" for j in mine], default=None)})
@@ -1244,7 +1296,11 @@ def watch(send=True):
                     total += 1
                     if u["UserCreateDate"].isoformat() > last:
                         a = {x["Name"]: x["Value"] for x in u.get("Attributes", [])}
-                        new.append(f"{a.get('name', '')} · {a.get('email', '')}".strip(" ·"))
+                        em = a.get("email", "").lower()
+                        pr = (_get(f"{P}users/{account_id(em)}/profile.json") or {}) if em else {}
+                        how = "Google" if "google" in u.get("Username", "").lower() else "email"
+                        what = {"studio": "🎬 Studio", "education": "📚 Education", "both": "🎬+📚 both"}.get(pr.get("product"), "")
+                        new.append(" · ".join(x for x in (a.get("name", ""), em, pr.get("country", ""), what, f"via {how}") if x))
             if new and send:
                 studio = len(all_profiles())
                 lines = [f"🎉 {len(new)} new HehuLab sign-up{'s' if len(new) > 1 else ''}"] + new + [

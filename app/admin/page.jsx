@@ -109,7 +109,8 @@ function Customers() {
             {rows.map((u, i) => (
               <tr key={u.email} className="border-b border-line">
                 <td className="p-3 text-muted">{i + 1}</td>
-                <td className="p-3"><b>{u.name}</b><br /><span className="text-muted">{u.email}</span></td>
+                <td className="p-3"><b>{u.name}</b><br /><span className="text-muted">{u.email}</span>
+                  {(u.country || u.product) && <><br /><span className="text-xs text-muted">{[u.country, { studio: "🎬 Studio", education: "📚 Education", both: "🎬+📚 Both" }[u.product]].filter(Boolean).join(" · ")}</span></>}</td>
                 <td className="p-3">{STATUS_ICON[u.status]} {u.status}</td>
                 <td className="p-3">{u.orders}</td>
                 <td className="p-3 font-bold">{money(u.spent_usd)}</td>

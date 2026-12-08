@@ -267,6 +267,13 @@ export default function StudioHome() {
           </p>
         </section>
       </main>
+      <footer className="bg-ink text-white">
+        <div className="wrap flex flex-wrap justify-between gap-4 py-8 text-sm">
+          <span className="font-display text-xl font-bold">HehuLab Studio</span>
+          <span>Our presenters and voices are made by AI. Every video is marked “Made with AI”.</span>
+          <span>Mesob International · <Link href="/privacy/" className="underline">Privacy</Link> · <Link href="/terms/" className="underline">Terms</Link></span>
+        </div>
+      </footer>
     </>
   );
 }
