@@ -6,7 +6,7 @@ set -e
 BRANCH=studio-v1
 RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$BRANCH/studio-server/deploy
 # your email is asked once, then remembered in ~/.hehu_email
-EMAIL=$(cat ~/.hehu_email 2>/dev/null)
+EMAIL=$(cat ~/.hehu_email 2>/dev/null || true)  # no saved email yet on the first run: fine
 while ! echo "$EMAIL" | grep -qE '^[^@ ]+@[^@ ]+\.[A-Za-z]+$'; do
   read -rp "Your HehuLab sign-up email (English keyboard): " EMAIL
 done
