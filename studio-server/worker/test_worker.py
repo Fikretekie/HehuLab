@@ -127,3 +127,36 @@ def test_video_with_saved_intro_and_outro(env):
     assert 10.6 < worker.media_seconds(out) < 11.5
     srt = s3.get_object(Bucket="bkt", Key="studio/jobs/1207-090000-eeeeee/out/subtitles.srt")["Body"].read().decode()
     assert srt.index("ሰላም") < srt.index("ጽቡቕ") < srt.index("የቐንየልና")
+
+
+def test_news_stings_headlines_and_style_pace(env):
+    worker, s3, tmp = env
+    seen = []
+    real = worker.run_voice
+
+    def spy(items, work):
+        seen.extend(items)
+        return real(items, work)
+    worker.run_voice = spy
+    job = {"kind": "video", "style": "news", "voice": "studio_same", "logo": "studio/uploads/logo.png", "subtitles": True,
+           "transitions": True, "scenes": [
+               {"text": "ቀዳማይ ዜና", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3, "headline": "ኩነታት ኣየር · Weather"},
+               {"text": "ካልኣይ ዜና", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3, "headline": "Sports"}]}
+    add_job(s3, "1208-090000-ffffff", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w3")
+    st = jobs.get("studio/jobs/1208-090000-ffffff/status.json")
+    assert st["status"] == "done", st
+    out = tmp / "v3.mp4"
+    s3.download_file("bkt", "studio/jobs/1208-090000-ffffff/out/video.mp4", str(out))
+    # story 1: max(3, 2.5 + 0.4) = 3 · sting 1.5 · story 2: 3  -> 7.5 seconds
+    assert 7.2 < worker.media_seconds(out) < 7.9
+    assert all(it["tune"] == worker.STYLE_TUNE["news"] for it in seen) and len(seen) == 2  # the sting has no voice
+    # documentary: slower and calmer -> longer quiet after each scene's voice
+    seen.clear()
+    add_job(s3, "1208-090001-aaaaaa", {"kind": "video", "style": "docu", "voice": "studio_same", "subtitles": False,
+                                       "scenes": [{"text": "ሰላም", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3}]})
+    worker.process(jobs, jobs.claim(), tmp / "w4")
+    out2 = tmp / "v4.mp4"
+    s3.download_file("bkt", "studio/jobs/1208-090001-aaaaaa/out/video.mp4", str(out2))
+    assert seen[0]["tune"]["cfg_add"] < 0 and 3.2 < worker.media_seconds(out2) < 3.7  # 2.5 + 0.9

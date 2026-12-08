@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -65,6 +65,13 @@ function splitScenes(text) {
 }
 
 // Which scenes get real AI motion: about the share each kind uses (news 10%, documentary 30%, story 50%, ad all).
+// A short headline for a news story: its first sentence if short, otherwise its first words (editable).
+function autoHeadline(text) {
+  const first = String(text || "").split(/(?<=[።?!፧.])\s+/)[0].replace(/[።?!፧.]$/, "").trim();
+  if (first.length <= 45) return first;
+  return first.split(/\s+/).slice(0, 5).join(" ") + "…";
+}
+
 function motionPlan(n, kind) {
   const share = PRICES[kind]?.videoShare ?? 0;
   const want = Math.max(share > 0 ? 1 : 0, Math.round(n * share));
@@ -109,7 +116,7 @@ export default function StudioCreate() {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
-    intro: "", outro: "", use_intro: false, use_outro: false }); // 🎬 saved intro/outro: logo card + spoken words
+    intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true }); // 🎬 saved intro/outro: logo card + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -173,7 +180,8 @@ export default function StudioCreate() {
             // my look saved on my account (works on any computer), used when this browser has none
             if (m.brand && !b) {
               setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
-                intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro) });
+                intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
+                use_sting: m.brand.use_sting !== false });
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -189,10 +197,11 @@ export default function StudioCreate() {
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
-      return { kind: "video", style: kind || "news", delivery,
+      const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
+      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro],
+    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -213,6 +222,7 @@ export default function StudioCreate() {
       motion: motion[i] && pics.length > 0,
       prompt: "",
       seconds: 5,
+      headline: kind === "news" ? autoHeadline(t) : "",
     })));
     setPlanFor(text + "|" + pics.length);
   }
@@ -259,13 +269,15 @@ export default function StudioCreate() {
           kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
-          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds })),
+          transitions: kind === "news" && brand.use_sting !== false,
+          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds,
+            headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
       }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
       if (brand.save && account) {
         saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
-          intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro }).catch(() => {});
+          intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting }).catch(() => {});
       }
       const r = await createJob(body);
       if (r.checkout_url) {
@@ -413,6 +425,12 @@ export default function StudioCreate() {
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
+                  {kind === "news" && (
+                    <label className="mt-4 flex items-start gap-2 text-sm font-bold">
+                      <input type="checkbox" className="mt-1" checked={brand.use_sting !== false} onChange={(e) => setBrandState({ ...brand, use_sting: e.target.checked })} />
+                      <span>📺 Short break between news stories <span className="font-semibold text-muted">(1.5 s: your logo, a swoosh, no voice — like TV news)</span></span>
+                    </label>
+                  )}
                   <label className="mt-4 flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={brand.save} onChange={(e) => setBrandState({ ...brand, save: e.target.checked })} />
                     Remember my look (logo, name, intro, outro, voice) for next time
@@ -514,7 +532,11 @@ export default function StudioCreate() {
             </div>
             <div className="grid gap-4">
               {scenes.map((s, i) => (
-                <div key={i} className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
+                <div key={i} className="grid gap-4">
+                {i > 0 && kind === "news" && brand.use_sting !== false && (
+                  <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
+                )}
+                <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
                   <div>
                     <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" /> : <span className="text-sm text-muted">No picture</span>}
@@ -527,6 +549,13 @@ export default function StudioCreate() {
                   </div>
                   <div>
                     <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
+                    {kind === "news" && (
+                      <label className="mb-1 block text-xs font-extrabold text-muted">📰 Headline on screen (top left, first 5 s) — change it or empty it</label>
+                    )}
+                    {kind === "news" && (
+                      <input className="input mb-2 py-2 text-sm font-bold" maxLength={70} value={s.headline || ""} onChange={(e) => setScene(i, { headline: e.target.value })}
+                        placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
+                    )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     {s.motion && (
                       <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
@@ -548,6 +577,7 @@ export default function StudioCreate() {
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
                     </div>
                   </div>
+                </div>
                 </div>
               ))}
             </div>

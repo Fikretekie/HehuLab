@@ -20,9 +20,13 @@ import { getIdToken, currentUser } from "./auth";
 const KEY_STORE = "hehu.studioKey";
 const BRAND_STORE = "hehu.studioBrand";
 
-export function readSeconds(text) {
+// Each style is read at its own pace (same as the server): documentaries slower, ads faster.
+export const STYLE_PACE = { news: 1, docu: 1.12, movie: 1.05, ad: 0.92, voice: 1 };
+export const STING_SECONDS = 1.5; // the short logo break between news stories
+
+export function readSeconds(text, style = "news") {
   const letters = String(text || "").replace(/\s/g, "").length;
-  return Math.max(3, letters * 0.11);
+  return Math.max(3, letters * 0.11 * (STYLE_PACE[style] || 1));
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
@@ -34,8 +38,9 @@ export function quote(job, discountPct = 0, promo = null) {
   } else {
     style = job.style || "news";
     for (const sc of job.scenes || []) {
-      seconds += Math.max(Number(sc.seconds) || 0, sc.text ? readSeconds(sc.text) : 0, 3);
+      seconds += Math.max(Number(sc.seconds) || 0, sc.text ? readSeconds(sc.text, style) : 0, 3);
     }
+    seconds += Number(job.extraSeconds) || 0; // e.g. the stings between news stories
   }
   const minutes = seconds / 60;
   const fast = job.delivery === "fast";

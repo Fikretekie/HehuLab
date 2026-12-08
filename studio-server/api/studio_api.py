@@ -156,10 +156,15 @@ def prices_public():
 
 
 # ---------- price ----------
-def read_seconds(text):
-    """About how long our voice takes to read a text (same rule as the News Builder)."""
+# Each style is read at its own pace (the worker's STYLE_TUNE): documentaries slower, ads faster.
+STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0}
+STING_SECONDS = 1.5  # the short logo "sting" between news stories
+
+
+def read_seconds(text, style="news"):
+    """About how long our voice takes to read a text (same rule as the News Builder), at the style's pace."""
     letters = len(re.sub(r"\s", "", text or ""))
-    return max(3.0, letters * 0.11)
+    return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0))
 
 
 def quote(job, discount_pct=0, promo=None):
@@ -174,10 +179,12 @@ def quote(job, discount_pct=0, promo=None):
         scenes = job.get("scenes") or []
         seconds = 0.0
         for sc in scenes:
-            seconds += max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", "")) if sc.get("text") else 0, 3.0)
+            seconds += max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", ""), style) if sc.get("text") else 0, 3.0)
         for part in (job.get("intro"), job.get("outro")):  # my saved intro / outro (logo card + voice)
             if part:
-                seconds += max(4.0, read_seconds(part.get("text", "")) if part.get("text") else 0)
+                seconds += max(4.0, read_seconds(part.get("text", ""), style) if part.get("text") else 0)
+        if job.get("transitions") and style == "news" and len(scenes) > 1:
+            seconds += STING_SECONDS * (len(scenes) - 1)
     minutes = seconds / 60.0
     price = PRICES[style]["per_min"] * minutes
     fast = job.get("delivery") == "fast"
@@ -245,7 +252,8 @@ def validate(job):
             raise ValueError(f"scene {i + 1}: AI motion needs a picture or a description")
         total += len(text)
         clean.append({"text": text, "prompt": prompt, "image": image, "motion": motion,
-                      "seconds": min(30, max(3, float(sc.get("seconds") or 5)))})
+                      "seconds": min(30, max(3, float(sc.get("seconds") or 5))),
+                      "headline": str(sc.get("headline") or "").strip()[:70]})
     if total > MAX_TEXT:
         raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
     logo = job.get("logo")
@@ -261,7 +269,8 @@ def validate(job):
             ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
-            "subtitles": bool(job.get("subtitles", True)), **ends}
+            "subtitles": bool(job.get("subtitles", True)),
+            "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", **ends}
 
 
 # ---------- GPU worker ----------
@@ -476,7 +485,8 @@ def me(user, data=None):
             raise ValueError("unknown voice")
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
                          "intro": str(b.get("intro") or "")[:400], "outro": str(b.get("outro") or "")[:400],
-                         "use_intro": bool(b.get("use_intro")), "use_outro": bool(b.get("use_outro"))}
+                         "use_intro": bool(b.get("use_intro")), "use_outro": bool(b.get("use_outro")),
+                         "use_sting": bool(b.get("use_sting", True))}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)

@@ -5,7 +5,7 @@ Each item becomes one MP3 (sentences made one by one, checked by our listening A
 Prints "ITEM_DONE <out> <seconds> <pct>" or "ITEM_FAIL <out> <reason>" per item, for worker.py to read.
 Made from the tested news-voice program (ai_studio_news.sh, Dec 5–6).
 """
-import json, os, re, subprocess, time
+import dataclasses, json, os, re, subprocess, time
 from pathlib import Path
 
 import boto3
@@ -220,10 +220,18 @@ for it in items:
     out = Path(it["out"])
     try:
         cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
+        # 🎚️ the style's pace and feeling (worker.STYLE_TUNE): Chatterbox reads slower with a lower cfg weight,
+        # livelier/faster with more "emotion"; the pause between sentences sets the calm of a documentary.
+        tune = it.get("tune") or {}
+        cfg = min(0.9, max(0.15, cfg + float(tune.get("cfg_add", 0))))
+        temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
+        if tune.get("emo_add"):
+            cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
+        pause = np.zeros(int(float(tune.get("gap", 0.35)) * S3GEN_SR), dtype=np.float32)
         pieces, scores = [], []
         for s in sentences(normalize(it["text"])):
             w, _h, pct, _tries = say(s, cond, ref, cfg, temp)
-            pieces += [w, gap]
+            pieces += [w, pause]
             if pct is not None:
                 scores.append(pct)
         wav = np.concatenate(pieces) if pieces else gap

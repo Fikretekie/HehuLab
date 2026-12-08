@@ -262,6 +262,65 @@ def segment_logo_card(logo, name, narration, seconds, out):
         "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
 
+# 🎚️ how each style is read (Fik, Dec 8): news steady · documentary slower and calmer with longer pauses ·
+# story with more feeling · ad a little faster. "pad" = quiet after each scene's voice.
+STYLE_TUNE = {
+    "news": {"cfg_add": 0.0, "temp_add": 0.0, "emo_add": 0.0, "gap": 0.35, "pad": 0.4},
+    "docu": {"cfg_add": -0.15, "temp_add": -0.05, "emo_add": -0.1, "gap": 0.6, "pad": 0.9},
+    "movie": {"cfg_add": -0.05, "temp_add": 0.05, "emo_add": 0.1, "gap": 0.45, "pad": 0.6},
+    "ad": {"cfg_add": 0.15, "temp_add": 0.0, "emo_add": 0.15, "gap": 0.25, "pad": 0.3},
+}
+STING_SECONDS = 1.5
+
+
+def segment_sting(logo, name, out):
+    """📺 The 1.5-second break between news stories: the logo fades in on the dark card, a light bar sweeps across,
+    a soft "whoosh" we make ourselves (filtered noise — no music rights needed). No voice."""
+    d = STING_SECONDS
+    inputs = ["-f", "lavfi", "-i", f"color=c=0x0b1a33:s={W}x{H}:r={FPS}",
+              "-f", "lavfi", "-i", f"anoisesrc=d={d}:c=pink:a=0.6:r=48000",
+              "-f", "lavfi", "-i", f"color=c=white@0.18:s=180x{H}:r={FPS},format=rgba"]
+    vf = (f"[0:v]trim=0:{d},setsar=1[bg];[2:v]trim=0:{d}[bar];"
+          f"[bg][bar]overlay=x='-180+t*({W}+180)/{d}':y=0:shortest=1[v0]")
+    last = "[v0]"
+    if logo:
+        inputs += ["-loop", "1", "-i", str(logo)]
+        vf += (f";[3:v]scale={int(W * 0.36)}:{int(H * 0.3)}:force_original_aspect_ratio=decrease,format=rgba,"
+               f"fade=t=in:st=0:d=0.35:alpha=1,fade=t=out:st={d - 0.35}:d=0.35:alpha=1,trim=0:{d}[lg];"
+               f"{last}[lg]overlay=(W-w)/2:(H-h)/2:shortest=1[v1]")
+        last = "[v1]"
+    elif name:
+        vf += f";{last}" + ass_filter(name, out, size=56, align=5, margin=0) + "[v1]"
+        last = "[v1]"
+    af = (f"[1:a]highpass=f=1200,lowpass=f=7000,afade=t=in:st=0:d=0.45,afade=t=out:st=0.55:d={d - 0.55},"
+          f"volume=0.22,aformat=channel_layouts=stereo,atrim=0:{d}[a]")
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", f"{vf};{last}fade=t=in:st=0:d=0.15[v];{af}",
+        "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{d:.3f}", str(out)])
+
+
+def ass_filter(text, near, size=30, align=7, margin=40, start=0.0, end=None, box=True):
+    """Text drawn with the subtitle engine (picks a font per letter: Tigrinya + English mix fine)."""
+    ass = Path(str(near) + f".{abs(hash(text)) % 10**8}.ass")
+    clean = str(text).replace("{", "(").replace("}", ")").replace("\n", " ")
+    t0 = f"0:00:{start:05.2f}"
+    t1 = "9:00:00.00" if end is None else f"0:00:{end:05.2f}"
+    fade = "{\\fad(250,300)}" if end is not None else ""
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+        "Style: S,%s,%d,&H00FFFFFF,&H602A1405,1,%d,%d,0,%d,%d,%d,%d\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Text\nDialogue: 0,%s,%s,S,%s%s\n"
+        % (W, H, FONT, size, 3 if box else 1, 10 if box else 0, align, margin, margin, margin, t0, t1, fade, clean),
+        encoding="utf-8")
+    return f"subtitles='{ass}'"
+
+
+def add_headline(seg, label, out):
+    """The story's headline at the top left for its first 5 seconds ("2/4 · Weather in Asmara")."""
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", ass_filter(label, out, size=30, align=7, margin=36,
+        start=0.3, end=5.0), *ENC, str(out)])
+
+
 def srt_time(t):
     ms = int(round(t * 1000))
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
@@ -335,16 +394,32 @@ def do_video(jobs, jid, job, work):
     if job.get("outro"):
         scenes.append({"text": job["outro"].get("text", ""), "card": "logo", "name": job["outro"].get("name", ""),
                        "seconds": 4, "motion": False, "image": None})
+    # 📺 news: a 1.5-second logo sting between stories + "2/4 · headline" at the top of each story
+    body = [sc for sc in scenes if sc.get("card") != "logo"]
+    for k, sc in enumerate(body):
+        if sc.get("headline") and job.get("style") == "news":
+            sc["label"] = f"{k + 1}/{len(body)} · {sc['headline']}" if len(body) > 1 else sc["headline"]
+    if job.get("transitions") and job.get("style") == "news" and len(body) > 1:
+        with_stings = []
+        for sc in scenes:
+            if sc.get("card") != "logo" and sc is not body[0]:
+                with_stings.append({"text": "", "card": "sting", "seconds": STING_SECONDS, "motion": False, "image": None})
+            with_stings.append(sc)
+        scenes = with_stings
+    tune = STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"])
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
-    # 1) voice per scene
-    items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3")}
+    # 1) voice per scene (at the style's pace)
+    items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune}
              for i, sc in enumerate(scenes) if sc.get("text")]
     voiced = run_voice(items, work)
     narr, dur = [], []
     for i, sc in enumerate(scenes):
         p = str(work / f"voice_{i}.mp3")
         narr.append(p if p in voiced else None)
-        dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + 0.4) if p in voiced else 0, 2.0), 3))
+        if sc.get("card") == "sting":
+            dur.append(STING_SECONDS)
+            continue
+        dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
     # 2) pictures
     pics = []
     for i, sc in enumerate(scenes):
@@ -377,6 +452,10 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
         seg = work / f"seg_{i:03d}.mp4"
         clip = str(work / f"clip_{i}.mp4")
+        if sc.get("card") == "sting":
+            segment_sting(logo, (job.get("intro") or {}).get("name") or job.get("title", ""), seg)
+            segs.append(seg)
+            continue
         if sc.get("card") == "logo":
             segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg)
         elif clip in made:
@@ -385,6 +464,10 @@ def do_video(jobs, jid, job, work):
             segment_from_picture(pics[i], narr[i], dur[i], seg)
         else:
             segment_card(narr[i], dur[i], seg)
+        if sc.get("label"):
+            labeled = work / f"seg_{i:03d}_h.mp4"
+            add_headline(seg, sc["label"], labeled)
+            seg = labeled
         segs.append(seg)
     # 5) subtitles
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
