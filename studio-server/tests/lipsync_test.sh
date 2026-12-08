@@ -54,14 +54,17 @@ for ROUND in $(seq 1 20); do
             --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=hehu-lipsync-test}]' \
             --query 'Instances[0].InstanceId' --output text 2>/tmp/run_err.txt) && break 3
       ID=""
-      if grep -q VcpuLimitExceeded /tmp/run_err.txt; then QUOTA=1; break 3; fi
+      if grep -q VcpuLimitExceeded /tmp/run_err.txt; then QUOTA=1; break 2; fi
     done <<< "$SUBNETS"
   done
-  echo "   round $ROUND: no free GPU in any zone right now ($(date +%H:%M)); trying again in 90 seconds..."
+  if [ "$QUOTA" = 1 ]; then
+    echo "   round $ROUND: the last GPU machine is still switching off ($(date +%H:%M)); waiting 90 seconds..."; QUOTA=0
+  else
+    echo "   round $ROUND: no free GPU in any zone right now ($(date +%H:%M)); trying again in 90 seconds..."
+  fi
   sleep 90
 done
-[ "$QUOTA" = 1 ] && { echo "   ⏳ another GPU machine is still on (limit 8 vCPU). Wait 5 minutes and run again."; exit 1; }
-[ -n "$ID" ] || { echo "   STOP: AWS had no free GPU for 30 minutes. Try again later (evenings and nights are easier)."; exit 1; }
+[ -n "$ID" ] || { echo "   STOP: no GPU for 30 minutes (another GPU machine is on, or AWS has none free). Try again later."; exit 1; }
 [ "$TYPE" = "g6.2xlarge" ] && echo "   ℹ️ smaller GPU (L4): you will get the still version only"
 echo "   ✅ $ID ($TYPE in $AZ)"
 
