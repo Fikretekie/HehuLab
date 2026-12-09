@@ -777,7 +777,7 @@ def checkout(job, user, site):
             f"{q['seconds']} seconds · {'Fast' if q['delivery'] == 'fast' else 'Standard'} delivery · ready in about {q['ready_in_minutes']} min",
         "client_reference_id": job["id"],
         "metadata[job_id]": job["id"],
-        "success_url": f"{site}/studio/my/?paid={job['id']}",
+        "success_url": f"{site}/studio/video/?id={job['id']}&paid=1",
         "cancel_url": f"{site}/studio/my/?cancelled={job['id']}",
     }
     if user.get("email"):
@@ -898,8 +898,23 @@ def draft(user, data=None):
     if user["sub"] == "admin":
         return _json(200, {"draft": None})
     key = f"{P}users/{user['sub']}/draft.json"
+    prev = f"{P}users/{user['sub']}/draft_previous.json"  # "Start a new one" keeps the old draft here (↩️ bring back)
     if data is not None:
+        if data.get("restore"):
+            old = _get(prev)
+            if not old:
+                raise ValueError("there is no earlier video to bring back")
+            cur = _get(key)
+            _put(key, old)
+            if cur:
+                _put(prev, cur)
+            else:
+                s3.delete_object(Bucket=BUCKET, Key=prev)
+            return draft(user)
         if not data or not data.get("draft"):
+            cur = _get(key)
+            if cur and data.get("keep", True):
+                _put(prev, cur)
             s3.delete_object(Bucket=BUCKET, Key=key)
             return _json(200, {"draft": None})
         d = data["draft"]
@@ -911,13 +926,15 @@ def draft(user, data=None):
         _put(key, {**d, "saved": _now().isoformat()})
         return _json(200, {"saved": True})
     d = _get(key)
+    old = _get(prev)
+    previous = {"title": old.get("title") or old.get("kind") or "video", "kind": old.get("kind"), "saved": old.get("saved")} if old else None
     if not d:
-        return _json(200, {"draft": None})
+        return _json(200, {"draft": None, "previous": previous})
     link = lambda k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
     d["pic_urls"] = [link(k) for k in d.get("pics") or [] if _pic_ok(k)]
     if d.get("logo") and _pic_ok(d["logo"]):
         d["logo_url"] = link(d["logo"])
-    return _json(200, {"draft": d})
+    return _json(200, {"draft": d, "previous": previous})
 
 
 def change_music(jid, data, user):
@@ -954,10 +971,15 @@ def get_job(jid, user):
     st = _get(f"{P}jobs/{jid}/status.json")
     if not st:
         return _json(404, {"error": "job not found"})
-    if not user["admin"]:
-        owner = (_get(f"{P}jobs/{jid}/job.json") or {}).get("owner")
-        if owner != user["sub"]:
-            return _json(404, {"error": "job not found"})
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not user["admin"] and job.get("owner") != user["sub"]:
+        return _json(404, {"error": "job not found"})
+    # 🎞️ the video's own page shows these too
+    st.update({"title": job.get("title", ""), "kind": job.get("kind"), "style": job.get("style", "voice"),
+               "created": job.get("created"), "scenes": len(job.get("scenes") or []),
+               "motion": sum(1 for x in job.get("scenes") or [] if x.get("motion")),
+               "price_usd": (job.get("quote") or {}).get("price_usd"),
+               "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master"))})
     links = []
     for key in st.get("outputs", []):
         links.append({"name": key.rsplit("/", 1)[-1], "url": s3.generate_presigned_url(
@@ -1608,6 +1630,39 @@ def health_checks():
     return checks
 
 
+def ready_emails(days=3):
+    """Finished orders of the last few days that have not had their email yet: send it, then mark them."""
+    since = (_now() - timedelta(days=days)).isoformat()
+    ids = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
+        ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
+    out = []
+    for jid in sorted(ids, reverse=True)[:60]:
+        st = _get(f"{P}jobs/{jid}/status.json") or {}
+        if st.get("status") not in ("done", "failed") or st.get("emailed"):
+            continue
+        job = _get(f"{P}jobs/{jid}/job.json") or {}
+        if (job.get("created") or "") < since:  # older orders (made before these emails existed) get none
+            continue
+        st["emailed"] = _now().isoformat()
+        _put(f"{P}jobs/{jid}/status.json", st)
+        to, title = job.get("email"), job.get("title") or "your video"
+        if not to:
+            continue
+        link = f"{SITES[0]}/studio/video/?id={jid}"
+        if st["status"] == "done":
+            ok = send_email(to, f"🎉 Your HehuLab video is ready: {title[:60]}",
+                            ["🎉 Your video is ready!", f"“{title}” is made. Watch it, download it, or change the music.",
+                             "Every video is marked “Made with AI”."], ("▶️ Watch my video", link))
+        else:
+            ok = send_email(to, f"😕 Your HehuLab video could not be made: {title[:60]}",
+                            ["😕 We could not make your video", f"“{title}”: {str(st.get('message') or '')[:200]}",
+                             "You were not charged. Your work is saved — open it, fix it and try again."], ("Open it", link))
+        if ok:
+            out.append("ready:" + jid)
+    return out
+
+
 def watch(send=True):
     """Runs every 15 minutes: new sign-ups -> email the owners; problems -> early-warning email (once per problem
     every 6 hours); 8 am New York -> daily summary; Monday 9 am -> promo code reports."""
@@ -1639,6 +1694,12 @@ def watch(send=True):
                     sent.append("signups")
     except Exception as e:
         print("ERROR watch signups", e)
+    # 1b. 🎉 "your video is ready" (or "could not be made") emails to the person who ordered it — once per order
+    try:
+        if send:
+            sent += ready_emails()
+    except Exception as e:
+        print("ERROR watch ready emails", e)
     # 2. orders waiting but no GPU (it could not start earlier, e.g. no free GPUs): try again
     try:
         if s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}queue/", MaxKeys=1).get("KeyCount") and not worker_running():

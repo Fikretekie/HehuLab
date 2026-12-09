@@ -247,9 +247,11 @@ export async function musicAdd(file, title, folders, source) {
 }
 
 // 📝 my unfinished video, kept on my account (any computer)
-export const getDraft = () => call("/studio/me/draft").then((r) => r.draft).catch(() => null);
+export const getDraftInfo = () => call("/studio/me/draft").catch(() => ({ draft: null, previous: null })); // {draft, previous}
 export const saveDraft = (draft) => call("/studio/me/draft", { method: "POST", body: { draft } });
-export const clearDraft = () => call("/studio/me/draft", { method: "POST", body: {} }).catch(() => {});
+// keep = true: "Start a new one" keeps the old draft so it can be brought back · false: it was ordered
+export const clearDraft = (keep = true) => call("/studio/me/draft", { method: "POST", body: { keep } }).catch(() => {});
+export const bringBackDraft = () => call("/studio/me/draft", { method: "POST", body: { restore: true } });
 
 // 🔥 start the GPU early while the creator works on Pictures / plan / Make (repeated every 3 minutes)
 export const warmGpu = () => call("/studio/warm", { method: "POST", body: {} }).catch(() => null);

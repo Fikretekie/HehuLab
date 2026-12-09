@@ -1,0 +1,64 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+// ⏳ While the video is made: clear steps with ✓, the time so far, and a plain message if something goes wrong.
+const MAKING_STEPS = [
+  ["📤", "Uploading your pictures", "a few seconds"],
+  ["🖥️", "Starting the studio machine", "up to 10 minutes if it was off"],
+  ["🎙️", "Making the voice", "about 1 minute"],
+  ["🎥", "Making the AI motion", "2–4 minutes per moving scene"],
+  ["🎬", "Putting it together", "logo, subtitles, music"],
+];
+function makingStage(job) {
+  if (job.status === "uploading" || job.status === "paying") return 0;
+  if (job.status === "queued" || !job.status) return 1;
+  if (job.status === "done") return 5;
+  const p = job.progress || 0;
+  return p < 25 ? 2 : p < 60 ? 3 : 4;
+}
+export default function MakingCard({ job, onRetry }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  const failed = job.status === "failed";
+  const stage = makingStage(job);
+  const from = job.started || (job.created ? Date.parse(job.created) : 0);
+  const secs = from ? Math.max(0, Math.floor((Date.now() - from) / 1000)) : 0;
+  const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  if (failed) {
+    return (
+      <div className="card border-2 border-accent p-6">
+        <p className="mb-2 text-xl font-extrabold">😕 This video could not be made</p>
+        <p className="mb-3 rounded-xl bg-soft p-3 font-semibold">{job.message || "Something went wrong."}</p>
+        <p className="mb-4 text-sm text-muted">Nothing was charged. Your script, pictures and plan are saved — fix the problem above and press Try again.</p>
+        <button className="btn-brand" onClick={onRetry}>↻ Try again</button>
+        {job.id && <p className="mt-3 text-xs text-muted">Order number (for help): {job.id}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="card p-6">
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <p className="text-xl font-extrabold">⏳ Making your video</p>
+        <p className="font-display text-2xl font-bold tabular-nums">{elapsed}</p>
+      </div>
+      <ol className="grid gap-2">
+        {MAKING_STEPS.map(([icon, name, note], i) => (
+          <li key={name} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === stage ? "bg-soft" : ""} ${i > stage ? "opacity-50" : ""}`}>
+            <span className="w-6 text-center text-lg">{i < stage ? "✅" : i === stage ? <span className="inline-block animate-spin">⏳</span> : icon}</span>
+            <span className="flex-1 font-bold">{name}</span>
+            <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message : note}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-soft">
+        <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, stage === 1 ? 8 : job.progress || 0)}%` }} />
+      </div>
+      <p className="mt-3 text-sm text-muted">
+        {stage === 0 ? "Please keep this page open until the pictures are uploaded."
+          : "This page updates by itself. You can close it — we keep making it and email you when it's ready. Find it again in My videos."}
+      </p>
+    </div>
+  );
+}
+

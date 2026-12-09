@@ -141,13 +141,13 @@ fi
 API=$(aws apigatewayv2 get-api --api-id $API_ID --query ApiEndpoint --output text)
 echo "   🌐 $API"
 
-echo "   ⏰ the health watch (new sign-ups, alerts, daily summary, Monday promo reports) every 15 minutes..."
-RULE_ARN=$(aws events put-rule --name hehulab-studio-watch --schedule-expression "rate(15 minutes)" \
+echo "   ⏰ the health watch (new sign-ups, alerts, daily summary, Monday promo reports) every 5 minutes (and the \"your video is ready\" emails)..."
+RULE_ARN=$(aws events put-rule --name hehulab-studio-watch --schedule-expression "rate(5 minutes)" \
   --description "HehuLab: sign-up emails, early warnings, daily summary, promo reports" --query RuleArn --output text)
 aws lambda add-permission --function-name $FN --statement-id events-watch --action lambda:InvokeFunction \
   --principal events.amazonaws.com --source-arn "$RULE_ARN" >/dev/null 2>&1 || true
 aws events put-targets --rule hehulab-studio-watch --targets "[{\"Id\":\"studio\",\"Arn\":\"$FN_ARN\",\"Input\":\"{\\\"hehu_watch\\\": true}\"}]" >/dev/null
-echo "   ✓ every 15 minutes"
+echo "   ✓ every 5 minutes"
 
 echo "   🎤 the AI presenter photos (from the GPU test of Dec 8)..."
 SRC=s3://$B/training/v2/presenters_1208_1725/photos

@@ -1,0 +1,103 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import SiteHeader from "../../../components/SiteHeader";
+import MakingCard from "../../../components/MakingCard";
+import { PRICES, money, getJob, signedIn } from "../../../components/studioApi";
+
+// 🎞️ One video's own page (Fik, Dec 9): /studio/video/?id=<order>. Right after "Make" the creator lands here and
+// watches it being made, live (every 5 seconds). When it's ready: the player, the downloads and what to do next.
+
+function when(iso) {
+  return iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+}
+
+export default function VideoPage() {
+  const [id, setId] = useState("");
+  const [job, setJob] = useState(null);
+  const [error, setError] = useState("");
+  const [logged, setLogged] = useState(true);
+  const [paid, setPaid] = useState(false);
+
+  useEffect(() => {
+    const jid = new URLSearchParams(window.location.search).get("id") || "";
+    setId(jid);
+    setPaid(new URLSearchParams(window.location.search).has("paid"));
+    if (!signedIn()) return setLogged(false);
+    if (!jid) return setError("No video was chosen. Open it from My videos.");
+    let stop = false;
+    const load = async () => {
+      try {
+        const st = await getJob(jid);
+        if (stop) return;
+        setJob(st);
+        setError("");
+        if (["queued", "running", "awaiting_payment"].includes(st.status)) setTimeout(load, window.__studioPollMs || 5000);
+      } catch (e) {
+        if (stop) return;
+        setError(e.message);
+        setTimeout(load, 15000); // a short hiccup: try again
+      }
+    };
+    load();
+    return () => { stop = true; };
+  }, []);
+
+  const kind = job ? PRICES[job.kind === "voice" ? "voice" : job.style] || PRICES.news : null;
+  const media = job?.downloads?.find((d) => /\.(mp4|mp3)$/.test(d.name));
+  const making = job && ["queued", "running"].includes(job.status);
+
+  return (
+    <>
+      <SiteHeader area="studio" />
+      <main className="min-h-screen bg-soft">
+        <div className="mx-auto max-w-4xl px-6 py-10">
+          <Link href="/studio/my/" className="font-bold text-brand">← My videos</Link>
+          {!logged && (
+            <div className="card mt-6 p-10 text-center text-lg">
+              👤 Please <Link href="/studio/login/" className="font-extrabold text-brand">log in</Link> to see this video.
+            </div>
+          )}
+          {job && (
+            <div className="mb-6 mt-4">
+              <h1 className="text-4xl font-bold">{kind.icon} {job.title || kind.label}</h1>
+              <p className="mt-2 text-muted">
+                {kind.label} · ordered {when(job.created)}
+                {job.scenes ? ` · ${job.scenes} scenes${job.motion ? ` (${job.motion} with AI motion)` : ""}` : ""}
+                {job.price_usd ? ` · ${money(job.price_usd)}` : ""} · #{id}
+              </p>
+            </div>
+          )}
+          {paid && <div className="card mb-6 p-5 text-lg font-bold text-good">🎉 Thank you! Your payment went through — your video is being made.</div>}
+          {error && <div className="card mt-6 p-4 font-bold text-accent">⚠️ {error}</div>}
+          {!job && logged && !error && <p className="mt-6 text-muted">Loading…</p>}
+
+          {(making || job?.status === "failed") && (
+            <MakingCard job={job} onRetry={() => { window.location.href = "/studio/create/"; }} />
+          )}
+
+          {job?.status === "awaiting_payment" && (
+            <div className="card p-6 text-lg">💳 Waiting for the payment. Finish paying in <Link href="/studio/my/" className="font-bold text-brand">My videos</Link> and it starts right away.</div>
+          )}
+
+          {job?.status === "done" && (
+            <div className="card p-6">
+              <p className="mb-4 text-xl font-extrabold text-good">🎉 It's ready!</p>
+              {media && (job.kind === "voice"
+                ? <audio controls src={media.url} className="w-full" />
+                : <video controls src={media.url} className="w-full rounded-2xl bg-black" />)}
+              <div className="mt-5 flex flex-wrap gap-3">
+                {job.downloads.map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
+                {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
+                <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
+              </div>
+              {job.message && job.message !== "Ready" && <p className="mt-4 text-sm text-muted">ℹ️ {job.message}</p>}
+              <p className="mt-4 text-sm text-muted">Download links work for 2 hours — open this page again for fresh ones. Every video is marked “Made with AI”.</p>
+            </div>
+          )}
+        </div>
+      </main>
+    </>
+  );
+}

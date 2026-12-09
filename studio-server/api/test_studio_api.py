@@ -222,7 +222,7 @@ def test_payments_flow(acc, monkeypatch):
     # with payments on, a new account can order — but pays first; nothing goes to the GPU yet
     code, b = ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"}, {"origin": "http://localhost:3000"})
     assert code == 200 and b["status"] == "awaiting_payment" and b["checkout_url"].startswith("https://checkout.stripe.com")
-    assert sent["line_items[0][price_data][unit_amount]"] == 500 and sent["success_url"].startswith("http://localhost:3000/studio/my/")
+    assert sent["line_items[0][price_data][unit_amount]"] == 500 and sent["success_url"].startswith("http://localhost:3000/studio/video/?id=")
     s3 = boto3.client("s3")
     assert s3.list_objects_v2(Bucket="hehulab-voices-data", Prefix="studio/queue/")["KeyCount"] == 0
 
@@ -557,7 +557,12 @@ def test_draft_kept_on_account(acc):
     bad = {**d, "pics": ["studio/users/x/profile.json"]}
     assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": bad})[0] == 400
     assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": {**d, "text": "x" * 400_000}})[0] == 400
-    ucall(acc, "POST", "/studio/me/draft", t, {})
+    ucall(acc, "POST", "/studio/me/draft", t, {})  # "Start a new one": the old one is kept
+    r = ucall(acc, "GET", "/studio/me/draft", t)[1]
+    assert r["draft"] is None and r["previous"]["kind"] == "ad"
+    r = ucall(acc, "POST", "/studio/me/draft", t, {"restore": True})[1]  # ↩️ bring it back
+    assert r["draft"]["text"] == "ሰላም" and "Signature" in r["draft"]["pic_urls"][0]
+    ucall(acc, "POST", "/studio/me/draft", t, {"keep": False})  # ordered: no copy kept
     assert ucall(acc, "GET", "/studio/me/draft", t)[1]["draft"] is None
 
 
@@ -583,3 +588,23 @@ def test_warm_up_gpu(acc, monkeypatch):
     s3 = boto3.client("s3")
     until = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key="studio/worker/warm.json")["Body"].read())["until"]
     assert time.time() + 8 * 60 < until < time.time() + 11 * 60
+
+
+def test_ready_email_once(acc, monkeypatch):
+    import studio_api
+    mails = []
+    monkeypatch.setattr(studio_api, "send_email", lambda to, subject, lines, button=None: mails.append((to, subject, button)) or True)
+    t = token(acc, str(uuid.uuid4()), "maker@test.com", email_verified="true")
+    s3 = boto3.client("s3")
+    call(acc, "POST", "/studio/admin/customers", {"email": "maker@test.com", "status": "approved"})
+    _, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "ad", "title": "Mesob ad",
+                                             "scenes": [{"text": "ሰላም", "motion": False}]})
+    job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
+    job["email"] = "maker@test.com"
+    s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json", Body=json.dumps(job).encode())
+    assert studio_api.ready_emails() == []  # still in line: no email
+    s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/status.json",
+                  Body=json.dumps({"status": "done", "outputs": []}).encode())
+    assert studio_api.ready_emails() == ["ready:" + b["id"]]
+    assert mails[0][0] == "maker@test.com" and "ready" in mails[0][1] and f"/studio/video/?id={b['id']}" in mails[0][2][1]
+    assert studio_api.ready_emails() == []  # only once

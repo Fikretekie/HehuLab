@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton } from "../../../components/MusicChooser";
+import MakingCard from "../../../components/MakingCard";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraft, saveDraft, clearDraft, warmGpu, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -110,64 +111,6 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
   );
 }
 
-// ⏳ While the video is made: clear steps with ✓, the time so far, and a plain message if something goes wrong.
-const MAKING_STEPS = [
-  ["📤", "Uploading your pictures", "a few seconds"],
-  ["🖥️", "Starting the studio machine", "up to 10 minutes if it was off"],
-  ["🎙️", "Making the voice", "about 1 minute"],
-  ["🎥", "Making the AI motion", "2–4 minutes per moving scene"],
-  ["🎬", "Putting it together", "logo, subtitles, music"],
-];
-function makingStage(job) {
-  if (job.status === "uploading" || job.status === "paying") return 0;
-  if (job.status === "queued" || !job.status) return 1;
-  if (job.status === "done") return 5;
-  const p = job.progress || 0;
-  return p < 25 ? 2 : p < 60 ? 3 : 4;
-}
-function MakingCard({ job, onRetry }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
-  const failed = job.status === "failed";
-  const stage = makingStage(job);
-  const secs = job.started ? Math.floor((Date.now() - job.started) / 1000) : 0;
-  const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  if (failed) {
-    return (
-      <div className="card border-2 border-accent p-6">
-        <p className="mb-2 text-xl font-extrabold">😕 This video could not be made</p>
-        <p className="mb-3 rounded-xl bg-soft p-3 font-semibold">{job.message || "Something went wrong."}</p>
-        <p className="mb-4 text-sm text-muted">Nothing was charged. Your script, pictures and plan are saved — fix the problem above and press Try again.</p>
-        <button className="btn-brand" onClick={onRetry}>↻ Try again</button>
-        {job.id && <p className="mt-3 text-xs text-muted">Order number (for help): {job.id}</p>}
-      </div>
-    );
-  }
-  return (
-    <div className="card p-6">
-      <div className="mb-4 flex items-baseline justify-between gap-3">
-        <p className="text-xl font-extrabold">⏳ Making your video</p>
-        <p className="font-display text-2xl font-bold tabular-nums">{elapsed}</p>
-      </div>
-      <ol className="grid gap-2">
-        {MAKING_STEPS.map(([icon, name, note], i) => (
-          <li key={name} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === stage ? "bg-soft" : ""} ${i > stage ? "opacity-50" : ""}`}>
-            <span className="w-6 text-center text-lg">{i < stage ? "✅" : i === stage ? <span className="inline-block animate-spin">⏳</span> : icon}</span>
-            <span className="flex-1 font-bold">{name}</span>
-            <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message : note}</span>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-soft">
-        <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, stage === 1 ? 8 : job.progress || 0)}%` }} />
-      </div>
-      <p className="mt-3 text-sm text-muted">
-        {stage === 0 ? "Please keep this page open until the pictures are uploaded." : "You can close this page now — we keep making it and email you when it's ready. It is also in My videos."}
-      </p>
-    </div>
-  );
-}
-
 export default function StudioCreate() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState(null);
@@ -206,6 +149,10 @@ export default function StudioCreate() {
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
   const [draftNote, setDraftNote] = useState(null); // {saved} when an old draft was brought back
   const [savedAt, setSavedAt] = useState("");
+  const [prevDraft, setPrevDraft] = useState(null); // {title, kind, saved}: the video set aside by "Start a new one"
+  const bringBack = async () => {
+    try { const r = await bringBackDraft(); setPrevDraft(null); if (r.draft) restoreDraft(r.draft, account); } catch (e) { setError(e.message); }
+  };
   const uploading = useRef(new Set());
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
@@ -222,7 +169,7 @@ export default function StudioCreate() {
     setDraftNote({ saved: d.saved });
   };
   const startNew = () => {
-    clearDraft();
+    clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
     setDraftNote(null); setStep(0); setKind(null); setText(""); setTitle(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
   };
   const [promoCode, setPromoCode] = useState("");
@@ -281,7 +228,10 @@ export default function StudioCreate() {
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
-            return getDraft().then((d) => { if (d && d.kind) restoreDraft(d, m); });
+            return getDraftInfo().then((r) => {
+              if (r.draft && r.draft.kind) restoreDraft(r.draft, m);
+              else if (r.previous) setPrevDraft(r.previous);
+            });
           })
           .catch(() => {})
           .finally(() => setDraftReady(true));
@@ -433,18 +383,15 @@ export default function StudioCreate() {
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
       const r = await createJob(body);
-      clearDraft(); // ordered: the draft is done
+      clearDraft(false); // ordered: the draft is done
       if (r.checkout_url) {
         // pay first (Stripe); after paying, "My videos" shows the job being made
         setJob({ id: r.id, status: "paying", progress: 0, message: "Opening the secure payment page (Stripe)…" });
         window.location.href = r.checkout_url;
         return;
       }
-      const started = Date.now();
-      setJob({ id: r.id, status: "queued", progress: 0, message: "Waiting for the studio machine", started });
-      const done = await waitForJob(r.id, (st) => setJob({ ...st, started }), window.__studioPollMs || 8000);
-      setJob(done);
-      setStep(6);
+      // 🎞️ every video has its own page that shows the progress live (and the player when it's ready)
+      window.location.href = `/studio/video/?id=${r.id}`;
     } catch (e) {
       setJob((j) => ({ ...(j || {}), status: "failed", message: e.message }));
     }
@@ -468,8 +415,14 @@ export default function StudioCreate() {
             <p className="font-bold">📝 Welcome back! We kept your unfinished video{draftNote.saved ? ` (saved ${new Date(draftNote.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}. Carry on where you stopped.</p>
             <div className="flex gap-2">
               <button className="btn-line py-1.5" onClick={() => setDraftNote(null)}>OK</button>
-              <button className="btn-line py-1.5" onClick={() => window.confirm("Start a new video? Your unfinished one will be deleted.") && startNew()}>Start a new one</button>
+              <button className="btn-line py-1.5" onClick={() => startNew()}>Start a new one</button>
             </div>
+          </div>
+        )}
+        {prevDraft && !draftNote && step === 0 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-line bg-soft px-5 py-3">
+            <p className="font-bold">↩️ You set aside “{prevDraft.title}”{prevDraft.saved ? ` (${new Date(prevDraft.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}.</p>
+            <button className="btn-brand py-1.5" onClick={bringBack}>Bring it back</button>
           </div>
         )}
         {savedAt && !draftNote && step < 5 && <p className="mb-2 text-right text-xs font-bold text-muted">💾 Saved {savedAt} — you can leave and come back</p>}

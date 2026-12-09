@@ -58,6 +58,8 @@ export default function MyVideos() {
         setMe(m);
         setJobs(j.jobs);
         setError("");
+        const mid = qs.get("music");
+        if (mid && j.jobs.some((x) => x.id === mid && x.can_change_music)) setRemix((r) => r || { id: mid, choice: "auto", volume: "low" });
         // keep checking while something is still being made
         const busy = j.jobs.some((x) => ["queued", "running"].includes(x.status)) || (qs.get("paid") && j.jobs.some((x) => x.status === "awaiting_payment"));
         if (busy) setTimeout(load, window.__studioPollMs || 10000);
@@ -122,10 +124,11 @@ export default function MyVideos() {
                   <div className="flex flex-wrap items-center gap-4">
                     <span className="text-3xl">{kind.icon}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-lg font-extrabold">{j.title || kind.label}</p>
+                      <Link href={`/studio/video/?id=${j.id}`} className="block truncate text-lg font-extrabold hover:text-brand hover:underline">{j.title || kind.label}</Link>
                       <p className="text-sm text-muted">{kind.label} · {when(j.created)}{j.price_usd ? ` · ${money(j.price_usd)}` : ""} · #{j.id}</p>
                     </div>
                     <span className={`font-extrabold ${st.tone}`}>{st.icon} {st.text}</span>
+                    <Link href={`/studio/video/?id=${j.id}`} className="btn-line py-2">{["queued", "running"].includes(j.status) ? "👀 Watch progress" : "Open"}</Link>
                   </div>
                   {["queued", "running"].includes(j.status) && (
                     <div className="mt-3">
