@@ -396,13 +396,24 @@ function Music() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ file: null, title: "", folders: [], source: "" });
+  const [f, setF] = useState({ files: [], title: "", folders: [], source: "" });
+  const [done, setDone] = useState("");
   const load = () => adminGet("music").then(setD).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
+  // many songs at once: each gets its file name as its name (rename later), the same folders and source
+  const nameOf = (file) => file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 80);
   const add = async () => {
-    setErr(""); setBusy(true);
-    try { setD(await musicAdd(f.file, f.title, f.folders, f.source)); setF({ file: null, title: "", folders: f.folders, source: f.source }); }
-    catch (e) { setErr(e.message); }
+    setErr(""); setBusy(true); setDone("");
+    let n = 0;
+    for (const file of f.files) {
+      try {
+        setDone(`Uploading ${n + 1} of ${f.files.length}: ${file.name}`);
+        setD(await musicAdd(file, f.files.length === 1 && f.title.trim() ? f.title : nameOf(file), f.folders, f.source));
+        n += 1;
+      } catch (e) { setErr(`${file.name}: ${e.message}`); }
+    }
+    setDone(`✅ ${n} song(s) added.`);
+    setF({ files: [], title: "", folders: f.folders, source: f.source });
     setBusy(false);
   };
   const save = async (data) => { try { setD(await adminPost("music", data)); } catch (e) { setErr(e.message); } };
@@ -438,15 +449,18 @@ function Music() {
       </div>
       <div className="card grid h-fit gap-3 p-5">
         <p className="text-lg font-bold">➕ Add music</p>
-        <input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav" onChange={(e) => {
-          const file = e.target.files?.[0] || null;
-          setF({ ...f, file, title: f.title || (file ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") : "") });
+        <input type="file" multiple accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav" onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          setF({ ...f, files, title: files.length === 1 ? nameOf(files[0]) : "" });
         }} />
-        <input className="input" maxLength={80} placeholder="Name, e.g. Happy morning" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        <p className="text-xs text-muted">Tip: hold Ctrl and click to pick many songs at once.</p>
+        {f.files.length === 1 && <input className="input" maxLength={80} placeholder="Name, e.g. Happy morning" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}
+        {f.files.length > 1 && <p className="text-sm font-bold">{f.files.length} songs picked — each keeps its file name (you can change folders for each one after).</p>}
         <p className="text-sm font-bold">Folders</p>
         <Folders value={f.folders} onChange={(folders) => setF({ ...f, folders })} />
         <input className="input" maxLength={200} placeholder="Where it is from, e.g. YouTube Audio Library" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
-        <button className="btn-brand" disabled={busy || !f.file || !f.title.trim() || !f.source.trim() || !f.folders.length} onClick={add}>{busy ? "Uploading…" : "Add to the library"}</button>
+        <button className="btn-brand" disabled={busy || !f.files.length || !f.source.trim() || !f.folders.length} onClick={add}>{busy ? "Uploading…" : `Add ${f.files.length > 1 ? f.files.length + " songs" : ""} to the library`}</button>
+        {done && <p className="text-sm font-bold">{done}</p>}
         <p className="text-xs text-muted">MP3, M4A or WAV, up to 20 MB. Free sources: YouTube Audio Library (“no attribution required”), Pixabay Music.</p>
       </div>
     </div>
