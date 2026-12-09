@@ -246,6 +246,11 @@ export async function musicAdd(file, title, folders, source) {
   return call("/studio/admin/music", { method: "POST", body: { key, title, folders, source } });
 }
 
+// 📝 my unfinished video, kept on my account (any computer)
+export const getDraft = () => call("/studio/me/draft").then((r) => r.draft).catch(() => null);
+export const saveDraft = (draft) => call("/studio/me/draft", { method: "POST", body: { draft } });
+export const clearDraft = () => call("/studio/me/draft", { method: "POST", body: {} }).catch(() => {});
+
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.

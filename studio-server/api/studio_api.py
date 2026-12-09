@@ -23,6 +23,7 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
   GET  /studio/music                  -> the 🎵 music library (free, licensed tracks the owner uploaded)
   GET|POST /studio/admin/music        -> list / add {key, title, folders, source} / {id, folders} / {delete: id}
+  GET|POST /studio/me/draft          -> 📝 my unfinished video (kept on my account, any computer) · POST {} = delete
   POST /studio/music/plan             -> 🤖 the automatic music for a video (sections + tracks), before ordering
   POST /studio/jobs/{id}/music        -> 🎵 change the music of a finished video (free, about a minute)
   GET  /studio/samples                -> the example videos for the Studio home page (owner picks them)
@@ -864,6 +865,40 @@ def pay_again(jid, user, site):
     job["checkout_session"] = sess.get("id")
     _put(f"{P}jobs/{jid}/job.json", job)
     return _json(200, {"id": jid, "checkout_url": sess["url"]})
+
+
+DRAFT_MAX = 300_000  # bytes: text, scenes and picture keys only (the pictures themselves are in uploads/)
+
+
+def _pic_ok(key):
+    return isinstance(key, str) and (key.startswith(P + "uploads/") or key.startswith(P + "library/photos/"))
+
+
+def draft(user, data=None):
+    """📝 The unfinished video, saved as the creator works: leave, log in again (any computer) and carry on."""
+    if user["sub"] == "admin":
+        return _json(200, {"draft": None})
+    key = f"{P}users/{user['sub']}/draft.json"
+    if data is not None:
+        if not data or not data.get("draft"):
+            s3.delete_object(Bucket=BUCKET, Key=key)
+            return _json(200, {"draft": None})
+        d = data["draft"]
+        raw = json.dumps(d, ensure_ascii=False)
+        if len(raw.encode()) > DRAFT_MAX:
+            raise ValueError("the draft is too big")
+        if any(not _pic_ok(k) for k in (d.get("pics") or [])) or (d.get("logo") and not _pic_ok(d["logo"])):
+            raise ValueError("draft pictures must be uploaded files")
+        _put(key, {**d, "saved": _now().isoformat()})
+        return _json(200, {"saved": True})
+    d = _get(key)
+    if not d:
+        return _json(200, {"draft": None})
+    link = lambda k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
+    d["pic_urls"] = [link(k) for k in d.get("pics") or [] if _pic_ok(k)]
+    if d.get("logo") and _pic_ok(d["logo"]):
+        d["logo_url"] = link(d["logo"])
+    return _json(200, {"draft": d})
 
 
 def change_music(jid, data, user):
@@ -1740,6 +1775,8 @@ def handler(event, context=None):
             return _json(401, {"error": "Please log in to use the Studio."})
         if path.startswith("/studio/admin/"):
             return admin_route(path, method, event, user)
+        if path == "/studio/me/draft":
+            return draft(user, body(event) if method == "POST" else None)
         if path == "/studio/me":
             return me(user, body(event) if method == "POST" else None)
         if path == "/studio/promo" and method == "POST":

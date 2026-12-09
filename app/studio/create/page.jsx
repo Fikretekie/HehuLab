@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton } from "../../../components/MusicChooser";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraft, saveDraft, clearDraft, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -144,6 +144,29 @@ export default function StudioCreate() {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
     musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length })).catch(() => setMplan(null));
   };
+  // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
+  const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
+  const [draftNote, setDraftNote] = useState(null); // {saved} when an old draft was brought back
+  const [savedAt, setSavedAt] = useState("");
+  const uploading = useRef(new Set());
+  const restoreDraft = (d, m) => {
+    const urls = d.pic_urls || [];
+    setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
+    setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || "");
+    setPics(urls);
+    setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
+    if (d.brand) {
+      const logo = d.logo_url || (d.brand.logo === "account" ? m?.brand?.logo_url : null) || null;
+      setBrandState((b) => ({ ...b, ...d.brand, logo, save: true }));
+      if (d.logo && d.logo_url) setAccountLogo({ url: d.logo_url, key: d.logo });
+    }
+    setStep(Math.min(5, d.step || 0));
+    setDraftNote({ saved: d.saved });
+  };
+  const startNew = () => {
+    clearDraft();
+    setDraftNote(null); setStep(0); setKind(null); setText(""); setTitle(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
+  };
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
   const usePromo = async () => {
@@ -200,11 +223,45 @@ export default function StudioCreate() {
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
+            return getDraft().then((d) => { if (d && d.kind) restoreDraft(d, m); });
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => setDraftReady(true));
       }
     });
   }, []);
+
+  // 📝 save the draft 1.5 s after every change (pictures are uploaded once, then only their keys are saved)
+  useEffect(() => {
+    if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6) return;
+    const t = setTimeout(async () => {
+      const keyOf = { ...libKeys };
+      if (account?.can_order) {
+        for (const p of pics) {
+          if (keyOf[p] || uploading.current.has(p)) continue;
+          uploading.current.add(p);
+          try { keyOf[p] = await uploadPicture(p); setLibKeys((k) => ({ ...k, [p]: keyOf[p] })); } catch { /* kept in this browser only */ }
+          uploading.current.delete(p);
+        }
+      }
+      // pictures that could not be uploaded are left out (and the scenes that used them lose their picture)
+      const keep = pics.map((p, i) => (keyOf[p] ? i : -1)).filter((i) => i >= 0);
+      const newIndex = Object.fromEntries(keep.map((old, k) => [old, k]));
+      let logo = null;
+      if (brand.logo && accountLogo && brand.logo === accountLogo.url) logo = accountLogo.key;
+      else if (brand.logo && account?.can_order) {
+        try { logo = keyOf[brand.logo] || (await uploadPicture(brand.logo)); setLibKeys((k) => ({ ...k, [brand.logo]: logo })); setAccountLogo({ url: brand.logo, key: logo }); } catch { /* */ }
+      }
+      const { logo: _l, save: _s, ...look } = brand;
+      try {
+        await saveDraft({ step, kind, lang, title, text, delivery, planFor, mplan, logo, brand: look,
+          pics: keep.map((i) => keyOf[pics[i]]),
+          scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
+        setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+      } catch { /* try again on the next change */ }
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [draftReady, step, kind, lang, title, text, scenes, pics, delivery, mplan, brand, planFor, job, account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (step === 4 && (!mplan || mplan.n !== scenes.length)) loadMusicPlan();
@@ -308,6 +365,7 @@ export default function StudioCreate() {
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
       const r = await createJob(body);
+      clearDraft(); // ordered: the draft is done
       if (r.checkout_url) {
         // pay first (Stripe); after paying, "My videos" shows the job being made
         setJob({ id: r.id, status: "paying", progress: 0, message: "Opening the secure payment page (Stripe)…" });
@@ -337,6 +395,16 @@ export default function StudioCreate() {
     <>
       <SiteHeader area="studio" />
       <main className="mx-auto max-w-6xl px-6 pb-40 pt-8">
+        {draftNote && step !== 6 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
+            <p className="font-bold">📝 Welcome back! We kept your unfinished video{draftNote.saved ? ` (saved ${new Date(draftNote.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}. Carry on where you stopped.</p>
+            <div className="flex gap-2">
+              <button className="btn-line py-1.5" onClick={() => setDraftNote(null)}>OK</button>
+              <button className="btn-line py-1.5" onClick={() => window.confirm("Start a new video? Your unfinished one will be deleted.") && startNew()}>Start a new one</button>
+            </div>
+          </div>
+        )}
+        {savedAt && !draftNote && step < 5 && <p className="mb-2 text-right text-xs font-bold text-muted">💾 Saved {savedAt} — you can leave and come back</p>}
         {/* top: the steps + the beta key */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <ol className="flex flex-wrap gap-2">
@@ -790,7 +858,7 @@ export default function StudioCreate() {
               ))}
               <button className="btn-line opacity-60" disabled title="Coming soon: connect your channel once with Google">▶️ Send to YouTube (soon)</button>
               <button className="btn-line" onClick={() => { setStep(4); setJob(null); }}>✏️ Change a scene</button>
-              <button className="btn-line" onClick={() => { setStep(0); setJob(null); setText(""); setTitle(""); setScenes([]); setPics([]); }}>+ Make another</button>
+              <button className="btn-line" onClick={() => { setJob(null); startNew(); }}>+ Make another</button>
             </div>
             {job?.message && job.message !== "Ready" && <p className="mt-4 text-sm text-muted">ℹ️ {job.message}</p>}
             <p className="mt-6 text-sm text-muted">Download links work for 2 hours. Every video is marked “Made with AI”.</p>

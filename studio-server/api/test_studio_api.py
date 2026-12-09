@@ -542,3 +542,19 @@ def test_auto_music_and_change(acc):
     assert rj["music"]["intro"]["id"] == calm and rj["quote"]["price_usd"] == 0
     t = token(acc, str(uuid.uuid4()), "other@test.com")
     assert ucall(acc, "POST", f"/studio/jobs/{b['id']}/music", t, {"music": {"id": calm}})[0] in (403, 404)
+
+
+def test_draft_kept_on_account(acc):
+    t = token(acc, str(uuid.uuid4()), "d@test.com")
+    assert ucall(acc, "GET", "/studio/me/draft", t)[1]["draft"] is None
+    d = {"step": 4, "kind": "ad", "text": "ሰላም", "pics": ["studio/uploads/a.jpg"], "scenes": [{"text": "ሰላም", "pic": 0}]}
+    assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": d})[0] == 200
+    got = ucall(acc, "GET", "/studio/me/draft", t)[1]["draft"]
+    assert got["kind"] == "ad" and got["step"] == 4 and "Signature" in got["pic_urls"][0] and got["saved"]
+    other = token(acc, str(uuid.uuid4()), "e@test.com")
+    assert ucall(acc, "GET", "/studio/me/draft", other)[1]["draft"] is None  # only mine
+    bad = {**d, "pics": ["studio/users/x/profile.json"]}
+    assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": bad})[0] == 400
+    assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": {**d, "text": "x" * 400_000}})[0] == 400
+    ucall(acc, "POST", "/studio/me/draft", t, {})
+    assert ucall(acc, "GET", "/studio/me/draft", t)[1]["draft"] is None
