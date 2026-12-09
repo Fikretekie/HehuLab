@@ -490,7 +490,55 @@ def test_music_library(acc):
     _, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "ad", "music": {"id": mid, "volume": "medium"},
                                              "scenes": [{"text": "ሰላም", "seconds": 5, "motion": False}]})
     job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
-    assert job["music"] == {"id": mid, "key": up["key"], "title": "Morning", "volume": "medium"}
+    assert job["music"]["volume"] == "medium" and job["music"]["sections"] == [
+        {"from": 0, "to": 0, "mood": "", "id": mid, "key": up["key"], "title": "Morning"}]
     assert call(acc, "POST", "/studio/jobs", {"kind": "video", "music": {"id": "nope"},
                                              "scenes": [{"text": "x", "motion": False}]})[0] == 400
     assert call(acc, "POST", "/studio/admin/music", {"delete": mid})[1]["tracks"] == []
+
+
+def add_track(acc, title, folders):
+    s3 = boto3.client("s3")
+    _, up = call(acc, "POST", "/studio/admin/music/upload", {"type": "audio/mpeg"})
+    s3.put_object(Bucket="hehulab-voices-data", Key=up["key"], Body=b"mp3")
+    r = call(acc, "POST", "/studio/admin/music", {"key": up["key"], "title": title, "folders": folders, "source": "YouTube"})[1]
+    return next(t["id"] for t in r["tracks"] if t["title"] == title)
+
+
+def test_auto_music_and_change(acc):
+    s3 = boto3.client("s3")
+    intro = add_track(acc, "Intro drums", ["intro"])
+    happy = add_track(acc, "Sunny", ["movie_happy", "ad"])
+    sad = add_track(acc, "Rain", ["movie_sad"])
+    calm = add_track(acc, "Quiet", ["movie_calm", "docu"])
+    assert call(acc, "POST", "/studio/admin/music", {"id": calm, "folders": ["docu", "movie_calm", "bad"]})[0] == 200
+    # a movie: 4 happy scenes (wedding), 4 sad scenes (funeral) -> 2 parts; a lone 5-second sad scene would be joined
+    scenes = [{"text": "ሓጎስ መርዓ", "seconds": 6}] * 4 + [{"text": "ሓዘን ብኽያት", "seconds": 6}] * 4
+    plan = call(acc, "POST", "/studio/music/plan", {"style": "movie", "scenes": scenes, "ends": True})[1]
+    assert [(x["from"], x["to"], x["id"]) for x in plan["sections"]] == [(0, 3, happy), (4, 7, sad)]
+    assert plan["intro"]["id"] == intro
+    short = call(acc, "POST", "/studio/music/plan", {"style": "movie", "scenes": [{"text": "ሓጎስ", "seconds": 6}] * 5
+                                                     + [{"text": "ሓዘን", "seconds": 5}]})[1]
+    assert [(x["from"], x["to"]) for x in short["sections"]] == [(0, 5)]  # no jump for one short sad scene
+    news = call(acc, "POST", "/studio/music/plan", {"style": "news", "scenes": scenes})[1]
+    assert news["sections"][0]["folder"] == "news" and news["sections"][0]["id"] == calm  # no news songs yet -> docu
+    # order with auto music, then with the creator's own choice per part
+    body = {"kind": "video", "style": "movie", "intro": {"text": "ሰላም"}, "music": {"mode": "auto"},
+            "scenes": [{**x, "motion": False} for x in scenes]}
+    _, b = call(acc, "POST", "/studio/jobs", body)
+    job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
+    assert len(job["music"]["sections"]) == 2 and job["music"]["intro"]["id"] == intro
+    bad = {**body, "music": {"sections": [{"from": 0, "to": 2, "id": happy}]}}
+    assert call(acc, "POST", "/studio/jobs", bad)[0] == 400  # must cover every scene
+    # change the music of a finished video: only when the copy without music exists
+    assert call(acc, "POST", f"/studio/jobs/{b['id']}/music", {"music": {"id": calm}})[0] == 400
+    s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/master/nomusic.mp4", Body=b"mp4")
+    s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/status.json",
+                  Body=json.dumps({"status": "done", "outputs": [], "music_master": True}).encode())
+    code, r = call(acc, "POST", f"/studio/jobs/{b['id']}/music", {"music": {"id": calm, "volume": "medium"}})
+    assert code == 200
+    rj = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{r['id']}/job.json")["Body"].read())
+    assert rj["kind"] == "remix" and rj["parent"] == b["id"] and rj["music"]["sections"][0]["id"] == calm
+    assert rj["music"]["intro"]["id"] == calm and rj["quote"]["price_usd"] == 0
+    t = token(acc, str(uuid.uuid4()), "other@test.com")
+    assert ucall(acc, "POST", f"/studio/jobs/{b['id']}/music", t, {"music": {"id": calm}})[0] in (403, 404)

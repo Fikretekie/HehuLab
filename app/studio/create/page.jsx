@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { MusicParts, PlayButton } from "../../../components/MusicChooser";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, MUSIC_MOODS, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -117,7 +118,7 @@ export default function StudioCreate() {
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
-    presenter: "", presenter_mode: "ends", music: "", music_volume: "low" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
+    presenter: "", presenter_mode: "ends", music: "auto", music_volume: "low" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -136,15 +137,12 @@ export default function StudioCreate() {
   const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
   useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
   const [tracks, setTracks] = useState([]); // 🎵 the music library
-  const [playing, setPlaying] = useState(null);
   useEffect(() => { musicList().then((r) => setTracks(r.tracks || [])); }, []);
-  const preview = (t) => {
-    if (playing?.id === t.id) { playing.audio.pause(); setPlaying(null); return; }
-    playing?.audio.pause();
-    const audio = new Audio(t.url);
-    audio.play().catch(() => {});
-    audio.onended = () => setPlaying(null);
-    setPlaying({ id: t.id, audio });
+  const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
+  const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim()));
+  const loadMusicPlan = (seed = "") => {
+    if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
+    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length })).catch(() => setMplan(null));
   };
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
@@ -198,7 +196,7 @@ export default function StudioCreate() {
               setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
                 use_sting: m.brand.use_sting !== false, presenter: m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
-                music: m.brand.music || "", music_volume: m.brand.music_volume || "low" });
+                music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" });
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -207,6 +205,10 @@ export default function StudioCreate() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (step === 4 && (!mplan || mplan.n !== scenes.length)) loadMusicPlan();
+  }, [step, scenes.length, tracks.length, brand.music]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jobForQuote = useMemo(
     () => {
@@ -289,7 +291,12 @@ export default function StudioCreate() {
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
           presenter: brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
-          music: brand.music && tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
+          music: !tracks.length || !brand.music ? null
+            : brand.music === "auto"
+              ? (mplan && mplan.n === scenes.length && mplan.sections.length
+                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, volume: brand.music_volume || "low" }
+                : { mode: "auto", volume: brand.music_volume || "low" })
+              : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
@@ -481,21 +488,29 @@ export default function StudioCreate() {
                   {tracks.length > 0 && (
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎵 Background music <span className="text-sm font-semibold text-muted">(quiet under the voice · free to use)</span></p>
-                      <div className="grid gap-2 md:grid-cols-2">
-                        <button onClick={() => setBrandState({ ...brand, music: "" })}
-                          className={`rounded-xl border-4 px-3 py-2 text-left font-bold ${!brand.music ? "border-brand" : "border-line"}`}>🚫 No music</button>
-                        {tracks.map((t) => (
-                          <div key={t.id} className={`flex items-center gap-2 rounded-xl border-4 px-3 py-2 ${brand.music === t.id ? "border-brand" : "border-line"}`}>
-                            <button onClick={() => preview(t)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sun text-ink" aria-label="Listen">
-                              {playing?.id === t.id ? "⏸" : "▶"}
+                      <div className="grid gap-2 md:grid-cols-3">
+                        {[["auto", "🤖 Automatic", kind === "movie" || kind === "docu" ? "changes with the mood of the story" : "we pick a song that fits"],
+                          ["", "🚫 No music", "only the voice"], ["one", "🎵 One song", "the same song all the way"]].map(([id, name, note]) => {
+                          const on = id === "one" ? brand.music && brand.music !== "auto" : brand.music === id;
+                          return (
+                            <button key={id} onClick={() => setBrandState({ ...brand, music: id === "one" ? (on ? brand.music : tracks[0].id) : id })}
+                              className={`rounded-xl border-4 px-3 py-2 text-left ${on ? "border-brand" : "border-line"}`}>
+                              <span className="block font-bold">{name}</span><span className="text-xs text-muted">{note}</span>
                             </button>
-                            <button onClick={() => setBrandState({ ...brand, music: t.id })} className="min-w-0 flex-1 text-left">
-                              <span className="block truncate font-bold">{t.title}</span>
-                              <span className="text-xs text-muted">{MUSIC_MOODS[t.mood] || t.mood}</span>
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
+                      {brand.music && brand.music !== "auto" && (
+                        <div className="flex items-center gap-2">
+                          <PlayButton url={tracks.find((t) => t.id === brand.music)?.url} />
+                          <select className="input flex-1 py-2" value={brand.music} onChange={(e) => setBrandState({ ...brand, music: e.target.value })}>
+                            {MUSIC_FOLDERS.map((f) => {
+                              const list = tracks.filter((t) => t.folders?.[0] === f.id);
+                              return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
+                            })}
+                          </select>
+                        </div>
+                      )}
                       {brand.music && (
                         <div className="flex gap-4 text-sm font-bold">
                           <label className="flex items-center gap-2"><input type="radio" name="mvol" checked={brand.music_volume !== "medium"} onChange={() => setBrandState({ ...brand, music_volume: "low" })} /> Soft</label>
@@ -661,6 +676,20 @@ export default function StudioCreate() {
               ))}
             </div>
             <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
+            {brand.music === "auto" && tracks.length > 0 && (
+              <div className="card mt-6 p-5">
+                <p className="mb-1 text-lg font-extrabold">🎵 Music</p>
+                <p className="mb-3 text-sm text-muted">
+                  {kind === "movie" || kind === "docu"
+                    ? "We read the story: the music changes when the mood changes (only for parts of 20 seconds or more). Press ▶ to listen, change any song."
+                    : "We picked a song that fits. Press ▶ to listen, or change it."}
+                </p>
+                {mplan && mplan.n === scenes.length
+                  ? <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
+                      onAgain={() => loadMusicPlan(String(Date.now()))} />
+                  : <p className="text-sm text-muted">Choosing the music…</p>}
+              </div>
+            )}
             <p className="mt-4 text-sm text-muted">
               🎥 = real AI video (it costs more). Other scenes show the picture with a slow zoom. The voice length decides how long each scene lasts.
             </p>

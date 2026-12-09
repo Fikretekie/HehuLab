@@ -1,0 +1,67 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { MUSIC_FOLDERS, MOOD_NAMES } from "./studioApi";
+
+// 🎵 Pieces for picking music: a ▶ preview button, and the list of music parts of a video ("Scenes 1–4 · 😊 happy").
+
+let current = null; // only one song plays at a time on the page
+export function PlayButton({ url }) {
+  const [on, setOn] = useState(false);
+  const audio = useRef(null);
+  useEffect(() => () => audio.current?.pause(), []);
+  const toggle = () => {
+    if (on) { audio.current?.pause(); setOn(false); return; }
+    current?.stop();
+    audio.current = new Audio(url);
+    audio.current.play().catch(() => {});
+    audio.current.onended = () => setOn(false);
+    current = { stop: () => { audio.current?.pause(); setOn(false); } };
+    setOn(true);
+  };
+  return (
+    <button type="button" onClick={toggle} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sun text-ink" aria-label="Listen">
+      {on ? "⏸" : "▶"}
+    </button>
+  );
+}
+
+export function TrackSelect({ tracks, value, onChange }) {
+  return (
+    <select className="input min-w-0 flex-1 py-2" value={value} onChange={(e) => onChange(tracks.find((t) => t.id === e.target.value))}>
+      {MUSIC_FOLDERS.map((f) => {
+        const list = tracks.filter((t) => t.folders?.[0] === f.id);
+        return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
+      })}
+      {tracks.filter((t) => !t.folders?.length).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+    </select>
+  );
+}
+
+// plan = {intro, sections: [{from, to, mood, id, title}]} · onChange(newPlan)
+export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
+  const url = (id) => tracks.find((t) => t.id === id)?.url;
+  const setPart = (k, t) => onChange({ ...plan, sections: plan.sections.map((s, i) => (i === k ? { ...s, id: t.id, title: t.title } : s)) });
+  return (
+    <div className="grid gap-2">
+      {hasEnds && plan.intro && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line p-2">
+          <span className="w-44 text-sm font-extrabold">🎬 Intro and outro</span>
+          <PlayButton url={url(plan.intro.id)} />
+          <TrackSelect tracks={tracks} value={plan.intro.id} onChange={(t) => onChange({ ...plan, intro: { id: t.id, title: t.title } })} />
+        </div>
+      )}
+      {plan.sections.map((s, k) => (
+        <div key={k} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line p-2">
+          <span className="w-44 text-sm font-extrabold">
+            {s.from === s.to ? `Scene ${s.from + 1}` : `Scenes ${s.from + 1}–${s.to + 1}`}
+            {s.mood && <span className="block text-xs font-bold text-muted">{MOOD_NAMES[s.mood] || s.mood}</span>}
+          </span>
+          <PlayButton url={url(s.id)} />
+          <TrackSelect tracks={tracks} value={s.id} onChange={(t) => setPart(k, t)} />
+        </div>
+      ))}
+      {onAgain && <button type="button" className="w-fit text-sm font-extrabold text-brand" onClick={onAgain}>🤖 Pick other songs</button>}
+    </div>
+  );
+}

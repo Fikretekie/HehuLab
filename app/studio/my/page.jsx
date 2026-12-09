@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
-import { PRICES, money, myJobs, getMe, signedIn, payAgain } from "../../../components/studioApi";
+import { PRICES, money, myJobs, getMe, signedIn, payAgain, musicList, changeMusic, MUSIC_FOLDERS } from "../../../components/studioApi";
+import { PlayButton } from "../../../components/MusicChooser";
 
 // 🎞️ My videos (Fik, Dec 7): every order on my account, from any computer — status, progress and downloads.
 // Stripe sends people back here after paying (?paid=<job>) or when they stop (?cancelled=<job>).
@@ -28,6 +29,18 @@ export default function MyVideos() {
   const [banner, setBanner] = useState(null);
   const [logged, setLogged] = useState(true);
   const [open, setOpen] = useState(null); // the job whose video is shown
+  const [tracks, setTracks] = useState([]); // 🎵 for "Change music"
+  const [remix, setRemix] = useState(null); // {id, choice: "auto" | "" | trackId, volume}
+  useEffect(() => { if (signedIn()) musicList().then((r) => setTracks(r.tracks || [])); }, []);
+  const sendRemix = async () => {
+    const { id, choice, volume } = remix;
+    try {
+      await changeMusic(id, choice === "" ? null : choice === "auto" ? { mode: "auto", volume } : { id: choice, volume });
+      setRemix(null);
+      setBanner({ good: true, text: "🎵 A new version with the new music is being made (about a minute). It shows at the top." });
+      setTimeout(() => window.location.reload(), 1500);
+    } catch (e) { setError(e.message); }
+  };
 
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
@@ -138,6 +151,37 @@ export default function MyVideos() {
                       {j.downloads.map((d) => (
                         <a key={d.name} href={d.url} download className="btn-brand py-2">⬇️ {d.name}</a>
                       ))}
+                      {j.can_change_music && tracks.length > 0 && (
+                        <button className="btn-line py-2" onClick={() => setRemix(remix?.id === j.id ? null : { id: j.id, choice: "auto", volume: "low" })}>🎵 Change music</button>
+                      )}
+                    </div>
+                  )}
+                  {remix?.id === j.id && (
+                    <div className="mt-3 grid gap-3 rounded-2xl bg-soft p-4">
+                      <p className="font-extrabold">🎵 New music for this video <span className="text-sm font-semibold text-muted">(free · about a minute · your old version stays)</span></p>
+                      <div className="flex flex-wrap gap-2">
+                        {[["auto", "🤖 Pick other songs"], ["", "🚫 No music"]].map(([id, name]) => (
+                          <button key={id} className={`chip ${remix.choice === id ? "border-brand text-brand" : ""}`} onClick={() => setRemix({ ...remix, choice: id })}>{name}</button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold">or one song:</span>
+                        {remix.choice && remix.choice !== "auto" && <PlayButton url={tracks.find((t) => t.id === remix.choice)?.url} />}
+                        <select className="input flex-1 py-2" value={remix.choice !== "auto" ? remix.choice : ""} onChange={(e) => setRemix({ ...remix, choice: e.target.value || "auto" })}>
+                          <option value="">— choose —</option>
+                          {MUSIC_FOLDERS.map((f) => {
+                            const list = tracks.filter((t) => t.folders?.[0] === f.id);
+                            return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
+                          })}
+                        </select>
+                      </div>
+                      {remix.choice !== "" && (
+                        <div className="flex gap-4 text-sm font-bold">
+                          <label className="flex items-center gap-2"><input type="radio" checked={remix.volume !== "medium"} onChange={() => setRemix({ ...remix, volume: "low" })} /> Soft</label>
+                          <label className="flex items-center gap-2"><input type="radio" checked={remix.volume === "medium"} onChange={() => setRemix({ ...remix, volume: "medium" })} /> A bit louder</label>
+                        </div>
+                      )}
+                      <button className="btn-brand w-fit py-2" onClick={sendRemix}>Make it with this music</button>
                     </div>
                   )}
                   {open === j.id && media && (

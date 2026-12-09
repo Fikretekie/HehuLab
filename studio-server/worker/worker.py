@@ -443,19 +443,66 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
 
 
 MUSIC_VOLUME = {"low": 0.12, "medium": 0.22}  # how loud the music is under the voice
+XFADE = 1.5  # seconds two songs overlap when the music changes
 
 
-def add_music(video, music, volume, out):
-    """🎵 Background music: loops if short, quieter while someone speaks (ducking), fades in and out."""
+def music_times(music, n_scenes, starts, ends, intro_i, outro_i):
+    """Where each song plays, in seconds: [{"key", "start", "end"}]. `starts`/`ends` are per job scene (stings between
+    news stories belong to the next story); the intro/outro cards get the Intro song (or the first/last background)."""
+    out = []
+    secs = music.get("sections") or ([{"from": 0, "to": n_scenes - 1, "key": music["key"]}] if music.get("key") else [])
+    intro_key = (music.get("intro") or {}).get("key")
+    if intro_i is not None and (intro_key or secs):
+        out.append({"key": intro_key or secs[0]["key"], "start": 0.0, "end": ends["intro"], "card": True})
+    for k, sec in enumerate(secs):
+        a = starts[sec["from"]] if k else (ends["intro"] if intro_i is not None else 0.0)
+        b = starts[secs[k + 1]["from"]] if k + 1 < len(secs) else ends["body"]
+        out.append({"key": sec["key"], "start": a, "end": b})
+    if outro_i is not None and (intro_key or secs):
+        out.append({"key": intro_key or secs[-1]["key"], "start": ends["body"], "end": ends["all"], "card": True})
+    merged = []  # the same song twice in a row plays on without a break
+    for t in out:
+        if merged and merged[-1]["key"] == t["key"]:
+            merged[-1]["end"] = t["end"]
+        else:
+            merged.append(dict(t))
+    return [t for t in merged if t["end"] - t["start"] > 0.3]
+
+
+def add_music(video, parts, files, volume, out):
+    """🎵 Background music: each part's song loops to fill it, fades in/out and overlaps the next one by XFADE seconds
+    (a soft crossfade); the whole music bed gets quieter while someone speaks (ducking)."""
     d = media_seconds(video)
-    fade = min(2.5, d / 4)
-    mix = (f"[1:a]volume={MUSIC_VOLUME.get(volume, 0.12)},afade=t=in:d=1,afade=t=out:st={max(0, d - fade):.2f}:d={fade:.2f}[m];"
-           "[0:a]asplit=2[v][key];"
-           "[m][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=500[duck];"
+    inputs, chains, labels = ["-i", str(video)], [], []
+    vol = MUSIC_VOLUME.get(volume, 0.12)
+    for n, t in enumerate(parts):
+        a = max(0.0, t["start"] - (XFADE / 2 if n else 0))
+        b = min(d, t["end"] + (XFADE / 2 if n + 1 < len(parts) else 0))
+        length = max(0.5, b - a)
+        fin = 1.0 if n == 0 else XFADE
+        fout = min(2.5, length / 3) if n + 1 == len(parts) else XFADE
+        inputs += ["-stream_loop", "-1", "-i", str(files[t["key"]])]
+        chains.append(f"[{n + 1}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{length:.2f},asetpts=PTS-STARTPTS,"
+                      f"volume={vol * (1.4 if t.get('card') else 1):.3f},afade=t=in:d={min(fin, length / 2):.2f},"
+                      f"afade=t=out:st={max(0, length - fout):.2f}:d={min(fout, length / 2):.2f},"
+                      f"adelay={int(a * 1000)}:all=1[m{n}]")
+        labels.append(f"[m{n}]")
+    bed = "".join(labels) + (f"amix=inputs={len(labels)}:duration=longest:normalize=0[bed]" if len(labels) > 1 else "anull[bed]")
+    mix = (";".join(chains) + ";" + bed + ";"
+           "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[v][key];"
+           "[bed][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=500[duck];"
            "[v][duck]amix=inputs=2:duration=first:normalize=0[a]")
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-stream_loop", "-1", "-i", str(music),
-        "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-        "-t", f"{d:.2f}", "-movflags", "+faststart", str(out)])
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{d:.2f}", "-movflags", "+faststart", str(out)])
+
+
+def music_files(jobs, parts, work):
+    files = {}
+    for t in parts:
+        if t["key"] not in files:
+            files[t["key"]] = work / f"music_{len(files)}{Path(t['key']).suffix}"
+            s3.download_file(jobs.b, t["key"], str(files[t["key"]]))
+    return files
 
 
 # ---------- the two kinds of job ----------
@@ -477,7 +524,7 @@ def do_voice(jobs, jid, job, work):
 
 
 def do_video(jobs, jid, job, work):
-    scenes = list(job["scenes"])
+    scenes = [{**sc, "_k": k} for k, sc in enumerate(job["scenes"])]  # _k = the scene's number in the order
     # 🎬 the saved intro / outro become a logo card at the start / end
     if job.get("intro"):
         scenes.insert(0, {"text": job["intro"].get("text", ""), "card": "logo", "name": job["intro"].get("name", ""),
@@ -596,13 +643,36 @@ def do_video(jobs, jid, job, work):
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
     final = work / "video.mp4"
     assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
+    status_extra = {}
     if job.get("music"):  # 🎵 background music from our library
         jobs.status(jid, progress=95, message="Adding the music")
-        track = work / f"music{Path(job['music']['key']).suffix}"
-        s3.download_file(jobs.b, job["music"]["key"], str(track))
-        with_music = work / "video_music.mp4"
-        add_music(final, track, job["music"].get("volume", "low"), with_music)
-        final = with_music
+        t0, starts, ends, intro_i, outro_i = 0.0, {}, {}, None, None
+        for i, sc in enumerate(scenes):
+            if sc.get("card") == "logo":
+                if i == 0:
+                    intro_i = i
+                    ends["intro"] = t0 + dur[i]
+                else:
+                    outro_i = i
+                    ends["body"] = t0
+            elif sc.get("card") == "sting":
+                starts.setdefault("next_sting", t0)
+            else:
+                starts[sc["_k"]] = starts.pop("next_sting", t0)
+            t0 += dur[i]
+        ends.setdefault("body", t0)
+        ends["all"] = t0
+        parts = music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i)
+        if parts:
+            # keep a copy without music (and where each part starts), so "Change music" only mixes again
+            master = f"{jobs.p}jobs/{jid}/master/"
+            s3.upload_file(str(final), jobs.b, master + "nomusic.mp4")
+            jobs.put(master + "times.json", {"starts": {str(k): v for k, v in starts.items()}, "ends": ends,
+                                             "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"])})
+            with_music = work / "video_music.mp4"
+            add_music(final, parts, music_files(jobs, parts, work), job["music"].get("volume", "low"), with_music)
+            final = with_music
+            status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
     if srt:
@@ -612,7 +682,37 @@ def do_video(jobs, jid, job, work):
     notes = [f"{missing} AI clip(s) could not be made; those scenes use the picture instead."] if missing else []
     if pres and pres.get("note"):
         notes.append(pres["note"])
+    if status_extra:
+        jobs.status(jid, **status_extra)
     return keys, " ".join(notes)
+
+
+def do_remix(jobs, jid, job, work):
+    """🎵 Change music: the parent video's copy without music + the new songs -> a new video.mp4 (about a minute)."""
+    jobs.status(jid, status="running", progress=20, message="Changing the music")
+    master = f"{jobs.p}jobs/{job['parent']}/master/"
+    t = jobs.get(master + "times.json")
+    plain = work / "nomusic.mp4"
+    s3.download_file(jobs.b, master + "nomusic.mp4", str(plain))
+    final = work / "video.mp4"
+    music = job.get("music")
+    parts = music_times(music, t["scenes"], {int(k): v for k, v in t["starts"].items()}, t["ends"],
+                        t["intro_i"], t["outro_i"]) if music else []
+    if parts:
+        add_music(plain, parts, music_files(jobs, parts, work), music.get("volume", "low"), final)
+    else:
+        shutil.copy(plain, final)  # "no music"
+    key = f"{jobs.p}jobs/{jid}/out/video.mp4"
+    s3.upload_file(str(final), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+    keys = [key]
+    srt = f"{jobs.p}jobs/{job['parent']}/out/subtitles.srt"
+    try:
+        s3.copy_object(Bucket=jobs.b, CopySource={"Bucket": jobs.b, "Key": srt}, Key=f"{jobs.p}jobs/{jid}/out/subtitles.srt")
+        keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
+    except Exception:
+        pass
+    jobs.status(jid, music_master=True)
+    return keys, ""
 
 
 def process(jobs, jid, root):
@@ -624,6 +724,8 @@ def process(jobs, jid, root):
         note = ""
         if job["kind"] == "voice":
             outs = do_voice(jobs, jid, job, work)
+        elif job["kind"] == "remix":
+            outs, note = do_remix(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",

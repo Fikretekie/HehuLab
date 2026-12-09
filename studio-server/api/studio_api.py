@@ -22,7 +22,9 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
   GET  /studio/music                  -> the 🎵 music library (free, licensed tracks the owner uploaded)
-  GET|POST /studio/admin/music        -> list / add {key, title, mood, source} / {delete: id}
+  GET|POST /studio/admin/music        -> list / add {key, title, folders, source} / {id, folders} / {delete: id}
+  POST /studio/music/plan             -> 🤖 the automatic music for a video (sections + tracks), before ordering
+  POST /studio/jobs/{id}/music        -> 🎵 change the music of a finished video (free, about a minute)
   GET  /studio/samples                -> the example videos for the Studio home page (owner picks them)
   GET  /studio/presenters             -> our AI presenters (name + photo link), no login needed
   GET  /studio/promo/check?code=X     -> is this promo code good? (no login needed)
@@ -289,9 +291,9 @@ def validate(job):
         pres = {"id": pick["id"], "name": pick["name"], "mode": mode, "photo": presenter_photo_key(pick["id"], pick["version"])}
     if pres:
         ends["presenter"] = pres
-    if job.get("music"):  # 🎵 background music from our library: {"id": ..., "volume": "low" | "medium"}
-        mu = job["music"] if isinstance(job["music"], dict) else {"id": job["music"]}
-        ends["music"] = {**music_pick(mu.get("id")), "volume": "medium" if mu.get("volume") == "medium" else "low"}
+    music = music_clean(job.get("music"), len(clean), job.get("style", "news"), clean, bool(ends.get("intro") or ends.get("outro")))
+    if music:  # 🎵 background music from our library (automatic, one song, or a song per part)
+        ends["music"] = music
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
@@ -561,7 +563,8 @@ def me(user, data=None):
                          "use_sting": bool(b.get("use_sting", True)),
                          "presenter": b.get("presenter") if b.get("presenter") in PRESENTER_IDS else "",
                          "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends",
-                         "music": str(b.get("music") or "")[:10], "music_volume": "medium" if b.get("music_volume") == "medium" else "low"}
+                         "music": str(b.get("music") or "")[:10],  # "" = none · "auto" · a track id
+                         "music_volume": "medium" if b.get("music_volume") == "medium" else "low"}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
@@ -586,7 +589,9 @@ def my_jobs(user):
         out.append({"id": jid, "kind": job.get("kind"), "style": job.get("style", "voice"), "title": job.get("title", ""),
                     "created": job.get("created"), "status": st.get("status"), "progress": st.get("progress", 0),
                     "message": st.get("message", ""), "price_usd": (job.get("quote") or {}).get("price_usd"),
-                    "downloads": st.get("downloads", [])})
+                    "downloads": st.get("downloads", []), "music": job.get("music"), "scenes": len(job.get("scenes") or []),
+                    "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix")
+                    and bool(st.get("music_master"))})
     return _json(200, {"jobs": out})
 
 
@@ -861,6 +866,34 @@ def pay_again(jid, user, site):
     return _json(200, {"id": jid, "checkout_url": sess["url"]})
 
 
+def change_music(jid, data, user):
+    """🎵 A new version of a finished video with other music: the worker keeps a copy without music, so only the
+    music is mixed again (about a minute, free). It shows in My videos as "<title> · new music"."""
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not job or (job.get("owner") != user["sub"] and not user["admin"]):
+        return _json(404, {"error": "video not found"})
+    if job.get("kind") == "remix":
+        jid, job = job["parent"], _get(f"{P}jobs/{job['parent']}/job.json") or {}
+    st = _get(f"{P}jobs/{jid}/status.json") or {}
+    if st.get("status") != "done" or not _exists(f"{P}jobs/{jid}/master/nomusic.mp4"):
+        return _json(400, {"error": "This video cannot change its music (it was made before this was possible)."})
+    used = [o for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}jobs/{jid}/remixes/").get("Contents", [])]
+    if len(used) >= 5 and not user["admin"]:
+        return _json(429, {"error": "You changed the music of this video 5 times already."})
+    scenes = job.get("scenes") or []
+    music = music_clean(data.get("music"), len(scenes), job.get("style", "news"), scenes,
+                        bool(job.get("intro") or job.get("outro")))
+    nid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    q = {"price_usd": 0, "cost_usd": 0, "seconds": (job.get("quote") or {}).get("seconds", 0), "remix": True}
+    _put(f"{P}jobs/{nid}/job.json", {"id": nid, "kind": "remix", "parent": jid, "music": music, "style": job.get("style"),
+                                     "title": (job.get("title") or "Video")[:100] + " · new music", "owner": job.get("owner"),
+                                     "email": job.get("email", ""), "created": _now().isoformat(), "quote": q})
+    s3.put_object(Bucket=BUCKET, Key=f"{P}users/{job.get('owner')}/jobs/{nid}", Body=b"")
+    s3.put_object(Bucket=BUCKET, Key=f"{P}jobs/{jid}/remixes/{nid}", Body=b"")
+    w = start_job(nid, q)
+    return _json(200, {"id": nid, "status": "queued", "worker": w})
+
+
 def get_job(jid, user):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         return _json(400, {"error": "bad job id"})
@@ -966,25 +999,49 @@ def library_edit(iid, data, delete=False):
 
 
 # ---------- 🎵 music library (studio/music/index.json; tracks in studio/music/tracks/) ----------
-# Free, licensed background music the owner uploads once (YouTube Audio Library, Pixabay Music ...).
-# Every creator can pick one; the worker plays it quietly under the voice and fades it out at the end.
-MOODS = {"happy", "calm", "news", "traditional", "dramatic", "other"}
+# Free, licensed background music the owner uploads once (YouTube Audio Library, Pixabay Music ...), put in folders.
+# 🤖 Auto music: the intro/outro cards get an Intro song; the background comes from the folder of the video's kind.
+# Movies and documentaries change music when the mood changes (happy / sad / action / calm) — but only for parts of at
+# least MIN_SECTION seconds, so it never jumps every 5-second scene. The creator can change any part before or after.
+FOLDERS = ["intro", "news", "ad", "docu", "movie_happy", "movie_sad", "movie_action", "movie_calm"]
+OLD_MOODS = {"happy": ["ad", "movie_happy"], "calm": ["docu", "movie_calm"], "news": ["news"], "traditional": ["intro", "docu"],
+             "dramatic": ["movie_action"], "other": []}
 MUSIC_INDEX = "music/index.json"
+MIN_SECTION = 20  # seconds
+MOOD_WORDS = {  # a simple first guess from the scene's words (Tigrinya + the English motion hint); creators can change it
+    "sad": ["ሓዘን", "ሕዙን", "ሕዝንቲ", "ብኽያት", "በኸየ", "ትበኪ", "ይበኪ", "ሞት", "ሞይቱ", "ሞይታ", "ሕማም", "ሕሙም", "ጸገም", "ናፍቖት",
+            "sad", "cry", "tears", "funeral", "lonely", "rain", "goodbye", "sick"],
+    "action": ["ጉያ", "ጎየ", "ሃደመ", "ሃደሙ", "ሓደጋ", "ቅልጡፍ", "ተኸተለ", "ባርዕ", "ህጹጽ", "ማዕበል",
+               "run", "chase", "fight", "storm", "danger", "fast", "escape", "fire", "race"],
+    "happy": ["ሓጎስ", "ሕጉስ", "ሕጉሳት", "መርዓ", "በዓል", "ጸወታ", "ሳሕቕ", "ስሕቕ", "ፍቕሪ", "ዓወት", "ሳዕሲዑ", "ሳዕስዒት",
+              "happy", "smile", "laugh", "wedding", "dance", "celebrat", "party", "love", "win"],
+}
 
 
 def music_index():
-    return _get(P + MUSIC_INDEX, {"tracks": []}) or {"tracks": []}
+    idx = _get(P + MUSIC_INDEX, {"tracks": []}) or {"tracks": []}
+    for t in idx["tracks"]:  # tracks added before folders existed: their mood decides the first folders
+        if "folders" not in t:
+            t["folders"] = list(OLD_MOODS.get(t.get("mood"), []))
+    return idx
+
+
+def _track_out(t, admin=False):
+    item = {"id": t["id"], "title": t["title"], "folders": t.get("folders", []),
+            "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": t["key"]}, ExpiresIn=7200)}
+    if admin:
+        item.update({"source": t.get("source", ""), "created": t.get("created", "")})
+    return item
 
 
 def music_list(admin=False):
-    out = []
-    for t in sorted(music_index()["tracks"], key=lambda x: (x.get("mood", ""), x.get("title", ""))):
-        item = {"id": t["id"], "title": t["title"], "mood": t["mood"],
-                "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": t["key"]}, ExpiresIn=7200)}
-        if admin:
-            item.update({"source": t.get("source", ""), "created": t.get("created", "")})
-        out.append(item)
-    return _json(200, {"tracks": out, "moods": sorted(MOODS)})
+    tracks = sorted(music_index()["tracks"], key=lambda x: x.get("title", "").lower())
+    return _json(200, {"tracks": [_track_out(t, admin) for t in tracks], "folders": FOLDERS})
+
+
+def _clean_folders(folders):
+    folders = [f for f in (folders or []) if f in FOLDERS]
+    return sorted(set(folders), key=FOLDERS.index)
 
 
 def music_save(data):
@@ -995,6 +1052,14 @@ def music_save(data):
             raise ValueError("track not found")
         idx["tracks"] = [t for t in idx["tracks"] if t["id"] != data["delete"]]
         s3.delete_object(Bucket=BUCKET, Key=found[0]["key"])
+    elif data.get("id"):  # put a track in other folders, or rename it
+        t = next((x for x in idx["tracks"] if x["id"] == data["id"]), None)
+        if not t:
+            raise ValueError("track not found")
+        if "folders" in data:
+            t["folders"] = _clean_folders(data["folders"])
+        if str(data.get("title") or "").strip():
+            t["title"] = str(data["title"]).strip()[:80]
     else:
         key = str(data.get("key") or "")
         if not key.startswith(P + "music/tracks/"):
@@ -1003,12 +1068,14 @@ def music_save(data):
             raise ValueError("the music is not uploaded yet")
         title = str(data.get("title") or "").strip()[:80]
         source = str(data.get("source") or "").strip()[:200]
-        mood = data.get("mood") or "other"
-        if not title or mood not in MOODS:
-            raise ValueError("give the track a name and a mood")
+        folders = _clean_folders(data.get("folders") or OLD_MOODS.get(data.get("mood"), []))
+        if not title:
+            raise ValueError("give the track a name")
+        if not folders:
+            raise ValueError("pick at least one folder (Intro, News, Ads ...)")
         if not source:
             raise ValueError("write where the music is from (for example: YouTube Audio Library), so we know it is free to use")
-        idx["tracks"].append({"id": uuid.uuid4().hex[:10], "key": key, "title": title, "mood": mood, "source": source,
+        idx["tracks"].append({"id": uuid.uuid4().hex[:10], "key": key, "title": title, "folders": folders, "source": source,
                               "created": _now().isoformat()})
     _put(P + MUSIC_INDEX, idx)
     return music_list(admin=True)
@@ -1019,6 +1086,109 @@ def music_pick(mid):
     if not t:
         raise ValueError("unknown music track")
     return {"id": t["id"], "key": t["key"], "title": t["title"]}
+
+
+def scene_mood(sc):
+    words = (str(sc.get("text") or "") + " " + str(sc.get("prompt") or "")).lower()
+    best, hits = "calm", 0
+    for mood, keys in MOOD_WORDS.items():
+        n = sum(words.count(k.lower()) for k in keys)
+        if n > hits:
+            best, hits = mood, n
+    return best
+
+
+def _folder_for(style, mood):
+    if style in ("news", "ad"):
+        return style
+    if style == "docu" and mood == "calm":
+        return "docu"
+    return "movie_" + mood
+
+
+FALLBACK = {"movie_calm": ["docu", "movie_happy"], "docu": ["movie_calm"], "movie_happy": ["ad", "movie_calm"],
+            "movie_sad": ["movie_calm", "docu"], "movie_action": ["movie_happy"], "ad": ["movie_happy"],
+            "news": ["docu"], "intro": ["news", "ad"]}
+
+
+def _choose(tracks, folder, seed, avoid=None):
+    for f in [folder] + FALLBACK.get(folder, []):
+        pool = [t for t in tracks if f in t.get("folders", [])]
+        if len(pool) > 1 and avoid:
+            pool = [t for t in pool if t["id"] != avoid] or pool
+        if pool:
+            t = pool[int(hashlib.sha256(f"{seed}{folder}".encode()).hexdigest(), 16) % len(pool)]
+            return {"id": t["id"], "key": t["key"], "title": t["title"], "folder": folder}
+    return None
+
+
+def music_auto(style, scenes, with_ends=False, seed=""):
+    """The automatic music: sections of scenes (same mood, at least MIN_SECTION seconds) + one song each."""
+    tracks = music_index()["tracks"]
+    if not tracks or not scenes:
+        return {"intro": None, "sections": []}
+    moods = [scene_mood(sc) if style in ("movie", "docu") else "calm" for sc in scenes]
+    secs = [max(3.0, float(sc.get("seconds") or 5), read_seconds(str(sc.get("text") or ""))) for sc in scenes]
+    parts = []  # [from, to, mood, seconds]
+    for i, m in enumerate(moods):
+        if parts and parts[-1][2] == m:
+            parts[-1][1], parts[-1][3] = i, parts[-1][3] + secs[i]
+        else:
+            parts.append([i, i, m, secs[i]])
+    k = 0
+    while len(parts) > 1 and k < len(parts):  # too-short parts join the neighbour (the longer one keeps its mood)
+        if parts[k][3] < MIN_SECTION:
+            j = k - 1 if k > 0 else k + 1
+            a, b = sorted([k, j])
+            keep = parts[a][2] if parts[a][3] >= parts[b][3] else parts[b][2]
+            parts[a] = [parts[a][0], parts[b][1], keep, parts[a][3] + parts[b][3]]
+            del parts[b]
+            k = 0
+            continue
+        k += 1
+    out, last = [], None
+    for n, (a, b, m, _) in enumerate(parts):
+        pick = _choose(tracks, _folder_for(style, m), f"{seed}{n}", avoid=last)
+        if pick:
+            out.append({"from": a, "to": b, "mood": m, **pick})
+            last = pick["id"]
+    intro = _choose(tracks, "intro", seed) if with_ends else None
+    return {"intro": intro, "sections": out}
+
+
+def music_plan_public(data):
+    style = data.get("style") or "news"
+    scenes = (data.get("scenes") or [])[:MAX_SCENES]
+    return _json(200, music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or "")))
+
+
+def music_clean(mu, n_scenes, style, scenes, with_ends):
+    """The job's music, checked: {"mode": "auto"} · {"id": track} (one song for everything) · {"sections": [...], "intro"}."""
+    if not mu:
+        return None
+    if not isinstance(mu, dict):
+        mu = {"id": mu}
+    vol = "medium" if mu.get("volume") == "medium" else "low"
+    if mu.get("mode") == "auto":
+        plan = music_auto(style, scenes, with_ends, seed=uuid.uuid4().hex[:6])
+    elif mu.get("id") and not mu.get("sections"):
+        t = music_pick(mu["id"])
+        plan = {"intro": t if with_ends else None, "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **t}]}
+    else:
+        secs, nxt = [], 0
+        for s in mu.get("sections") or []:
+            a, b = int(s.get("from", -1)), int(s.get("to", -1))
+            if a != nxt or b < a or b >= n_scenes:
+                raise ValueError("music parts must cover the scenes in order")
+            secs.append({"from": a, "to": b, "mood": str(s.get("mood") or "")[:10], **music_pick(s.get("id"))})
+            nxt = b + 1
+        if secs and nxt != n_scenes:
+            raise ValueError("music parts must cover every scene")
+        intro = music_pick(mu["intro"]["id"] if isinstance(mu.get("intro"), dict) else mu["intro"]) if mu.get("intro") and with_ends else None
+        plan = {"intro": intro, "sections": secs}
+    if not plan["sections"] and not plan["intro"]:
+        return None
+    return {**plan, "volume": vol}
 
 
 # ---------- 🎤 AI presenters (studio/config/presenters.json; photos in studio/presenters/) ----------
@@ -1583,6 +1753,8 @@ def handler(event, context=None):
             return library_list(event.get("queryStringParameters"))
         if path == "/studio/music" and method == "GET":
             return music_list()
+        if path == "/studio/music/plan" and method == "POST":
+            return music_plan_public(body(event))
         # everything below makes or changes something: approved accounts (or paying ones) only
         prof = profile(user)
         if not can_order(prof):
@@ -1594,6 +1766,9 @@ def handler(event, context=None):
         site = hdr.get("origin") if hdr.get("origin") in SITES else SITES[0]
         if path == "/studio/jobs" and method == "POST":
             return create_job(body(event), user, site)
+        m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/music", path)
+        if m and method == "POST":
+            return change_music(m.group(1), body(event), user)
         m = re.fullmatch(r"/studio/jobs/([^/]+)/pay", path)
         if m and method == "POST":
             return pay_again(m.group(1), user, site)

@@ -227,15 +227,23 @@ export async function presentersList() {
   return fetch(api + "/studio/presenters").then((r) => r.json()).catch(() => ({ presenters: [] }));
 }
 
-// 🎵 music library (free, licensed tracks the owner uploaded)
-export const MUSIC_MOODS = { happy: "😊 Happy", calm: "🌙 Calm", news: "📰 News", traditional: "🥁 Traditional", dramatic: "🎻 Dramatic", other: "🎵 Other" };
+// 🎵 music library (free, licensed tracks the owner uploaded, in folders)
+export const MUSIC_FOLDERS = [
+  { id: "intro", name: "🎬 Intro / outro" }, { id: "news", name: "📰 News" }, { id: "ad", name: "📣 Ads" },
+  { id: "docu", name: "🎞️ Documentaries" }, { id: "movie_happy", name: "😊 Movie · happy" }, { id: "movie_sad", name: "😢 Movie · sad" },
+  { id: "movie_action", name: "⚡ Movie · action" }, { id: "movie_calm", name: "🌙 Movie · calm" },
+];
+export const MOOD_NAMES = { happy: "😊 happy", sad: "😢 sad", action: "⚡ action", calm: "🌙 calm" };
 export const musicList = () => call("/studio/music").catch(() => ({ tracks: [] }));
-export async function musicAdd(file, title, mood, source) {
+export const musicPlan = (style, scenes, ends, seed) =>
+  call("/studio/music/plan", { method: "POST", body: { style, ends, seed, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds })) } });
+export const changeMusic = (id, music) => call(`/studio/jobs/${id}/music`, { method: "POST", body: { music } });
+export async function musicAdd(file, title, folders, source) {
   const type = file.type || "audio/mpeg";
   const { key, url } = await call("/studio/admin/music/upload", { method: "POST", body: { type } });
   const put = await fetch(url, { method: "PUT", headers: { "content-type": type }, body: file });
   if (!put.ok) throw new Error("The music could not be uploaded. Please try again.");
-  return call("/studio/admin/music", { method: "POST", body: { key, title, mood, source } });
+  return call("/studio/admin/music", { method: "POST", body: { key, title, folders, source } });
 }
 
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });

@@ -194,26 +194,55 @@ def test_presenter_intro_and_corner(env, monkeypatch):
     assert len(px) == 3 and min(px) > 200, px  # white-ish = the frame of the presenter box
 
 
-def test_background_music(env):
+def song(tmp, name, freq):
+    path = tmp / name
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration=3",
+                    "-ac", "2", str(path)], check=True)
+    return path
+
+
+def level(path, start, length=0.6):
+    r = subprocess.run(["ffmpeg", "-ss", str(start), "-t", str(length), "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
+    return float(r.split("mean_volume:")[1].split("dB")[0])
+
+
+def test_background_music_parts_and_change(env):
     worker, s3, tmp = env
-    song = tmp / "song.mp3"  # a 3-second "song": it must loop to fill the whole video, then fade out
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=3",
-                    "-ac", "2", str(song)], check=True)
-    s3.upload_file(str(song), "bkt", "studio/music/tracks/song.mp3")
-    job = {"kind": "video", "voice": "studio_same", "style": "ad", "subtitles": False,
-           "music": {"id": "m1", "key": "studio/music/tracks/song.mp3", "title": "Song", "volume": "low"},
-           "scenes": [{"text": "ሰላም", "prompt": "", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 4},
-                      {"text": "መሶብ ስቶር", "prompt": "", "image": None, "motion": False, "seconds": 4}]}
+    for name, f in (("a.mp3", 220), ("b.mp3", 660), ("c.mp3", 330)):  # 3-second songs: they must loop to fill their part
+        s3.upload_file(str(song(tmp, name, f)), "bkt", f"studio/music/tracks/{name}")
+    k = lambda n: f"studio/music/tracks/{n}"
+    job = {"kind": "video", "voice": "studio_same", "style": "movie", "subtitles": False,
+           "intro": {"text": "ሰላም", "name": "Mesob"},
+           "music": {"volume": "low", "intro": {"id": "i", "key": k("c.mp3"), "title": "C"},
+                     "sections": [{"from": 0, "to": 1, "id": "a", "key": k("a.mp3"), "title": "A"},
+                                  {"from": 2, "to": 3, "id": "b", "key": k("b.mp3"), "title": "B"}]},
+           "scenes": [{"text": "ሰላም", "prompt": "", "image": None, "motion": False, "seconds": 4}] * 4}
     add_job(s3, "1209-090000-cccccc", job)
     jobs = worker.Jobs("bkt", "studio/")
     worker.process(jobs, jobs.claim(), tmp / "work")
     st = jobs.get("studio/jobs/1209-090000-cccccc/status.json")
-    assert st["status"] == "done", st
+    assert st["status"] == "done" and st["music_master"], st
     out = tmp / "music.mp4"
     s3.download_file("bkt", "studio/jobs/1209-090000-cccccc/out/video.mp4", str(out))
-    assert 7.7 < worker.media_seconds(out) < 8.4  # same length as without music
-    # the music is heard where nobody speaks (scene 2 ends at 8 s; the voice lasts 2.5 s of each scene)
-    vol = subprocess.run(["ffmpeg", "-ss", "6.5", "-t", "0.8", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
-    mean = float(vol.split("mean_volume:")[1].split("dB")[0])
-    assert -45 < mean < -10, mean
+    assert 19.6 < worker.media_seconds(out) < 20.5  # intro 4 + 4 scenes x 4 = 20 seconds, same as without music
+    times = jobs.get("studio/jobs/1209-090000-cccccc/master/times.json")
+    assert times["ends"]["intro"] == 4 and times["starts"]["2"] == 12
+    # music is heard in the quiet end of each scene (the fake voice lasts 2.5 s)
+    assert -45 < level(out, 7.0) < -10 and -45 < level(out, 15.0) < -10
+    parts = worker.music_times(job["music"], 4, {int(a): b for a, b in times["starts"].items()}, times["ends"], 0, None)
+    assert [(p["key"][-5:], p["start"], p["end"]) for p in parts] == [("c.mp3", 0, 4), ("a.mp3", 4, 12), ("b.mp3", 12, 20)]
+    # 🎵 change music: no music at all -> the quiet ends are silent now
+    add_job(s3, "1209-091000-dddddd", {"kind": "remix", "parent": "1209-090000-cccccc", "music": None})
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    assert jobs.get("studio/jobs/1209-091000-dddddd/status.json")["status"] == "done"
+    plain = tmp / "plain.mp4"
+    s3.download_file("bkt", "studio/jobs/1209-091000-dddddd/out/video.mp4", str(plain))
+    assert level(plain, 7.0) < -60
+    # ... and one song for everything
+    add_job(s3, "1209-092000-eeeeee", {"kind": "remix", "parent": "1209-090000-cccccc",
+                                       "music": {"volume": "medium", "sections": [{"from": 0, "to": 3, "key": k("b.mp3")}]}})
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    one = tmp / "one.mp4"
+    s3.download_file("bkt", "studio/jobs/1209-092000-eeeeee/out/video.mp4", str(one))
+    assert -40 < level(one, 7.0) < -8 and 19.6 < worker.media_seconds(one) < 20.5
