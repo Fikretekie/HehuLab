@@ -251,6 +251,9 @@ export const getDraft = () => call("/studio/me/draft").then((r) => r.draft).catc
 export const saveDraft = (draft) => call("/studio/me/draft", { method: "POST", body: { draft } });
 export const clearDraft = () => call("/studio/me/draft", { method: "POST", body: {} }).catch(() => {});
 
+// 🔥 start the GPU early while the creator works on Pictures / plan / Make (repeated every 3 minutes)
+export const warmGpu = () => call("/studio/warm", { method: "POST", body: {} }).catch(() => null);
+
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.

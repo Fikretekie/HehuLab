@@ -7,7 +7,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraft, saveDraft, clearDraft, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraft, saveDraft, clearDraft, warmGpu, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -106,6 +106,64 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
       <div className="h-1 bg-soft">
         <div className="h-full bg-brand transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
       </div>
+    </div>
+  );
+}
+
+// ⏳ While the video is made: clear steps with ✓, the time so far, and a plain message if something goes wrong.
+const MAKING_STEPS = [
+  ["📤", "Uploading your pictures", "a few seconds"],
+  ["🖥️", "Starting the studio machine", "up to 10 minutes if it was off"],
+  ["🎙️", "Making the voice", "about 1 minute"],
+  ["🎥", "Making the AI motion", "2–4 minutes per moving scene"],
+  ["🎬", "Putting it together", "logo, subtitles, music"],
+];
+function makingStage(job) {
+  if (job.status === "uploading" || job.status === "paying") return 0;
+  if (job.status === "queued" || !job.status) return 1;
+  if (job.status === "done") return 5;
+  const p = job.progress || 0;
+  return p < 25 ? 2 : p < 60 ? 3 : 4;
+}
+function MakingCard({ job, onRetry }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  const failed = job.status === "failed";
+  const stage = makingStage(job);
+  const secs = job.started ? Math.floor((Date.now() - job.started) / 1000) : 0;
+  const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  if (failed) {
+    return (
+      <div className="card border-2 border-accent p-6">
+        <p className="mb-2 text-xl font-extrabold">😕 This video could not be made</p>
+        <p className="mb-3 rounded-xl bg-soft p-3 font-semibold">{job.message || "Something went wrong."}</p>
+        <p className="mb-4 text-sm text-muted">Nothing was charged. Your script, pictures and plan are saved — fix the problem above and press Try again.</p>
+        <button className="btn-brand" onClick={onRetry}>↻ Try again</button>
+        {job.id && <p className="mt-3 text-xs text-muted">Order number (for help): {job.id}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="card p-6">
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <p className="text-xl font-extrabold">⏳ Making your video</p>
+        <p className="font-display text-2xl font-bold tabular-nums">{elapsed}</p>
+      </div>
+      <ol className="grid gap-2">
+        {MAKING_STEPS.map(([icon, name, note], i) => (
+          <li key={name} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === stage ? "bg-soft" : ""} ${i > stage ? "opacity-50" : ""}`}>
+            <span className="w-6 text-center text-lg">{i < stage ? "✅" : i === stage ? <span className="inline-block animate-spin">⏳</span> : icon}</span>
+            <span className="flex-1 font-bold">{name}</span>
+            <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message : note}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-soft">
+        <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, stage === 1 ? 8 : job.progress || 0)}%` }} />
+      </div>
+      <p className="mt-3 text-sm text-muted">
+        {stage === 0 ? "Please keep this page open until the pictures are uploaded." : "You can close this page now — we keep making it and email you when it's ready. It is also in My videos."}
+      </p>
     </div>
   );
 }
@@ -263,6 +321,16 @@ export default function StudioCreate() {
     return () => clearTimeout(t);
   }, [draftReady, step, kind, lang, title, text, scenes, pics, delivery, mplan, brand, planFor, job, account]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
+  // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
+  useEffect(() => {
+    if (![3, 4, 5].includes(step) || isVoice || !account?.can_order || (job && job.status !== "failed")) return;
+    const ping = () => document.visibilityState === "visible" && warmGpu();
+    ping();
+    const t = setInterval(ping, 3 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [step, account, job, isVoice]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (step === 4 && (!mplan || mplan.n !== scenes.length)) loadMusicPlan();
   }, [step, scenes.length, tracks.length, brand.music]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -333,7 +401,7 @@ export default function StudioCreate() {
       setBrand(b);
     }
     try {
-      setJob({ status: "uploading", progress: 0, message: "Uploading your pictures" });
+      setJob({ status: "uploading", progress: 0, message: "Uploading your pictures", started: Date.now() });
       let body;
       let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
       if (isVoice) {
@@ -372,13 +440,13 @@ export default function StudioCreate() {
         window.location.href = r.checkout_url;
         return;
       }
-      setJob({ id: r.id, status: "queued", progress: 0, message: "Waiting for the studio machine (about 10 minutes the first time)" });
-      const done = await waitForJob(r.id, (st) => setJob(st), window.__studioPollMs || 8000);
+      const started = Date.now();
+      setJob({ id: r.id, status: "queued", progress: 0, message: "Waiting for the studio machine", started });
+      const done = await waitForJob(r.id, (st) => setJob({ ...st, started }), window.__studioPollMs || 8000);
       setJob(done);
       setStep(6);
     } catch (e) {
-      setError(e.message);
-      setJob((j) => (j ? { ...j, status: "failed" } : j));
+      setJob((j) => ({ ...(j || {}), status: "failed", message: e.message }));
     }
   }
 
@@ -395,7 +463,7 @@ export default function StudioCreate() {
     <>
       <SiteHeader area="studio" />
       <main className="mx-auto max-w-6xl px-6 pb-40 pt-8">
-        {draftNote && step !== 6 && (
+        {draftNote && step !== 6 && !job && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">📝 Welcome back! We kept your unfinished video{draftNote.saved ? ` (saved ${new Date(draftNote.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}. Carry on where you stopped.</p>
             <div className="flex gap-2">
@@ -817,17 +885,7 @@ export default function StudioCreate() {
                   </p>
                 </div>
               )}
-              {job && (
-                <div className="card p-6">
-                  <p className="mb-2 text-lg font-extrabold">{job.status === "failed" ? "😕 It didn't work" : "⏳ Making it…"}</p>
-                  <p className="mb-4 text-muted">{job.message}</p>
-                  <div className="h-3 overflow-hidden rounded-full bg-soft">
-                    <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, job.progress || 0)}%` }} />
-                  </div>
-                  <p className="mt-3 text-sm text-muted">You can close this page — the job keeps going. Job number: {job.id || "…"}</p>
-                  {job.status === "failed" && <button className="btn-line mt-4" onClick={() => setJob(null)}>Try again</button>}
-                </div>
-              )}
+              {job && <MakingCard job={job} onRetry={() => setJob(null)} />}
               {error && <p className="mt-4 rounded-2xl bg-accent/10 p-4 font-bold text-accent">{error}</p>}
             </div>
             <aside className="card h-fit p-5">

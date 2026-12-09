@@ -1,6 +1,7 @@
 """Local tests for the Studio API with fake AWS (moto). Run:  python3 -m pytest -q studio-server/api"""
 import importlib
 import json
+import time
 import os
 import sys
 
@@ -558,3 +559,27 @@ def test_draft_kept_on_account(acc):
     assert ucall(acc, "POST", "/studio/me/draft", t, {"draft": {**d, "text": "x" * 400_000}})[0] == 400
     ucall(acc, "POST", "/studio/me/draft", t, {})
     assert ucall(acc, "GET", "/studio/me/draft", t)[1]["draft"] is None
+
+
+def test_owner_login_can_upload_even_if_new(acc):
+    # the owner logs in with a brand-new account (status "waiting"): uploads and orders must still work
+    call(acc, "POST", "/studio/admin/team", {"email": "boss@test.com", "name": "Boss", "role": "owner"})
+    t = token(acc, str(uuid.uuid4()), "boss@test.com", email_verified="true")
+    code, r = ucall(acc, "POST", "/studio/uploads", t, {"type": "image/png"})
+    assert code == 200, r
+    w = token(acc, str(uuid.uuid4()), "new@test.com")
+    code, r = ucall(acc, "POST", "/studio/uploads", w, {"type": "image/png"})
+    assert code == 403 and "within 1 day" in r["error"]
+
+
+def test_warm_up_gpu(acc, monkeypatch):
+    import studio_api
+    started = []
+    monkeypatch.setattr(studio_api, "ensure_worker", lambda: started.append(1) or "starting")
+    w = token(acc, str(uuid.uuid4()), "wait@test.com")
+    assert ucall(acc, "POST", "/studio/warm", w, {})[0] == 403  # waiting accounts cannot start the GPU
+    code, r = call(acc, "POST", "/studio/warm", {})
+    assert code == 200 and r["worker"] == "starting" and started
+    s3 = boto3.client("s3")
+    until = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key="studio/worker/warm.json")["Body"].read())["until"]
+    assert time.time() + 8 * 60 < until < time.time() + 11 * 60

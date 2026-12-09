@@ -24,6 +24,8 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/music                  -> the 🎵 music library (free, licensed tracks the owner uploaded)
   GET|POST /studio/admin/music        -> list / add {key, title, folders, source} / {id, folders} / {delete: id}
   GET|POST /studio/me/draft          -> 📝 my unfinished video (kept on my account, any computer) · POST {} = delete
+  POST /studio/warm                  -> 🔥 start the GPU early (the creator is on Pictures / plan / Make); the page repeats it
+                                         every 3 minutes while they work; 10 minutes after the last one it may switch off
   POST /studio/music/plan             -> 🤖 the automatic music for a video (sections + tracks), before ordering
   POST /studio/jobs/{id}/music        -> 🎵 change the music of a finished video (free, about a minute)
   GET  /studio/samples                -> the example videos for the Studio home page (owner picks them)
@@ -326,6 +328,23 @@ aws s3 cp s3://{bucket}/{p}worker/boot.sh /opt/boot.sh --only-show-errors
 bash /opt/boot.sh {bucket} {p}
 shutdown -h now
 """
+
+
+WARM_MINUTES = 10  # how long a warmed-up GPU waits after the creator's last sign of life before it may switch off
+
+
+def warm(user):
+    """🔥 The creator is on the Pictures step: start the GPU now, so it is ready when they press Make
+    (it takes 5-10 minutes to start). The worker stays on until `until`, then switches off if nothing came."""
+    until = time.time() + WARM_MINUTES * 60
+    old = _get(P + "worker/warm.json", {}) or {}
+    if float(old.get("until", 0)) < until - 60:  # write at most once a minute
+        _put(P + "worker/warm.json", {"until": until, "by": user["sub"], "at": _now().isoformat()})
+    try:
+        state = ensure_worker()
+    except Exception as e:
+        return _json(200, {"worker": "error", "message": str(e)[:160]})
+    return _json(200, {"worker": state, "ready_minutes": 0 if state == "running" else 8})
 
 
 def ensure_worker():
@@ -822,7 +841,7 @@ def start_job(jid, q):
 def create_job(data, user, site=SITES[0]):
     prof = profile(user)
     if not (can_order(prof) or user["admin"]):
-        return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
+        return _json(403, {"error": "You are on the waiting list. We check new accounts by hand, usually within 1 day — we will email you as soon as you can make videos (your work here is saved).",
                            "waiting": True})
     job = validate(data)
     promo = None if user["admin"] else active_promo(prof, "studio")
@@ -1794,9 +1813,11 @@ def handler(event, context=None):
             return music_plan_public(body(event))
         # everything below makes or changes something: approved accounts (or paying ones) only
         prof = profile(user)
-        if not can_order(prof):
-            return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
+        if not (can_order(prof) or user["admin"]):  # the owner and admins can always make videos
+            return _json(403, {"error": "You are on the waiting list. We check new accounts by hand, usually within 1 day — we will email you as soon as you can make videos (your work here is saved).",
                                "waiting": True})
+        if path == "/studio/warm" and method == "POST":
+            return warm(user)
         if path == "/studio/uploads" and method == "POST":
             return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}

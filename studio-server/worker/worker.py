@@ -755,6 +755,10 @@ def main(bucket, prefix):
             idle_since = time.time()
             continue
         if time.time() - idle_since > IDLE_MINUTES * 60:
+            warm_until = float((jobs.get(f"{jobs.p}worker/warm.json", {}) or {}).get("until", 0))
+            if time.time() < warm_until:  # 🔥 someone is picking pictures: their order is coming
+                time.sleep(15)
+                continue
             log("💤 no jobs, switching off")
             return
         time.sleep(15)
