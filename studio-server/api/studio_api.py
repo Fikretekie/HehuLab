@@ -21,6 +21,7 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/my/jobs                -> my orders, newest first, with download links when done
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
+  GET  /studio/samples                -> the example videos for the Studio home page (owner picks them)
   GET  /studio/presenters             -> our AI presenters (name + photo link), no login needed
   GET  /studio/promo/check?code=X     -> is this promo code good? (no login needed)
   POST /studio/promo                  -> put a promo code on my account  {code}
@@ -1022,6 +1023,40 @@ def presenters_save(data):
     return presenters_list(admin=True)
 
 
+
+# ---------- ⭐ samples on the Studio home page (studio/samples/<kind>.mp4 | voice.mp3) ----------
+# Short examples of what the Studio makes. The owner picks any finished order on the Owner page ("Use as sample");
+# studio_deploy.sh seeds the first ones from our GPU tests (camel, jebena, Rodas talking).
+SAMPLE_KINDS = ["news", "movie", "ad", "docu", "voice"]
+
+
+def samples_list():
+    out = {}
+    for k in SAMPLE_KINDS:
+        key = f"{P}samples/{k}.{'mp3' if k == 'voice' else 'mp4'}"
+        if _exists(key):
+            meta = _get(f"{P}samples/{k}.json", {}) or {}
+            out[k] = {"url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=6 * 3600),
+                      "title": meta.get("title", "")}
+    return _json(200, {"samples": out})
+
+
+def samples_set(data):
+    jid, kind = data.get("job_id", ""), data.get("kind")
+    if kind not in SAMPLE_KINDS or not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
+        raise ValueError("pick a finished order and a kind (news, movie, ad, docu or voice)")
+    st = _get(f"{P}jobs/{jid}/status.json") or {}
+    want = "voice" if kind == "voice" else "video"
+    src = next((k for k in st.get("outputs", []) if k.rsplit("/", 1)[-1].startswith(want)), None)
+    if st.get("status") != "done" or not src:
+        raise ValueError("that order is not finished, or has no " + ("MP3" if kind == "voice" else "video"))
+    s3.copy_object(Bucket=BUCKET, CopySource={"Bucket": BUCKET, "Key": src},
+                   Key=f"{P}samples/{kind}.{'mp3' if kind == 'voice' else 'mp4'}")
+    title = ((_get(f"{P}jobs/{jid}/job.json") or {}).get("title") or "")[:80]
+    _put(f"{P}samples/{kind}.json", {"job": jid, "title": title, "set": _now().isoformat()})
+    return samples_list()
+
+
 # ---------- 🎁 promo codes (studio/config/promos.json) ----------
 # A code has a person's name (influencer or campaign), % off / $ off (Studio) or free months (Education, later),
 # how long it lasts for each person, a last day to enter it, and a limit of people. People enter it at sign-up
@@ -1412,6 +1447,9 @@ def admin_route(path, method, event, user):
         need(user, "promos")
         n = promo_reports(only=str(body(event).get("code") or "").upper() or None)
         return _json(200, {"sent": n, "to": owner_emails()})
+    if path == "/studio/admin/samples" and post:
+        need(user, "orders")
+        return samples_set(body(event))
     if path == "/studio/admin/presenters":
         need(user, "presenters")
         return presenters_save(body(event)) if post else presenters_list(admin=True)
@@ -1440,6 +1478,8 @@ def handler(event, context=None):
             return _json(200, prices_public())
         if path == "/studio/quote" and method == "POST":
             return _json(200, quote(validate(body(event))))
+        if path == "/studio/samples" and method == "GET":
+            return samples_list()
         if path == "/studio/presenters" and method == "GET":
             return presenters_list()
         if path == "/studio/promo/check":

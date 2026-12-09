@@ -171,6 +171,8 @@ export default function StudioCreate() {
       setBrandState({ ...b, save: true });
     }
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
+    const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
+    if (["news", "movie", "ad", "docu", "voice"].includes(want)) { setKind(want); setStep(1); }
     studioConfig().then((c) => {
       setServer({ api: c.api, checked: true });
       setLoggedIn(signedIn());

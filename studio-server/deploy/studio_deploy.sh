@@ -160,6 +160,19 @@ for ID in rodas bilen tigre kunama somali; do
 done
 echo; echo "   ✓ presenters ready (names and versions: Owner page → 🎤 Presenters)"
 
+echo "   ⭐ first examples for the Studio home page (from our GPU tests; change them on the Owner page)..."
+seed() {  # seed KIND S3KEY TITLE — only when the home page has no example of that kind yet
+  if [ -n "$2" ] && ! aws s3 ls s3://$B/${P}samples/$1.mp4 >/dev/null 2>&1; then
+    aws s3 cp "s3://$B/$2" s3://$B/${P}samples/$1.mp4 --only-show-errors && \
+      echo "{\"title\":\"$3\"}" | aws s3 cp - s3://$B/${P}samples/$1.json --only-show-errors && printf " ✓ $1"
+  fi
+}
+LTX=$(aws s3 ls s3://$B/training/v2/ --recursive | grep -E "ltx_test_.*\.mp4$" | awk '{print $4}')
+seed movie "$(echo "$LTX" | grep -iE "camel" | head -1)" "A camel walking"
+seed docu "$(echo "$LTX" | grep -iE "coffee|jebena" | head -1)" "The coffee ceremony"
+seed news "$(aws s3 ls s3://$B/training/v2/ --recursive | grep -E "lipsync_test_.*rodas_.*talking\.mp4$" | sort | tail -1 | awk '{print $4}')" "Rodas reads the news"
+echo; echo "   ✓ examples ready"
+
 echo "6. Letting the website upload pictures (bucket CORS, your existing rules are kept)..."
 python3 - "$B" <<'PYEOF'
 import json, subprocess, sys

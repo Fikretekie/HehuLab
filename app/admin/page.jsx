@@ -143,14 +143,24 @@ function Customers() {
 function Orders() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  // ⭐ show a finished order as the example on the Studio home page
+  const useAsSample = async (o) => {
+    const kind = o.kind === "voice" ? "voice" : o.style || "news";
+    if (!window.confirm(`Show “${o.title || kind}” as the ${kind} example on the Studio home page?`)) return;
+    try { await adminPost("samples", { job_id: o.id, kind }); setMsg(`⭐ Now the ${kind} example on the Studio home page.`); }
+    catch (e) { setErr(e.message); }
+  };
   useEffect(() => { adminGet("orders").then(setD).catch((e) => setErr(e.message)); }, []);
   if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
   if (!d) return <p className="text-muted">Loading…</p>;
   return (
+    <>
+    {msg && <p className="mb-3 font-bold text-good">{msg}</p>}
     <div className="card overflow-x-auto p-0">
       <table className="w-full text-left text-sm">
         <thead className="border-b-2 border-line text-muted">
-          <tr><th className="p-3">When</th><th className="p-3">Who</th><th className="p-3">What</th><th className="p-3">Length</th><th className="p-3">Price</th><th className="p-3">Paid</th><th className="p-3">Our cost</th><th className="p-3">Status</th></tr>
+          <tr><th className="p-3">When</th><th className="p-3">Who</th><th className="p-3">What</th><th className="p-3">Length</th><th className="p-3">Price</th><th className="p-3">Paid</th><th className="p-3">Our cost</th><th className="p-3">Status</th><th className="p-3">Home page</th></tr>
         </thead>
         <tbody>
           {d.orders.map((o) => (
@@ -163,12 +173,16 @@ function Orders() {
               <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}</td>
               <td className="p-3">{o.cost_usd != null ? money(o.cost_usd) : "—"}</td>
               <td className="p-3" title={o.message}>{STATUS_ICON[o.status] || ""} {o.status}</td>
+              <td className="p-3">{o.status === "done" && (
+                <button className="whitespace-nowrap font-bold text-brand" onClick={() => useAsSample(o)}>⭐ Use as sample</button>
+              )}</td>
             </tr>
           ))}
-          {d.orders.length === 0 && <tr><td className="p-6 text-muted" colSpan="8">No orders yet.</td></tr>}
+          {d.orders.length === 0 && <tr><td className="p-6 text-muted" colSpan="9">No orders yet.</td></tr>}
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

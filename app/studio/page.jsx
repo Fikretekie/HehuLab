@@ -1,37 +1,11 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
+import StudioShowcase from "../../components/StudioShowcase";
+import StudioPrices from "../../components/StudioPrices";
 
 // 🎬 HehuLab Studio — the welcome page (Fik, Dec 5: "more welcoming, not intimidating").
 // Simple first: what you can make, how daily news works, who it is for, prices in one line, questions.
 // The full maker (movies, documentaries, ads, voice, all prices) lives at /studio/make/.
-
-const MAKES = [
-  {
-    pic: "📰", title: "Daily news", ready: true, href: "/studio/news/",
-    text: "Your news bulletin for YouTube: your logo, your pictures and a clear voice.",
-    give: "Your news text and pictures", get: "A video ready to upload", time: "About 10 minutes",
-  },
-  {
-    pic: "🎙️", title: "Voice", href: "/studio/make/#voice",
-    text: "Type any text and hear it read aloud in our languages.",
-    give: "Your text", get: "An MP3 voice file", time: "A few minutes",
-  },
-  {
-    pic: "📣", title: "Ads", href: "/studio/make/#ad",
-    text: "A short ad for your shop or event, in one language or many.",
-    give: "Your shop and your offer", get: "A 15, 30 or 60-second video", time: "Same day",
-  },
-  {
-    pic: "🎞️", title: "Documentaries", href: "/studio/try/#docu", free: true,
-    text: "Tell the story of a place, a tradition or a person, in chapters.",
-    give: "Your topic and photos", get: "A film in chapters", time: "About 15 minutes",
-  },
-  {
-    pic: "🎬", title: "Short movies", href: "/studio/try/#movie", free: true,
-    text: "A short story told scene by scene, with your pictures and subtitles.",
-    give: "Your story and pictures", get: "A short film with subtitles", time: "About 10 minutes",
-  },
-];
 
 const STEPS = [
   { n: 1, pic: "✍️", title: "Write your news", text: "Type or paste each news story. One box for each story." },
@@ -46,18 +20,19 @@ const FOR = [
   { pic: "👨‍👩‍👧", title: "Families and communities", text: "Celebrations, history and culture, told in our own languages for the next generation." },
 ];
 
+// ready: true = order today · "month" = coming this month · false = coming as families record more
 const LANGS = [
-  ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", false], ["ትግሬ", "Tigre", false],
-  ["ብሊን", "Bilen", false], ["Soomaali", "Somali", false], ["Kunama", "Kunama", false],
+  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", "month"], ["ትግሬ", "Tigre", false],
+  ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false], ["Soomaali", "Somali", false],
 ];
 
 const FAQ = [
   ["Is there a free try?", "Yes. Make a short news, documentary or movie (up to 3 parts) with your logo and pictures, for free, before you buy anything."],
   ["Do I need a camera or editing skills?", "No. You bring the words and pictures; the Studio puts them together into a video."],
   ["Can I use my own voice?", "Yes. In the News Builder you can add your own recording for each story instead of the AI voice."],
-  ["Will I know the price before anything is made?", "Always. Every job shows its price first. If a job fails, you get your credits back."],
+  ["Will I know the price before anything is made?", "Always. Every order shows its price first. If a video cannot be made, you are not charged."],
   ["Can I change something after I see it?", "Yes. Go back to any step, add or remove pictures, fix the text, and make it again."],
-  ["Is it labeled as AI?", "Yes. Every video says “Made with AI”. We never use a real person's face or voice without their written OK."],
+  ["Is it labeled as AI?", "Yes. Every video says “Made with AI”. Our presenters and voices are made by AI — never a real person's face or voice without their written OK."],
 ];
 
 function NewsPreview() {
@@ -92,12 +67,13 @@ export default function StudioHome() {
       <SiteHeader area="studio" />
       <main className="pb-24">
         {/* 1. Welcome */}
-        <section className="wrap grid items-center gap-10 py-12 lg:grid-cols-[1.05fr_1fr]">
+        <section className="wrap grid items-center gap-10 py-12 md:grid-cols-[1.35fr_0.9fr]">
           <div>
             <p className="chip mb-5">🎬 HehuLab Studio · in our languages</p>
             <h1 className="mb-5 text-5xl font-bold leading-[1.1] lg:text-6xl">Tell your story in your own language.</h1>
             <p className="mb-8 max-w-xl text-xl text-muted">
-              Make YouTube news, voice-overs and ads in Tigrinya, Amharic and more. No camera, no studio, no editing.
+              Make YouTube news, ads, documentaries and short movies in Tigrinya and English — Amharic this month, more soon.
+              No camera, no studio, no editing.
               Just your words and your pictures.
             </p>
             <div className="flex flex-wrap gap-3">
@@ -111,33 +87,14 @@ export default function StudioHome() {
               <span>✓ Your logo on every video</span>
             </p>
           </div>
-          <NewsPreview />
+          <div className="w-full max-w-md justify-self-end"><NewsPreview /></div>
         </section>
 
         {/* 2. What do you want to make? */}
         <section className="wrap py-10">
           <h2 className="mb-2 text-4xl font-bold">What would you like to make today?</h2>
-          <p className="mb-8 text-lg text-muted">Pick one. Each one walks you through, step by step.</p>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-            {MAKES.map((m) => (
-              <Link key={m.title} href={m.href} className={`card group flex flex-col p-5 transition hover:-translate-y-1 hover:border-brand ${m.ready ? "border-brand" : ""}`}>
-                <div className="mb-3 flex items-start justify-between">
-                  <span className="text-4xl" aria-hidden="true">{m.pic}</span>
-                  {m.ready ? <span className="rounded-full bg-good px-2.5 py-1 text-xs font-extrabold text-white">Ready now</span>
-                    : m.free ? <span className="rounded-full bg-good/20 px-2.5 py-1 text-xs font-extrabold text-good">Free try</span>
-                    : <span className="rounded-full bg-soft px-2.5 py-1 text-xs font-extrabold text-muted">Demo</span>}
-                </div>
-                <h3 className="mb-1 text-xl font-bold">{m.title}</h3>
-                <p className="mb-4 text-[15px] text-muted">{m.text}</p>
-                <dl className="mt-auto space-y-1 border-t border-line pt-3 text-sm">
-                  <div><dt className="inline font-extrabold">You give: </dt><dd className="inline text-muted">{m.give}</dd></div>
-                  <div><dt className="inline font-extrabold">You get: </dt><dd className="inline text-muted">{m.get}</dd></div>
-                  <div><dt className="inline font-extrabold">Time: </dt><dd className="inline text-muted">{m.time}</dd></div>
-                </dl>
-                <span className="mt-4 font-extrabold text-brand group-hover:underline">{m.ready ? "Start →" : m.free ? "Try free →" : "Have a look →"}</span>
-              </Link>
-            ))}
-          </div>
+          <p className="mb-8 text-lg text-muted">Hover to see a real example. Click to watch it big — then make your own, step by step.</p>
+          <StudioShowcase />
         </section>
 
         {/* 2b. Free try */}
@@ -199,13 +156,13 @@ export default function StudioHome() {
           <div className="card flex flex-wrap items-center justify-between gap-6 p-8">
             <div>
               <h2 className="mb-1 text-3xl font-bold">Our languages</h2>
-              <p className="text-muted">Tigrinya is ready first. The others come as our families record more.</p>
+              <p className="text-muted">Tigrinya and English are ready. Amharic comes this month; the others as our families record more.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {LANGS.map(([native, en, ready]) => (
-                <span key={en} className={`rounded-full border-2 px-4 py-2 font-extrabold ${ready ? "border-brand bg-brand text-white" : "border-line text-muted"}`}>
+                <span key={en} className={`rounded-full border-2 px-4 py-2 font-extrabold ${ready === true ? "border-brand bg-brand text-white" : ready ? "border-brand/60 text-ink" : "border-line text-muted"}`}>
                   <span className="font-geez">{native}</span>{native !== en && <span className="ml-1.5 text-sm opacity-80">{en}</span>}
-                  {ready ? " ✓" : <span className="ml-1.5 text-xs">soon</span>}
+                  {ready === true ? " ✓" : ready === "month" ? <span className="ml-1.5 text-xs">this month</span> : <span className="ml-1.5 text-xs">soon</span>}
                 </span>
               ))}
             </div>
@@ -214,27 +171,7 @@ export default function StudioHome() {
 
         {/* 6. Prices, simply */}
         <section id="prices" className="wrap scroll-mt-6 py-10">
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-1">
-              <h2 className="mb-2 text-4xl font-bold">Simple prices</h2>
-              <p className="mb-4 text-lg text-muted">Buy credits, use them for anything. 1 credit = $0.10.</p>
-              <a href="/studio/make/#credits" className="font-extrabold text-brand hover:underline">See every price →</a>
-            </div>
-            <div className="card p-6">
-              <p className="text-muted">Start with</p>
-              <p className="mb-1 font-display text-5xl font-bold">$10</p>
-              <p className="mb-3 font-extrabold">100 credits</p>
-              <p className="text-muted">About 10 minutes of news, or 20 minutes of voice.</p>
-            </div>
-            <div className="card p-6">
-              <p className="mb-3 text-2xl">🤝</p>
-              <ul className="space-y-2 text-muted">
-                <li>✓ The price shows <b className="text-ink">before</b> anything is made</li>
-                <li>✓ A failed job gives your credits back</li>
-                <li>✓ Bigger packs get bonus credits</li>
-              </ul>
-            </div>
-          </div>
+          <StudioPrices />
         </section>
 
         {/* 7. Questions */}

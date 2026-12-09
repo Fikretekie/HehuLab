@@ -450,3 +450,20 @@ def test_one_account_per_email(acc):
     # the Owner page counts one customer, not two
     users = call(acc, "GET", "/studio/admin/customers")[1]["users"]
     assert [u["email"] for u in users] == ["speryamo@gmail.com"] and users[0]["orders"] == 1
+
+
+def test_samples(acc):
+    s3 = boto3.client("s3")
+    assert call(acc, "GET", "/studio/samples", key=None)[1]["samples"] == {}
+    _, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "ad", "title": "Mesob Store",
+                                             "scenes": [{"text": "ሰላም", "seconds": 5, "motion": False}]})
+    out = f"studio/jobs/{b['id']}/out/video.mp4"
+    assert call(acc, "POST", "/studio/admin/samples", {"job_id": b["id"], "kind": "ad"})[0] == 400  # not finished yet
+    s3.put_object(Bucket="hehulab-voices-data", Key=out, Body=b"mp4")
+    s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/status.json",
+                  Body=json.dumps({"status": "done", "outputs": [out]}).encode())
+    code, r = call(acc, "POST", "/studio/admin/samples", {"job_id": b["id"], "kind": "ad"})
+    assert code == 200 and r["samples"]["ad"]["title"] == "Mesob Store"
+    assert "Signature" in call(acc, "GET", "/studio/samples", key=None)[1]["samples"]["ad"]["url"]
+    t = token(acc, str(uuid.uuid4()), "x@test.com")
+    assert ucall(acc, "POST", "/studio/admin/samples", t, {"job_id": b["id"], "kind": "ad"})[0] == 403
