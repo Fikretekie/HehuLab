@@ -6,7 +6,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, MUSIC_MOODS, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -117,7 +117,7 @@ export default function StudioCreate() {
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
-    presenter: "", presenter_mode: "ends" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
+    presenter: "", presenter_mode: "ends", music: "", music_volume: "low" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -135,6 +135,17 @@ export default function StudioCreate() {
   const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive
   const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
   useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
+  const [tracks, setTracks] = useState([]); // 🎵 the music library
+  const [playing, setPlaying] = useState(null);
+  useEffect(() => { musicList().then((r) => setTracks(r.tracks || [])); }, []);
+  const preview = (t) => {
+    if (playing?.id === t.id) { playing.audio.pause(); setPlaying(null); return; }
+    playing?.audio.pause();
+    const audio = new Audio(t.url);
+    audio.play().catch(() => {});
+    audio.onended = () => setPlaying(null);
+    setPlaying({ id: t.id, audio });
+  };
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
   const usePromo = async () => {
@@ -186,7 +197,8 @@ export default function StudioCreate() {
             if (m.brand && !b) {
               setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
-                use_sting: m.brand.use_sting !== false, presenter: m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends" });
+                use_sting: m.brand.use_sting !== false, presenter: m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
+                music: m.brand.music || "", music_volume: m.brand.music_volume || "low" });
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -277,6 +289,7 @@ export default function StudioCreate() {
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
           presenter: brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
+          music: brand.music && tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
@@ -285,7 +298,7 @@ export default function StudioCreate() {
       if (brand.save && account) {
         saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
           intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting,
-          presenter: brand.presenter, presenter_mode: brand.presenter_mode }).catch(() => {});
+          presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
       const r = await createJob(body);
       if (r.checkout_url) {
@@ -461,6 +474,32 @@ export default function StudioCreate() {
                           </label>
                           {!brand.intro.trim() && <p className="text-xs font-bold text-accent">✍️ Type your intro words above, so she has something to say.</p>}
                           <p className="text-xs font-semibold text-muted">Our presenters are made by AI — they are not real people. Every video is marked “Made with AI”.</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {tracks.length > 0 && (
+                    <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
+                      <p className="font-extrabold">🎵 Background music <span className="text-sm font-semibold text-muted">(quiet under the voice · free to use)</span></p>
+                      <div className="grid gap-2 md:grid-cols-2">
+                        <button onClick={() => setBrandState({ ...brand, music: "" })}
+                          className={`rounded-xl border-4 px-3 py-2 text-left font-bold ${!brand.music ? "border-brand" : "border-line"}`}>🚫 No music</button>
+                        {tracks.map((t) => (
+                          <div key={t.id} className={`flex items-center gap-2 rounded-xl border-4 px-3 py-2 ${brand.music === t.id ? "border-brand" : "border-line"}`}>
+                            <button onClick={() => preview(t)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sun text-ink" aria-label="Listen">
+                              {playing?.id === t.id ? "⏸" : "▶"}
+                            </button>
+                            <button onClick={() => setBrandState({ ...brand, music: t.id })} className="min-w-0 flex-1 text-left">
+                              <span className="block truncate font-bold">{t.title}</span>
+                              <span className="text-xs text-muted">{MUSIC_MOODS[t.mood] || t.mood}</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {brand.music && (
+                        <div className="flex gap-4 text-sm font-bold">
+                          <label className="flex items-center gap-2"><input type="radio" name="mvol" checked={brand.music_volume !== "medium"} onChange={() => setBrandState({ ...brand, music_volume: "low" })} /> Soft</label>
+                          <label className="flex items-center gap-2"><input type="radio" name="mvol" checked={brand.music_volume === "medium"} onChange={() => setBrandState({ ...brand, music_volume: "medium" })} /> A bit louder</label>
                         </div>
                       )}
                     </div>

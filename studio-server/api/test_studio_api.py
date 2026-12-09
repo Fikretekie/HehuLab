@@ -467,3 +467,30 @@ def test_samples(acc):
     assert "Signature" in call(acc, "GET", "/studio/samples", key=None)[1]["samples"]["ad"]["url"]
     t = token(acc, str(uuid.uuid4()), "x@test.com")
     assert ucall(acc, "POST", "/studio/admin/samples", t, {"job_id": b["id"], "kind": "ad"})[0] == 403
+
+
+def test_music_library(acc):
+    s3 = boto3.client("s3")
+    t = token(acc, str(uuid.uuid4()), "y@test.com")
+    # creators cannot get a music upload link, even by asking for purpose=music
+    assert ucall(acc, "POST", "/studio/admin/music/upload", t, {"type": "audio/mpeg"})[0] == 403
+    code, up = call(acc, "POST", "/studio/admin/music/upload", {"type": "audio/mpeg"})
+    assert code == 200 and up["key"].startswith("studio/music/tracks/") and up["key"].endswith(".mp3")
+    assert call(acc, "POST", "/studio/admin/music", {"key": up["key"], "title": "Morning", "mood": "happy",
+                                                    "source": "YouTube Audio Library"})[0] == 400  # not uploaded yet
+    s3.put_object(Bucket="hehulab-voices-data", Key=up["key"], Body=b"mp3")
+    assert call(acc, "POST", "/studio/admin/music", {"key": up["key"], "title": "Morning", "mood": "happy"})[0] == 400  # no source
+    code, r = call(acc, "POST", "/studio/admin/music", {"key": up["key"], "title": "Morning", "mood": "happy",
+                                                       "source": "YouTube Audio Library"})
+    assert code == 200 and r["tracks"][0]["source"] == "YouTube Audio Library"
+    mid = r["tracks"][0]["id"]
+    pub = call(acc, "GET", "/studio/music")[1]["tracks"]
+    assert pub[0]["title"] == "Morning" and "source" not in pub[0] and "Signature" in pub[0]["url"]
+    # a video with music: the job keeps the track's file
+    _, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "ad", "music": {"id": mid, "volume": "medium"},
+                                             "scenes": [{"text": "ሰላም", "seconds": 5, "motion": False}]})
+    job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
+    assert job["music"] == {"id": mid, "key": up["key"], "title": "Morning", "volume": "medium"}
+    assert call(acc, "POST", "/studio/jobs", {"kind": "video", "music": {"id": "nope"},
+                                             "scenes": [{"text": "x", "motion": False}]})[0] == 400
+    assert call(acc, "POST", "/studio/admin/music", {"delete": mid})[1]["tracks"] == []

@@ -21,6 +21,8 @@ Routes (all need a login or the key, except health, prices, quote and the Stripe
   GET  /studio/my/jobs                -> my orders, newest first, with download links when done
   POST /studio/jobs/{id}/pay          -> a new payment page for an unpaid order
   POST /studio/stripe/webhook         -> Stripe says "paid" -> the job goes in line for the GPU
+  GET  /studio/music                  -> the 🎵 music library (free, licensed tracks the owner uploaded)
+  GET|POST /studio/admin/music        -> list / add {key, title, mood, source} / {delete: id}
   GET  /studio/samples                -> the example videos for the Studio home page (owner picks them)
   GET  /studio/presenters             -> our AI presenters (name + photo link), no login needed
   GET  /studio/promo/check?code=X     -> is this promo code good? (no login needed)
@@ -287,6 +289,9 @@ def validate(job):
         pres = {"id": pick["id"], "name": pick["name"], "mode": mode, "photo": presenter_photo_key(pick["id"], pick["version"])}
     if pres:
         ends["presenter"] = pres
+    if job.get("music"):  # 🎵 background music from our library: {"id": ..., "volume": "low" | "medium"}
+        mu = job["music"] if isinstance(job["music"], dict) else {"id": job["music"]}
+        ends["music"] = {**music_pick(mu.get("id")), "volume": "medium" if mu.get("volume") == "medium" else "low"}
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
@@ -555,7 +560,8 @@ def me(user, data=None):
                          "use_intro": bool(b.get("use_intro")), "use_outro": bool(b.get("use_outro")),
                          "use_sting": bool(b.get("use_sting", True)),
                          "presenter": b.get("presenter") if b.get("presenter") in PRESENTER_IDS else "",
-                         "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends"}
+                         "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends",
+                         "music": str(b.get("music") or "")[:10], "music_volume": "medium" if b.get("music_volume") == "medium" else "low"}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
@@ -875,6 +881,14 @@ def get_job(jid, user):
 
 def upload_link(data):
     ctype = data.get("type", "")
+    if data.get("purpose") == "music":  # 🎵 only reached from the owner page (checked in admin_route)
+        ext = {"audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav",
+               "audio/x-wav": "wav"}.get(ctype)
+        if not ext:
+            return _json(400, {"error": "only MP3, M4A or WAV music"})
+        key = f"{P}music/tracks/{_now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:12]}.{ext}"
+        url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)
+        return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 20})
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(ctype)
     if not ext:
         return _json(400, {"error": "only JPG, PNG or WEBP pictures"})
@@ -949,6 +963,62 @@ def library_edit(iid, data, delete=False):
     return _json(200, {"ok": True, "deleted": delete, "item": item})
 
 
+
+
+# ---------- 🎵 music library (studio/music/index.json; tracks in studio/music/tracks/) ----------
+# Free, licensed background music the owner uploads once (YouTube Audio Library, Pixabay Music ...).
+# Every creator can pick one; the worker plays it quietly under the voice and fades it out at the end.
+MOODS = {"happy", "calm", "news", "traditional", "dramatic", "other"}
+MUSIC_INDEX = "music/index.json"
+
+
+def music_index():
+    return _get(P + MUSIC_INDEX, {"tracks": []}) or {"tracks": []}
+
+
+def music_list(admin=False):
+    out = []
+    for t in sorted(music_index()["tracks"], key=lambda x: (x.get("mood", ""), x.get("title", ""))):
+        item = {"id": t["id"], "title": t["title"], "mood": t["mood"],
+                "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": t["key"]}, ExpiresIn=7200)}
+        if admin:
+            item.update({"source": t.get("source", ""), "created": t.get("created", "")})
+        out.append(item)
+    return _json(200, {"tracks": out, "moods": sorted(MOODS)})
+
+
+def music_save(data):
+    idx = music_index()
+    if data.get("delete"):
+        found = [t for t in idx["tracks"] if t["id"] == data["delete"]]
+        if not found:
+            raise ValueError("track not found")
+        idx["tracks"] = [t for t in idx["tracks"] if t["id"] != data["delete"]]
+        s3.delete_object(Bucket=BUCKET, Key=found[0]["key"])
+    else:
+        key = str(data.get("key") or "")
+        if not key.startswith(P + "music/tracks/"):
+            raise ValueError("upload the music first")
+        if not _exists(key):
+            raise ValueError("the music is not uploaded yet")
+        title = str(data.get("title") or "").strip()[:80]
+        source = str(data.get("source") or "").strip()[:200]
+        mood = data.get("mood") or "other"
+        if not title or mood not in MOODS:
+            raise ValueError("give the track a name and a mood")
+        if not source:
+            raise ValueError("write where the music is from (for example: YouTube Audio Library), so we know it is free to use")
+        idx["tracks"].append({"id": uuid.uuid4().hex[:10], "key": key, "title": title, "mood": mood, "source": source,
+                              "created": _now().isoformat()})
+    _put(P + MUSIC_INDEX, idx)
+    return music_list(admin=True)
+
+
+def music_pick(mid):
+    t = next((x for x in music_index()["tracks"] if x["id"] == mid), None)
+    if not t:
+        raise ValueError("unknown music track")
+    return {"id": t["id"], "key": t["key"], "title": t["title"]}
 
 
 # ---------- 🎤 AI presenters (studio/config/presenters.json; photos in studio/presenters/) ----------
@@ -1450,6 +1520,12 @@ def admin_route(path, method, event, user):
     if path == "/studio/admin/samples" and post:
         need(user, "orders")
         return samples_set(body(event))
+    if path == "/studio/admin/music":
+        need(user, "presenters")  # same area as the presenters: the Studio's shared content
+        return music_save(body(event)) if post else music_list(admin=True)
+    if path == "/studio/admin/music/upload" and post:
+        need(user, "presenters")
+        return upload_link({**body(event), "purpose": "music"})
     if path == "/studio/admin/presenters":
         need(user, "presenters")
         return presenters_save(body(event)) if post else presenters_list(admin=True)
@@ -1505,13 +1581,15 @@ def handler(event, context=None):
             return get_job(m.group(1), user)
         if path == "/studio/library" and method == "GET":
             return library_list(event.get("queryStringParameters"))
+        if path == "/studio/music" and method == "GET":
+            return music_list()
         # everything below makes or changes something: approved accounts (or paying ones) only
         prof = profile(user)
         if not can_order(prof):
             return _json(403, {"error": "You are on the waiting list. We will email you when your account can make videos.",
                                "waiting": True})
         if path == "/studio/uploads" and method == "POST":
-            return upload_link(body(event))
+            return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
         site = hdr.get("origin") if hdr.get("origin") in SITES else SITES[0]
         if path == "/studio/jobs" and method == "POST":

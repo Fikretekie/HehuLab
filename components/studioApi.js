@@ -227,6 +227,17 @@ export async function presentersList() {
   return fetch(api + "/studio/presenters").then((r) => r.json()).catch(() => ({ presenters: [] }));
 }
 
+// 🎵 music library (free, licensed tracks the owner uploaded)
+export const MUSIC_MOODS = { happy: "😊 Happy", calm: "🌙 Calm", news: "📰 News", traditional: "🥁 Traditional", dramatic: "🎻 Dramatic", other: "🎵 Other" };
+export const musicList = () => call("/studio/music").catch(() => ({ tracks: [] }));
+export async function musicAdd(file, title, mood, source) {
+  const type = file.type || "audio/mpeg";
+  const { key, url } = await call("/studio/admin/music/upload", { method: "POST", body: { type } });
+  const put = await fetch(url, { method: "PUT", headers: { "content-type": type }, body: file });
+  if (!put.ok) throw new Error("The music could not be uploaded. Please try again.");
+  return call("/studio/admin/music", { method: "POST", body: { key, title, mood, source } });
+}
+
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.

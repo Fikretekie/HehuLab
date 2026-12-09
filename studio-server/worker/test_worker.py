@@ -192,3 +192,28 @@ def test_presenter_intro_and_corner(env, monkeypatch):
     px = subprocess.run(["ffmpeg", "-v", "error", "-ss", "5.5", "-i", str(out), "-frames:v", "1", "-vf", "crop=2:2:26:340,scale=1:1",
                          "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True).stdout
     assert len(px) == 3 and min(px) > 200, px  # white-ish = the frame of the presenter box
+
+
+def test_background_music(env):
+    worker, s3, tmp = env
+    song = tmp / "song.mp3"  # a 3-second "song": it must loop to fill the whole video, then fade out
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=3",
+                    "-ac", "2", str(song)], check=True)
+    s3.upload_file(str(song), "bkt", "studio/music/tracks/song.mp3")
+    job = {"kind": "video", "voice": "studio_same", "style": "ad", "subtitles": False,
+           "music": {"id": "m1", "key": "studio/music/tracks/song.mp3", "title": "Song", "volume": "low"},
+           "scenes": [{"text": "ሰላም", "prompt": "", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 4},
+                      {"text": "መሶብ ስቶር", "prompt": "", "image": None, "motion": False, "seconds": 4}]}
+    add_job(s3, "1209-090000-cccccc", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    st = jobs.get("studio/jobs/1209-090000-cccccc/status.json")
+    assert st["status"] == "done", st
+    out = tmp / "music.mp4"
+    s3.download_file("bkt", "studio/jobs/1209-090000-cccccc/out/video.mp4", str(out))
+    assert 7.7 < worker.media_seconds(out) < 8.4  # same length as without music
+    # the music is heard where nobody speaks (scene 2 ends at 8 s; the voice lasts 2.5 s of each scene)
+    vol = subprocess.run(["ffmpeg", "-ss", "6.5", "-t", "0.8", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    mean = float(vol.split("mean_volume:")[1].split("dB")[0])
+    assert -45 < mean < -10, mean

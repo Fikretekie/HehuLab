@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
-import { PRICES, money, adminGet, adminPost, signedIn } from "../../components/studioApi";
+import { PRICES, money, adminGet, adminPost, signedIn, musicAdd, MUSIC_MOODS } from "../../components/studioApi";
 
 // ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
 // Overview · Customers (top spenders first, approve/block, personal discount) · Orders · Prices · Team (owner/admin/staff)
@@ -18,6 +18,7 @@ const TABS = [
   { id: "prices", name: "Prices", icon: "💲" },
   { id: "promos", name: "Promo codes", icon: "🎁" },
   { id: "presenters", name: "Presenters", icon: "🎤" },
+  { id: "music", name: "Music", icon: "🎵", area: "presenters" },
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
 ];
@@ -379,6 +380,63 @@ function Presenters() {
   );
 }
 
+function Music() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ file: null, title: "", mood: "happy", source: "" });
+  const load = () => adminGet("music").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const add = async () => {
+    setErr(""); setBusy(true);
+    try { setD(await musicAdd(f.file, f.title, f.mood, f.source)); setF({ file: null, title: "", mood: f.mood, source: f.source }); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const del = async (t) => {
+    if (!window.confirm(`Remove “${t.title}” from the music library?`)) return;
+    try { setD(await adminPost("music", { delete: t.id })); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <div>
+        <p className="mb-4 text-muted">Background music every creator can pick in Create → Your look. Only add music that is free for ads and videos.</p>
+        {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+        {!d ? <p className="text-muted">Loading…</p> : d.tracks.length === 0 ? (
+          <div className="card p-8 text-lg text-muted">No music yet. Add your first track on the right.</div>
+        ) : (
+          <div className="card p-0">
+            {d.tracks.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center gap-3 border-b border-line p-4 last:border-0">
+                <div className="min-w-[10rem] flex-1">
+                  <p className="font-bold">{t.title} <span className="text-sm font-semibold text-muted">· {MUSIC_MOODS[t.mood] || t.mood}</span></p>
+                  <p className="text-xs text-muted">From: {t.source} · added {day(t.created)}</p>
+                </div>
+                <audio src={t.url} controls preload="none" className="h-9" />
+                <button className="font-bold text-accent" onClick={() => del(t)}>Remove</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="card grid gap-3 p-5">
+        <p className="text-lg font-bold">➕ Add music</p>
+        <input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav" onChange={(e) => {
+          const file = e.target.files?.[0] || null;
+          setF({ ...f, file, title: f.title || (file ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") : "") });
+        }} />
+        <input className="input" maxLength={80} placeholder="Name, e.g. Happy morning" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        <select className="input" value={f.mood} onChange={(e) => setF({ ...f, mood: e.target.value })}>
+          {Object.entries(MUSIC_MOODS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+        <input className="input" maxLength={200} placeholder="Where it is from, e.g. YouTube Audio Library" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
+        <button className="btn-brand" disabled={busy || !f.file || !f.title.trim() || !f.source.trim()} onClick={add}>{busy ? "Uploading…" : "Add to the library"}</button>
+        <p className="text-xs text-muted">MP3, M4A or WAV, up to 20 MB. Free sources: YouTube Audio Library (“no attribution required”), Pixabay Music.</p>
+      </div>
+    </div>
+  );
+}
+
 function Health() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -488,10 +546,11 @@ export default function OwnerPage() {
     adminGet("me").then((m) => {
       setMe(m);
       const want = new URLSearchParams(window.location.search).get("tab");
-      setTab(m.areas.includes(want) ? want : TABS.find((t) => m.areas.includes(t.id) && !t.soon)?.id || "overview");
+      const can = (t) => m.areas.includes(t.area || t.id);
+      setTab(TABS.some((t) => t.id === want && can(t)) ? want : TABS.find((t) => can(t) && !t.soon)?.id || "overview");
     }).catch((e) => setErr(e.message));
   }, []);
-  const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.id)), [me]);
+  const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.area || t.id)), [me]);
 
   return (
     <>
@@ -523,6 +582,7 @@ export default function OwnerPage() {
               {tab === "team" && <Team me={me} />}
               {tab === "promos" && <Promos />}
               {tab === "presenters" && <Presenters />}
+              {tab === "music" && <Music />}
               {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (
                 <div className="card p-8 text-lg text-muted">

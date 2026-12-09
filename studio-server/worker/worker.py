@@ -442,6 +442,22 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
         "-movflags", "+faststart", str(out)])
 
 
+MUSIC_VOLUME = {"low": 0.12, "medium": 0.22}  # how loud the music is under the voice
+
+
+def add_music(video, music, volume, out):
+    """🎵 Background music: loops if short, quieter while someone speaks (ducking), fades in and out."""
+    d = media_seconds(video)
+    fade = min(2.5, d / 4)
+    mix = (f"[1:a]volume={MUSIC_VOLUME.get(volume, 0.12)},afade=t=in:d=1,afade=t=out:st={max(0, d - fade):.2f}:d={fade:.2f}[m];"
+           "[0:a]asplit=2[v][key];"
+           "[m][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=500[duck];"
+           "[v][duck]amix=inputs=2:duration=first:normalize=0[a]")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-stream_loop", "-1", "-i", str(music),
+        "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        "-t", f"{d:.2f}", "-movflags", "+faststart", str(out)])
+
+
 # ---------- the two kinds of job ----------
 def do_voice(jobs, jid, job, work):
     """One text -> voice.mp3; several texts (one per news story) -> voice_1.mp3, voice_2.mp3 ... (same order)."""
@@ -580,6 +596,13 @@ def do_video(jobs, jid, job, work):
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
     final = work / "video.mp4"
     assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
+    if job.get("music"):  # 🎵 background music from our library
+        jobs.status(jid, progress=95, message="Adding the music")
+        track = work / f"music{Path(job['music']['key']).suffix}"
+        s3.download_file(jobs.b, job["music"]["key"], str(track))
+        with_music = work / "video_music.mp4"
+        add_music(final, track, job["music"].get("volume", "low"), with_music)
+        final = with_music
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
     if srt:
