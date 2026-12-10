@@ -8,7 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -35,8 +35,7 @@ const LANGS = [
 const VOICES = [
   { id: "studio_same", name: "Studio", note: "Clear and calm — news, documentaries" },
   { id: "studiolively_same", name: "Studio Lively", note: "Warm and lively — stories, ads" },
-  // 🧪 Dec 10: the new blend (news reader 35% · Ruth 25% · Adiam 20% · Aki 20%) — owner only until Fik approves it
-  { id: "news_blend", name: "Studio News (new)", note: "Made with a real news reader's style — news, documentaries", ownerOnly: true },
+  // more voices (and the owner's new ones to test) come from the server: Owner page → 🎙️ Voices
 ];
 
 const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
@@ -139,6 +138,8 @@ export default function StudioCreate() {
   const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive
   const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
   useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
+  const [voices, setVoices] = useState(VOICES.map((v) => ({ ...v, public: true }))); // 🎙️ from Owner page → Voices
+  useEffect(() => { voicesList().then((r) => r.voices?.length && setVoices(r.voices)); }, []);
   const [tracks, setTracks] = useState([]); // 🎵 the music library
   useEffect(() => { musicList().then((r) => setTracks(r.tracks || [])); }, []);
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
@@ -625,10 +626,10 @@ export default function StudioCreate() {
               <div className="card p-6">
                 <p className="mb-3 font-extrabold">Voice</p>
                 <div className="grid gap-3">
-                  {VOICES.filter((v) => !v.ownerOnly || owner).map((v) => (
+                  {voices.map((v) => (
                     <label key={v.id} className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${brand.voice === v.id ? "border-brand bg-soft" : "border-line"}`}>
                       <input type="radio" name="voice" checked={brand.voice === v.id} onChange={() => setBrandState({ ...brand, voice: v.id })} />
-                      <span><b>🎙️ {v.name}</b>{v.ownerOnly && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
+                      <span><b>🎙️ {v.name}</b>{!v.public && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
                     </label>
                   ))}
                 </div>
@@ -849,7 +850,7 @@ export default function StudioCreate() {
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
-                <li>🎙️ {VOICES.find((v) => v.id === brand.voice)?.name}</li>
+                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice}</li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo ? " · 🏷️ your logo" : ""}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>

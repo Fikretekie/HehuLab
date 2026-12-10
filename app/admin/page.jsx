@@ -19,6 +19,7 @@ const TABS = [
   { id: "promos", name: "Promo codes", icon: "🎁" },
   { id: "presenters", name: "Presenters", icon: "🎤" },
   { id: "music", name: "Music", icon: "🎵", area: "presenters" },
+  { id: "voices", name: "Voices", icon: "🎙️", area: "presenters" },
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
 ];
@@ -380,6 +381,40 @@ function Presenters() {
   );
 }
 
+function Voices() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { adminGet("voices").then(setD).catch((e) => setErr(e.message)); }, []);
+  const save = async (data) => { setErr(""); try { setD(await adminPost("voices", data)); } catch (e) { setErr(e.message); } };
+  return (
+    <div>
+      <p className="mb-4 text-muted">Every AI voice of the Studio. ▶ listen to its sample, give it a name, and switch it on when it is good
+        enough — then customers can pick it in Create → Your look. New voices made on the GPU appear here switched off.</p>
+      {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+      {!d ? <p className="text-muted">Loading…</p> : (
+        <div className="card p-0">
+          {d.voices.map((v) => (
+            <div key={v.id} className="flex flex-wrap items-center gap-4 border-b border-line p-4 last:border-0">
+              <div className="min-w-[14rem] flex-1">
+                <input className="input py-1.5 font-bold" defaultValue={v.name} maxLength={40}
+                  onBlur={(e) => e.target.value.trim() && e.target.value !== v.name && save({ id: v.id, name: e.target.value })} />
+                <input className="input mt-1.5 py-1 text-sm" defaultValue={v.note} maxLength={120} placeholder="What it is good for"
+                  onBlur={(e) => e.target.value !== v.note && save({ id: v.id, note: e.target.value || " " })} />
+                <p className="mt-1 text-xs text-muted">id: {v.id}</p>
+              </div>
+              {v.sample_url ? <audio src={v.sample_url} controls preload="none" className="h-9" /> : <span className="text-sm text-muted">no sample yet</span>}
+              <button onClick={() => save({ id: v.id, public: !v.public })}
+                className={`min-w-[11rem] rounded-xl px-4 py-2 font-extrabold ${v.public ? "bg-good text-white" : "bg-soft text-muted"}`}>
+                {v.public ? "✅ Customers see it" : "🧪 Only you (off)"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Folders({ value, onChange }) {
   const tick = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
@@ -613,6 +648,7 @@ export default function OwnerPage() {
               {tab === "promos" && <Promos />}
               {tab === "presenters" && <Presenters />}
               {tab === "music" && <Music />}
+              {tab === "voices" && <Voices />}
               {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (
                 <div className="card p-8 text-lg text-muted">

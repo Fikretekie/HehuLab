@@ -227,6 +227,9 @@ export async function presentersList() {
   return fetch(api + "/studio/presenters").then((r) => r.json()).catch(() => ({ presenters: [] }));
 }
 
+// 🎙️ AI voices: customers get the approved ones, the owner gets all (new ones marked public: false)
+export const voicesList = () => call("/studio/voices").catch(() => ({ voices: [] }));
+
 // 🎵 music library (free, licensed tracks the owner uploaded, in folders)
 export const MUSIC_FOLDERS = [
   { id: "intro", name: "🎬 Intro / outro" }, { id: "news", name: "📰 News" }, { id: "ad", name: "📣 Ads" },

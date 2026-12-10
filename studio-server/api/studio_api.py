@@ -228,13 +228,73 @@ def quote(job, discount_pct=0, promo=None):
             "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
 
 
+# ---------- 🎙️ AI voices: the built-in ones + new blended voice cards (studio/config/voices.json) ----------
+# The owner switches each voice on or off for customers on the Owner page (Voices tab). A new card made on the GPU
+# (voice_card.py) is added here automatically, hidden from customers until the owner approves it.
+BUILTIN_VOICES = [
+    {"id": "studio_same", "name": "Studio", "note": "Clear and calm — news, documentaries", "public": True,
+     "sample": "studio/jobs/1210-165322-18b57b/out/sample_studio_same.mp3"},
+    {"id": "studiolively_same", "name": "Studio Lively", "note": "Warm and lively — stories, ads", "public": True, "sample": ""},
+    {"id": "news_blend", "name": "Studio News", "note": "Made with a real news reader's style — news, documentaries",
+     "public": False, "sample": "studio/jobs/1210-165322-18b57b/out/sample_news_blend.mp3"},
+]
+VOICE_CFG = "config/voices.json"
+
+
+def voices_all():
+    cfg = {v["id"]: v for v in (_get(P + VOICE_CFG, {}) or {}).get("voices", [])}
+    out = [{**v, **cfg.get(v["id"], {})} for v in BUILTIN_VOICES]
+    out += [v for k, v in cfg.items() if k not in {b["id"] for b in BUILTIN_VOICES}]
+    return out
+
+
+def known_voice(v):
+    return v in VOICES or any(x["id"] == v for x in voices_all())
+
+
+def voice_public(v):
+    return v in VOICES - {"news_blend"} or any(x["id"] == v and x.get("public") for x in voices_all())
+
+
+def voices_list(admin=False):
+    out = []
+    for v in voices_all():
+        if not admin and not v.get("public"):
+            continue
+        url = ""
+        if v.get("sample"):
+            url = s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": v["sample"]}, ExpiresIn=7200)
+        out.append({"id": v["id"], "name": v.get("name") or v["id"], "note": v.get("note", ""),
+                    "public": bool(v.get("public")), "sample_url": url})
+    return _json(200, {"voices": out})
+
+
+def voices_save(data):
+    vid = str(data.get("id") or "")
+    if not known_voice(vid):
+        raise ValueError("unknown voice")
+    cfg = _get(P + VOICE_CFG, {}) or {}
+    rows = {v["id"]: v for v in cfg.get("voices", [])}
+    row = rows.get(vid, {"id": vid})
+    if "public" in data:
+        row["public"] = bool(data["public"])
+    for k, n in (("name", 40), ("note", 120)):
+        if str(data.get(k) or "").strip():
+            row[k] = str(data[k]).strip()[:n]
+    rows[vid] = row
+    if not any(v.get("public") for v in [{**b, **rows.get(b["id"], {})} for b in BUILTIN_VOICES] + list(rows.values())):
+        raise ValueError("keep at least one voice on for customers")
+    _put(P + VOICE_CFG, {"voices": list(rows.values())})
+    return voices_list(admin=True)
+
+
 # ---------- checks ----------
 def validate(job):
     kind = job.get("kind")
     if kind not in ("voice", "video"):
         raise ValueError("kind must be voice or video")
     voice = job.get("voice", "studio_same")
-    if voice not in VOICES:
+    if not known_voice(voice):
         raise ValueError("unknown voice")
     if kind == "voice":
         # one text -> voice.mp3 · several texts (one per news story) -> voice_1.mp3, voice_2.mp3 ... in one job
@@ -576,7 +636,7 @@ def me(user, data=None):
         if logo and not str(logo).startswith(P + "uploads/"):
             raise ValueError("logo must be an uploaded file")
         voice = b.get("voice") or "studio_same"
-        if voice not in VOICES:
+        if not known_voice(voice):
             raise ValueError("unknown voice")
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
                          "intro": str(b.get("intro") or "")[:400], "outro": str(b.get("outro") or "")[:400],
@@ -845,6 +905,8 @@ def create_job(data, user, site=SITES[0]):
         return _json(403, {"error": "You are on the waiting list. We check new accounts by hand, usually within 1 day — we will email you as soon as you can make videos (your work here is saved).",
                            "waiting": True})
     job = validate(data)
+    if not user["admin"] and not voice_public(job.get("voice", "studio_same")):
+        return _json(400, {"error": "This voice is not available yet. Please pick another voice."})
     promo = None if user["admin"] else active_promo(prof, "studio")
     q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
     if user["admin"]:
@@ -1812,6 +1874,9 @@ def admin_route(path, method, event, user):
     if path == "/studio/admin/music/upload" and post:
         need(user, "presenters")
         return upload_link({**body(event), "purpose": "music"})
+    if path == "/studio/admin/voices":
+        need(user, "presenters")
+        return voices_save(body(event)) if post else voices_list(admin=True)
     if path == "/studio/admin/presenters":
         need(user, "presenters")
         return presenters_save(body(event)) if post else presenters_list(admin=True)
@@ -1844,6 +1909,12 @@ def handler(event, context=None):
             return samples_list()
         if path == "/studio/presenters" and method == "GET":
             return presenters_list()
+        if path == "/studio/voices" and method == "GET":  # everyone sees the approved voices; the owner sees all
+            try:
+                caller = who(event) or {}
+            except ValueError:
+                caller = {}
+            return voices_list(admin=bool(caller.get("admin")))
         if path == "/studio/promo/check":
             return promo_check(event.get("queryStringParameters"))
         if path == "/studio/stripe/webhook" and method == "POST":

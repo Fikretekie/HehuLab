@@ -608,3 +608,22 @@ def test_ready_email_once(acc, monkeypatch):
     assert studio_api.ready_emails() == ["ready:" + b["id"]]
     assert mails[0][0] == "maker@test.com" and "ready" in mails[0][1] and f"/studio/video/?id={b['id']}" in mails[0][2][1]
     assert studio_api.ready_emails() == []  # only once
+
+
+def test_voices_owner_approves(acc):
+    t = token(acc, str(uuid.uuid4()), "c@test.com", email_verified="true")
+    ucall(acc, "GET", "/studio/me", t)
+    assert call(acc, "POST", "/studio/admin/users", {"email": "c@test.com", "status": "approved"})[0] == 200
+    ids = [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]
+    assert "studio_same" in ids and "news_blend" not in ids  # hidden from customers
+    assert "news_blend" in [v["id"] for v in call(acc, "GET", "/studio/admin/voices")[1]["voices"]]
+    body = {"kind": "voice", "text": "ሰላም", "voice": "news_blend"}
+    assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 400
+    assert call(acc, "POST", "/studio/jobs", body)[0] == 200  # the owner can test it
+    r = call(acc, "POST", "/studio/admin/voices", {"id": "news_blend", "public": True, "name": "Studio News"})[1]
+    assert next(v for v in r["voices"] if v["id"] == "news_blend")["public"]
+    assert "news_blend" in [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]
+    assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 200
+    for v in ("studio_same", "studiolively_same", "news_blend"):
+        call(acc, "POST", "/studio/admin/voices", {"id": v, "public": False})
+    assert call(acc, "POST", "/studio/admin/voices", {"id": "news_blend", "public": False})[0] == 400  # keep one on

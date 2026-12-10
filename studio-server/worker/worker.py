@@ -708,6 +708,14 @@ def do_voicecard(jobs, jid, job, work):
     res = run_voice_card({**job, "samples_prefix": f"{jobs.p}jobs/{jid}/out/"}, work)
     if not res["card"]:
         raise RuntimeError("the voice card was not made")
+    # 🎙️ the new voice appears on the Owner page (Voices tab), hidden from customers until the owner switches it on
+    key = f"{jobs.p}config/voices.json"
+    cfg = jobs.get(key, {}) or {}
+    rows = [v for v in cfg.get("voices", []) if v.get("id") != job["name"]]
+    sample = next((k for k in res["samples"] if k.endswith(f"sample_{job['name']}.mp3")), "")
+    rows.append({"id": job["name"], "name": job.get("label") or job["name"], "note": job.get("note", ""),
+                 "public": False, "sample": sample})
+    jobs.put(key, {"voices": rows})
     return res["samples"], f"Voice card saved: {res['card']}"
 
 
