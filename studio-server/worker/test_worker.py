@@ -264,3 +264,13 @@ def test_voice_card_job(env, monkeypatch):
     assert st["status"] == "done" and "news_blend.pt" in st["message"], st
     assert st["outputs"] == ["studio/jobs/1210-120000-ffffff/out/sample_news_blend.mp3"]
     assert seen["samples_prefix"] == "studio/jobs/1210-120000-ffffff/out/"
+
+
+def test_align_job(env, monkeypatch):
+    worker, s3, tmp = env
+    monkeypatch.setattr(worker, "run_align", lambda job, work: ["PAIR bahri 30 27 88", "MANIFEST training/v2/news_reader/manifest.jsonl 27 4.1"])
+    add_job(s3, "1210-130000-aaaaaa", {"kind": "align", "pairs": [{"name": "bahri", "audio": ["news_reader/13.mp3"], "text": "ሰላም።"}]})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    st = jobs.get("studio/jobs/1210-130000-aaaaaa/status.json")
+    assert st["status"] == "done" and st["message"] == "27 sentence clips · 4.1 minutes" and st["report"][0].startswith("PAIR")

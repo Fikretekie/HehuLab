@@ -711,6 +711,27 @@ def do_voicecard(jobs, jid, job, work):
     return res["samples"], f"Voice card saved: {res['card']}"
 
 
+def run_align(job, work):
+    """📐 Line up readings with their texts (align_job.py). Returns the PAIR lines and the manifest line."""
+    py = setup_tts()
+    f = work / "align_job.json"
+    f.write_text(json.dumps(job, ensure_ascii=False))
+    out = sh([str(py), str(HERE / "align_job.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    return [l for l in out.splitlines() if l.startswith(("PAIR", "MANIFEST"))]
+
+
+def do_align(jobs, jid, job, work):
+    """📐 Owner job: cut each reading into sentence clips that match the text, for voice training."""
+    jobs.status(jid, status="running", progress=10, message="Lining up the texts with the audio (about 10 minutes)")
+    lines = run_align(job, work)
+    man = next((l for l in lines if l.startswith("MANIFEST ")), "")
+    if not man:
+        raise RuntimeError("no clips were made")
+    jobs.status(jid, report=lines)
+    _, key, n, minutes = man.split(" ")
+    return [key], f"{n} sentence clips · {minutes} minutes"
+
+
 def do_remix(jobs, jid, job, work):
     """🎵 Change music: the parent video's copy without music + the new songs -> a new video.mp4 (about a minute)."""
     jobs.status(jid, status="running", progress=20, message="Changing the music")
@@ -752,6 +773,8 @@ def process(jobs, jid, root):
             outs, note = do_remix(jobs, jid, job, work)
         elif job["kind"] == "voicecard":
             outs, note = do_voicecard(jobs, jid, job, work)
+        elif job["kind"] == "align":
+            outs, note = do_align(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
