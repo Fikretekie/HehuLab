@@ -37,6 +37,18 @@ POLITICAL = ["ሰማእታት", "ስዉእ", "ስዉኣት", "ሰማዕታት", 
              "ሚኒስተር", "ጦርነት", "ሠራዊት", "ፓርቲ", "ሕገ መንግስቲ", "ጀብሃ", "ሻዕቢያ", "ግፍዒ", "ማእሰርቲ", "ቤት ማእሰርቲ",
              "martyr", "revolution", "national service", "sawa", "derg", "liberation", "independence day", "army", "war ",
              "soldier", "military", "president", "minister", "government", "political", "election", "popular front"]
+# whole words only (ተሰውራ "she hid" is not ሰውራ "revolution"), with the usual prefixes/suffixes around them
+_SEP = r"[\s፡።፣፤፥፦\"“”'(),.:;!?/-]"
+_PRE = r"(?:ብ|ን|ካብ|ኣብ|ናብ|ከም|ምስ|ናይ|እቲ|ዝ|የ|በ|ለ|ከ|the |a )?"
+_SUF = r"(?:ዊ|ዊት|ዊያን|ውያን|ና|ኡ|ታት|ን|ስ|ዶ|s)?"
+_PATTERNS = [(w, re.compile(r"(?:^|" + _SEP + ")" + _PRE + re.escape(w.lower().strip()) + _SUF + r"(?=$|" + _SEP + ")"))
+             for w in POLITICAL]
+
+
+def political(text):
+    return next((w for w, rx in _PATTERNS if rx.search(text)), None)
+
+
 NAMES = {"ti": "Tigrinya", "am": "Amharic", "tig": "Tigre", "byn": "Bilen", "so": "Somali", "kun": "Kunama"}
 
 stories = collections.defaultdict(list)
@@ -74,7 +86,7 @@ for sid, items in stories.items():
     if cat == "bible":
         continue
     blob = (title + " " + " ".join(str(i.get("text") or "") + " " + str(i.get("english") or "") for i in items)).lower()
-    hit = next((w for w in POLITICAL if w.lower() in blob), None)
+    hit = political(blob)
     if hit:
         left_out.append((title, hit))
         continue
