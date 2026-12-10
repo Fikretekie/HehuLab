@@ -148,6 +148,9 @@ def run_voice(items, work):
     f = work / "voice_items.json"
     f.write_text(json.dumps(items, ensure_ascii=False))
     env = dict(os.environ, BUCKET=BUCKET)
+    base = (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
+    if base:  # 🧠 the language model the owner approved (Owner page / studio_base.sh); default: the Dec 4 one
+        env["BASE"] = base
     out = sh([str(py), str(HERE / "voice_job.py"), str(f)], env=env)
     done = {}
     for line in out.splitlines():
@@ -740,6 +743,37 @@ def do_align(jobs, jid, job, work):
     return [key], f"{n} sentence clips · {minutes} minutes"
 
 
+def machine_minutes():
+    try:
+        return float(open("/proc/uptime").read().split()[0]) / 60
+    except Exception:
+        return 0.0
+
+
+def run_train(job, work):
+    """🏋️ Train the Studio language model further (train_studio.py, ~2.5 hours). Returns its SAMPLE/RESULT lines."""
+    py = setup_tts()
+    f = work / "train_job.json"
+    f.write_text(json.dumps(job, ensure_ascii=False))
+    out = sh([str(py), str(HERE / "train_studio.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    return [l for l in out.splitlines() if l.startswith(("SAMPLE", "RESULT"))]
+
+
+def do_train(jobs, jid, job, work):
+    """🏋️ Owner job: more training for the Studio voices' language model, then a fair old-vs-new test."""
+    jobs.status(jid, status="running", progress=2, message="Getting the recordings ready")
+    # the machine switches itself off 4 hours after it started: fit the training into the time left
+    budget = min(float(job.get("budget_min", 150)), 240 - machine_minutes() - 15)
+    if budget < 60:
+        raise RuntimeError("not enough machine time left today — start it again when the GPU is off")
+    lines = run_train({**job, "budget_min": budget, "status_key": f"{jobs.p}jobs/{jid}/status.json"}, work)
+    res = next((l.split() for l in lines if l.startswith("RESULT ")), None)
+    if not res:
+        raise RuntimeError("the training did not finish")
+    samples = [l.split(" ", 1)[1] for l in lines if l.startswith("SAMPLE ")]
+    return samples, f"Old model {res[1]}% clear → new model {res[2]}% clear ({res[3]} steps)"
+
+
 def do_remix(jobs, jid, job, work):
     """🎵 Change music: the parent video's copy without music + the new songs -> a new video.mp4 (about a minute)."""
     jobs.status(jid, status="running", progress=20, message="Changing the music")
@@ -783,6 +817,8 @@ def process(jobs, jid, root):
             outs, note = do_voicecard(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)
+        elif job["kind"] == "train":
+            outs, note = do_train(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",

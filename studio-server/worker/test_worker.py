@@ -274,3 +274,20 @@ def test_align_job(env, monkeypatch):
     worker.process(jobs, jobs.claim(), tmp / "work")
     st = jobs.get("studio/jobs/1210-130000-aaaaaa/status.json")
     assert st["status"] == "done" and st["message"] == "27 sentence clips · 4.1 minutes" and st["report"][0].startswith("PAIR")
+
+
+def test_train_job(env, monkeypatch):
+    worker, s3, tmp = env
+    seen = {}
+    def fake(job, work):
+        seen.update(job)
+        return ["SAMPLE training/v3/studio/sample_old_model.mp3", "SAMPLE training/v3/studio/sample_new_model.mp3",
+                "RESULT 84.0 87.5 9000 8000"]
+    monkeypatch.setattr(worker, "run_train", fake)
+    monkeypatch.setattr(worker, "machine_minutes", lambda: 20.0)
+    add_job(s3, "1210-140000-bbbbbb", {"kind": "train", "data_key": "training/v3/studio/data.jsonl", "budget_min": 150, "tests": ["ሰላም።"]})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    st = jobs.get("studio/jobs/1210-140000-bbbbbb/status.json")
+    assert st["status"] == "done" and "84.0% clear → new model 87.5%" in st["message"], st
+    assert seen["status_key"] == "studio/jobs/1210-140000-bbbbbb/status.json" and seen["budget_min"] <= 150

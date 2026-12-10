@@ -1,0 +1,307 @@
+"""HehuLab — train the STUDIO language model further (runs in /opt/tts on the GPU), built on train_base.py (Dec 4).
+  python train_studio.py train_job.json
+train_job = {"data_key": "training/v3/studio/data.jsonl",   # rows {audio, text, lang, speaker, sec}
+             "base": "training/v2/full/model", "out": "training/v3/studio/model", "budget_min": 150,
+             "status_key": "studio/jobs/<id>/status.json", "card": "studio_same", "tests": [...]}
+What it does (Fik, Dec 10):
+ 1. downloads every approved recording (+ the news reader's sentence clips) and measures them (speech tokens + voice print)
+ 2. continues training our ⭐ language base (it is NOT started from zero) until the time budget is used,
+    keeping the best moment (lowest test loss) — Tigrinya and Amharic together, so nothing is forgotten
+ 3. fair test: the OLD and the NEW model read the same sentences with the same Studio voice; our listening AI scores both
+ 4. saves the new model to `out` (the old one is never overwritten) and prints RESULT old% new%
+The news reader's recordings are inside, so this model is for the Studio only — never Rodas / kids.
+"""
+import copy, json, os, random, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import boto3
+import numpy as np
+import torch
+import torch.nn.functional as F
+import librosa
+import soundfile as sf
+
+job = json.load(open(sys.argv[1]))
+BUCKET = os.environ.get("BUCKET", "hehulab-voices-data")
+BASE, OUTP = job.get("base", "training/v2/full/model"), job.get("out", "training/v3/studio/model")
+BUDGET = float(job.get("budget_min", 150)) * 60
+DATA = Path("/opt/dlami/nvme/data") if Path("/opt/dlami/nvme").exists() else Path("/data")
+OUT = DATA / "out_train"
+for p in (DATA / "raw", DATA / "wav", OUT):
+    p.mkdir(parents=True, exist_ok=True)
+s3 = boto3.client("s3")
+T0 = time.time()
+random.seed(7)
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S"), f"[{(time.time() - T0) / 60:5.1f} min]", msg, flush=True)
+
+
+def status(msg, progress):
+    """Live progress for the launcher in CloudShell (the job's status.json)."""
+    if not job.get("status_key"):
+        return
+    try:
+        st = json.loads(s3.get_object(Bucket=BUCKET, Key=job["status_key"])["Body"].read())
+    except Exception:
+        st = {}
+    st.update(status="running", message=msg, progress=int(progress))
+    s3.put_object(Bucket=BUCKET, Key=job["status_key"], Body=json.dumps(st, ensure_ascii=False).encode(),
+                  ContentType="application/json")
+
+
+# ---------- 1. the recordings ----------
+body = s3.get_object(Bucket=BUCKET, Key=job["data_key"])["Body"].read().decode()
+items = [json.loads(x) for x in body.splitlines() if x.strip()]
+log(f"📋 {len(items):,} recordings · " + " · ".join(f"{l} {sum(1 for r in items if r['lang'] == l):,}" for l in ("ti", "am")))
+status(f"Downloading {len(items):,} recordings", 5)
+
+
+def fetch(r):
+    name = r["audio"].replace("/", "_")
+    src, dst = DATA / "raw" / name, DATA / "wav" / (Path(name).stem + ".wav")
+    try:
+        if not dst.exists():
+            if not src.exists():
+                s3.download_file(BUCKET, r["audio"], str(src))
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ac", "1", "-ar", "16000", str(dst)], check=True)
+        r["wav"] = str(dst)
+        return r
+    except Exception:
+        return None
+
+
+with ThreadPoolExecutor(32) as ex:
+    items = [r for r in ex.map(fetch, items) if r]
+log(f"   ✅ {len(items):,} ready")
+
+# ---------- 2. Chatterbox + our ⭐ language base ----------
+from chatterbox.mtl_tts import ChatterboxMultilingualTTS, punc_norm
+from chatterbox.models.t3.modules.cond_enc import T3Cond
+from chatterbox.models.s3tokenizer import drop_invalid_tokens
+from chatterbox.models.s3gen import S3GEN_SR
+from tokenizers import Tokenizer
+
+dev = "cuda"
+tts = ChatterboxMultilingualTTS.from_pretrained(device=dev)
+t3, s3gen, ve = tts.t3, tts.s3gen, tts.ve
+for f in ("t3_hehu.pt", "tokenizer_hehu.json"):
+    s3.download_file(BUCKET, f"{BASE}/{f}", str(DATA / f"base_{f}"))
+ck = torch.load(DATA / "base_t3_hehu.pt", map_location="cpu")
+n_vocab, d = ck["text_vocab"], t3.text_emb.weight.shape[1]
+t3.text_emb = torch.nn.Embedding(n_vocab, d).to(dev)
+t3.text_head = torch.nn.Linear(d, n_vocab, bias=False).to(dev)
+t3.load_state_dict(ck["t3"])
+OLD = copy.deepcopy(ck["t3"])  # the old model, for the fair test at the end
+tok = Tokenizer.from_file(str(DATA / "base_tokenizer_hehu.json"))
+log("🧠 language base loaded (training continues from it)")
+
+VOWELS = [f"[v{i}]" for i in range(1, 9)]
+PUNCT = {"።": ".", "፡": " ", "፣": ",", "፤": ",", "፥": ",", "፦": ",", "፧": "?", "፨": ".", "‹": '"', "›": '"', "«": '"', "»": '"'}
+
+
+def text_ids(text, lang):
+    out = []
+    t = "".join(PUNCT.get(c, c) for c in str(text))
+    for ch in punc_norm(" ".join(t.split())):
+        cp = ord(ch)
+        if 0x1200 <= cp < 0x1358:
+            o = (cp - 0x1200) % 8
+            out.append(chr(cp - o) + VOWELS[o])
+        elif 0x1358 <= cp < 0x1400:
+            continue
+        else:
+            out.append(ch.lower())
+    s = (f"[{lang}]" + "".join(out)).replace(" ", "[SPACE]")
+    return [t3.hp.start_text_token] + tok.encode(s).ids + [t3.hp.stop_text_token]
+
+
+# ---------- 3. speech tokens + voice prints ----------
+status("Measuring every recording (speech tokens + voice prints)", 12)
+s3tok = s3gen.tokenizer
+bad = 0
+for i, r in enumerate(items):
+    try:
+        wav, _ = librosa.load(r["wav"], sr=16000)
+        wav, _ = librosa.effects.trim(wav, top_db=30)
+        toks, _ = s3tok.forward([wav])
+        r["stoks"] = toks[0].cpu().tolist()
+        r["vp"] = ve.embeds_from_wavs([wav], sample_rate=16000)[0].tolist()
+        r["tids"] = text_ids(r["text"], r["lang"])
+    except Exception:
+        bad += 1
+        r["stoks"] = None
+    if i % 1000 == 0:
+        log(f"   {i:,}/{len(items):,}")
+items = [r for r in items if r.get("stoks") and 10 <= len(r["stoks"]) <= 400 and len(r["tids"]) < 300]
+log(f"   ✅ {len(items):,} usable ({bad} could not be read)")
+by_spk = {}
+for r in items:
+    by_spk.setdefault(r["speaker"], []).append(r)
+PLEN = t3.hp.speech_cond_prompt_len
+
+
+def prompt_of(r):
+    pool = by_spk[r["speaker"]]
+    other = random.choice(pool) if len(pool) > 1 else r
+    seq = list(other["stoks"])
+    while len(seq) < PLEN:
+        seq += random.choice(pool)["stoks"]
+    return seq[:PLEN], other["vp"]
+
+
+random.shuffle(items)
+test = [r for r in items if random.random() < 0.02][:60]
+test_ids = {r["audio"] for r in test}
+train = [r for r in items if r["audio"] not in test_ids]
+log(f"📚 Train {len(train):,} · held-out test {len(test)}")
+
+# ---------- 4. training (continues from the base, gentler learning rates) ----------
+t3.train()
+s3gen.eval(); ve.eval()
+for p in list(s3gen.parameters()) + list(ve.parameters()):
+    p.requires_grad_(False)
+new_params = list(t3.text_emb.parameters()) + list(t3.text_head.parameters())
+ids_new = {id(p) for p in new_params}
+opt = torch.optim.AdamW([{"params": new_params, "lr": 1e-4},
+                         {"params": [p for p in t3.parameters() if id(p) not in ids_new], "lr": 1e-5}], weight_decay=0.01)
+ACCUM = 8
+START, STOP = t3.hp.start_speech_token, t3.hp.stop_speech_token
+
+
+def batch_loss(r):
+    prompt, vp = prompt_of(r)
+    cond = T3Cond(speaker_emb=torch.tensor([vp], device=dev), cond_prompt_speech_tokens=torch.tensor([prompt], device=dev),
+                  emotion_adv=0.5 * torch.ones(1, 1, 1, device=dev))
+    text = torch.tensor([r["tids"]], device=dev)
+    speech = torch.tensor([[START] + r["stoks"] + [STOP]], device=dev)
+    out = t3.forward(t3_cond=cond, text_tokens=text, text_token_lens=torch.tensor([text.shape[1]], device=dev),
+                     speech_tokens=speech, speech_token_lens=torch.tensor([speech.shape[1]], device=dev), training=True)
+    ls = F.cross_entropy(out.speech_logits[0, :-1].float(), speech[0, 1:])
+    lt = F.cross_entropy(out.text_logits[0, :-1].float(), text[0, 1:])
+    return ls, lt
+
+
+def eval_loss():
+    t3.eval()
+    tot = 0.0
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+        for r in test[:30]:
+            tot += batch_loss(r)[0].item()
+    t3.train()
+    return tot / max(1, min(30, len(test)))
+
+
+train_start = time.time()
+train_budget = BUDGET - (train_start - T0) - 20 * 60  # keep 20 minutes for the fair test + saving
+start_loss = eval_loss()
+log(f"🏋️  Training for {train_budget / 60:.0f} minutes · start test loss {start_loss:.3f}")
+best = {"loss": start_loss, "step": 0, "state": None}
+step, run_l = 0, []
+while time.time() - train_start < train_budget:
+    random.shuffle(train)
+    for r in train:
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            ls, lt = batch_loss(r)
+            loss = (ls + 0.1 * lt) / ACCUM
+        loss.backward()
+        run_l.append(ls.item())
+        step += 1
+        if step % ACCUM == 0:
+            torch.nn.utils.clip_grad_norm_(t3.parameters(), 1.0)
+            opt.step(); opt.zero_grad(set_to_none=True)
+        if step % 1000 == 0:
+            tl = eval_loss()
+            mark = ""
+            if tl < best["loss"]:
+                best.update(loss=tl, step=step, state={k: v.detach().to("cpu", copy=True) for k, v in t3.state_dict().items()})
+                mark = " ⭐ best"
+            used = (time.time() - train_start) / train_budget
+            log(f"   step {step:,} · train loss {np.mean(run_l[-500:]):.3f} · test loss {tl:.3f}{mark}")
+            status(f"Training: step {step:,} · test loss {tl:.3f} (started at {start_loss:.3f}, lower is better)",
+                   20 + 65 * min(1, used))
+        if time.time() - train_start >= train_budget:
+            break
+t3.eval()
+if best["state"] is None:
+    log("⚠️ the test loss never got better than the start — the old model stays")
+NEW = best["state"]
+
+# ---------- 5. fair test: OLD vs NEW, same voice, same sentences ----------
+status("Fair test: old model vs new model, same sentences", 88)
+from transformers import Wav2Vec2BertForCTC, Wav2Vec2BertProcessor
+asr_dir = DATA / "asr_w2v"
+asr_dir.mkdir(exist_ok=True)
+for o in s3.list_objects_v2(Bucket=BUCKET, Prefix="training/v1/asr_w2v/").get("Contents", []):
+    f = asr_dir / Path(o["Key"]).name
+    if not f.exists():
+        s3.download_file(BUCKET, o["Key"], str(f))
+proc = Wav2Vec2BertProcessor.from_pretrained(str(asr_dir))
+asr = Wav2Vec2BertForCTC.from_pretrained(str(asr_dir)).to(dev).eval()
+
+card_path = DATA / "card_test.pt"
+s3.download_file(BUCKET, f"training/v2/cards2/cards/{job.get('card', 'studio_same')}.pt", str(card_path))
+card = torch.load(card_path, map_location="cpu")
+cond = T3Cond(speaker_emb=card["speaker_emb"], cond_prompt_speech_tokens=card["prompt_tokens"],
+              emotion_adv=card["emotion"] * torch.ones(1, 1, 1)).to(device=dev)
+ref = {k: (v.to(dev) if torch.is_tensor(v) else v) for k, v in card["ref"].items()}
+
+
+def right_pct(a, b):
+    a, b = "".join(a.split()), "".join(b.split())
+    dd = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, dd[0] = dd[0], i
+        for j, cb in enumerate(b, 1):
+            prev, dd[j] = dd[j], min(dd[j] + 1, dd[j - 1] + 1, prev + (ca != cb))
+    return round(100 * (1 - min(1, dd[len(b)] / max(1, len(a)))))
+
+
+def clarity(state, tag):
+    t3.load_state_dict(state)
+    t3.eval()
+    scores, pieces = [], []
+    torch.manual_seed(1)
+    for k, text in enumerate(job["tests"]):
+        ids = torch.tensor([text_ids(text, "ti")], device=dev)
+        ids = torch.cat([ids, ids], dim=0)
+        with torch.inference_mode():
+            st = t3.inference(t3_cond=cond, text_tokens=ids, max_new_tokens=1000, temperature=card["temperature"],
+                              cfg_weight=card["cfg"], repetition_penalty=1.5, min_p=0.05, top_p=1.0)[0]
+            st = drop_invalid_tokens(st).to(dev)
+            wav, _ = s3gen.inference(speech_tokens=st, ref_dict=ref)
+        w = wav.squeeze(0).float().cpu().numpy()
+        inp = proc(audio=librosa.resample(w, orig_sr=S3GEN_SR, target_sr=16000), sampling_rate=16000, return_tensors="pt").to(dev)
+        with torch.no_grad():
+            heard = proc.batch_decode(asr(**inp).logits.argmax(-1))[0]
+        scores.append(right_pct("".join(c for c in text if c not in "።፡፣?!.,"), heard))
+        if k < 4:
+            pieces += [w, np.zeros(int(0.45 * S3GEN_SR), dtype=np.float32)]
+    f = OUT / f"sample_{tag}.wav"
+    sf.write(f, np.concatenate(pieces), S3GEN_SR)
+    mp3 = f.with_suffix(".mp3")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(f), "-ac", "1", "-b:a", "64k", str(mp3)], check=True)
+    key = f"{OUTP.rsplit('/', 1)[0]}/sample_{tag}.mp3"
+    s3.upload_file(str(mp3), BUCKET, key, ExtraArgs={"ContentType": "audio/mpeg"})
+    print(f"SAMPLE {key}", flush=True)
+    return round(float(np.mean(scores)), 1)
+
+
+old_pct = clarity({k: v.to(dev) for k, v in OLD.items()}, "old_model")
+log(f"🎯 OLD model: {old_pct}% clear")
+new_pct = clarity({k: v.to(dev) for k, v in NEW.items()}, "new_model") if NEW is not None else old_pct
+log(f"🎯 NEW model: {new_pct}% clear")
+
+# ---------- 6. save the new model (the old one is never overwritten) ----------
+if NEW is not None:
+    torch.save({"t3": NEW, "text_vocab": n_vocab, "new_tokens": ck.get("new_tokens")}, OUT / "t3_hehu.pt")
+    s3.upload_file(str(OUT / "t3_hehu.pt"), BUCKET, f"{OUTP}/t3_hehu.pt")
+    s3.upload_file(str(DATA / "base_tokenizer_hehu.json"), BUCKET, f"{OUTP}/tokenizer_hehu.json")
+s3.put_object(Bucket=BUCKET, Key=f"{OUTP.rsplit('/', 1)[0]}/results.json", ContentType="application/json",
+              Body=json.dumps({"old_pct": old_pct, "new_pct": new_pct, "steps": step, "best_step": best["step"],
+                               "start_loss": round(start_loss, 3), "best_loss": round(best["loss"], 3),
+                               "train": len(train), "base": BASE, "out": OUTP}, indent=1).encode())
+print(f"RESULT {old_pct} {new_pct} {step} {best['step']}", flush=True)
+log("✅ training done")
