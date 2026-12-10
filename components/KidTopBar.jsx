@@ -10,6 +10,7 @@ const MENU = [
   ["/app/path/", "Learn"],
   ["/app/games/", "Games"],
   ["/app/stories/", "Stories"],
+  ["/app/read/", "Read & Write"],
   ["/app/homework/", "Homework"],
   ["/app/settings/", "Settings"],
 ];
