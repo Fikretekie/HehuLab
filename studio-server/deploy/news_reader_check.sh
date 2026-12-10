@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🎙️ How many hours of the news reader's voice do we have? Reads s3://hehulab-voices-data/training/news_reader/
 # (one file at a time, deleted again right away) and prints each file's length and the total. Nothing is changed.
-# Run: bash ~/news_reader_check.sh
+# Run: bash ~/news_reader_check.sh                (looks in news_reader/ and training/news_reader/)
 set -e
 echo "🎙️ News reader recordings"
 echo "1. Getting the length reader (mutagen)..."
@@ -13,8 +13,12 @@ python3 - <<'PY'
 import boto3, os, tempfile
 from mutagen import File
 s3 = boto3.client("s3")
-B, PRE = "hehulab-voices-data", "training/news_reader/"
-objs = [o for p in s3.get_paginator("list_objects_v2").paginate(Bucket=B, Prefix=PRE) for o in p.get("Contents", []) if not o["Key"].endswith("/")]
+B = "hehulab-voices-data"
+for PRE in ("news_reader/", "training/news_reader/"):
+    objs = [o for p in s3.get_paginator("list_objects_v2").paginate(Bucket=B, Prefix=PRE) for o in p.get("Contents", []) if not o["Key"].endswith("/")]
+    if objs:
+        break
+print(f"   folder: s3://{B}/{PRE}")
 audio = [o for o in objs if o["Key"].lower().endswith((".mp3", ".mp4", ".m4a", ".wav"))]
 texts = {os.path.splitext(os.path.basename(o["Key"]))[0] for o in objs if o["Key"].lower().endswith((".txt", ".docx"))}
 total, gb, bad, with_text = 0.0, 0, [], 0
