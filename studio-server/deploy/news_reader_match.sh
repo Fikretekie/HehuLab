@@ -23,14 +23,16 @@ objs = [o for p in s3.get_paginator("list_objects_v2").paginate(Bucket=B, Prefix
 
 # --- audio: length of every MP3 (copies named "... (1).mp3" are skipped) ---
 print("2. Measuring the audio...")
-audio = []
-for o in sorted(objs, key=lambda x: x["Key"]):
+audio, sizes = [], set()
+AUDIO = (".mp3", ".mp4", ".m4a", ".wav", ".mpeg", ".ogg", ".opus", ".aac", ".webm")
+for o in sorted(objs, key=lambda x: (x["Key"].count("("), x["Key"])):
     k = o["Key"]
-    if k.startswith(PRE + "text/") or not k.lower().endswith((".mp3", ".mp4", ".m4a", ".wav")):
+    if k.startswith(PRE + "text/") or not k.lower().endswith(AUDIO):
         continue
     name = k[len(PRE):]
-    if re.search(r"\(\d+\)\.\w+$", name):
+    if o["Size"] in sizes:  # the same file uploaded twice (same size) — e.g. "... (1).mp3"
         continue
+    sizes.add(o["Size"])
     fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(name)[1]); os.close(fd)
     try:
         s3.download_file(B, k, tmp)
@@ -57,15 +59,15 @@ def read_text(key):
 articles = []
 for o in objs:
     k = o["Key"]
-    if not k.startswith(PRE + "text/") or not k.lower().endswith((".docx", ".txt", ".pdf")):
-        continue
+    if k.lower().endswith(AUDIO) or not k.lower().endswith((".docx", ".txt", ".pdf")):
+        continue  # texts can be anywhere inside news_reader/
     parts = re.split(r"^\s*={5,}\s*$", read_text(k), flags=re.M)
     for i, part in enumerate(p for p in parts if p.strip()):
         lines = [l.strip() for l in part.strip().splitlines() if l.strip()]
         words = len(" ".join(lines).split())
         if words < 40:
             continue
-        articles.append({"file": k[len(PRE) + 5:], "part": i + 1, "title": lines[0][:80], "words": words,
+        articles.append({"file": k[len(PRE):].replace("text/", "", 1), "part": i + 1, "title": lines[0][:80], "words": words,
                          "start": " ".join(lines)[:300]})
 print(f"   ✓ {len(articles)} articles")
 
