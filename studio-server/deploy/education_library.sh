@@ -30,8 +30,8 @@ while True:
     kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
 print(f"   ✓ {len(rows)} sentences")
 
-# Political / war words (Tigrinya, Amharic, Tigre spellings + English). A story with any of them is left out.
-POLITICAL = ["ሰማእታት", "ስዉእ", "ስዉኣት", "ሰማዕታት", "ሰውራ", "ሰውራዊ", "ሳዋ", "ሃገራዊ ኣገልግሎት", "ብሄራዊ ኣገልግሎት", "ደርግ",
+# Political / war words (ሰውራ alone also means "she hid it", so only revolution phrases are listed) (Tigrinya, Amharic, Tigre spellings + English). A story with any of them is left out.
+POLITICAL = ["ሰማእታት", "ስዉእ", "ስዉኣት", "ሰማዕታት", "ናይ ሰውራ", "ሰውራዊ", "ታሪኽ ሰውራ", "ስእልታት ሰውራ", "ሰውራ ኤርትራ", "ብረታዊ ቃልሲ", "ሳዋ", "ሃገራዊ ኣገልግሎት", "ብሄራዊ ኣገልግሎት", "ደርግ",
              "ግንባር", "ህግደፍ", "ህ.ግ.ደ.ፍ", "ህዝባዊ ግንባር", "ተጋዳላይ", "ተጋደልቲ", "ሓርነት", "ናጽነት", "ወራር", "ጸላኢ", "ውግእ",
              "ኲናት", "ኩናት", "ሰራዊት", "ሓይሊ ምክልኻል", "ፖለቲካ", "ፖለቲካዊ", "መንግስቲ", "መንግሥት", "ፕረዚደንት", "ሚኒስትሪ",
              "ሚኒስተር", "ጦርነት", "ሠራዊት", "ፓርቲ", "ሕገ መንግስቲ", "ጀብሃ", "ሻዕቢያ", "ግፍዒ", "ማእሰርቲ", "ቤት ማእሰርቲ",
