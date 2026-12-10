@@ -35,6 +35,8 @@ const LANGS = [
 const VOICES = [
   { id: "studio_same", name: "Studio", note: "Clear and calm — news, documentaries" },
   { id: "studiolively_same", name: "Studio Lively", note: "Warm and lively — stories, ads" },
+  // 🧪 Dec 10: the new blend (news reader 35% · Ruth 25% · Adiam 20% · Aki 20%) — owner only until Fik approves it
+  { id: "news_blend", name: "Studio News (new)", note: "Made with a real news reader's style — news, documentaries", ownerOnly: true },
 ];
 
 const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
@@ -623,10 +625,10 @@ export default function StudioCreate() {
               <div className="card p-6">
                 <p className="mb-3 font-extrabold">Voice</p>
                 <div className="grid gap-3">
-                  {VOICES.map((v) => (
+                  {VOICES.filter((v) => !v.ownerOnly || owner).map((v) => (
                     <label key={v.id} className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${brand.voice === v.id ? "border-brand bg-soft" : "border-line"}`}>
                       <input type="radio" name="voice" checked={brand.voice === v.id} onChange={() => setBrandState({ ...brand, voice: v.id })} />
-                      <span><b>🎙️ {v.name}</b><br /><span className="text-sm text-muted">{v.note}</span></span>
+                      <span><b>🎙️ {v.name}</b>{v.ownerOnly && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
                     </label>
                   ))}
                 </div>

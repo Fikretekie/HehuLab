@@ -94,7 +94,8 @@ PRICES = {
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
-VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher"}
+VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
+          "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
 MAX_TEXT = 6000        # letters per job
 MAX_SCENES = 40
 CLIP_SECONDS = 5       # one AI video clip
