@@ -1,7 +1,8 @@
 #!/bin/bash
 # 🧪 HehuLab Studio — make the new news/documentary AI voice: a blend of
 #    the news reader 35% · Ruth 25% · Adiam 20% · Aki 20%   (Fik, Dec 10 — Studio only, never for kids)
-# Run:  bash ~/news_voice_card.sh
+# Run:  bash ~/news_voice_card.sh                                   (today's language model)
+#       bash ~/news_voice_card.sh news_blend training/v3/studio/model (the newly trained one)
 # It picks Tigrinya clips of each speaker (approved recordings only; the news reader's files from news_reader/),
 # starts the Studio GPU, and the GPU makes the voice card + 2 test MP3s (new voice and today's voice, same lines).
 # Live progress is printed here; at the end you get 2 links to listen. About 20–30 minutes.
@@ -9,10 +10,11 @@ set -e
 B=hehulab-voices-data
 P=studio/
 NAME=${1:-news_blend}
+LANGBASE=${2:-}
 JID=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
 echo "🧪 New AI voice “$NAME” (order $JID)"
 echo "1. Choosing the clips..."
-JID=$JID NAME=$NAME python3 - <<'PY'
+JID=$JID NAME=$NAME LANGBASE=$LANGBASE python3 - <<'PY'
 import boto3, json, os, random
 from boto3.dynamodb.conditions import Attr
 from datetime import datetime, timezone
@@ -51,7 +53,7 @@ for s in speakers:
     print(f"   🎙️ {s['name']:<12} {s['weight']:.0%}  ·  {len(s['keys'])} clips to choose from")
     if len(s["keys"]) < 3:
         raise SystemExit(f"   STOP: too few clips for {s['name']}. Send Claude a screenshot.")
-job = {"id": JID, "kind": "voicecard", "name": NAME, "base": "studio_same", "only": "studio", "speakers": speakers,
+job = {"id": JID, "kind": "voicecard", "name": NAME, "lang_base": os.environ.get("LANGBASE", ""), "base": "studio_same", "only": "studio", "speakers": speakers,
        "title": f"🧪 New AI voice: {NAME}", "owner": "admin", "email": "", "style": "voice",
        "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0},
        "sentences": ["ሰላም፡ እንቋዕ ናብ ዕለታዊ ዜና ብደሓን መጻእኩም።",

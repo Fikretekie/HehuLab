@@ -695,7 +695,11 @@ def run_voice_card(job, work):
     py = setup_tts()
     f = work / "card_job.json"
     f.write_text(json.dumps(job, ensure_ascii=False))
-    out = sh([str(py), str(HERE / "voice_card.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    env = dict(os.environ, BUCKET=BUCKET)
+    base = job.get("lang_base") or (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
+    if base:  # 🧠 test the voice on a newer language model (e.g. training/v3/studio/model)
+        env["BASE"] = base
+    out = sh([str(py), str(HERE / "voice_card.py"), str(f)], env=env)
     res = {"card": "", "samples": []}
     for line in out.splitlines():
         if line.startswith("CARD "):
