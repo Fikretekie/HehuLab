@@ -5,7 +5,8 @@
 set -e
 echo "🎙️ News reader recordings"
 echo "1. Getting the length reader (mutagen)..."
-python3 -c "import mutagen" 2>/dev/null || pip3 install --user --quiet mutagen 2>&1 | tail -1
+python3 -c "import mutagen" 2>/dev/null || pip3 install --quiet mutagen 2>/dev/null || pip3 install --quiet --user mutagen 2>/dev/null || true
+python3 -c "import mutagen" 2>/dev/null || { echo "   STOP: could not install mutagen. Send Claude a screenshot."; exit 1; }
 echo "   ✓ ready"
 echo "2. Measuring every file (it downloads each one for a moment)..."
 python3 - <<'PY'
