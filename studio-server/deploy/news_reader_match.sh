@@ -52,7 +52,15 @@ def read_text(key):
     body = s3.get_object(Bucket=B, Key=key)["Body"].read()
     low = key.lower()
     if low.endswith(".docx"):
-        return "\n".join(p.text for p in docx.Document(io.BytesIO(body)).paragraphs)
+        # Word turns "=====" + Enter into a border line (and deletes the "="): a paragraph with a border line,
+        # or a page break, counts as "=====" too
+        out = []
+        for p in docx.Document(io.BytesIO(body)).paragraphs:
+            xml = p._p.xml
+            if "w:pBdr" in xml or 'w:type="page"' in xml:
+                out.append("=====")
+            out.append(p.text)
+        return "\n".join(out)
     if low.endswith(".pdf"):
         return "\n".join((pg.extract_text() or "") for pg in pypdf.PdfReader(io.BytesIO(body)).pages)
     return body.decode("utf-8", errors="replace")
@@ -61,7 +69,7 @@ for o in objs:
     k = o["Key"]
     if k.lower().endswith(AUDIO) or not k.lower().endswith((".docx", ".txt", ".pdf")):
         continue  # texts can be anywhere inside news_reader/
-    parts = re.split(r"^\s*={5,}\s*$", read_text(k), flags=re.M)
+    parts = re.split(r"^\s*(?:={3,}|-{5,}|\*{3,}|_{5,})\s*$", read_text(k), flags=re.M)
     for i, part in enumerate(p for p in parts if p.strip()):
         lines = [l.strip() for l in part.strip().splitlines() if l.strip()]
         words = len(" ".join(lines).split())
