@@ -65,17 +65,25 @@ def read_text(key):
         return "\n".join((pg.extract_text() or "") for pg in pypdf.PdfReader(io.BytesIO(body)).pages)
     return body.decode("utf-8", errors="replace")
 articles = []
-for o in objs:
+# texts can be anywhere inside news_reader/ or in text/ at the top; the same file name twice -> the newest one
+tobjs = objs + [o for p in s3.get_paginator("list_objects_v2").paginate(Bucket=B, Prefix="text/") for o in p.get("Contents", [])]
+newest = {}
+for o in tobjs:
+    if o["Key"].lower().endswith((".docx", ".txt", ".pdf")) and not o["Key"].lower().endswith(AUDIO):
+        n = os.path.basename(o["Key"])
+        if n not in newest or o["LastModified"] > newest[n]["LastModified"]:
+            newest[n] = o
+for o in newest.values():
+    print(f"   📄 {o['Key']} (uploaded {o['LastModified']:%H:%M} UTC)")
+for o in newest.values():
     k = o["Key"]
-    if k.lower().endswith(AUDIO) or not k.lower().endswith((".docx", ".txt", ".pdf")):
-        continue  # texts can be anywhere inside news_reader/
     parts = re.split(r"^\s*(?:={3,}|-{5,}|\*{3,}|_{5,})\s*$", read_text(k), flags=re.M)
     for i, part in enumerate(p for p in parts if p.strip()):
         lines = [l.strip() for l in part.strip().splitlines() if l.strip()]
         words = len(" ".join(lines).split())
         if words < 40:
             continue
-        articles.append({"file": k[len(PRE):].replace("text/", "", 1), "part": i + 1, "title": lines[0][:80], "words": words,
+        articles.append({"file": os.path.basename(k), "part": i + 1, "title": lines[0][:80], "words": words,
                          "start": " ".join(lines)[:300]})
 print(f"   ✓ {len(articles)} articles")
 
