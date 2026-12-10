@@ -246,3 +246,21 @@ def test_background_music_parts_and_change(env):
     one = tmp / "one.mp4"
     s3.download_file("bkt", "studio/jobs/1209-092000-eeeeee/out/video.mp4", str(one))
     assert -40 < level(one, 7.0) < -8 and 19.6 < worker.media_seconds(one) < 20.5
+
+
+def test_voice_card_job(env, monkeypatch):
+    worker, s3, tmp = env
+    seen = {}
+    def fake(job, work):
+        seen.update(job)
+        return {"card": "training/v2/cards2/cards/news_blend.pt", "samples": [job["samples_prefix"] + "sample_news_blend.mp3"]}
+    monkeypatch.setattr(worker, "run_voice_card", fake)
+    add_job(s3, "1210-120000-ffffff", {"kind": "voicecard", "name": "news_blend", "base": "studio_same",
+                                       "speakers": [{"name": "reader", "weight": 0.35, "keys": ["news_reader/a.mp3"]}],
+                                       "sentences": ["ሰላም።"]})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "work")
+    st = jobs.get("studio/jobs/1210-120000-ffffff/status.json")
+    assert st["status"] == "done" and "news_blend.pt" in st["message"], st
+    assert st["outputs"] == ["studio/jobs/1210-120000-ffffff/out/sample_news_blend.mp3"]
+    assert seen["samples_prefix"] == "studio/jobs/1210-120000-ffffff/out/"

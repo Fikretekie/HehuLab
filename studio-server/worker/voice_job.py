@@ -213,32 +213,38 @@ def sentences(block):
 
 import sys
 
-items = json.load(open(sys.argv[1]))
-log(f"🎙️ {len(items)} voice item(s)")
-gap = np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)
-for it in items:
-    out = Path(it["out"])
-    try:
-        cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
-        # 🎚️ the style's pace and feeling (worker.STYLE_TUNE): Chatterbox reads slower with a lower cfg weight,
-        # livelier/faster with more "emotion"; the pause between sentences sets the calm of a documentary.
-        tune = it.get("tune") or {}
-        cfg = min(0.9, max(0.15, cfg + float(tune.get("cfg_add", 0))))
-        temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
-        if tune.get("emo_add"):
-            cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
-        pause = np.zeros(int(float(tune.get("gap", 0.35)) * S3GEN_SR), dtype=np.float32)
-        pieces, scores = [], []
-        for s in sentences(normalize(it["text"])):
-            w, _h, pct, _tries = say(s, cond, ref, cfg, temp)
-            pieces += [w, pause]
-            if pct is not None:
-                scores.append(pct)
-        wav = np.concatenate(pieces) if pieces else gap
-        out.parent.mkdir(parents=True, exist_ok=True)
-        mp3(wav, out)
-        pct = round(float(np.mean(scores))) if scores else 0
-        print(f"ITEM_DONE {out} {len(wav) / S3GEN_SR:.2f} {pct}", flush=True)
-    except Exception as e:  # one bad item never stops the others
-        print(f"ITEM_FAIL {out} {str(e)[:200]}", flush=True)
-log("✅ voice items done")
+
+def main():
+    items = json.load(open(sys.argv[1]))
+    log(f"🎙️ {len(items)} voice item(s)")
+    gap = np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)
+    for it in items:
+        out = Path(it["out"])
+        try:
+            cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
+            # 🎚️ the style's pace and feeling (worker.STYLE_TUNE): Chatterbox reads slower with a lower cfg weight,
+            # livelier/faster with more "emotion"; the pause between sentences sets the calm of a documentary.
+            tune = it.get("tune") or {}
+            cfg = min(0.9, max(0.15, cfg + float(tune.get("cfg_add", 0))))
+            temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
+            if tune.get("emo_add"):
+                cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
+            pause = np.zeros(int(float(tune.get("gap", 0.35)) * S3GEN_SR), dtype=np.float32)
+            pieces, scores = [], []
+            for s in sentences(normalize(it["text"])):
+                w, _h, pct, _tries = say(s, cond, ref, cfg, temp)
+                pieces += [w, pause]
+                if pct is not None:
+                    scores.append(pct)
+            wav = np.concatenate(pieces) if pieces else gap
+            out.parent.mkdir(parents=True, exist_ok=True)
+            mp3(wav, out)
+            pct = round(float(np.mean(scores))) if scores else 0
+            print(f"ITEM_DONE {out} {len(wav) / S3GEN_SR:.2f} {pct}", flush=True)
+        except Exception as e:  # one bad item never stops the others
+            print(f"ITEM_FAIL {out} {str(e)[:200]}", flush=True)
+    log("✅ voice items done")
+
+
+if __name__ == "__main__":  # voice_card.py imports this file for its models and say()
+    main()

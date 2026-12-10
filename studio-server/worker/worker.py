@@ -687,6 +687,30 @@ def do_video(jobs, jid, job, work):
     return keys, " ".join(notes)
 
 
+def run_voice_card(job, work):
+    """🧪 A new blended voice card + test samples (voice_card.py). Returns {"card": key, "samples": [keys]}."""
+    py = setup_tts()
+    f = work / "card_job.json"
+    f.write_text(json.dumps(job, ensure_ascii=False))
+    out = sh([str(py), str(HERE / "voice_card.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    res = {"card": "", "samples": []}
+    for line in out.splitlines():
+        if line.startswith("CARD "):
+            res["card"] = line[5:].strip()
+        elif line.startswith("SAMPLE "):
+            res["samples"].append(line[7:].strip())
+    return res
+
+
+def do_voicecard(jobs, jid, job, work):
+    """🧪 Owner job: blend speakers into a new AI voice card and read test sentences with it (and with the base)."""
+    jobs.status(jid, status="running", progress=10, message="Listening to every speaker (about 10 minutes)")
+    res = run_voice_card({**job, "samples_prefix": f"{jobs.p}jobs/{jid}/out/"}, work)
+    if not res["card"]:
+        raise RuntimeError("the voice card was not made")
+    return res["samples"], f"Voice card saved: {res['card']}"
+
+
 def do_remix(jobs, jid, job, work):
     """🎵 Change music: the parent video's copy without music + the new songs -> a new video.mp4 (about a minute)."""
     jobs.status(jid, status="running", progress=20, message="Changing the music")
@@ -726,6 +750,8 @@ def process(jobs, jid, root):
             outs = do_voice(jobs, jid, job, work)
         elif job["kind"] == "remix":
             outs, note = do_remix(jobs, jid, job, work)
+        elif job["kind"] == "voicecard":
+            outs, note = do_voicecard(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
