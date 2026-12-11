@@ -54,6 +54,6 @@ Design reference (all 9 screens, 3 themes; Fik chose Ocean Blue): https://claude
 ## The other project: HehuLab Voices (voices.hehulab.org)
 Separate app (not in this repo) where families record Tigrinya/Tigre/Bilen/Amharic sentences to train the AI.
 Deployed from AWS CloudShell with `~/hehulab-voices/update-api.sh` and `deploy-site.sh` (Lambda + API Gateway +
-DynamoDB + S3 + Cognito). Latest deployed update: **48** (one sentence = one person, side-by-side
+DynamoDB + S3 + Cognito). Latest deployed update: **65 or later** (seen 2026-12-11: recorder folders, repeat check that drops lines already in any folder or already recorded; earlier: one sentence = one person, side-by-side
 Tigrinya + English paragraphs, "Mark all ready", up to 3-minute recordings). That work happens in the claude.ai
 session, not here.
