@@ -273,6 +273,11 @@ def right_pct(a, b):
 
 
 def clarity(state, tag):
+    # Chatterbox adds a "patched_model" speed-up part to t3 on its first inference; it is not in our saved models,
+    # so it must go before another model is loaded (this made the Dec 10 test fail at 88%)
+    if "patched_model" in t3._modules:
+        del t3._modules["patched_model"]
+    t3.compiled = False
     t3.load_state_dict(state)
     t3.eval()
     scores, pieces = [], []
