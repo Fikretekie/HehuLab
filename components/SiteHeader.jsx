@@ -16,6 +16,7 @@ const MENUS = {
     { href: "/studio/create/", label: "Create" },
     { href: "/studio/#how", label: "How it works" },
     { href: "/studio/news/", label: "Daily news" },
+    { href: "/studio/make/#series", label: "Movies & series" },
     { href: "/studio/library/", label: "Pictures" },
     { href: "/studio/try/", label: "Free try" },
     { href: "/studio/#prices", label: "Prices" },

@@ -18,6 +18,9 @@ export const MAKES = [
     give: "Your topic and photos", get: "A film in chapters", time: "About 20 minutes" },
   { kind: "movie", pic: "🎬", title: "Short movies", text: "A story told scene by scene, with moving AI video and subtitles.",
     give: "Your story and pictures", get: "A short film", time: "About 30 minutes" },
+  { kind: "series", pic: "📺", title: "Series & seasons", href: "/studio/make/#series",
+    text: "A whole season: many episodes of your own show, written and made episode by episode.",
+    give: "Your show idea and characters", get: "Episodes for a season", time: "A few episodes a day" },
   { kind: "voice", pic: "🎙️", title: "Voice only", text: "Type any text and get it read aloud in our AI voice.",
     give: "Your text", get: "An MP3 voice file", time: "About 10 minutes" },
 ];
@@ -92,7 +95,7 @@ export default function StudioShowcase() {
             )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-muted">Made with HehuLab Studio · AI voice and AI video · marked “Made with AI”.</p>
-              <Link href={`/studio/create/?kind=${sel.kind}`} className="btn-brand px-6">✨ Make this →</Link>
+              <Link href={sel.href || `/studio/create/?kind=${sel.kind}`} className="btn-brand px-6">✨ Make this →</Link>
             </div>
           </div>
         </div>
