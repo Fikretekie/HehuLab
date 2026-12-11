@@ -285,9 +285,14 @@ def test_train_job(env, monkeypatch):
                 "RESULT 84.0 87.5 9000 8000"]
     monkeypatch.setattr(worker, "run_train", fake)
     monkeypatch.setattr(worker, "machine_minutes", lambda: 20.0)
+    for n in ("old", "new"):
+        s3.put_object(Bucket="bkt", Key=f"training/v3/studio/sample_{n}_model.mp3", Body=b"mp3")
     add_job(s3, "1210-140000-bbbbbb", {"kind": "train", "data_key": "training/v3/studio/data.jsonl", "budget_min": 150, "tests": ["ሰላም።"]})
     jobs = worker.Jobs("bkt", "studio/")
     worker.process(jobs, jobs.claim(), tmp / "work")
     st = jobs.get("studio/jobs/1210-140000-bbbbbb/status.json")
     assert st["status"] == "done" and "84.0% clear → new model 87.5%" in st["message"], st
     assert seen["status_key"] == "studio/jobs/1210-140000-bbbbbb/status.json" and seen["budget_min"] <= 150
+    # samples are copied into the order's own folder (the website may only read studio/…)
+    assert st["outputs"] == ["studio/jobs/1210-140000-bbbbbb/out/sample_old_model.mp3",
+                             "studio/jobs/1210-140000-bbbbbb/out/sample_new_model.mp3"]

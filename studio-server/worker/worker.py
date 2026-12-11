@@ -774,7 +774,12 @@ def do_train(jobs, jid, job, work):
     res = next((l.split() for l in lines if l.startswith("RESULT ")), None)
     if not res:
         raise RuntimeError("the training did not finish")
-    samples = [l.split(" ", 1)[1] for l in lines if l.startswith("SAMPLE ")]
+    samples = []
+    for src in (l.split(" ", 1)[1].strip() for l in lines if l.startswith("SAMPLE ")):
+        # the website may only read studio/…, so copy each sample into this order's own folder
+        dst = f"{jobs.p}jobs/{jid}/out/{src.rsplit('/', 1)[-1]}"
+        s3.copy_object(Bucket=jobs.b, CopySource={"Bucket": jobs.b, "Key": src}, Key=dst)
+        samples.append(dst)
     return samples, f"Old model {res[1]}% clear → new model {res[2]}% clear ({res[3]} steps)"
 
 
