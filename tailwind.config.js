@@ -1,4 +1,4 @@
-/** Ocean Blue (dark): the colors and fonts the whole site uses. The color values live in app/globals.css. */
+/** Gold night (dark, Dec 11 2026; was Ocean Blue): the colors and fonts the whole site uses. The color values live in app/globals.css. */
 module.exports = {
   content: ["./app/**/*.{js,jsx}", "./components/**/*.{js,jsx}"],
   theme: {
@@ -17,8 +17,8 @@ module.exports = {
         panel: "rgb(var(--c-panel) / <alpha-value>)",
       },
       fontFamily: {
-        display: ["Quicksand", "Nunito", "system-ui", "sans-serif"],
-        body: ["Nunito", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        display: ["Fraunces", "Georgia", "'Times New Roman'", "serif"],
+        body: ["Inter", "Nunito", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
         geez: ["'Noto Sans Ethiopic'", "Nyala", "'Abyssinica SIL'", "sans-serif"],
       },
       borderRadius: { xl2: "1.25rem", xl3: "1.75rem" },

@@ -2,22 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---------- Dark theme (Fik, 2026-11-24) ----------
-   Every site color is a variable here (tailwind.config.js reads them), so the whole site turns dark together.
+/* ---------- Gold night theme (Fik, 2026-12-11, from his Figma design) ----------
+   Education and Studio share the Studio colors: deep night background, warm cream text, gold buttons.
+   Every site color is a variable here (tailwind.config.js reads them), so the whole site switches together.
    Values are "R G B" so Tailwind can add see-through (bg-brand/50). Printing uses the light colors below. */
 :root {
   color-scheme: dark;
-  --c-brand: 74 141 255;      /* buttons, links */
-  --c-brand-dark: 47 111 224;
-  --c-accent: 240 122 74;     /* orange */
-  --c-accent-soft: 61 36 30;
-  --c-soft: 11 21 40;         /* page background */
-  --c-ink: 237 244 255;       /* main text */
-  --c-muted: 154 171 196;     /* grey text */
-  --c-line: 40 58 88;         /* borders */
-  --c-good: 52 196 116;       /* green */
-  --c-good-soft: 20 52 40;
-  --c-panel: 20 33 58;        /* cards */
+  --c-brand: 242 186 82;      /* gold: buttons, links */
+  --c-brand-dark: 224 160 50;
+  --c-on-brand: 26 22 14;     /* text on gold */
+  --c-accent: 232 138 92;     /* warm terracotta */
+  --c-accent-soft: 58 36 30;
+  --c-soft: 17 19 27;         /* page background */
+  --c-ink: 244 238 228;       /* main text (warm cream) */
+  --c-muted: 160 158 170;     /* grey text */
+  --c-line: 44 47 62;         /* borders */
+  --c-good: 98 196 132;       /* green */
+  --c-good-soft: 24 48 36;
+  --c-panel: 28 31 42;        /* cards */
 }
 @media print {
   :root {
@@ -37,7 +39,7 @@
   /* the page's side gutter (keeps text off the screen edge on phones) */
   .wrap { @apply mx-auto max-w-6xl; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-extrabold transition; }
-  .btn-brand { @apply btn bg-brand text-white hover:bg-brand-dark; }
+  .btn-brand { @apply btn bg-brand hover:bg-brand-dark; color: rgb(var(--c-on-brand)); }
   .btn-line { @apply btn border-2 border-line bg-white text-ink hover:border-brand; }
   .btn-sun { @apply btn bg-sun text-ink hover:brightness-95; }
   .chip { @apply inline-flex items-center gap-1.5 rounded-full bg-soft px-3 py-1.5 text-sm font-extrabold; }
@@ -97,9 +99,9 @@
 @media screen {
   body {
     background:
-      radial-gradient(ellipse at 12% 0%, #1c3b69 0, transparent 34%),
-      radial-gradient(ellipse at 90% 10%, #26305d 0, transparent 30%),
-      linear-gradient(145deg, #080f1e, #0d1729 55%, #101b30);
+      radial-gradient(ellipse at 12% 0%, #2a2416 0, transparent 34%),
+      radial-gradient(ellipse at 90% 10%, #1f1d2c 0, transparent 30%),
+      linear-gradient(145deg, #0f1016, #12141b 55%, #14161e);
     background-attachment: fixed;
   }
   /* white cards → dark cards */
@@ -125,3 +127,8 @@
   .border-\[\#B9C8E8\] { border-color: rgb(var(--c-line)); }
   input, textarea, select { color-scheme: dark; }
 }
+
+/* Gold buttons and chips need dark text (old pages still say text-white on bg-brand) */
+.bg-brand.text-white, .bg-brand .text-white { color: rgb(var(--c-on-brand)); }
+/* Serif titles look best light, like the Figma design (Dec 11) */
+h1.font-bold, h2.font-bold, h1, h2 { font-weight: 500; letter-spacing: -0.01em; }
