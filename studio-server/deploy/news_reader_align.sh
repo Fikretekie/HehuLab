@@ -76,9 +76,16 @@ for name, auds, start in PAIRS:
         continue
     pairs.append({"name": name, "audio": keys, "text": text})
     print(f"   ✓ {name}: {len(text.split())} words · {len(keys)} audio file(s)")
-if not pairs:
-    raise SystemExit("   STOP: no pairs found. Send Claude a screenshot.")
-job = {"id": JID, "kind": "align", "pairs": pairs, "out": "training/v2/news_reader/", "only": "studio",
+used = {k for p in pairs for k in p["audio"]}
+seen_size = set()
+untexted = []
+for k, o in sorted(audio.items(), key=lambda x: (x[0].count("("), x[0])):  # copies ("… (1).mp3", same size) once
+    if k.lower().endswith((".mp3", ".mpeg", ".m4a", ".wav")) and "intro" not in k.lower() and o["Size"] not in seen_size:
+        seen_size.add(o["Size"])
+        if k not in used:
+            untexted.append(k)
+print(f"   🎧 {len(untexted)} audio file(s) without a text: the listening AI will write them (only what it is very sure of)")
+job = {"id": JID, "kind": "align", "pairs": pairs, "untexted": untexted, "min_sure": 0.90, "out": "training/v2/news_reader/", "only": "studio",
        "title": "📐 Line up the news reader", "owner": "admin", "email": "", "style": "voice",
        "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
@@ -106,10 +113,11 @@ import json,sys
 for l in json.load(sys.stdin).get('report', []):
     p = l.split(' ')
     if p[0] == 'PAIR': print(f'   ✓ {p[1]:<20} {p[2]:>4} sentences · {p[3]:>4} kept · {p[4]}% clear')
+    elif p[0] == 'AITEXT': print(f'   🎧 {p[1]:<26} {p[2]:>4} pieces · {p[3]:>4} kept (AI text, very sure)')
     elif p[0] == 'MANIFEST': print(f'   📦 {p[2]} clips · {p[3]} minutes ready for training')
 "
 echo
-echo "5. Listen to 20 random clips — does the voice say exactly the text? (links work about 1 hour)"
+echo "5. Listen to 20 random clips (AI-text pieces show 🤖) — does the voice say exactly the text? (links work about 1 hour)"
 aws s3 cp s3://$B/training/v2/news_reader/manifest.jsonl /tmp/manifest.jsonl --only-show-errors
 python3 - <<'PY'
 import json, random, subprocess
@@ -118,7 +126,7 @@ random.seed()
 for i, r in enumerate(random.sample(rows, min(20, len(rows))), 1):
     url = subprocess.run(["aws", "s3", "presign", f"s3://hehulab-voices-data/{r['audio']}", "--expires-in", "3600"],
                          capture_output=True, text=True).stdout.strip()
-    print(f"  {i:>2}. ({r['score']}%) {r['text'][:90]}\n      {url}")
+    print(f"  {i:>2}. {'🤖 ' if r.get('ai_text') else ''}({r['score']}%) {r['text'][:90]}\n      {url}")
 PY
 echo
 echo "✅ Done. Tell Claude how many of the 20 were right."

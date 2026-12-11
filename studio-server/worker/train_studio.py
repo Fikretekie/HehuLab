@@ -156,6 +156,11 @@ random.shuffle(items)
 test = [r for r in items if random.random() < 0.02][:60]
 test_ids = {r["audio"] for r in test}
 train = [r for r in items if r["audio"] not in test_ids]
+# ⭐ some speakers count more (Fik, Dec 10: the news reader is very fluent -> her sentences 5x)
+for spk, times in (job.get("repeat") or {}).items():
+    extra = [r for r in train if r["speaker"] == spk and not r.get("ai_text")]  # only text a person wrote counts more
+    train += extra * (int(times) - 1)
+    log(f"   ⭐ {spk}: {len(extra)} sentences × {times}")
 log(f"📚 Train {len(train):,} · held-out test {len(test)}")
 
 # ---------- 4. training (continues from the base, gentler learning rates) ----------
@@ -229,7 +234,15 @@ if best["state"] is None:
     log("⚠️ the test loss never got better than the start — the old model stays")
 NEW = best["state"]
 
-# ---------- 5. fair test: OLD vs NEW, same voice, same sentences ----------
+# ---------- 5. save the new model FIRST (the old one is never overwritten), then the fair test ----------
+if NEW is not None:
+    torch.save({"t3": NEW, "text_vocab": n_vocab, "new_tokens": ck.get("new_tokens")}, OUT / "t3_hehu.pt")
+    s3.upload_file(str(OUT / "t3_hehu.pt"), BUCKET, f"{OUTP}/t3_hehu.pt")
+    s3.upload_file(str(DATA / "base_tokenizer_hehu.json"), BUCKET, f"{OUTP}/tokenizer_hehu.json")
+    log(f"💾 new model saved to {OUTP}")
+    status("New model saved · fair test: old vs new", 87)
+
+# ---------- 6. fair test: OLD vs NEW, same voice, same sentences ----------
 status("Fair test: old model vs new model, same sentences", 88)
 from transformers import Wav2Vec2BertForCTC, Wav2Vec2BertProcessor
 asr_dir = DATA / "asr_w2v"
@@ -289,19 +302,19 @@ def clarity(state, tag):
     return round(float(np.mean(scores)), 1)
 
 
-old_pct = clarity({k: v.to(dev) for k, v in OLD.items()}, "old_model")
-log(f"🎯 OLD model: {old_pct}% clear")
-new_pct = clarity({k: v.to(dev) for k, v in NEW.items()}, "new_model") if NEW is not None else old_pct
-log(f"🎯 NEW model: {new_pct}% clear")
-
-# ---------- 6. save the new model (the old one is never overwritten) ----------
-if NEW is not None:
-    torch.save({"t3": NEW, "text_vocab": n_vocab, "new_tokens": ck.get("new_tokens")}, OUT / "t3_hehu.pt")
-    s3.upload_file(str(OUT / "t3_hehu.pt"), BUCKET, f"{OUTP}/t3_hehu.pt")
-    s3.upload_file(str(DATA / "base_tokenizer_hehu.json"), BUCKET, f"{OUTP}/tokenizer_hehu.json")
+import traceback
+old_pct = new_pct = -1
+try:
+    old_pct = clarity({k: v.to(dev) for k, v in OLD.items()}, "old_model")
+    log(f"🎯 OLD model: {old_pct}% clear")
+    new_pct = clarity({k: v.to(dev) for k, v in NEW.items()}, "new_model") if NEW is not None else old_pct
+    log(f"🎯 NEW model: {new_pct}% clear")
+except Exception:
+    log("⚠️ the fair test failed (the new model IS saved):\n" + traceback.format_exc()[-1500:])
 s3.put_object(Bucket=BUCKET, Key=f"{OUTP.rsplit('/', 1)[0]}/results.json", ContentType="application/json",
               Body=json.dumps({"old_pct": old_pct, "new_pct": new_pct, "steps": step, "best_step": best["step"],
                                "start_loss": round(start_loss, 3), "best_loss": round(best["loss"], 3),
                                "train": len(train), "base": BASE, "out": OUTP}, indent=1).encode())
+
 print(f"RESULT {old_pct} {new_pct} {step} {best['step']}", flush=True)
 log("✅ training done")

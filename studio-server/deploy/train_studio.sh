@@ -44,7 +44,8 @@ try:
         if l.strip():
             m = json.loads(l)
             if 1.5 <= m["seconds"] <= 15:
-                rows.append({"audio": m["audio"], "text": m["text"], "lang": "ti", "speaker": "news_reader", "sec": m["seconds"]}); news += 1
+                rows.append({"audio": m["audio"], "text": m["text"], "lang": "ti", "speaker": "news_reader", "sec": m["seconds"],
+                             "ai_text": bool(m.get("ai_text"))}); news += 1
 except Exception:
     pass
 ti, am = sum(1 for r in rows if r["lang"] == "ti"), sum(1 for r in rows if r["lang"] == "am")
@@ -57,6 +58,7 @@ TESTS = ["ሰላም፡ እንቋዕ ናብ ዕለታዊ ዜና ብደሓን መ�
          "ሓደ ግዜ ኣብ ርሑቕ ዓዲ ሓደ ለባም ሓረስታይ ይነብር ነበረ።", "ጽባሕ ደበናን ቀሊል ንፋስን ክህሉ እዩ።", "የቐንየልና፡ ሰናይ መዓልቲ ይግበረልኩም።"]
 job = {"id": JID, "kind": "train", "data_key": "training/v3/studio/data.jsonl", "base": "training/v2/full/model",
        "out": "training/v3/studio/model", "budget_min": 150, "card": "studio_same", "tests": TESTS,
+       "repeat": {"news_reader": 5},  # ⭐ the news reader is very fluent: her sentences count 5x
        "title": "🏋️ Studio language model — more training", "owner": "admin", "email": "", "style": "voice",
        "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")

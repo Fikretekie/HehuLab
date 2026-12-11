@@ -732,7 +732,7 @@ def run_align(job, work):
     f = work / "align_job.json"
     f.write_text(json.dumps(job, ensure_ascii=False))
     out = sh([str(py), str(HERE / "align_job.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
-    return [l for l in out.splitlines() if l.startswith(("PAIR", "MANIFEST"))]
+    return [l for l in out.splitlines() if l.startswith(("PAIR", "AITEXT", "MANIFEST"))]
 
 
 def do_align(jobs, jid, job, work):

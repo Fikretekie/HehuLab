@@ -112,7 +112,7 @@ def heard(w16):
         return proc.batch_decode(asr(**inp).logits.argmax(-1))[0]
 
 
-manifest = []
+manifest, weak_pairs = [], []
 for pair in job["pairs"]:
     name = pair["name"]
     try:
@@ -161,6 +161,65 @@ for pair in job["pairs"]:
             kept += 1
         avg = round(float(np.mean(scores))) if scores else 0
         print(f"PAIR {name} {len(sents)} {kept} {avg}", flush=True)
+        if kept < 0.5 * max(1, len(sents)):
+            weak_pairs.append(pair["audio"])  # wrong text for this audio -> the listening AI writes it instead
+    except Exception as e:
+        print(f"PAIRFAIL {name} {str(e)[:200]}", flush=True)
+        weak_pairs.append(pair["audio"])
+
+# ---------- 🎧 audio WITHOUT a (matching) text: the listening AI writes it (Fik, Dec 10) ----------
+# The reading is cut at her pauses into 3–12 second pieces; the listening AI writes each piece and says how sure it
+# is (the average certainty of the letters it heard). Only pieces it is very sure about are kept, marked "ai_text".
+MIN_SURE = float(job.get("min_sure", 0.90))
+
+
+def heard_sure(w16):
+    inp = proc(audio=w16, sampling_rate=SR, return_tensors="pt").to(dev)
+    with torch.no_grad():
+        probs = torch.softmax(asr(**inp).logits[0].float(), dim=-1)
+    best, ids = probs.max(-1)
+    keep = ids != BLANK
+    sure = float(best[keep].mean()) if keep.any() else 0.0
+    return proc.batch_decode(ids.unsqueeze(0))[0], sure
+
+
+def pieces(w16, lo=3.0, hi=12.0):
+    """Cut at pauses (quiet parts) and join neighbours into pieces of 3–12 seconds."""
+    spans = librosa.effects.split(w16, top_db=35, frame_length=1024, hop_length=256)
+    out, cur = [], None
+    for a, b in spans:
+        if cur is None:
+            cur = [a, b]
+        elif (b - cur[0]) / SR <= hi and (a - cur[1]) / SR < 1.2:
+            cur[1] = b
+        else:
+            out.append(cur); cur = [a, b]
+    if cur:
+        out.append(cur)
+    return [(a, b) for a, b in out if lo <= (b - a) / SR <= hi]
+
+
+untexted = list(job.get("untexted") or []) + [a for p in weak_pairs for a in p]
+for k in untexted:
+    name = "ai_" + re.sub(r"[^a-zA-Z0-9]+", "_", Path(k).stem)[:40]
+    try:
+        w16, w24 = load([k])
+        kept, total = 0, 0
+        for i, (a, b) in enumerate(pieces(w16)):
+            total += 1
+            text, sure = heard_sure(w16[a:b])
+            if sure < MIN_SURE or len("".join(text.split())) < 8:
+                continue
+            key = f"{OUT}clips/{name}_{i:04d}.wav"
+            f = TMP / "c.wav"
+            a24, b24 = int(a / SR * SR_OUT), int(b / SR * SR_OUT)
+            sf.write(f, w24[max(0, a24 - int(0.1 * SR_OUT)):b24 + int(0.15 * SR_OUT)], SR_OUT)
+            s3.upload_file(str(f), BUCKET, key, ExtraArgs={"ContentType": "audio/wav"})
+            manifest.append({"audio": key, "text": text.strip(), "seconds": round((b - a) / SR, 2), "score": round(100 * sure),
+                             "reading": name, "speaker": "news_reader", "lang": "ti", "only": job.get("only", "studio"),
+                             "ai_text": True})
+            kept += 1
+        print(f"AITEXT {name} {total} {kept}", flush=True)
     except Exception as e:
         print(f"PAIRFAIL {name} {str(e)[:200]}", flush=True)
 
