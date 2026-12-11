@@ -452,7 +452,7 @@ export default function StudioCreate() {
           <section>
             <h1 className="mb-2 text-4xl font-bold">What would you like to make?</h1>
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
-            <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-5">
+            <div className="grid gap-4 md:grid-cols-3">
               {KINDS.map((k) => (
                 <button key={k.id} onClick={() => { setKind(k.id); setStep(1); }}
                   className={`card flex flex-col p-5 text-left transition hover:-translate-y-1 hover:border-brand ${kind === k.id ? "border-brand" : ""}`}>
@@ -466,6 +466,15 @@ export default function StudioCreate() {
                   {owner && <span className="text-xs text-muted">customers pay {money(PRICES[k.id].perMin)} a minute</span>}
                 </button>
               ))}
+              {/* 📺 Series & seasons (Fik, Dec 11): planned on the seasons page, made episode by episode */}
+              <a href="/studio/make/#series"
+                className="card flex flex-col p-5 text-left no-underline transition hover:-translate-y-1 hover:border-brand">
+                <span className="mb-3 text-4xl" aria-hidden="true">📺</span>
+                <span className="mb-1 text-xl font-bold text-ink">Series &amp; seasons</span>
+                <span className="mb-3 text-[15px] text-muted">Many episodes of your own show, with the same characters.</span>
+                <span className="mt-auto text-sm"><b className="text-ink">e.g.</b> <span className="text-muted">A family drama, 15 episodes</span></span>
+                <span className="mt-3 text-sm font-extrabold text-brand">Plan your season and see the price →</span>
+              </a>
             </div>
             <p className="mt-6 text-sm text-muted">
               {owner
