@@ -85,8 +85,8 @@ export default function VideoPage() {
             <div className="card p-6">
               <p className="mb-4 text-xl font-extrabold text-good">🎉 It's ready!</p>
               {media && (job.kind === "voice"
-                ? <audio controls src={media.url} className="w-full" />
-                : <video controls src={media.url} className="w-full rounded-2xl bg-black" />)}
+                ? <audio controls src={media.play || media.url} className="w-full" />
+                : <video controls src={media.play || media.url} className="w-full rounded-2xl bg-black" />)}
               <div className="mt-5 flex flex-wrap gap-3">
                 {job.downloads.map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
                 {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}

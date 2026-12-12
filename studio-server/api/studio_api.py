@@ -1052,8 +1052,15 @@ def get_job(jid, user):
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master"))})
     links = []
     for key in st.get("outputs", []):
-        links.append({"name": key.rsplit("/", 1)[-1], "url": s3.generate_presigned_url(
-            "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
+        name = key.rsplit("/", 1)[-1]
+        # ⬇️ Dec 12: "Download" must save the file, not open it in a wide browser tab -> Content-Disposition: attachment,
+        # named after the video's title (Ge'ez allowed, RFC 5987). "play" stays inline for the player on the page.
+        nice = (re.sub(r"[^\w\-]+", "-", job.get("title") or "", flags=re.U).strip("-")[:60] + "-" if job.get("title") else "") + name
+        cd = f'attachment; filename="{re.sub(r"[^A-Za-z0-9._-]", "_", nice)}"; filename*=UTF-8\'\'{urllib.parse.quote(nice)}'
+        links.append({"name": name,
+                      "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key,
+                                                       "ResponseContentDisposition": cd}, ExpiresIn=7200),
+                      "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
     st["downloads"] = links
     return _json(200, st)
 

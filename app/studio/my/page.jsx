@@ -189,8 +189,8 @@ export default function MyVideos() {
                   )}
                   {open === j.id && media && (
                     j.kind === "voice"
-                      ? <audio controls autoPlay src={media.url} className="mt-3 w-full" />
-                      : <video controls autoPlay src={media.url} className="mt-3 w-full max-w-3xl rounded-2xl" />
+                      ? <audio controls autoPlay src={media.play || media.url} className="mt-3 w-full" />
+                      : <video controls autoPlay src={media.play || media.url} className="mt-3 w-full max-w-3xl rounded-2xl" />
                   )}
                 </div>
               );
