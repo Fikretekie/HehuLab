@@ -1,8 +1,12 @@
 #!/bin/bash
 # 🔍 One Studio order: its status, the files it made, and the end of the GPU worker's log. Read-only.
-# Usage:  bash ~/job_check.sh 1212-153427-4b06c2
+# Usage:  bash ~/job_check.sh                      (the NEWEST order)
+#         bash ~/job_check.sh 1212-153427-4b06c2   (one order)
 JID="$1"; B=hehulab-voices-data
-[ -n "$JID" ] || { echo "Use: bash ~/job_check.sh <order id>"; exit 1; }
+case "$JID" in ""|*X*|*x*)  # no number (or the X placeholder): take the newest order
+  JID=$(aws s3 ls "s3://$B/studio/jobs/" | awk '{print $2}' | tr -d / | sort | tail -1)
+  echo "🔎 Newest order: $JID";;
+esac
 echo "━━━ Status ━━━"
 aws s3 cp "s3://$B/studio/jobs/$JID/status.json" - 2>/dev/null | python3 -c "
 import json,sys
