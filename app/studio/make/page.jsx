@@ -65,18 +65,16 @@ export default function Seasons() {
             </div>
             <p className="mt-6 font-bold">How much real video?</p>
             <p className="text-sm text-muted">The rest is pictures with a moving camera.</p>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="How much real video">
-              {MIXES.map((m) => (
-                <button key={m} type="button" onClick={() => setMix(m)} aria-pressed={mix === m}
-                  className={`rounded-full px-4 py-1.5 text-sm font-semibold ${mix === m ? "bg-brand text-[rgb(var(--c-on-brand))]" : "border border-line text-muted hover:text-ink"}`}>
-                  {m}%{m === 20 ? " ⭐" : ""}
-                </button>
-              ))}
+            {/* 🎚️ one slider (Fik, Dec 12): drag from 0% to 100% video, the price follows */}
+            <div className="mt-3 flex items-center gap-4">
+              <input type="range" min={0} max={100} step={10} value={mix} onChange={(e) => setMix(Number(e.target.value))}
+                aria-label="How much real video" className="h-2 w-full cursor-pointer accent-[rgb(var(--c-brand))]" />
+              <span className="w-28 shrink-0 text-right font-display text-2xl tabular-nums">{mix}%{mix === 20 ? " ⭐" : ""}</span>
             </div>
-            <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted">
-              <span>🖼️ All pictures · {money(picMin)} a minute</span>
+            <div className="mt-1 flex justify-between text-xs text-muted">
+              <span>🖼️ All pictures · {money(picMin)}/min</span>
               <span>⭐ 20% recommended</span>
-              <span>🎥 All video · {money(vidMin)} a minute</span>
+              <span>🎥 All video · {money(vidMin)}/min</span>
             </div>
             <p className="mt-4 text-sm text-muted">
               Calm shots (bird&apos;s-eye view, slow zoom, slow pan) are pictures with a moving camera. Action shots
@@ -106,26 +104,6 @@ export default function Seasons() {
           </div>
         </section>
 
-        {/* Compare */}
-        <section className="mt-10 card p-6">
-          <h2 className="text-2xl">Compare: how much video do you want?</h2>
-          <p className="mt-1 text-sm text-muted">For your {minutes} minutes. Click a row to choose it.</p>
-          <table className="mt-4 w-full text-left text-sm">
-            <thead className="text-muted"><tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>You pay</th><th></th></tr></thead>
-            <tbody>
-              {MIXES.map((m) => (
-                <tr key={m} onClick={() => setMix(m)} className={`cursor-pointer border-t border-line ${mix === m ? "bg-brand/10" : "hover:bg-white/5"}`}>
-                  <td className="py-2.5 font-bold">{m === 0 ? "0% (pictures only)" : m === 100 ? "100% (full video)" : `${m}% video`}</td>
-                  <td>{n1((minutes * (100 - m)) / 100)}</td>
-                  <td>{n1((minutes * m) / 100)}</td>
-                  <td className="font-bold">{money(Math.max(MINIMUM, minutes * rate(m)))}</td>
-                  <td className="text-brand">{m === 20 ? "⭐ Recommended" : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-
         {/* How a season is made */}
         <section className="mt-12">
           <h2 className="text-3xl">How a season is made</h2>
@@ -152,7 +130,6 @@ export default function Seasons() {
   );
 }
 
-const MIXES = [0, 10, 20, 30, 50, 80, 100];
 const n1 = (x) => (Math.round(x * 10) / 10).toString();
 
 function Num({ label, v, min, max, step = 1, on }) {
