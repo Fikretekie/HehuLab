@@ -264,6 +264,11 @@ export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST",
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.
 export async function uploadPicture(src) {
+  // 🔁 Dec 12: a picture that is ALREADY in our Studio bucket (a link from a saved draft, my look or the library) is not
+  // downloaded and uploaded again: its key is in the link. Downloading it failed in Chrome ("blocked by CORS policy"),
+  // because the browser reused the copy it had cached for the <img> preview, which has no CORS header.
+  const known = typeof src === "string" && src.match(/^https:\/\/[^/]*amazonaws\.com\/(studio\/(?:uploads|library\/photos)\/[^?]+)/);
+  if (known) return decodeURIComponent(known[1]);
   const blob = src instanceof Blob ? src : await (await fetch(src)).blob();
   const type = ["image/jpeg", "image/png", "image/webp"].includes(blob.type) ? blob.type : "image/jpeg";
   const { key, url } = await call("/studio/uploads", { method: "POST", body: { type } });
