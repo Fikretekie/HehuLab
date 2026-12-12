@@ -17,6 +17,10 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
 6. Give full file code when changing code, and exact deploy steps.
 7. Use his own wording and ideas.
 8. Commit and push to GitHub (`main`) when a screen looks right.
+9. **Never redo or rebuild past work from scratch.** Edit the existing page in place; keep every feature, option and
+   section that's there unless Fik asks to remove it (Dec 12: rewriting the Movies & series page dropped the video
+   slider and the single-movie choice, and he had to ask for them back). Check `git log -p` for what a page had before.
+10. Owner (👑) sees **our cost + his profit** next to customer prices on every Studio page that shows a price.
 
 ## This repo (the kids' website)
 - Next.js 14 (App Router), React 18, Tailwind 3. Static export (`output: "export"`, `trailingSlash: true`) so it can
