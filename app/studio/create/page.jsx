@@ -295,7 +295,7 @@ export default function StudioCreate() {
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
-      const presenter = brand.presenter && kind !== "movie" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎬 stories: no news presenter
+      const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
@@ -368,7 +368,7 @@ export default function StudioCreate() {
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
-          presenter: brand.presenter && kind !== "movie" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
+          presenter: brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
           music: !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
@@ -554,7 +554,7 @@ export default function StudioCreate() {
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
-                  {presenters.length > 0 && kind !== "movie" && (
+                  {presenters.length > 0 && kind === "news" && (
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎤 AI presenter <span className="text-sm font-semibold text-muted">(she says your intro and outro, her lips move with the voice)</span></p>
                       <div className="grid grid-cols-3 gap-2 md:grid-cols-6">

@@ -345,6 +345,8 @@ def validate(job):
                 raise ValueError(f"the {part} needs words or a logo")
             ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
     pres = None
+    if job.get("style", "news") != "news":
+        job.pop("presenter", None)  # 🎤 the AI presenter is for news only (Fik, Dec 12)
     if job.get("presenter"):  # 🎤 one of our AI presenters talks (lip sync): intro + outro, or also a corner box
         pr = job["presenter"]
         pick = next((x for x in presenters_cfg() if x["id"] == pr.get("id") and x["active"]), None)
