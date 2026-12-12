@@ -305,8 +305,11 @@ def segment_from_picture(picture, narration, seconds, out):
     """A still picture with a slow zoom (the cheap scene: no AI video)."""
     frames = int(math.ceil(seconds * FPS))
     ain, af = audio_input(narration, seconds)
-    vf = (f"[0:v]scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},"
-          f"zoompan=z='min(zoom+0.0006,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
+    # 🎞️ Dec 12 (Fik: "the zoom is shaking a bit"): zoompan moves in whole pixels of its input, so on a 2x picture the
+    # frame jumped by half a pixel now and then. On a 4x picture those steps are 1/4 pixel (invisible), and the zoom
+    # follows the frame number (on) instead of adding up small steps, so it is perfectly even from start to end.
+    vf = (f"[0:v]scale={W * 4}:{H * 4}:force_original_aspect_ratio=increase:flags=lanczos,crop={W * 4}:{H * 4},"
+          f"zoompan=z='1+0.10*on/{max(frames, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
           f"setsar=1,trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(picture), *ain, "-filter_complex", f"{vf};{af}",
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
