@@ -1,150 +1,472 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "../../../components/SiteHeader";
-import { PRICES, MINIMUM, loadPrices, money } from "../../../components/studioApi";
-import { STUDIO_LANGS } from "../../../components/studio";
+import {
+  AD_CREDITS, DEMOS, MIXES, MODES, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
+  VOICE_STEPS, perMinFor,
+} from "../../../components/studio";
+import { MINIMUM, PRICES, loadPrices, money } from "../../../components/studioApi";
 
-// 📺 Series & seasons (Dec 12, 2026): plan a season and see the price in DOLLARS.
-// The price per minute is the Owner page's "📺 Series" price (studio/config/prices.json), so a change there shows here.
-// The old demo (credits, fake balance, demo packs) was removed. Making whole seasons automatically comes later;
-// for now a season starts as episode 1 on the Create page.
+// 💲 Dec 12, 2026 (Fik): prices are DOLLARS from the Owner page (💲 Prices), no credits, no fake balance.
+// The page still counts in tenths of a dollar inside (1 unit = $0.10, the old "credit"); usd() shows them as dollars.
+// Films: a picture minute = half the base price, a video minute = 3 times it, so 20% video = exactly the base price.
+// Base = 📺 Series for a season, 🎬 Story / movie for one movie or short story, 🎞️ Documentary for a documentary.
+const usd = (units) => money(units / 10);
+function syncPrices(film) { // film: "movie" (one movie), "series" or "docu"
+  const base = PRICES[film].perMin * 10;
+  PRICE.picture.perMin = base * 0.5;
+  PRICE.video.perMin = base * 3;
+  PRICE.news.perMin = PRICES.news.perMin * 10;
+  PRICE.voice.perMin = PRICES.voice.perMin * 10;
+  for (const sec of [15, 30, 60]) AD_CREDITS[sec] = Math.max(MINIMUM, (PRICES.ad.perMin * sec) / 60) * 10;
+}
 
-export default function Seasons() {
+// 🎬 HehuLab Studio (DEMO): movies, daily news, documentaries and ads in Tigrinya, Amharic, Tigre, Bilen, Somali
+// and Kunama. Pick a mode, describe it, see the price in dollars, press Make and watch the six steps; then fix any
+// scene by typing. The sample here is a demo; real orders are made on the Create page.
+
+export default function Studio() {
+  const [mode, setMode] = useState("series");
+  const [lang, setLang] = useState("ti");
   const [, redraw] = useState(0);
   useEffect(() => { loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
-  const [lang, setLang] = useState("ti");
-  const [f, setF] = useState({ idea: "A brave shepherd boy, Haile, saves his father after a snake bite.", seasons: 1, episodes: 15, minutes: 20 });
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const [mix, setMix] = useState(20); // % of real AI video (the rest: pictures with a moving camera)
+  const [form, setForm] = useState({
+    idea: "A brave shepherd boy, Haile, saves his father after a snake bite.",
+    one: false, oneMinutes: 20, // 🎬 one movie / short story instead of a series
+    seasons: 1, episodes: 15, minutes: 20, mix: RECOMMENDED_MIX,
+    newsMinutes: 4, newsDays: 30,
+    topic: "Kuno Salsti: the story of Eritrean braids", docMinutes: 20, docMix: RECOMMENDED_MIX,
+    business: "Mesob Store", offer: "Injera and coffee, 10% off this weekend", adLength: 30, adLangs: ["ti", "am"],
+    voiceText: "እንቋዕ ብደሓን መጻእኩም። እዚ ናይ ሎሚ ዜና እዩ።", voiceMinutes: 10,
+  });
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const [step, setStep] = useState(-1); // -1 nothing yet, 0..5 making, 6 done
+  const [scenes, setScenes] = useState([]);
+  const [chat, setChat] = useState("");
+  const [notes, setNotes] = useState([]);
+  const timer = useRef(null);
+  useEffect(() => () => clearInterval(timer.current), []);
 
-  // 🎚️ How much real video (Fik, Dec 12): one Owner number (📺 Series, the price at 20% video) sets the whole scale.
-  // A picture minute costs half of it, a video minute 3 times it, so 20% video = exactly the Series price.
-  // With Series at $2: pictures $1/min, video $6/min; 0% = $1, 50% = $3.50, 100% = $6 a minute.
-  const base = PRICES.series.perMin;
-  const picMin = base * 0.5, vidMin = base * 3;
-  const rate = (m) => (picMin * (100 - m) + vidMin * m) / 100;
-  const perMin = rate(mix);
-  const minutes = f.seasons * f.episodes * f.minutes;
-  const total = Math.max(MINIMUM, minutes * perMin);
-  const perEpisode = f.minutes * perMin;
-  const story = PRICES.movie.perMin;
+  // The Studio menu links (#series, #news, #docu, #ad, #voice) open that mode.
+  useEffect(() => {
+    const fromHash = () => {
+      const h = window.location.hash.slice(1);
+      if (MODES.some((m) => m.id === h)) {
+        pick(h);
+        document.getElementById("make")?.scrollIntoView({ behavior: "smooth" });
+      }
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+
+  function pick(id) {
+    clearInterval(timer.current);
+    setMode(id);
+    setStep(-1);
+    setScenes([]);
+  }
+  const steps = mode === "voice" ? VOICE_STEPS : STEPS;
+
+  // Films (series, documentaries) are a mix of picture shots and video shots: the customer sees both parts.
+  const isFilm = mode === "series" || mode === "docu";
+  syncPrices(mode === "docu" ? "docu" : mode === "series" && form.one ? "movie" : "series");
+  const filmMinutes = mode === "series" ? (form.one ? form.oneMinutes : form.seasons * form.episodes * form.minutes) : form.docMinutes;
+  const mix = mode === "series" ? form.mix : form.docMix;
+  const setMix = (v) => set(mode === "series" ? "mix" : "docMix", v);
+  const filmCredits = (m) => Math.round(filmMinutes * perMinFor(m));
+  const cost =
+    isFilm ? filmCredits(mix)
+    : mode === "news" ? form.newsMinutes * form.newsDays * PRICE.news.perMin
+    : mode === "voice" ? form.voiceMinutes * PRICE.voice.perMin
+    : AD_CREDITS[form.adLength] * Math.max(1, form.adLangs.length);
+  const costLabel = mode === "news" ? "a month" : mode === "series" ? (form.one ? "for this movie" : `for ${form.seasons} season${form.seasons > 1 ? "s" : ""}`) : mode === "ad" ? "for this ad" : mode === "voice" ? "for this audio" : "for this film";
+  // The demo makes only a short sample, so it costs little.
+  const sampleCost = mode === "ad" ? AD_CREDITS[form.adLength] : Math.round(isFilm ? perMinFor(mix) : PRICE[mode].perMin);
+
+  function make() {
+    clearInterval(timer.current);
+    setScenes([]);
+    setNotes([]);
+    setStep(0);
+    let s = 0;
+    timer.current = setInterval(() => {
+      s += 1;
+      setStep(s);
+      if (s >= steps.length) {
+        clearInterval(timer.current);
+        setScenes(DEMOS[mode].map((x, i) => ({ ...x, id: i, change: "", redone: 0, kind: SHOTS[x.shotType]?.kind })));
+      }
+    }, 700);
+  }
+
+  function redo(id, text) {
+    if (!text.trim()) return;
+    setScenes((all) => all.map((x) => (x.id === id ? { ...x, change: "", redone: x.redone + 1, last: text.trim() } : x)));
+  }
+
+  function changeAll() {
+    if (!chat.trim()) return;
+    setNotes((n) => [...n, chat.trim()]);
+    setScenes((all) => all.map((x) => ({ ...x, redone: x.redone + 1, last: chat.trim() })));
+    setChat("");
+  }
+
+  const L = STUDIO_LANGS.find((l) => l.id === lang);
+  const line = (x) => (lang === "ti" || lang === "am" ? x[lang] : null);
 
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="wrap py-12">
-        <p className="eyebrow text-brand">📺 Series &amp; seasons</p>
-        <h1 className="mt-2 text-[clamp(36px,4.4vw,56px)] leading-tight">Your own show, season by season.</h1>
-        <p className="mt-3 max-w-2xl text-lg text-muted">
-          Same characters in every episode. We write all the scripts first, you approve them, then the episodes are made
-          a few at a time. Every price is shown before anything is made.
-        </p>
-
-        <section id="series" className="mt-10 grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-          {/* Plan */}
-          <div className="card p-6">
-            <label className="font-bold">Your show idea</label>
-            <textarea className="input mt-2 min-h-[90px]" value={f.idea} onChange={(e) => set("idea", e.target.value)} />
-
-            <p className="mt-5 font-bold">Language</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {STUDIO_LANGS.map((l) => (
-                <button key={l.id} type="button" onClick={() => setLang(l.id)} aria-pressed={lang === l.id}
-                  className={`rounded-full px-4 py-1.5 text-sm font-semibold ${lang === l.id ? "bg-brand text-[rgb(var(--c-on-brand))]" : "border border-line text-muted hover:text-ink"}`}>
-                  {l.native} <span className="opacity-70">· {l.name}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-3">
-              <Num label="Seasons" v={f.seasons} min={1} max={5} on={(v) => set("seasons", v)} />
-              <Num label="Episodes per season" v={f.episodes} min={1} max={30} on={(v) => set("episodes", v)} />
-              <Num label="Minutes per episode" v={f.minutes} min={5} max={45} step={5} on={(v) => set("minutes", v)} />
-            </div>
-            <p className="mt-6 font-bold">How much real video?</p>
-            <p className="text-sm text-muted">The rest is pictures with a moving camera.</p>
-            {/* 🎚️ one slider (Fik, Dec 12): drag from 0% to 100% video, the price follows */}
-            <div className="mt-3 flex items-center gap-4">
-              <input type="range" min={0} max={100} step={10} value={mix} onChange={(e) => setMix(Number(e.target.value))}
-                aria-label="How much real video" className="h-2 w-full cursor-pointer accent-[rgb(var(--c-brand))]" />
-              <span className="w-28 shrink-0 text-right font-display text-2xl tabular-nums">{mix}%{mix === 20 ? " ⭐" : ""}</span>
-            </div>
-            <div className="mt-1 flex justify-between text-xs text-muted">
-              <span>🖼️ All pictures · {money(picMin)}/min</span>
-              <span>⭐ 20% recommended</span>
-              <span>🎥 All video · {money(vidMin)}/min</span>
-            </div>
-            <p className="mt-4 text-sm text-muted">
-              Calm shots (bird&apos;s-eye view, slow zoom, slow pan) are pictures with a moving camera. Action shots
-              (running, a snake, a fire) are real video. You can swap any scene after you see it.
-            </p>
-          </div>
-
-          {/* Price */}
-          <div className="card flex flex-col p-6">
-            <p className="eyebrow text-muted">Price</p>
-            <p className="mt-1 font-display text-5xl">{money(total)}</p>
-            <p className="text-muted">{f.seasons > 1 ? `${f.seasons} seasons` : "1 season"} · {minutes} minutes in all</p>
-            <div className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
-              <Row k={`🖼️ Pictures: ${n1((minutes * (100 - mix)) / 100)} min × ${money(picMin)}`} v={money((minutes * (100 - mix) * picMin) / 100)} />
-              <Row k={`🎥 Video: ${n1((minutes * mix) / 100)} min × ${money(vidMin)}`} v={money((minutes * mix * vidMin) / 100)} />
-              <Row k="Price per minute" v={money(perMin)} />
-              <Row k={`One ${f.minutes}-minute episode`} v={money(perEpisode)} />
-              <Row k={`${f.seasons * f.episodes} episodes × ${f.minutes} minutes`} v={money(minutes * perMin)} />
-            </div>
-            {story > perMin && mix <= 20 && (
-              <p className="mt-4 rounded-xl bg-good/15 px-3 py-2 text-sm text-good">
-                Season price: {money(perMin)} a minute instead of {money(story)} for a single story.
+      <main className="wrap pb-24">
+        <section className="py-10">
+          <p className="eyebrow text-brand">HehuLab Studio</p>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-3xl">
+              <h1 className="text-4xl font-bold md:text-5xl">Movies, news, documentaries, ads and voice in our languages</h1>
+              <p className="mt-3 text-lg text-muted">
+                Type an idea. The Studio writes the script, draws the pictures, makes the video and reads it with
+                our own voices. Don't like a scene? Type a change and only that scene is redone.
               </p>
-            )}
-            <Link href="/studio/create/?kind=movie" className="btn-brand mt-auto pt-3.5">🎬 Start with episode 1 →</Link>
-            <p className="mt-2 text-center text-xs text-muted">Episode 1 is made on the Create page. You see its exact price before paying.</p>
+            </div>
           </div>
-        </section>
-
-        {/* How a season is made */}
-        <section className="mt-12">
-          <h2 className="text-3xl">How a season is made</h2>
-          <div className="mt-5 grid gap-4 md:grid-cols-4">
-            {[
-              ["1", "We write every script", "From your idea: characters, places and the story of each episode."],
-              ["2", "You approve them", "Change any line before anything is made."],
-              ["3", "Episodes are made", "A few each night, never past the budget you set."],
-              ["4", "You check and publish", "Fix any scene by typing, then download or post."],
-            ].map(([n, t, x]) => (
-              <div key={n} className="rounded-2xl border border-line bg-panel p-5">
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand/15 text-sm font-bold text-brand">{n}</span>
-                <p className="mt-3 font-bold">{t}</p>
-                <p className="mt-1 text-sm text-muted">{x}</p>
-              </div>
+          <div className="mt-5 flex flex-wrap gap-2">
+            {STUDIO_LANGS.map((l) => (
+              <button key={l.id} onClick={() => setLang(l.id)}
+                className={`chip border-2 ${lang === l.id ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"}`}>
+                <span className="font-geez">{l.native}</span> · {l.name}
+              </button>
             ))}
           </div>
-          <p className="mt-6 text-sm text-muted">
-            Rules: no real person&apos;s face or voice without their written OK, and every video is labelled “Made with AI”.
-          </p>
+          <p className="mt-2 text-sm text-muted">Voice: {L.voice}</p>
+        </section>
+
+        {/* 1. Pick what to make */}
+        <section id="make" className="grid scroll-mt-6 gap-4 md:grid-cols-5">
+          {MODES.map((m) => (
+            <button key={m.id} onClick={() => { pick(m.id); history.replaceState(null, "", "#" + m.id); }}
+              className={`card p-5 text-left transition ${mode === m.id ? "border-brand ring-2 ring-brand/40" : "hover:border-brand/50"}`}>
+              <span className="text-3xl">{m.icon}</span>
+              <h2 className="mt-2 text-xl font-bold">{m.name}</h2>
+              <p className="mt-1 text-sm text-muted">{m.short}</p>
+            </button>
+          ))}
+        </section>
+
+        {/* 2. Describe it + price */}
+        <section className="mt-6 grid gap-5 lg:grid-cols-[1fr_340px]">
+          <div className="card p-6">
+            {mode === "series" && (
+              <>
+                <Field label="Your idea">
+                  <textarea rows={2} value={form.idea} onChange={(e) => set("idea", e.target.value)} className="input" />
+                </Field>
+                <Field label="What do you want to make?">
+                  <div className="flex flex-wrap gap-2">
+                    {[[true, "🎬 One movie or short story"], [false, "📺 A series (seasons and episodes)"]].map(([v, t]) => (
+                      <button key={t} onClick={() => set("one", v)} aria-pressed={form.one === v}
+                        className={`chip border-2 ${form.one === v ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"}`}>{t}</button>
+                    ))}
+                  </div>
+                </Field>
+                {form.one ? (
+                  <Num label="Length in minutes" v={form.oneMinutes} min={1} max={120} on={(v) => set("oneMinutes", v)} />
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Num label="Seasons" v={form.seasons} min={1} max={10} on={(v) => set("seasons", v)} />
+                    <Num label="Episodes per season" v={form.episodes} min={1} max={30} on={(v) => set("episodes", v)} />
+                    <Num label="Minutes per episode" v={form.minutes} min={1} max={60} on={(v) => set("minutes", v)} />
+                  </div>
+                )}
+                <MixPicker value={form.mix} on={(v) => set("mix", v)} />
+                <p className="mt-3 text-sm text-muted">
+                  {form.one
+                    ? "One film from your idea: Claude writes the script, you approve it, then the Studio makes it scene by scene."
+                    : "Bulk seasons: Claude writes every script first; you approve them; then the Studio makes a few episodes each night, never past your nightly spending limit; you check them in the morning. A season costs less per minute than single movies."}
+                </p>
+              </>
+            )}
+            {mode === "news" && (
+              <>
+                <Field label="Today's news items (paste text or links from trusted sources)">
+                  <textarea rows={3} defaultValue={"New children's library opens downtown\nWeather: sunny, rain in the evening"} className="input" />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Num label="Minutes per bulletin" v={form.newsMinutes} min={1} max={15} on={(v) => set("newsMinutes", v)} />
+                  <Num label="Bulletins a month" v={form.newsDays} min={1} max={31} on={(v) => set("newsDays", v)} />
+                </div>
+                <p className="mt-3 text-sm text-muted">Every morning at 6:00 the bulletin is made; a person approves it before it goes out.</p>
+              </>
+            )}
+            {mode === "docu" && (
+              <>
+                <Field label="Topic">
+                  <input value={form.topic} onChange={(e) => set("topic", e.target.value)} className="input" />
+                </Field>
+                <Field label="Your notes, old photos or archive clips">
+                  <div className="rounded-2xl border-2 border-dashed border-line p-5 text-center text-muted">📎 Drop photos or files here (demo)</div>
+                </Field>
+                <Num label="Length in minutes" v={form.docMinutes} min={1} max={90} on={(v) => set("docMinutes", v)} />
+                <MixPicker value={form.docMix} on={(v) => set("docMix", v)} />
+              </>
+            )}
+            {mode === "ad" && (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Business name"><input value={form.business} onChange={(e) => set("business", e.target.value)} className="input" /></Field>
+                  <Field label="The offer, in one sentence"><input value={form.offer} onChange={(e) => set("offer", e.target.value)} className="input" /></Field>
+                </div>
+                <Field label="Length">
+                  <div className="flex gap-2">
+                    {[15, 30, 60].map((s) => (
+                      <button key={s} onClick={() => set("adLength", s)} className={`chip border-2 ${form.adLength === s ? "border-brand bg-brand/20" : "border-line"}`}>{s} seconds</button>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Languages (the same ad in each)">
+                  <div className="flex flex-wrap gap-2">
+                    {STUDIO_LANGS.map((l) => {
+                      const on = form.adLangs.includes(l.id);
+                      return (
+                        <button key={l.id} onClick={() => set("adLangs", on ? form.adLangs.filter((x) => x !== l.id) : [...form.adLangs, l.id])}
+                          className={`chip border-2 ${on ? "border-brand bg-brand/20" : "border-line text-muted"}`}>{on ? "✓ " : ""}{l.name}</button>
+                      );
+                    })}
+                  </div>
+                </Field>
+                <p className="mt-1 text-sm text-muted">Made tall (9:16) for TikTok, Reels and WhatsApp status, and wide (16:9) for YouTube. Brand kit (logo, colors, photos) is saved once.</p>
+              </>
+            )}
+            {mode === "voice" && (
+              <>
+                <Field label={`Your text (in ${L.name})`}>
+                  <textarea rows={4} value={form.voiceText} onChange={(e) => set("voiceText", e.target.value)} className="input font-geez" />
+                </Field>
+                <Num label="About how many minutes of audio" v={form.voiceMinutes} min={1} max={120} on={(v) => set("voiceMinutes", v)} />
+                <p className="mt-1 text-sm text-muted">For voice-overs, audiobooks, school lessons and phone messages. You get an MP3 with each line, and you can redo any line.</p>
+              </>
+            )}
+          </div>
+
+          <aside className="card flex flex-col gap-3 p-6">
+            <p className="eyebrow text-muted">Price</p>
+            <p className="font-display text-4xl font-bold">{usd(Math.max(cost, MINIMUM * 10))}</p>
+            <p className="text-muted">{costLabel}{mode === "news" ? ` · ${usd(PRICE.news.perMin)} a minute` : ""}</p>
+            {isFilm && (
+              <div className="rounded-2xl border border-line p-3 text-sm">
+                <p className="mb-1 font-bold">What you pay for</p>
+                <Row k={`🖼️ Pictures: ${n1((filmMinutes * (100 - mix)) / 100)} min × ${usd(PRICE.picture.perMin)}`} v={Math.round((filmMinutes * (100 - mix) * PRICE.picture.perMin) / 100)} />
+                <Row k={`🎥 Video: ${n1((filmMinutes * mix) / 100)} min × ${usd(PRICE.video.perMin)}`} v={Math.round((filmMinutes * mix * PRICE.video.perMin) / 100)} />
+                <div className="mt-1 border-t border-line pt-1"><Row k="Total" v={cost} bold /></div>
+              </div>
+            )}
+            <hr className="border-line" />
+            <p className="text-sm text-muted">Try a short sample first (about 1 minute): <b className="text-ink">{usd(sampleCost)}</b></p>
+            <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-brand w-full disabled:opacity-60">
+              ▶ Make a sample
+            </button>
+            <p className="text-xs text-muted">This sample is a demo. To make and pay for a real one, use <Link href="/studio/create/" className="font-bold text-brand">Create</Link>.</p>
+          </aside>
+        </section>
+
+        {/* 2b. Compare every mix: full transparency before paying */}
+        {isFilm && (
+          <section className="card mt-6 overflow-x-auto p-6">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h2 className="text-2xl font-bold">Compare: how much video do you want?</h2>
+              <p className="text-sm text-muted">For your {n1(filmMinutes)} minutes. Click a row to choose it.</p>
+            </div>
+            <table className="mt-4 w-full min-w-[620px] text-left text-sm">
+              <thead className="text-muted">
+                <tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>You pay</th><th></th></tr>
+              </thead>
+              <tbody>
+                {MIXES.map((m) => (
+                  <tr key={m} onClick={() => setMix(m)}
+                    className={`cursor-pointer border-t border-line ${m === mix ? "bg-brand/15 font-bold" : "hover:bg-brand/5"}`}>
+                    <td className="py-2.5">{m}% video{m === 0 ? " (pictures only)" : m === 100 ? " (full video)" : ""}</td>
+                    <td>{n1((filmMinutes * (100 - m)) / 100)}</td>
+                    <td>{n1((filmMinutes * m) / 100)}</td>
+                    <td className="font-bold">{usd(filmCredits(m))}</td>
+                    <td>{m === RECOMMENDED_MIX ? <span className="chip bg-good/20 text-xs text-good">⭐ Recommended</span> : m === mix ? "✓ Chosen" : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-3 text-sm text-muted">
+              Calm shots (bird's-eye view, slow zoom, slow pan) are pictures with a moving camera. Action shots (running,
+              a snake, a fire) are real video. You can swap any scene after the sample.
+            </p>
+          </section>
+        )}
+
+        {/* 3. The six steps */}
+        {step >= 0 && (
+          <section className="card mt-6 p-6">
+            <h2 className="text-2xl font-bold">Making your {MODES.find((m) => m.id === mode).sample}</h2>
+            <ol className={`mt-4 grid gap-2 sm:grid-cols-3 ${mode === "voice" ? "" : "lg:grid-cols-6"}`}>
+              {steps.map((s, i) => (
+                <li key={s} className={`rounded-2xl border-2 p-3 text-sm font-bold ${i < step ? "border-good bg-good/15" : i === step ? "border-brand bg-brand/15" : "border-line text-muted"}`}>
+                  <span className="block text-xs">{i < step ? "✓ Done" : i === step ? "⏳ Working" : `Step ${i + 1}`}</span>
+                  {s}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {/* 4. Storyboard: fix any scene by typing */}
+        {scenes.length > 0 && (
+          <section className="mt-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 className="text-2xl font-bold">{mode === "voice" ? "Your audio lines" : "Your scenes"}</h2>
+              <span className="chip">🎧 {L.name} voice{mode === "voice" ? "" : " · English subtitles"}</span>
+            </div>
+            {isFilm && scenes[0]?.kind && (() => {
+              const vids = scenes.filter((x) => x.kind === "video").length;
+              const pct = Math.round((vids / scenes.length) * 100);
+              const near = Math.round(pct / 10) * 10;
+              return (
+                <div className="card mt-3 flex flex-wrap items-center gap-3 p-4 text-sm">
+                  <span>🖼️ {scenes.length - vids} pictures + 🎥 {vids} videos = <b>{pct}% video</b> in this sample</span>
+                  <span className="text-muted">· the whole {mode === "series" && !form.one ? "season" : "film"} at {near}%: <b className="text-ink">{usd(filmCredits(near))}</b></span>
+                  {near !== mix && <button onClick={() => setMix(near)} className="btn-line px-3 py-1.5 text-xs">Use {near}% for the whole {mode === "series" && !form.one ? "season" : "film"}</button>}
+                </div>
+              );
+            })()}
+            {lang !== "ti" && lang !== "am" && (
+              <p className="mt-2 text-sm text-muted">The {L.name} script and voice come once there are enough {L.name} recordings; the English line shows for now.</p>
+            )}
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {scenes.map((x) => (
+                <article key={x.id} className="card overflow-hidden">
+                  <div className={`relative flex h-44 items-center justify-center bg-gradient-to-br ${x.sky}`}>
+                    <span className="text-6xl">{x.pic}</span>
+                    <span className="absolute left-3 top-3 chip bg-panel/80 text-xs">{mode === "voice" ? `Line ${x.id + 1} · ▶ play (demo)` : `Scene ${x.id + 1} · AI ${x.kind === "video" ? "video" : "picture"} (demo)`}</span>
+                    {x.redone > 0 && <span className="absolute right-3 top-3 chip bg-good text-xs text-white">Redone ✓</span>}
+                  </div>
+                  <div className="p-4">
+                    {x.kind && (
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <span className="chip text-xs">
+                          {SHOTS[x.shotType].kind === x.kind ? `${SHOTS[x.shotType].icon} ${SHOTS[x.shotType].name}` : x.kind === "video" ? "🎥 Video" : "🔍 Slow zoom"}
+                        </span>
+                        <div className="flex rounded-full border border-line p-0.5 text-xs font-bold">
+                          {["picture", "video"].map((k) => (
+                            <button key={k} onClick={() => setScenes((all) => all.map((y) => (y.id === x.id ? { ...y, kind: k } : y)))}
+                              className={`rounded-full px-2.5 py-1 ${x.kind === k ? "bg-brand text-[rgb(var(--c-on-brand))]" : "text-muted"}`}>
+                              {k === "picture" ? "🖼️ Picture" : "🎥 Video"}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="text-xs text-muted">{usd((PRICE[x.kind].perMin * SCENE_SECONDS) / 60)}</span>
+                      </div>
+                    )}
+                    <p className="text-sm text-muted">{x.shot}</p>
+                    {line(x) && <p className="mt-2 font-geez text-lg font-bold">{line(x)}</p>}
+                    <p className="mt-1 text-sm">{x.en}</p>
+                    {x.last && <p className="mt-2 text-xs text-good">Changed: “{x.last}”</p>}
+                    <SceneFix onFix={(t) => redo(x.id, t)} />
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="card sticky bottom-4 mt-6 flex flex-wrap items-center gap-3 p-3">
+              <input value={chat} onChange={(e) => setChat(e.target.value)} onKeyDown={(e) => e.key === "Enter" && changeAll()}
+                placeholder={mode === "voice" ? "Change all lines: “slower”, “use a man's voice”, “happier”…" : "Change the whole episode: “make it night”, “use a man's voice”, “add music”…"} className="input min-w-[240px] flex-1" />
+              <button onClick={changeAll} className="btn-brand px-5 py-2.5">Apply to all</button>
+              <button className="btn-line px-5 py-2.5" onClick={() => alert("Demo: the file downloads here once the Studio is connected.")}>⬇ Download {mode === "voice" ? "MP3" : "MP4"}</button>
+            </div>
+            {notes.length > 0 && <p className="mt-2 text-sm text-muted">Changes so far: {notes.join(" · ")}</p>}
+          </section>
+        )}
+
+        {/* 5. Prices (dollars, from the Owner page) */}
+        <section id="credits" className="mt-14">
+          <h2 className="text-3xl font-bold">Prices</h2>
+          <p className="mt-2 text-muted">Pay per video, no monthly plan. Every job shows its price before it runs; if a video cannot be made, you are not charged. Every order is at least {money(MINIMUM)}.</p>
+          <div className="card mt-5 overflow-x-auto p-6">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="text-muted"><tr><th className="py-2">What</th><th>Price</th></tr></thead>
+              <tbody>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎬 One movie or short story <span className="font-normal text-muted">· at 20% video</span></td><td>{money(PRICES.movie.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">📺 Series <span className="font-normal text-muted">· per minute of a season, at 20% video</span></td><td>{money(PRICES.series.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎞️ Documentary</td><td>{money(PRICES.docu.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">📰 News <span className="font-normal text-muted">· presenter, headlines, maps</span></td><td>{money(PRICES.news.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎙️ Voice only <span className="font-normal text-muted">· text to speech, MP3</span></td><td>{money(PRICES.voice.perMin)} per minute</td></tr>
+                {[15, 30, 60].map((sec) => (
+                  <tr key={sec} className="border-t border-line"><td className="py-2 font-bold">📣 Ad, {sec} seconds <span className="font-normal text-muted">· sharp full video, each language</span></td><td>{usd(AD_CREDITS[sec])} per ad</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-4 text-sm text-muted">Rules: true prices and claims in ads, no fake reviews, no real person's face or voice without their written OK, and every video is labelled “Made with AI”.</p>
+          <p className="mt-2 text-sm"><Link href="/" className="font-bold text-brand">📚 Go to HehuLab Education →</Link></p>
         </section>
       </main>
     </>
   );
 }
 
-const n1 = (x) => (Math.round(x * 10) / 10).toString();
-
-function Num({ label, v, min, max, step = 1, on }) {
+function Field({ label, children }) {
   return (
-    <div>
-      <p className="text-sm font-bold">{label}</p>
-      <div className="mt-2 flex items-center gap-2">
-        <button type="button" className="btn border border-line px-3 py-2" onClick={() => on(Math.max(min, v - step))} aria-label={`Less ${label}`}>−</button>
-        <span className="w-10 text-center font-display text-2xl tabular-nums">{v}</span>
-        <button type="button" className="btn border border-line px-3 py-2" onClick={() => on(Math.min(max, v + step))} aria-label={`More ${label}`}>+</button>
+    <label className="mb-4 block">
+      <span className="mb-1.5 block text-sm font-bold text-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Num({ label, v, min, max, on }) {
+  return (
+    <Field label={label}>
+      <div className="flex items-center gap-2">
+        <button onClick={() => on(Math.max(min, v - 1))} className="btn-line h-10 w-10 p-0">−</button>
+        <span className="w-12 text-center font-display text-2xl font-bold">{v}</span>
+        <button onClick={() => on(Math.min(max, v + 1))} className="btn-line h-10 w-10 p-0">+</button>
       </div>
+    </Field>
+  );
+}
+
+function MixPicker({ value, on }) {
+  return (
+    <Field label="How much real video? (the rest is pictures with a moving camera)">
+      <div className="flex items-center gap-4">
+        <input type="range" min={0} max={100} step={10} value={value} onChange={(e) => on(Number(e.target.value))}
+          className="w-full cursor-pointer accent-[rgb(var(--c-brand))]" aria-label="Percent of video" />
+        <span className="w-24 shrink-0 text-right font-display text-2xl font-bold tabular-nums">{value}%{value === RECOMMENDED_MIX ? " ⭐" : ""}</span>
+      </div>
+      <div className="flex justify-between text-xs text-muted">
+        <span>🖼️ All pictures · {usd(PRICE.picture.perMin)}/min</span>
+        <span>⭐ {RECOMMENDED_MIX}% recommended</span>
+        <span>🎥 All video · {usd(PRICE.video.perMin)}/min</span>
+      </div>
+    </Field>
+  );
+}
+
+function Row({ k, v, bold }) {
+  return (
+    <div className={`flex justify-between gap-3 ${bold ? "font-bold" : ""}`}>
+      <span>{k}</span>
+      <span>{usd(v)}</span>
     </div>
   );
 }
 
-function Row({ k, v }) {
-  return <div className="flex justify-between"><span className="text-muted">{k}</span><b>{v}</b></div>;
+const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString();
+
+function SceneFix({ onFix }) {
+  const [t, setT] = useState("");
+  return (
+    <div className="mt-3 flex gap-2">
+      <input value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (onFix(t), setT(""))}
+        placeholder="Change this scene…" className="input flex-1 py-2 text-sm" />
+      <button onClick={() => { onFix(t); setT(""); }} className="btn-line px-3 py-2 text-sm">Redo</button>
+    </div>
+  );
 }
