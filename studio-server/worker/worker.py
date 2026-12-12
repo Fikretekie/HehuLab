@@ -136,7 +136,12 @@ def setup_ltx():
 
 LTX_BASE = ["--transformer-path", LTX_FILES["transformer"], "--text-encoder-path", LTX_FILES["text"],
             "--video-vae-path", LTX_FILES["vvae"], "--audio-vae-path", LTX_FILES["avae"],
-            "--spatial-upsampler-path", LTX_FILES["up"], "--quantization", "fp8-cast", "--seed", "42"]
+            "--spatial-upsampler-path", LTX_FILES["up"], "--quantization", "fp8-cast", "--seed", "42",
+            # 🧠 Dec 12: every clip ran out of GPU memory on the L40S (44 GB): "CUDA out of memory ... 40 MiB free".
+            # --offload cpu keeps the 22B model in the machine's RAM and streams it to the GPU layer by layer
+            # (LTX docs: ~36 GB RAM + ~5 GB VRAM), leaving the GPU for the video itself. A bit slower, but it fits.
+            "--offload", os.environ.get("LTX_OFFLOAD", "cpu")]
+LTX_ENV = {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}  # LTX docs: less wasted GPU memory with fp8
 
 
 # ---------- the two AI programs (replaceable in tests) ----------
@@ -181,7 +186,7 @@ def run_ltx(clips, work):
     made = set()
     try:
         shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
-        out = sh(["uv", "run", "python", "ltx_batch.py", str(f)], cwd=LTX)
+        out = sh(["uv", "run", "python", "ltx_batch.py", str(f)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
         made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
         for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
             if ln.startswith("CLIP_FAIL "):
@@ -190,7 +195,8 @@ def run_ltx(clips, work):
         log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
         for c in spec["clips"]:
             try:
-                sh(["uv", "run", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX)
+                sh(["uv", "run", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX,
+                   env=dict(os.environ, **LTX_ENV))
                 made.add(c["out"])
             except RuntimeError as e2:
                 log("   ⚠️ clip failed: " + str(e2)[-200:])
