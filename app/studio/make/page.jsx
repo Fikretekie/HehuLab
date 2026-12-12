@@ -285,11 +285,16 @@ export default function Studio() {
               </div>
             )}
             <hr className="border-line" />
-            <p className="text-sm text-muted">Try a short sample first (about 1 minute): <b className="text-ink">{usd(sampleCost)}</b></p>
-            <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-brand w-full disabled:opacity-60">
-              ▶ Make a sample
+            {/* 🎬 Dec 12 (Fik: "I can't make a video here"): the real making happens on Create, step by step */}
+            <Link href={`/studio/create/?kind=${mode === "series" ? "movie" : mode}`} className="btn-brand w-full">
+              ✨ Make it for real →
+            </Link>
+            <p className="text-xs text-muted">Opens Create: paste your script, add pictures, see the exact price, then pay. A series is made episode by episode there.</p>
+            <hr className="border-line" />
+            <p className="text-sm text-muted">Just looking? See a quick demo of the steps (nothing is made or charged):</p>
+            <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-line w-full disabled:opacity-60">
+              ▶ Show a demo sample
             </button>
-            <p className="text-xs text-muted">This sample is a demo. To make and pay for a real one, use <Link href="/studio/create/" className="font-bold text-brand">Create</Link>.</p>
           </aside>
         </section>
 
