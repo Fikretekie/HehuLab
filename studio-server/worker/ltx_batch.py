@@ -27,6 +27,12 @@ params = D.resolve_cli_params(distilled=True)
 parser = D.add_chunk_layout_args(D.add_keyframe_decode_arg(D.add_generated_keyframes_arg(
     D.default_2_stage_distilled_arg_parser(params=params, supports_auto_duration=True))))
 
+# 🧊 Dec 12: LTX's own main() runs under @torch.inference_mode(). Without it, with --offload cpu the streamed weights
+# (made in inference mode) meet autograd and every clip failed: "Inference tensors cannot be saved for backward".
+torch.set_grad_enabled(False)
+_infer = torch.inference_mode()
+_infer.__enter__()
+
 pipe = None
 for clip in clips:
     out = clip["out"]
