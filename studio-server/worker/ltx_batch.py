@@ -57,6 +57,8 @@ for clip in clips:
                                 color_space=hdr, video_marker=video_marker, audio_marker=audio_marker)
         print(f"CLIP_DONE {out}", flush=True)
     except Exception as e:  # one bad clip never stops the others
-        print(f"CLIP_FAIL {out} {str(e)[:200]}", flush=True)
+        import traceback
+        where = " | ".join(traceback.format_exc().strip().splitlines()[-4:])[-300:]
+        print(f"CLIP_FAIL {out} {type(e).__name__}: {str(e)[:200]} @ {where}", flush=True)
         if pipe is None:
             raise  # the model itself did not load: let worker.py use the plain CLI instead

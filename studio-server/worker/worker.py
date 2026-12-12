@@ -183,6 +183,9 @@ def run_ltx(clips, work):
         shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
         out = sh(["uv", "run", "python", "ltx_batch.py", str(f)], cwd=LTX)
         made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
+        for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
+            if ln.startswith("CLIP_FAIL "):
+                log("   ⚠️ AI motion clip failed: " + ln[10:][:400])
     except RuntimeError as e:
         log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
         for c in spec["clips"]:
