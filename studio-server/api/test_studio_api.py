@@ -44,6 +44,7 @@ def test_health_and_prices(api):
     assert call(api, "GET", "/studio/health", key=None) == (200, {"ok": True})
     code, b = call(api, "GET", "/studio/prices", key=None)
     assert code == 200 and b["minimum_usd"] == 5.0 and b["prices"]["ad"]["per_min"] == 4.0
+    assert b["prices"]["series"]["per_min"] == 2.0  # 📺 seasons are on the price list (Owner can change it)
 
 
 def test_key_needed(api):
@@ -56,9 +57,9 @@ def test_quote_minimum_and_fast(api):
     assert code == 200 and q["price_usd"] == 5.0 and q["minimum_applied"]
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20  # 10 minutes
     _, q1 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
-    assert q1["price_usd"] == 50.0 and q1["ai_clips"] == 60
+    assert q1["price_usd"] == 25.0 and q1["ai_clips"] == 60  # 10 min × $2.50 (Dec 12 prices)
     _, q2 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
-    assert q2["price_usd"] == 57.5 and q2["ready_in_minutes"] < q1["ready_in_minutes"]
+    assert q2["price_usd"] == 28.75 and q2["ready_in_minutes"] < q1["ready_in_minutes"]
 
 
 def test_voice_job_flow_starts_one_worker(api):
@@ -627,3 +628,9 @@ def test_voices_owner_approves(acc):
     for v in ("studio_same", "studiolively_same", "news_blend"):
         call(acc, "POST", "/studio/admin/voices", {"id": v, "public": False})
     assert call(acc, "POST", "/studio/admin/voices", {"id": "news_blend", "public": False})[0] == 400  # keep one on
+
+
+def test_series_is_price_only(api):
+    """📺 'series' is on the price list, but a season is not ordered through /studio/quote (seasons page later)."""
+    code, b = call(api, "POST", "/studio/quote", {"kind": "video", "style": "series", "scenes": [{"text": "ሰላም", "seconds": 30}]}, key=None)
+    assert code == 400

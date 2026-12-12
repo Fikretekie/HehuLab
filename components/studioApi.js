@@ -4,11 +4,12 @@
 // The price rules below are the SAME as the server's (the server has the final word when a job is sent).
 
 export const PRICES = {
-  news: { perMin: 2, videoShare: 0.1, label: "News", icon: "📰" },
-  docu: { perMin: 3, videoShare: 0.3, label: "Documentary", icon: "🎞️" },
-  movie: { perMin: 5, videoShare: 0.5, label: "Story / movie", icon: "🎬" },
+  news: { perMin: 1, videoShare: 0.1, label: "News", icon: "📰" },
+  docu: { perMin: 1.5, videoShare: 0.3, label: "Documentary", icon: "🎞️" },
+  movie: { perMin: 2.5, videoShare: 0.5, label: "Story / movie", icon: "🎬" },
   ad: { perMin: 4, videoShare: 1, label: "Ad", icon: "📣" },
-  voice: { perMin: 0.5, videoShare: 0, label: "Voice only", icon: "🎙️" },
+  voice: { perMin: 0.25, videoShare: 0, label: "Voice only", icon: "🎙️" },
+  series: { perMin: 2, videoShare: 0.2, label: "Series & seasons", icon: "📺" },
 };
 // These change when the owner edits prices on the Owner page: loadPrices() reads them from the server.
 export let MINIMUM = 5;

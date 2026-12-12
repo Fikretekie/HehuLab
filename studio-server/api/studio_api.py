@@ -85,12 +85,13 @@ s3 = boto3.client("s3", region_name=REGION)
 ec2 = boto3.client("ec2", region_name=REGION)
 
 # ---------- prices (USD per minute of finished video) — the same list the website and the plan doc use ----------
-PRICES = {
-    "news": {"per_min": 2.0, "video_share": 0.10, "label": "News"},
-    "docu": {"per_min": 3.0, "video_share": 0.30, "label": "Documentary"},
-    "movie": {"per_min": 5.0, "video_share": 0.50, "label": "Short movie"},
+PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above our GPU cost)
+    "news": {"per_min": 1.0, "video_share": 0.10, "label": "News"},
+    "docu": {"per_min": 1.5, "video_share": 0.30, "label": "Documentary"},
+    "movie": {"per_min": 2.5, "video_share": 0.50, "label": "Short movie"},
     "ad": {"per_min": 4.0, "video_share": 1.00, "label": "Ad"},
-    "voice": {"per_min": 0.50, "video_share": 0.0, "label": "Voice (MP3)"},
+    "voice": {"per_min": 0.25, "video_share": 0.0, "label": "Voice (MP3)"},
+    "series": {"per_min": 2.0, "video_share": 0.20, "label": "Series (per minute of a season)"},  # price list only for now
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
@@ -167,7 +168,7 @@ def prices_public():
 
 # ---------- price ----------
 # Each style is read at its own pace (the worker's STYLE_TUNE): documentaries slower, ads faster.
-STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0}
+STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0, "series": 1.05}
 STING_SECONDS = 1.5  # the short logo "sting" between news stories
 
 
@@ -184,7 +185,7 @@ def quote(job, discount_pct=0, promo=None):
         style, seconds = "voice", sum(read_seconds(t) for t in texts)
     else:
         style = job.get("style", "news")
-        if style not in PRICES or style == "voice":
+        if style not in PRICES or style in ("voice", "series"):  # seasons are ordered from the seasons page
             raise ValueError("style must be news, docu, movie or ad")
         scenes = job.get("scenes") or []
         seconds = 0.0

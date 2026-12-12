@@ -198,6 +198,8 @@ function Prices({ canEdit }) {
   }).catch((e) => setMsg(e.message));
   useEffect(() => { load(); }, []);
   if (!form) return <p className="text-muted">{msg || "Loading…"}</p>;
+  // our GPU cost per minute: about 2 GPU-minutes for pictures + 4 GPU-minutes per 5-second AI video clip
+  const cost = (v) => ((2 + (v.video_share * 60 / 5) * 4) / 60) * d.gpu_rate;
   const save = async () => {
     setMsg("");
     try {
@@ -211,25 +213,28 @@ function Prices({ canEdit }) {
     <div className="grid max-w-3xl gap-4">
       <div className="card p-6">
         <table className="w-full text-left">
-          <thead className="text-sm text-muted"><tr><th className="pb-2">Service</th><th className="pb-2">Price per minute</th><th className="pb-2">Our cost per minute (about)</th></tr></thead>
+          <thead className="text-sm text-muted"><tr><th className="pb-2">Service</th><th className="pb-2">Price per minute</th><th className="pb-2">Our cost per minute (about)</th><th className="pb-2">Your profit per minute</th></tr></thead>
           <tbody>
             {Object.entries(d.prices).map(([k, v]) => (
               <tr key={k} className="border-t border-line">
                 <td className="py-3 font-bold">{PRICES[k]?.icon} {v.label}</td>
                 <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.05" min="0" disabled={!canEdit}
                   value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></td>
-                <td className="py-3 text-muted">{money(((2 + (v.video_share * 60 / 5) * 4) / 60) * d.gpu_rate)}</td>
+                <td className="py-3 text-muted">{money(cost(v))}</td>
+                <td className={`py-3 font-bold ${Number(form[k]) - cost(v) > 0 ? "text-good" : "text-accent"}`}>
+                  {money(Number(form[k]) - cost(v))} <span className="font-normal text-muted">({Number(form[k]) > 0 ? Math.round(((Number(form[k]) - cost(v)) / Number(form[k])) * 100) : 0}%)</span>
+                </td>
               </tr>
             ))}
             <tr className="border-t border-line">
               <td className="py-3 font-bold">Minimum per order</td>
               <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.5" min="0" disabled={!canEdit} value={form.minimum} onChange={(e) => setForm({ ...form, minimum: e.target.value })} /></td>
-              <td className="py-3 text-muted">covers GPU start-up and card fees</td>
+              <td className="py-3 text-muted" colSpan={2}>covers GPU start-up and card fees</td>
             </tr>
             <tr className="border-t border-line">
               <td className="py-3 font-bold">🚀 Fast delivery extra</td>
               <td className="py-3"><input className="input inline w-24 py-1" type="number" step="1" min="0" disabled={!canEdit} value={form.fast} onChange={(e) => setForm({ ...form, fast: e.target.value })} /> %</td>
-              <td className="py-3 text-muted">4 GPUs at once</td>
+              <td className="py-3 text-muted" colSpan={2}>4 GPUs at once</td>
             </tr>
           </tbody>
         </table>
