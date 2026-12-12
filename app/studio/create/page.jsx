@@ -295,11 +295,11 @@ export default function StudioCreate() {
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
-      const presenter = brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null;
+      const presenter = brand.presenter && kind !== "movie" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎬 stories: no news presenter
       return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode],
+    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, kind],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -368,7 +368,7 @@ export default function StudioCreate() {
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
-          presenter: brand.presenter ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
+          presenter: brand.presenter && kind !== "movie" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
           music: !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
@@ -542,7 +542,7 @@ export default function StudioCreate() {
                       Start every video with my intro
                     </label>
                     {brand.use_intro && (
-                      <textarea className="input" rows={2} maxLength={400} placeholder="e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News."
+                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News." : kind === "movie" ? "e.g. ሓደ ግዜ… A story from Fikre Films." : kind === "ad" ? "e.g. Mesob Store — groceries delivered." : "e.g. ሰላም! Welcome."}
                         value={brand.intro} onChange={(e) => setBrandState({ ...brand, intro: e.target.value })} />
                     )}
                     <label className="flex items-center gap-2 text-sm font-bold">
@@ -550,11 +550,11 @@ export default function StudioCreate() {
                       End every video with my outro
                     </label>
                     {brand.use_outro && (
-                      <textarea className="input" rows={2} maxLength={400} placeholder="e.g. የቐንየልና! Subscribe for tomorrow's news."
+                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. የቐንየልና! Subscribe for tomorrow's news." : kind === "movie" ? "e.g. የቐንየልና! Subscribe for more stories." : "e.g. የቐንየልና! Thank you for watching."}
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
-                  {presenters.length > 0 && (
+                  {presenters.length > 0 && kind !== "movie" && (
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎤 AI presenter <span className="text-sm font-semibold text-muted">(she says your intro and outro, her lips move with the voice)</span></p>
                       <div className="grid grid-cols-3 gap-2 md:grid-cols-6">
