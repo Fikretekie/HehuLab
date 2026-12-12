@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "./SiteHeader";
-import { createJob, signedIn, studioConfig, waitForJob } from "./studioApi";
+import { MINIMUM, createJob, money, signedIn, studioConfig, waitForJob } from "./studioApi";
 
 // 🎬 HehuLab Studio — the Story Builder: News, Documentary or Short movie (same steps, different words).
 // `free` = the free try (Fik, Dec 5: "demo free play before they start purchasing"): up to 3 parts, 4 pictures each,
@@ -450,7 +450,7 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
               <div>
                 <h2 className="text-2xl font-extrabold">Voice</h2>
                 <div className="mt-3 grid gap-2">
-                  {(free ? [{ id: "none", name: "No voice (pictures + words)", note: "Free try: the AI voice comes with credits" }, VOICES[2]] : VOICES).map((v) => (
+                  {(free ? [{ id: "none", name: "No voice (pictures + words)", note: "Free try: the AI voice comes with a paid video" }, VOICES[2]] : VOICES).map((v) => (
                     <label key={v.id} className={`card flex cursor-pointer items-center gap-3 p-3 ${show.voice === v.id ? "border-brand" : ""}`}>
                       <input type="radio" name="voice" checked={show.voice === v.id} onChange={() => setShow({ ...show, voice: v.id })} />
                       <span>
@@ -583,8 +583,8 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
                   {free && (
                     <div className="mt-6 rounded-2xl bg-brand p-6 text-white">
                       <p className="text-xl font-extrabold">Like it? Make the full version.</p>
-                      <p className="mt-1 text-white/85">No “Free demo” mark, our AI voice in Tigrinya, more {K.parts} and pictures. Starts at $10.</p>
-                      <a href="/studio/make/#credits" className="btn-sun mt-4">See prices →</a>
+                      <p className="mt-1 text-white/85">No “Free demo” mark, our AI voice in Tigrinya, more {K.parts} and pictures. Pay per minute, from {money(MINIMUM)}.</p>
+                      <a href="/studio/#prices" className="btn-sun mt-4">See prices →</a>
                     </div>
                   )}
                 </div>
