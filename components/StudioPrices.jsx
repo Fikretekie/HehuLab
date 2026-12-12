@@ -8,7 +8,7 @@ import { PRICES, MINIMUM, FAST_EXTRA, money, loadPrices } from "./studioApi";
 export default function StudioPrices() {
   const [, redraw] = useState(0);
   useEffect(() => { loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
-  const order = ["news", "ad", "docu", "movie", "voice"];
+  const order = ["news", "ad", "docu", "movie", "series", "voice"];
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr]">
       <div>
@@ -28,7 +28,7 @@ export default function StudioPrices() {
             <span><b className="font-display text-2xl">{money(PRICES[k].perMin)}</b> <span className="text-muted">a minute</span></span>
           </div>
         ))}
-        <p className="mt-3 text-sm text-muted">Example: a 2-minute news video = {money(Math.max(MINIMUM, 2 * PRICES.news.perMin))}.</p>
+        <p className="mt-3 text-sm text-muted">Example: a 5-minute news video = {money(Math.max(MINIMUM, 5 * PRICES.news.perMin))}. Every order is at least {money(MINIMUM)}.</p>
       </div>
     </div>
   );
