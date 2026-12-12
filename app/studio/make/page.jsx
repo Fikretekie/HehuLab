@@ -7,7 +7,7 @@ import {
   AD_CREDITS, DEMOS, MIXES, MODES, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
   VOICE_STEPS, perMinFor,
 } from "../../../components/studio";
-import { GPU_RATE, MINIMUM, PRICES, costPerMinute, getMe, loadPrices, money } from "../../../components/studioApi";
+import { GPU_RATE, MINIMUM, PRICES, costPerMinute, getMe, loadPrices, money, signedIn } from "../../../components/studioApi";
 
 // 💲 Dec 12, 2026 (Fik): prices are DOLLARS from the Owner page (💲 Prices), no credits, no fake balance.
 // The page still counts in tenths of a dollar inside (1 unit = $0.10, the old "credit"); usd() shows them as dollars.
@@ -34,6 +34,9 @@ export default function Studio() {
   useEffect(() => { loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
   // 👑 the owner sees our GPU cost and the profit next to every customer price (Fik, Dec 12)
   const [owner, setOwner] = useState(false);
+  // 🔐 Dec 12 (Fik): visitors (not logged in) get the demo; logged-in people only the real "Make it" (no demo)
+  const [member, setMember] = useState(false);
+  useEffect(() => { setMember(signedIn()); }, []);
   useEffect(() => { getMe().then((m) => setOwner(Boolean(m?.admin))).catch(() => {}); }, []);
   const [form, setForm] = useState({
     idea: "A brave shepherd boy, Haile, saves his father after a snake bite.",
@@ -286,15 +289,23 @@ export default function Studio() {
             )}
             <hr className="border-line" />
             {/* 🎬 Dec 12 (Fik: "I can't make a video here"): the real making happens on Create, step by step */}
-            <Link href={`/studio/create/?kind=${mode === "series" ? "movie" : mode}`} className="btn-brand w-full">
-              ✨ Make it for real →
-            </Link>
-            <p className="text-xs text-muted">Opens Create: paste your script, add pictures, see the exact price, then pay. A series is made episode by episode there.</p>
-            <hr className="border-line" />
-            <p className="text-sm text-muted">Just looking? See a quick demo of the steps (nothing is made or charged):</p>
-            <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-line w-full disabled:opacity-60">
-              ▶ Show a demo sample
-            </button>
+            {member ? (
+              <>
+                <Link href={`/studio/create/?kind=${mode === "series" ? "movie" : mode}`} className="btn-brand w-full">
+                  ✨ Make it →
+                </Link>
+                <p className="text-xs text-muted">Opens Create: paste your script, add pictures, see the exact price, then pay. A series is made episode by episode there.</p>
+              </>
+            ) : (
+              <>
+                <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-brand w-full disabled:opacity-60">
+                  ▶ See a demo
+                </button>
+                <p className="text-xs text-muted">The demo shows the steps with example scenes (nothing is made or charged).</p>
+                <Link href="/studio/signup/" className="btn-line w-full">✨ Sign up to make it for real</Link>
+                <p className="text-xs text-muted">Already have an account? <Link href="/studio/login/" className="font-bold text-brand">Log in</Link></p>
+              </>
+            )}
           </aside>
         </section>
 
