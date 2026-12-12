@@ -17,8 +17,15 @@ export default function Seasons() {
   const [lang, setLang] = useState("ti");
   const [f, setF] = useState({ idea: "A brave shepherd boy, Haile, saves his father after a snake bite.", seasons: 1, episodes: 15, minutes: 20 });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const [mix, setMix] = useState(20); // % of real AI video (the rest: pictures with a moving camera)
 
-  const perMin = PRICES.series.perMin;
+  // 🎚️ How much real video (Fik, Dec 12): one Owner number (📺 Series, the price at 20% video) sets the whole scale.
+  // A picture minute costs half of it, a video minute 3 times it, so 20% video = exactly the Series price.
+  // With Series at $2: pictures $1/min, video $6/min; 0% = $1, 50% = $3.50, 100% = $6 a minute.
+  const base = PRICES.series.perMin;
+  const picMin = base * 0.5, vidMin = base * 3;
+  const rate = (m) => (picMin * (100 - m) + vidMin * m) / 100;
+  const perMin = rate(mix);
   const minutes = f.seasons * f.episodes * f.minutes;
   const total = Math.max(MINIMUM, minutes * perMin);
   const perEpisode = f.minutes * perMin;
@@ -56,9 +63,24 @@ export default function Seasons() {
               <Num label="Episodes per season" v={f.episodes} min={1} max={30} on={(v) => set("episodes", v)} />
               <Num label="Minutes per episode" v={f.minutes} min={5} max={45} step={5} on={(v) => set("minutes", v)} />
             </div>
-            <p className="mt-5 text-sm text-muted">
-              Each episode mixes pictures with a moving camera (calm scenes) and real AI video for about 1 in 5 shots
-              (action: running, a snake, a fire). You can swap any scene after you see it.
+            <p className="mt-6 font-bold">How much real video?</p>
+            <p className="text-sm text-muted">The rest is pictures with a moving camera.</p>
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="How much real video">
+              {MIXES.map((m) => (
+                <button key={m} type="button" onClick={() => setMix(m)} aria-pressed={mix === m}
+                  className={`rounded-full px-4 py-1.5 text-sm font-semibold ${mix === m ? "bg-brand text-[rgb(var(--c-on-brand))]" : "border border-line text-muted hover:text-ink"}`}>
+                  {m}%{m === 20 ? " ⭐" : ""}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted">
+              <span>🖼️ All pictures · {money(picMin)} a minute</span>
+              <span>⭐ 20% recommended</span>
+              <span>🎥 All video · {money(vidMin)} a minute</span>
+            </div>
+            <p className="mt-4 text-sm text-muted">
+              Calm shots (bird&apos;s-eye view, slow zoom, slow pan) are pictures with a moving camera. Action shots
+              (running, a snake, a fire) are real video. You can swap any scene after you see it.
             </p>
           </div>
 
@@ -68,11 +90,13 @@ export default function Seasons() {
             <p className="mt-1 font-display text-5xl">{money(total)}</p>
             <p className="text-muted">{f.seasons > 1 ? `${f.seasons} seasons` : "1 season"} · {minutes} minutes in all</p>
             <div className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
+              <Row k={`🖼️ Pictures: ${n1((minutes * (100 - mix)) / 100)} min × ${money(picMin)}`} v={money((minutes * (100 - mix) * picMin) / 100)} />
+              <Row k={`🎥 Video: ${n1((minutes * mix) / 100)} min × ${money(vidMin)}`} v={money((minutes * mix * vidMin) / 100)} />
               <Row k="Price per minute" v={money(perMin)} />
               <Row k={`One ${f.minutes}-minute episode`} v={money(perEpisode)} />
               <Row k={`${f.seasons * f.episodes} episodes × ${f.minutes} minutes`} v={money(minutes * perMin)} />
             </div>
-            {story > perMin && (
+            {story > perMin && mix <= 20 && (
               <p className="mt-4 rounded-xl bg-good/15 px-3 py-2 text-sm text-good">
                 Season price: {money(perMin)} a minute instead of {money(story)} for a single story.
               </p>
@@ -80,6 +104,26 @@ export default function Seasons() {
             <Link href="/studio/create/?kind=movie" className="btn-brand mt-auto pt-3.5">🎬 Start with episode 1 →</Link>
             <p className="mt-2 text-center text-xs text-muted">Episode 1 is made on the Create page. You see its exact price before paying.</p>
           </div>
+        </section>
+
+        {/* Compare */}
+        <section className="mt-10 card p-6">
+          <h2 className="text-2xl">Compare: how much video do you want?</h2>
+          <p className="mt-1 text-sm text-muted">For your {minutes} minutes. Click a row to choose it.</p>
+          <table className="mt-4 w-full text-left text-sm">
+            <thead className="text-muted"><tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>You pay</th><th></th></tr></thead>
+            <tbody>
+              {MIXES.map((m) => (
+                <tr key={m} onClick={() => setMix(m)} className={`cursor-pointer border-t border-line ${mix === m ? "bg-brand/10" : "hover:bg-white/5"}`}>
+                  <td className="py-2.5 font-bold">{m === 0 ? "0% (pictures only)" : m === 100 ? "100% (full video)" : `${m}% video`}</td>
+                  <td>{n1((minutes * (100 - m)) / 100)}</td>
+                  <td>{n1((minutes * m) / 100)}</td>
+                  <td className="font-bold">{money(Math.max(MINIMUM, minutes * rate(m)))}</td>
+                  <td className="text-brand">{m === 20 ? "⭐ Recommended" : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
 
         {/* How a season is made */}
@@ -107,6 +151,9 @@ export default function Seasons() {
     </>
   );
 }
+
+const MIXES = [0, 10, 20, 30, 50, 80, 100];
+const n1 = (x) => (Math.round(x * 10) / 10).toString();
 
 function Num({ label, v, min, max, step = 1, on }) {
   return (
