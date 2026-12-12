@@ -825,6 +825,9 @@ def stripe(path, fields):
         raise RuntimeError("Stripe: " + json.loads(e.read() or b"{}").get("error", {}).get("message", str(e)))
 
 
+STUDIO_TAX_CODE = os.environ.get("STRIPE_TAX_CODE", "txcd_10105002")
+
+
 def checkout(job, user, site):
     q = job["quote"]
     what = PRICES[q["style"]]["label"]
@@ -835,6 +838,9 @@ def checkout(job, user, site):
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": int(round(q["price_usd"] * 100)),
         "line_items[0][price_data][product_data][name]": name[:120],
+        # Stripe Managed Payments (Stripe handles sales tax/VAT, Dec 12) needs a digital-goods tax code on every product:
+        # AI as a Service, cloud based, business use (creators and shops make videos with our AI tools).
+        "line_items[0][price_data][product_data][tax_code]": STUDIO_TAX_CODE,
         "line_items[0][price_data][product_data][description]":
             f"{q['seconds']} seconds · {'Fast' if q['delivery'] == 'fast' else 'Standard'} delivery · ready in about {q['ready_in_minutes']} min",
         "client_reference_id": job["id"],

@@ -223,6 +223,7 @@ def test_payments_flow(acc, monkeypatch):
     # with payments on, a new account can order — but pays first; nothing goes to the GPU yet
     code, b = ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"}, {"origin": "http://localhost:3000"})
     assert code == 200 and b["status"] == "awaiting_payment" and b["checkout_url"].startswith("https://checkout.stripe.com")
+    assert sent["line_items[0][price_data][product_data][tax_code]"] == "txcd_10105002"  # Managed Payments needs it
     assert sent["line_items[0][price_data][unit_amount]"] == 500 and sent["success_url"].startswith("http://localhost:3000/studio/video/?id=")
     s3 = boto3.client("s3")
     assert s3.list_objects_v2(Bucket="hehulab-voices-data", Prefix="studio/queue/")["KeyCount"] == 0
