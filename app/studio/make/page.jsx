@@ -7,7 +7,7 @@ import {
   AD_CREDITS, DEMOS, MIXES, MODES, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
   VOICE_STEPS, perMinFor,
 } from "../../../components/studio";
-import { MINIMUM, PRICES, loadPrices, money } from "../../../components/studioApi";
+import { GPU_RATE, MINIMUM, PRICES, costPerMinute, getMe, loadPrices, money } from "../../../components/studioApi";
 
 // 💲 Dec 12, 2026 (Fik): prices are DOLLARS from the Owner page (💲 Prices), no credits, no fake balance.
 // The page still counts in tenths of a dollar inside (1 unit = $0.10, the old "credit"); usd() shows them as dollars.
@@ -32,6 +32,9 @@ export default function Studio() {
   const [lang, setLang] = useState("ti");
   const [, redraw] = useState(0);
   useEffect(() => { loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
+  // 👑 the owner sees our GPU cost and the profit next to every customer price (Fik, Dec 12)
+  const [owner, setOwner] = useState(false);
+  useEffect(() => { getMe().then((m) => setOwner(Boolean(m?.admin))).catch(() => {}); }, []);
   const [form, setForm] = useState({
     idea: "A brave shepherd boy, Haile, saves his father after a snake bite.",
     one: false, oneMinutes: 20, // 🎬 one movie / short story instead of a series
@@ -83,6 +86,13 @@ export default function Studio() {
     : mode === "news" ? form.newsMinutes * form.newsDays * PRICE.news.perMin
     : mode === "voice" ? form.voiceMinutes * PRICE.voice.perMin
     : AD_CREDITS[form.adLength] * Math.max(1, form.adLangs.length);
+  // our cost in dollars: about 2 GPU-minutes a minute for pictures + 4 GPU-minutes per 5-second video clip (same rule as the Owner page)
+  const filmCost = (m) => filmMinutes * ((2 + ((m / 100) * 60 / 5) * 4) / 60) * GPU_RATE;
+  const ourCost =
+    isFilm ? filmCost(mix)
+    : mode === "news" ? form.newsMinutes * form.newsDays * costPerMinute("news")
+    : mode === "voice" ? form.voiceMinutes * costPerMinute("voice")
+    : (costPerMinute("ad") * form.adLength / 60) * Math.max(1, form.adLangs.length);
   const costLabel = mode === "news" ? "a month" : mode === "series" ? (form.one ? "for this movie" : `for ${form.seasons} season${form.seasons > 1 ? "s" : ""}`) : mode === "ad" ? "for this ad" : mode === "voice" ? "for this audio" : "for this film";
   // The demo makes only a short sample, so it costs little.
   const sampleCost = mode === "ad" ? AD_CREDITS[form.adLength] : Math.round(isFilm ? perMinFor(mix) : PRICE[mode].perMin);
@@ -255,6 +265,17 @@ export default function Studio() {
             <p className="eyebrow text-muted">Price</p>
             <p className="font-display text-4xl font-bold">{usd(Math.max(cost, MINIMUM * 10))}</p>
             <p className="text-muted">{costLabel}{mode === "news" ? ` · ${usd(PRICE.news.perMin)} a minute` : ""}</p>
+            {owner && (
+              <div className="rounded-2xl border border-brand/40 bg-brand/10 p-3 text-sm">
+                <p className="font-bold">👑 Owner view (customers don&apos;t see this)</p>
+                <Money k="Customer pays" v={Math.max(cost, MINIMUM * 10) / 10} />
+                <Money k="Our cost (GPU, about)" v={ourCost} />
+                <div className="mt-1 border-t border-brand/30 pt-1 font-bold text-good">
+                  <Money k="Your profit" v={Math.max(cost, MINIMUM * 10) / 10 - ourCost} />
+                </div>
+                <p className="mt-1 text-xs text-muted">Card fees (~3%) and script writing come out of the profit too.</p>
+              </div>
+            )}
             {isFilm && (
               <div className="rounded-2xl border border-line p-3 text-sm">
                 <p className="mb-1 font-bold">What you pay for</p>
@@ -281,7 +302,7 @@ export default function Studio() {
             </div>
             <table className="mt-4 w-full min-w-[620px] text-left text-sm">
               <thead className="text-muted">
-                <tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>You pay</th><th></th></tr>
+                <tr><th className="py-2">Video</th><th>🖼️ Picture minutes</th><th>🎥 Video minutes</th><th>You pay</th>{owner && <><th>👑 Our cost</th><th>👑 Profit</th></>}<th></th></tr>
               </thead>
               <tbody>
                 {MIXES.map((m) => (
@@ -291,6 +312,7 @@ export default function Studio() {
                     <td>{n1((filmMinutes * (100 - m)) / 100)}</td>
                     <td>{n1((filmMinutes * m) / 100)}</td>
                     <td className="font-bold">{usd(filmCredits(m))}</td>
+                    {owner && <><td className="text-muted">{money(filmCost(m))}</td><td className="font-bold text-good">{money(filmCredits(m) / 10 - filmCost(m))}</td></>}
                     <td>{m === RECOMMENDED_MIX ? <span className="chip bg-good/20 text-xs text-good">⭐ Recommended</span> : m === mix ? "✓ Chosen" : ""}</td>
                   </tr>
                 ))}
@@ -456,6 +478,10 @@ function Row({ k, v, bold }) {
       <span>{usd(v)}</span>
     </div>
   );
+}
+
+function Money({ k, v }) {
+  return <div className="flex justify-between gap-3"><span>{k}</span><span>{money(Math.round(v * 100) / 100)}</span></div>;
 }
 
 const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString();
