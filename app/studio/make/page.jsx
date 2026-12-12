@@ -298,11 +298,12 @@ export default function Studio() {
               </>
             ) : (
               <>
-                <button onClick={make} disabled={step >= 0 && step < steps.length} className="btn-brand w-full disabled:opacity-60">
-                  ▶ See a demo
-                </button>
-                <p className="text-xs text-muted">The demo shows the steps with example scenes (nothing is made or charged).</p>
-                <Link href="/studio/signup/" className="btn-line w-full">✨ Sign up to make it for real</Link>
+                {/* 🎁 Dec 12 (Fik): visitors make something REAL for free (our Free try: their own pictures + words, made in
+                    the browser, no account, no card, no GPU cost) instead of watching fake example scenes */}
+                <Link href={`/studio/try/${["news", "docu", "movie"].includes(mode) ? `#${mode}` : mode === "series" ? "#movie" : ""}`}
+                  className="btn-brand w-full">🎁 Make a free try →</Link>
+                <p className="text-xs text-muted">Free, no account, no card: your pictures and words become a short video in a minute, marked “Free demo”.</p>
+                <Link href="/studio/signup/" className="btn-line w-full">✨ Sign up to make it with our AI voice and motion</Link>
                 <p className="text-xs text-muted">Already have an account? <Link href="/studio/login/" className="font-bold text-brand">Log in</Link></p>
               </>
             )}
