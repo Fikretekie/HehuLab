@@ -148,9 +148,9 @@ export default function Studio() {
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             {STUDIO_LANGS.map((l) => (
-              <button key={l.id} onClick={() => setLang(l.id)}
-                className={`chip border-2 ${lang === l.id ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"}`}>
-                <span className="font-geez">{l.native}</span> · {l.name}
+              <button key={l.id} onClick={() => !l.soon && setLang(l.id)} disabled={l.soon} title={l.soon ? "Under construction" : undefined}
+                className={`chip border-2 ${lang === l.id ? "border-brand bg-brand/20 text-ink" : "border-line text-muted"} ${l.soon ? "cursor-not-allowed opacity-50" : ""}`}>
+                <span className="font-geez">{l.native}</span> · {l.name}{l.soon && <span className="ml-1 text-xs">🚧 soon</span>}
               </button>
             ))}
           </div>
@@ -244,8 +244,8 @@ export default function Studio() {
                     {STUDIO_LANGS.map((l) => {
                       const on = form.adLangs.includes(l.id);
                       return (
-                        <button key={l.id} onClick={() => set("adLangs", on ? form.adLangs.filter((x) => x !== l.id) : [...form.adLangs, l.id])}
-                          className={`chip border-2 ${on ? "border-brand bg-brand/20" : "border-line text-muted"}`}>{on ? "✓ " : ""}{l.name}</button>
+                        <button key={l.id} disabled={l.soon} onClick={() => !l.soon && set("adLangs", on ? form.adLangs.filter((x) => x !== l.id) : [...form.adLangs, l.id])}
+                          className={`chip border-2 ${on ? "border-brand bg-brand/20" : "border-line text-muted"} ${l.soon ? "cursor-not-allowed opacity-50" : ""}`}>{on ? "✓ " : ""}{l.name}{l.soon ? " 🚧" : ""}</button>
                       );
                     })}
                   </div>

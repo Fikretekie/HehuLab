@@ -21,9 +21,9 @@ const FOR = [
 ];
 
 // ready: true = order today · "month" = coming this month · false = coming as families record more
-const LANGS = [
-  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", "month"], ["ትግሬ", "Tigre", false],
-  ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false], ["Soomaali", "Somali", false],
+const LANGS = [ // Dec 13 (Fik): launch with Tigrinya, English, Amharic, Somali, Swahili; Tigre, Bilen, Kunama later
+  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", "month"], ["Soomaali", "Somali", "month"],
+  ["Kiswahili", "Swahili", "month"], ["ትግሬ", "Tigre", false], ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false],
 ];
 
 const FAQ = [
@@ -156,13 +156,13 @@ export default function StudioHome() {
           <div className="card flex flex-wrap items-center justify-between gap-6 p-8">
             <div>
               <h2 className="mb-1 text-3xl font-bold">Our languages</h2>
-              <p className="text-muted">Tigrinya and English are ready. Amharic comes this month; the others as our families record more.</p>
+              <p className="text-muted">Tigrinya and English are ready. Amharic, Somali and Swahili are coming this month. Tigre, Bilen and Kunama are under construction.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {LANGS.map(([native, en, ready]) => (
                 <span key={en} className={`rounded-full border-2 px-4 py-2 font-extrabold ${ready === true ? "border-brand bg-brand text-white" : ready ? "border-brand/60 text-ink" : "border-line text-muted"}`}>
                   <span className="font-geez">{native}</span>{native !== en && <span className="ml-1.5 text-sm opacity-80">{en}</span>}
-                  {ready === true ? " ✓" : ready === "month" ? <span className="ml-1.5 text-xs">this month</span> : <span className="ml-1.5 text-xs">soon</span>}
+                  {ready === true ? " ✓" : ready === "month" ? <span className="ml-1.5 text-xs">this month</span> : <span className="ml-1.5 text-xs">🚧 coming soon</span>}
                 </span>
               ))}
             </div>

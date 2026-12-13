@@ -38,13 +38,14 @@ export const PACKS = [
   { name: "Studio", price: 200, credits: 2400, note: "+20% bonus · one full-video episode, or 8 ads, or 4 picture episodes" },
 ];
 
-export const STUDIO_LANGS = [
-  { id: "ti", name: "Tigrinya", native: "ትግርኛ", voice: "Rodas (Adiam): test voice" },
-  { id: "am", name: "Amharic", native: "አማርኛ", voice: "mikal: test recordings" },
-  { id: "tig", name: "Tigre", native: "ትግሬ", voice: "Needs more recordings" },
-  { id: "byn", name: "Bilen", native: "ብሊን", voice: "Needs more recordings" },
-  { id: "so", name: "Somali", native: "Soomaali", voice: "Needs more recordings" },
-  { id: "kun", name: "Kunama", native: "Kunama", voice: "Needs more recordings" },
+export const STUDIO_LANGS = [ // soon: true = under construction (Fik, Dec 13): shown, but can't be picked yet
+  { id: "ti", name: "Tigrinya", native: "ትግርኛ", voice: "Studio voices (AI, blended)" },
+  { id: "am", name: "Amharic", native: "አማርኛ", voice: "Coming this month" },
+  { id: "so", name: "Somali", native: "Soomaali", voice: "Coming this month" },
+  { id: "sw", name: "Swahili", native: "Kiswahili", voice: "Coming this month" },
+  { id: "tig", name: "Tigre", native: "ትግሬ", voice: "🚧 Coming soon", soon: true },
+  { id: "byn", name: "Bilen", native: "ብሊን", voice: "🚧 Coming soon", soon: true },
+  { id: "kun", name: "Kunama", native: "Kunama", voice: "🚧 Coming soon", soon: true },
 ];
 
 export const MODES = [
