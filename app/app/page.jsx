@@ -102,7 +102,7 @@ export default function Start() {
             <h2 className="mb-4 text-2xl font-bold">
               3. {english ? "Which language do you speak?" : "Which language do you want to learn?"}
             </h2>
-            {["Eritrean", "From Ethiopia", "From Somalia"].map((group) => (
+            {["Eritrean", "From Ethiopia", "East Africa"].map((group) => (
               <div key={group} className="mb-4">
                 <p className="eyebrow mb-2 text-muted">{group === "Eritrean" ? "Eritrean languages" : group}</p>
                 <div className="grid grid-cols-4 gap-3">
@@ -110,14 +110,15 @@ export default function Start() {
                     <button
                       key={l.id}
                       type="button"
-                      onClick={() => update({ lang: l.id })}
+                      onClick={() => !l.soon && update({ lang: l.id })}
+                      disabled={l.soon}
                       aria-pressed={kid.lang === l.id}
                       className={`rounded-2xl border-[3px] px-2 py-4 text-center text-lg font-extrabold transition ${
                         kid.lang === l.id ? "border-brand bg-soft" : "border-line bg-white hover:border-brand/50"
-                      }`}
+                      } ${l.soon ? "cursor-not-allowed opacity-50" : ""}`}
                     >
                       <span className="block">{l.name}</span>
-                      <span className="block min-h-[1.4em] font-geez text-base font-semibold">{l.native}</span>
+                      <span className="block min-h-[1.4em] font-geez text-base font-semibold">{l.soon ? "🚧 coming soon" : l.native}</span>
                     </button>
                   ))}
                 </div>

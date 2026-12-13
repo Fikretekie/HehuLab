@@ -4,13 +4,14 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 // What the child chose (language, teacher, math). Kept in the browser so it stays after a refresh.
 // Later this moves to the child's profile on the server.
-export const LANGS = [
+export const LANGS = [ // soon: true = 🚧 under construction, shown but can't be picked (Fik, Dec 13)
   { id: "ti", name: "Tigrinya", native: "ትግርኛ", group: "Eritrean" },
-  { id: "tig", name: "Tigre", native: "ትግረ", group: "Eritrean" },
-  { id: "byn", name: "Bilen", native: "", group: "Eritrean" },
-  { id: "ssy", name: "Saho", native: "", group: "Eritrean" },
+  { id: "tig", name: "Tigre", native: "ትግረ", group: "Eritrean", soon: true },
+  { id: "byn", name: "Bilen", native: "", group: "Eritrean", soon: true },
+  { id: "kun", name: "Kunama", native: "", group: "Eritrean", soon: true }, // Kunama replaced Saho (Fik, Nov 11)
   { id: "am", name: "Amharic", native: "አማርኛ", group: "From Ethiopia" },
-  { id: "so", name: "Somali", native: "Soomaali", group: "From Somalia" },
+  { id: "so", name: "Somali", native: "Soomaali", group: "East Africa" },
+  { id: "sw", name: "Swahili", native: "Kiswahili", group: "East Africa" },
 ];
 
 const KEY = "hehulab.kid";

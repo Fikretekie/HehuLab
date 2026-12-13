@@ -5,12 +5,11 @@ import Link from "next/link";
 import { usesGeez } from "./curriculum";
 
 // The grade cards follow the language tab: every subject, math included, is taught in that language.
-const LANGS = [
+const LANGS = [ // Dec 13: Tigre, Bilen, Kunama are 🚧 coming soon (Kunama replaced Saho); Somali + Swahili added
   { id: "ti", name: "Tigrinya", group: "Eritrean" },
-  { id: "tig", name: "Tigre", group: "Eritrean" },
-  { id: "byn", name: "Bilen", group: "Eritrean" },
-  { id: "ssy", name: "Saho", group: "Eritrean" },
   { id: "am", name: "Amharic", group: "From Ethiopia" },
+  { id: "so", name: "Somali", group: "East Africa" },
+  { id: "sw", name: "Swahili", group: "East Africa" },
 ];
 
 const GRADES = [

@@ -5,7 +5,8 @@ import Link from "next/link";
 
 // 🎯 "Find your starting point." (Figma, Dec 11): language pills on the right, one small tile per grade.
 // Every subject, math included, is taught in the language picked here.
-const LANGS = ["Tigrinya", "Tigre", "Bilen", "Saho", "Amharic", "Somali"];
+const LANGS = ["Tigrinya", "Amharic", "Somali", "Swahili"];
+const SOON = ["Tigre", "Bilen", "Kunama"]; // 🚧 under construction (Fik, Dec 13)
 
 const GRADES = [
   { name: "Pre-Kindergarten", what: "First words and songs", tint: "#3a2a26" },
@@ -33,6 +34,11 @@ export default function GradeRow() {
                 ? "bg-brand text-[rgb(var(--c-on-brand))]" : "border border-line text-muted hover:text-ink"}`}>
               {l}
             </button>
+          ))}
+          {SOON.map((l) => (
+            <span key={l} title="Under construction" className="cursor-not-allowed rounded-full border border-line px-4 py-1.5 text-sm font-semibold text-muted opacity-60">
+              {l} 🚧 soon
+            </span>
           ))}
         </div>
       </div>

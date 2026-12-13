@@ -41,8 +41,8 @@ export function ageGroup(kid) {
 }
 
 export const TRACKS = [
-  { id: "native", title: "Learn my language", note: "Tigrinya, Tigre, Bilen, Saho, Amharic or Somali" },
-  { id: "english", title: "Learn English", note: "Taught in Tigrinya, Tigre, Bilen, Saho, Amharic or Somali" },
+  { id: "native", title: "Learn my language", note: "Tigrinya, Amharic, Somali or Swahili (Tigre, Bilen, Kunama coming soon)" },
+  { id: "english", title: "Learn English", note: "Taught in Tigrinya, Amharic, Somali or Swahili" },
 ];
 
 // Theme words: [Tigrinya, English, picture]. Only Tigrinya for now (the languages with recordings).

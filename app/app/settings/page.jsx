@@ -110,7 +110,7 @@ export default function Settings() {
             <Choice options={TRACKS.map((x) => [x.id, x.title])} value={kid.track || "native"} onPick={(track) => update({ track })} />
           </Field>
           <Field label={kid.track === "english" ? "Language you speak" : "Language to learn"}>
-            <Choice options={LANGS.map((l) => [l.id, l.name, l.native])} value={kid.lang} onPick={(lang) => update({ lang })} />
+            <Choice options={LANGS.filter((l) => !l.soon).map((l) => [l.id, l.name, l.native])} value={kid.lang} onPick={(lang) => update({ lang })} />
           </Field>
           <Field label="Learn math too" note="Math is taught in the language above.">
             <button
