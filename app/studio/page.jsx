@@ -131,7 +131,7 @@ export default function StudioHome() {
               ))}
             </ol>
             <div className="mt-10 flex flex-wrap items-center gap-4">
-              <Link href="/studio/news/" className="btn-brand px-7 text-lg">Try it now →</Link>
+              <Link href="/studio/create/?kind=news" className="btn-brand px-7 text-lg">Try it now →</Link>
               <span className="text-muted">Add intro, outro and short breaks between stories too.</span>
             </div>
           </div>
@@ -196,7 +196,7 @@ export default function StudioHome() {
             <p className="mb-8 text-lg text-white/85">Write it, add your pictures, and watch it come to life.</p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link href="/studio/try/" className="btn-sun px-8 text-lg">🎁 Try it free</Link>
-              <Link href="/studio/news/" className="btn-line border-white/40 bg-transparent px-8 text-lg text-white">📰 Make my daily news</Link>
+              <Link href="/studio/create/?kind=news" className="btn-line border-white/40 bg-transparent px-8 text-lg text-white">📰 Make my daily news</Link>
             </div>
           </div>
           <p className="mt-8 text-center">

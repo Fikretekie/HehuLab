@@ -21,6 +21,10 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
    section that's there unless Fik asks to remove it (Dec 12: rewriting the Movies & series page dropped the video
    slider and the single-movie choice, and he had to ask for them back). Check `git log -p` for what a page had before.
 10. Owner (👑) sees **our cost + his profit** next to customer prices on every Studio page that shows a price.
+11. **One place per thing (Dec 13).** Every video kind is MADE in exactly one place: Create (`/studio/create/?kind=…`).
+    Menu "Daily news" → Create news; `/studio/news/` only redirects there. Movies & series page = plan + price, its
+    "Make it" goes to Create. The in-browser StoryBuilder is only for the free Free try. Never build a second maker.
+12. A fix for one video kind is applied to every kind it affects (news, story, ad, documentary, series) at once.
 
 ## This repo (the kids' website)
 - Next.js 14 (App Router), React 18, Tailwind 3. Static export (`output: "export"`, `trailingSlash: true`) so it can
