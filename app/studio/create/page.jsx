@@ -213,6 +213,8 @@ export default function StudioCreate() {
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
     if (["news", "movie", "ad", "docu", "voice"].includes(want)) { setKind(want); setStep(1); }
+    const wantPresenter = new URLSearchParams(window.location.search).get("presenter"); // 🎤 picked on the News Builder
+    if (want === "news" && wantPresenter) setBrandState((b) => ({ ...b, presenter: wantPresenter, use_intro: true }));
     studioConfig().then((c) => {
       setServer({ api: c.api, checked: true });
       setLoggedIn(signedIn());
@@ -226,7 +228,7 @@ export default function StudioCreate() {
             if (m.brand && !b) {
               setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
-                use_sting: m.brand.use_sting !== false, presenter: m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
+                use_sting: m.brand.use_sting !== false, presenter: (want === "news" && wantPresenter) || m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
                 music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" });
               setSavedBrand(m.brand);
             }

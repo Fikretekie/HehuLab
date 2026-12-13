@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import SiteHeader from "./SiteHeader";
-import { MINIMUM, createJob, money, signedIn, studioConfig, waitForJob } from "./studioApi";
+import { MINIMUM, createJob, money, presentersList, signedIn, studioConfig, waitForJob } from "./studioApi";
 
 // 🎬 HehuLab Studio — the Story Builder: News, Documentary or Short movie (same steps, different words).
 // `free` = the free try (Fik, Dec 5: "demo free play before they start purchasing"): up to 3 parts, 4 pictures each,
@@ -447,6 +447,7 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
                   </div>
                 )}
               </div>
+              {kind === "news" && <NewsPresenters free={free} />}
               <div>
                 <h2 className="text-2xl font-extrabold">Voice</h2>
                 <div className="mt-3 grid gap-2">
@@ -605,5 +606,33 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
       <SiteHeader area="studio" />
       <main className="mx-auto max-w-6xl px-6 pb-20 pt-8">{body}</main>
     </>
+  );
+}
+
+
+// 🎤 Dec 13 (Fik: "where are the presenter girls?"): the AI presenters live in News too. A presenter needs lip sync on
+// our GPU, which the Create page makes, so picking one here opens Create → Daily news with her already chosen.
+function NewsPresenters({ free }) {
+  const [list, setList] = useState([]);
+  useEffect(() => { presentersList().then((r) => setList(r.presenters || [])); }, []);
+  if (!list.length) return null;
+  return (
+    <div className="md:col-span-2">
+      <h2 className="text-2xl font-extrabold">🎤 AI presenter</h2>
+      <p className="mt-1 text-sm text-muted">
+        A presenter reads your news on camera, her lips moving with the voice.{" "}
+        {free ? "Presenters come with a paid video: sign up to use one." : "Pick one to make this news with her on the Create page."}
+      </p>
+      <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
+        {list.map((pr) => (
+          <a key={pr.id} href={free ? "/studio/signup/" : `/studio/create/?kind=news&presenter=${pr.id}`}
+            className="overflow-hidden rounded-2xl border-4 border-transparent no-underline hover:border-brand">
+            <img src={pr.url} alt={`${pr.name}, AI presenter`} className="aspect-[4/5] w-full object-cover" />
+            <span className="block bg-panel px-2 py-1 text-center text-sm font-bold text-ink">{pr.name}</span>
+          </a>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-muted">Our presenters are made by AI — they are not real people. Every video is marked “Made with AI”.</p>
+    </div>
   );
 }
