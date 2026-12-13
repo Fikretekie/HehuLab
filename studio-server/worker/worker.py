@@ -759,6 +759,30 @@ def do_align(jobs, jid, job, work):
     return [key], f"{n} sentence clips · {minutes} minutes"
 
 
+def run_dataset(job, work):
+    """📥 Bring a free speech dataset (e.g. Somali, CC BY 4.0) into training/, checked. Returns its printed lines."""
+    py = setup_tts()
+    sh(["uv", "pip", "install", "--python", str(py), "datasets<4", "soundfile", "librosa"])  # datasets 3.x decodes audio itself
+    token = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
+                "--query", "Parameter.Value", "--output", "text"]).strip()
+    f = work / "dataset_job.json"
+    f.write_text(json.dumps({**job, "work": str(work)}, ensure_ascii=False))
+    out = sh([str(py), str(HERE / "dataset_job.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET, HF_TOKEN=token))
+    return [l for l in out.splitlines() if l.startswith(("REPORT", "SAMPLE", "MANIFEST"))]
+
+
+def do_dataset(jobs, jid, job, work):
+    """📥 Owner job (Dec 13): free Somali (later Swahili) speech for training our own voice."""
+    jobs.status(jid, status="running", progress=10, message="Downloading and checking the free speech data (10-30 minutes)")
+    lines = run_dataset({**job, "samples_to": f"{jobs.p}jobs/{jid}/out/"}, work)
+    jobs.status(jid, report=lines)
+    rep = next((json.loads(l[7:]) for l in lines if l.startswith("REPORT ")), {})
+    samples = [l.split(" ", 2)[1] for l in lines if l.startswith("SAMPLE ")]
+    if not rep.get("kept"):
+        raise RuntimeError("no usable clips in this dataset")
+    return samples, f"{rep['kept']} clips kept · {rep['hours']} hours · voices: {rep['speakers']}"
+
+
 def machine_minutes():
     try:
         return float(open("/proc/uptime").read().split()[0]) / 60
@@ -840,6 +864,8 @@ def process(jobs, jid, root):
             outs, note = do_align(jobs, jid, job, work)
         elif job["kind"] == "train":
             outs, note = do_train(jobs, jid, job, work)
+        elif job["kind"] == "dataset":
+            outs, note = do_dataset(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
