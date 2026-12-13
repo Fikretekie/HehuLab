@@ -1742,6 +1742,32 @@ def ready_emails(days=3):
     return out
 
 
+def run_chains():
+    """studio/chain/<name>.json = {"after": <order id>, "jobs": [job, ...], "fresh_gpu": bool}. When the "after" order is
+    done (or failed: the next steps still run with whatever data exists), its jobs are queued and the chain is removed."""
+    done = []
+    r = s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}chain/")
+    for o in sorted(r.get("Contents", []), key=lambda x: x["Key"]):
+        ch = _get(o["Key"]) or {}
+        st = (_get(f"{P}jobs/{ch.get('after')}/status.json") or {}).get("status")
+        if st not in ("done", "failed"):
+            continue
+        if ch.get("fresh_gpu") and worker_running():
+            continue
+        for job in ch.get("jobs", []):
+            jid = job["id"]
+            _put(f"{P}jobs/{jid}/job.json", job)
+            _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0,
+                                                "message": "Waiting for the studio machine (auto-started)"})
+            s3.put_object(Bucket=BUCKET, Key=f"{P}queue/{jid}", Body=b"")
+            done.append(f"chain:{jid}")
+        s3.delete_object(Bucket=BUCKET, Key=o["Key"])
+        print("watch: chain", o["Key"], "after", ch.get("after"), st, "→ queued", [j["id"] for j in ch.get("jobs", [])])
+    if done:
+        print("watch: chain GPU", ensure_worker())
+    return done
+
+
 def watch(send=True):
     """Runs every 15 minutes: new sign-ups -> email the owners; problems -> early-warning email (once per problem
     every 6 hours); 8 am New York -> daily summary; Monday 9 am -> promo code reports."""
@@ -1779,6 +1805,13 @@ def watch(send=True):
             sent += ready_emails()
     except Exception as e:
         print("ERROR watch ready emails", e)
+    # 1c. 🔗 auto-chains (Dec 13): "when order X is finished, queue these orders" — so the owner can start a
+    # download → training run and walk away. fresh_gpu: wait until the GPU is off, so the next one boots with the
+    # newest code and a full 4 hours.
+    try:
+        sent += run_chains()
+    except Exception as e:
+        print("ERROR watch chains", e)
     # 2. orders waiting but no GPU (it could not start earlier, e.g. no free GPUs): try again
     try:
         if s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}queue/", MaxKeys=1).get("KeyCount") and not worker_running():

@@ -635,3 +635,25 @@ def test_series_is_price_only(api):
     """📺 'series' is on the price list, but a season is not ordered through /studio/quote (seasons page later)."""
     code, b = call(api, "POST", "/studio/quote", {"kind": "video", "style": "series", "scenes": [{"text": "ሰላም", "seconds": 30}]}, key=None)
     assert code == 400
+
+
+def test_chain_waits_then_queues(api, monkeypatch):
+    """🔗 Dec 13: 'when the Somali download is finished (and the GPU is off), queue Swahili download + training'."""
+    s3 = boto3.client("s3")
+    B = "hehulab-voices-data"
+    put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o).encode())
+    put("studio/jobs/A/status.json", {"status": "running"})
+    put("studio/chain/A.json", {"after": "A", "fresh_gpu": True,
+                                "jobs": [{"id": "B1", "kind": "dataset"}, {"id": "B2", "kind": "train"}]})
+    started, running = [], [True]
+    monkeypatch.setattr(api, "ensure_worker", lambda: started.append(1) or "starting")
+    monkeypatch.setattr(api, "worker_running", lambda: running[0])
+    assert api.run_chains() == []  # A still running
+    put("studio/jobs/A/status.json", {"status": "done"})
+    assert api.run_chains() == []  # A done, but the old GPU is still on
+    running[0] = False
+    assert api.run_chains() == ["chain:B1", "chain:B2"] and started == [1]
+    keys = [o["Key"] for o in s3.list_objects_v2(Bucket=B, Prefix="studio/queue/")["Contents"]]
+    assert keys == ["studio/queue/B1", "studio/queue/B2"]
+    assert "Contents" not in s3.list_objects_v2(Bucket=B, Prefix="studio/chain/")  # used once
+    assert api.run_chains() == []

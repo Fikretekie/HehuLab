@@ -799,6 +799,32 @@ def run_train(job, work):
     return [l for l in out.splitlines() if l.startswith(("SAMPLE", "RESULT"))]
 
 
+def build_parts(parts, data_key):
+    """Joins rows files into one training list. A part: {"key", "lang"?, "optional"?}. With "lang", the file is a
+    free-dataset manifest (dataset_job.py) and its rows are turned into training rows in that language.
+    An optional part that is missing (e.g. its download failed) is skipped."""
+    rows = []
+    for p in parts:
+        try:
+            body = s3.get_object(Bucket=BUCKET, Key=p["key"])["Body"].read().decode()
+        except Exception:
+            if p.get("optional"):
+                log(f"⚠️ skipped (not there): {p['key']}")
+                continue
+            raise
+        for l in body.splitlines():
+            if not l.strip():
+                continue
+            m = json.loads(l)
+            if p.get("lang"):
+                m = {"audio": m["audio"], "text": m["text"], "lang": p["lang"],
+                     "speaker": f"{p['lang']}:" + (m.get("speaker") or "free"), "sec": m["seconds"]}
+            rows.append(m)
+    log("🌍 training list: " + " · ".join(f"{l} {sum(1 for r in rows if r['lang'] == l):,}" for l in sorted({r["lang"] for r in rows})))
+    s3.put_object(Bucket=BUCKET, Key=data_key, Body="\n".join(json.dumps(r, ensure_ascii=False) for r in rows).encode())
+    return data_key
+
+
 def do_train(jobs, jid, job, work):
     """🏋️ Owner job: more training for the Studio voices' language model, then a fair old-vs-new test."""
     jobs.status(jid, status="running", progress=2, message="Getting the recordings ready")
@@ -806,6 +832,9 @@ def do_train(jobs, jid, job, work):
     budget = min(float(job.get("budget_min", 150)), 240 - machine_minutes() - 15)
     if budget < 60:
         raise RuntimeError("not enough machine time left today — start it again when the GPU is off")
+    if job.get("parts"):  # 🌍 auto-chain (Dec 13): build the training list now, from the data that exists now
+        jobs.status(jid, message="Joining the recordings with the new languages' free data")
+        job = {**job, "data_key": build_parts(job["parts"], job["data_key"])}
     lines = run_train({**job, "budget_min": budget, "status_key": f"{jobs.p}jobs/{jid}/status.json"}, work)
     res = next((l.split() for l in lines if l.startswith("RESULT ")), None)
     if not res:

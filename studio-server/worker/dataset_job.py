@@ -34,7 +34,10 @@ s3 = boto3.client("s3")
 
 from datasets import Audio, load_dataset  # installed by the worker before this runs
 
-ds = load_dataset(REPO, token=os.environ.get("HF_TOKEN") or None)
+kw = {"token": os.environ.get("HF_TOKEN") or None}
+if job.get("trust_remote_code"):
+    kw["trust_remote_code"] = True  # e.g. google/fleurs (Swahili) is loaded by its own script
+ds = load_dataset(REPO, job["config"], **kw) if job.get("config") else load_dataset(REPO, **kw)
 splits = list(ds.keys())
 print(f"splits: {splits}", flush=True)
 
@@ -50,7 +53,7 @@ for split in splits:
     d = ds[split]
     cols = d.column_names
     acol = pick(cols, ["audio", "speech", "wav"])
-    tcol = pick(cols, ["sentence", "text", "transcription", "transcript", "normalized_text"])
+    tcol = pick(cols, ([job["text_col"]] if job.get("text_col") else []) + ["sentence", "text", "transcription", "transcript", "normalized_text"])
     scol = pick(cols, ["speaker_id", "client_id", "speaker", "spk_id"])
     if not acol or not tcol:
         print(f"skip split {split}: columns {cols}", flush=True)

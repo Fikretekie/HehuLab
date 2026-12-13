@@ -339,7 +339,8 @@ def clarity(state, tag):
 
 def listen(state, tag):
     """🎧 New languages our listening AI can't score (Somali, Swahili): make a sample for Fik to judge by ear."""
-    if not job.get("listen"):
+    said = [x for x in job.get("listen") or [] if x[1] in LANGS]  # only languages that are really in the data
+    if not said:
         return
     if "patched_model" in t3._modules:
         del t3._modules["patched_model"]
@@ -349,7 +350,7 @@ def listen(state, tag):
     t3.eval()
     torch.manual_seed(1)
     pieces = []
-    for text, lang in job["listen"]:
+    for text, lang in said:
         ids = torch.tensor([text_ids(text, lang)], device=dev)
         ids = torch.cat([ids, ids], dim=0)
         with torch.inference_mode():
