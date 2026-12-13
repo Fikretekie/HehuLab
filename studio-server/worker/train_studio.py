@@ -55,7 +55,8 @@ def status(msg, progress):
 # ---------- 1. the recordings ----------
 body = s3.get_object(Bucket=BUCKET, Key=job["data_key"])["Body"].read().decode()
 items = [json.loads(x) for x in body.splitlines() if x.strip()]
-log(f"📋 {len(items):,} recordings · " + " · ".join(f"{l} {sum(1 for r in items if r['lang'] == l):,}" for l in ("ti", "am")))
+LANGS = sorted({r["lang"] for r in items})
+log(f"📋 {len(items):,} recordings · " + " · ".join(f"{l} {sum(1 for r in items if r['lang'] == l):,}" for l in LANGS))
 status(f"Downloading {len(items):,} recordings", 5)
 
 
@@ -97,6 +98,34 @@ t3.load_state_dict(ck["t3"])
 OLD = copy.deepcopy(ck["t3"])  # the old model, for the fair test at the end
 tok = Tokenizer.from_file(str(DATA / "base_tokenizer_hehu.json"))
 log("🧠 language base loaded (training continues from it)")
+
+
+def set_vocab(n):
+    """Give t3 a text vocabulary of size n, keeping the rows it already has (new rows start as the average row)."""
+    global n_vocab
+    old_e, old_h = t3.text_emb.weight.data, t3.text_head.weight.data
+    if old_e.shape[0] == n:
+        return
+    e, h = torch.nn.Embedding(n, d).to(dev), torch.nn.Linear(d, n, bias=False).to(dev)
+    k = min(n, old_e.shape[0])
+    with torch.no_grad():
+        e.weight[:k] = old_e[:k]
+        h.weight[:k] = old_h[:k]
+        if n > k:
+            e.weight[k:] = old_e.mean(0)
+            h.weight[k:] = old_h.mean(0)
+    t3.text_emb, t3.text_head, n_vocab = e, h, n
+
+
+# 🌍 Dec 13: a new language (Somali "so", Swahili "sw") gets its own tag token like [ti] and [am], so the model knows
+# which language it reads. The tokenizer and the model grow by one row per new language; old rows are untouched.
+from tokenizers import AddedToken
+new_tags = [f"[{l}]" for l in LANGS if tok.token_to_id(f"[{l}]") is None]
+if new_tags:
+    tok.add_special_tokens([AddedToken(t, special=True, normalized=False) for t in new_tags])
+    set_vocab(max(n_vocab, tok.get_vocab_size()))
+    tok.save(str(DATA / "base_tokenizer_hehu.json"))
+    log(f"🌍 new language tags: {' '.join(new_tags)} (vocabulary now {n_vocab:,})")
 
 VOWELS = [f"[v{i}]" for i in range(1, 9)]
 PUNCT = {"።": ".", "፡": " ", "፣": ",", "፤": ",", "፥": ",", "፦": ",", "፧": "?", "፨": ".", "‹": '"', "›": '"', "«": '"', "»": '"'}
@@ -278,6 +307,7 @@ def clarity(state, tag):
     if "patched_model" in t3._modules:
         del t3._modules["patched_model"]
     t3.compiled = False
+    set_vocab(state["text_emb.weight"].shape[0])
     t3.load_state_dict(state)
     t3.eval()
     scores, pieces = [], []
@@ -307,6 +337,35 @@ def clarity(state, tag):
     return round(float(np.mean(scores)), 1)
 
 
+def listen(state, tag):
+    """🎧 New languages our listening AI can't score (Somali, Swahili): make a sample for Fik to judge by ear."""
+    if not job.get("listen"):
+        return
+    if "patched_model" in t3._modules:
+        del t3._modules["patched_model"]
+    t3.compiled = False
+    set_vocab(state["text_emb.weight"].shape[0])
+    t3.load_state_dict(state)
+    t3.eval()
+    torch.manual_seed(1)
+    pieces = []
+    for text, lang in job["listen"]:
+        ids = torch.tensor([text_ids(text, lang)], device=dev)
+        ids = torch.cat([ids, ids], dim=0)
+        with torch.inference_mode():
+            st = t3.inference(t3_cond=cond, text_tokens=ids, max_new_tokens=1000, temperature=card["temperature"],
+                              cfg_weight=card["cfg"], repetition_penalty=1.5, min_p=0.05, top_p=1.0)[0]
+            wav, _ = s3gen.inference(speech_tokens=drop_invalid_tokens(st).to(dev), ref_dict=ref)
+        pieces += [wav.squeeze(0).float().cpu().numpy(), np.zeros(int(0.45 * S3GEN_SR), dtype=np.float32)]
+    f = OUT / f"sample_{tag}.wav"
+    sf.write(f, np.concatenate(pieces), S3GEN_SR)
+    mp3 = f.with_suffix(".mp3")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(f), "-ac", "1", "-b:a", "64k", str(mp3)], check=True)
+    key = f"{OUTP.rsplit('/', 1)[0]}/sample_{tag}.mp3"
+    s3.upload_file(str(mp3), BUCKET, key, ExtraArgs={"ContentType": "audio/mpeg"})
+    print(f"SAMPLE {key}", flush=True)
+
+
 import traceback
 old_pct = new_pct = -1
 try:
@@ -314,6 +373,8 @@ try:
     log(f"🎯 OLD model: {old_pct}% clear")
     new_pct = clarity({k: v.to(dev) for k, v in NEW.items()}, "new_model") if NEW is not None else old_pct
     log(f"🎯 NEW model: {new_pct}% clear")
+    if NEW is not None:
+        listen({k: v.to(dev) for k, v in NEW.items()}, "new_languages")
 except Exception:
     log("⚠️ the fair test failed (the new model IS saved):\n" + traceback.format_exc()[-1500:])
 s3.put_object(Bucket=BUCKET, Key=f"{OUTP.rsplit('/', 1)[0]}/results.json", ContentType="application/json",

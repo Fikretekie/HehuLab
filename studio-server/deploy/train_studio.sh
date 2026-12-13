@@ -53,7 +53,7 @@ print(f"   ✓ Tigrinya {ti:,} (of them news reader {news}) · Amharic {am:,}")
 print("   left out: " + " · ".join(f"{k} {v:,}" for k, v in skip.items()))
 s3.put_object(Bucket=B, Key="training/v3/studio/data.jsonl", Body="\n".join(json.dumps(r, ensure_ascii=False) for r in rows).encode())
 TESTS = ["ሰላም፡ እንቋዕ ናብ ዕለታዊ ዜና ብደሓን መጻእኩም።", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ክህሉ እዩ።", "ሓድሽ ቤት ትምህርቲ ኣብ ከተማ ተኸፊቱ።",
-         "ገበሬታት ጽቡቕ ምህርቲ ይጽበዩ ኣለዉ።", "ኣብ ዝቕጽል ዜና ክንራኸብ ኢና።", "ቡን ኣብ ባህልና ዓቢ ቦታ ኣለዎ።",
+         "ሓረስቶት ጽቡቕ ምህርቲ ይጽበዩ ኣለዉ።", "ኣብ ዝቕጽል ዜና ክንራኸብ ኢና።", "ቡን ኣብ ባህልና ዓቢ ቦታ ኣለዎ።",
          "ቆልዑ ኣብ ቀጽሪ ቤት ትምህርቲ ይጻወቱ ኣለዉ።", "እዚ ሓድሽ ድኳን ብዙሕ ኣቕሑ ኣለዎ።", "ማይ ምስታይ ንጥዕና ጠቓሚ እዩ።",
          "ሓደ ግዜ ኣብ ርሑቕ ዓዲ ሓደ ለባም ሓረስታይ ይነብር ነበረ።", "ጽባሕ ደበናን ቀሊል ንፋስን ክህሉ እዩ።", "የቐንየልና፡ ሰናይ መዓልቲ ይግበረልኩም።"]
 job = {"id": JID, "kind": "train", "data_key": "training/v3/studio/data.jsonl", "base": "training/v2/full/model",
