@@ -245,13 +245,16 @@ def main():
             temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
             if tune.get("emo_add"):
                 cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
-            speed = min(1.25, max(0.8, float(tune.get("speed", 1.0))))
+            speed = min(1.3, max(0.8, float(tune.get("speed", 1.0))))
             # pauses are made longer by the same factor, so after the speed-up they are exactly as set
             pause = np.zeros(int(float(tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)
             breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
             pieces, scores = [], []
+            mode = tune.get("comma_mode", "split")  # split: each comma piece read alone + a breath (default)
             for s in sentences(normalize(it["text"])):
-                cl = clauses(s) if len(breath) else [s]
+                if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
+                    s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
+                cl = clauses(s) if len(breath) and mode == "split" else [s]
                 for k, c in enumerate(cl):
                     w, _h, pct, _tries = say(c, cond, ref, cfg, temp)
                     pieces += [w, breath if k < len(cl) - 1 else pause]

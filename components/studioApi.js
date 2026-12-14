@@ -26,9 +26,17 @@ const BRAND_STORE = "hehu.studioBrand";
 export const STYLE_PACE = { news: 1, docu: 1.12, movie: 1.05, ad: 0.92, voice: 1 };
 export const STING_SECONDS = 1.5; // the short logo break between news stories
 
-export function readSeconds(text, style = "news") {
+// 🎚️ voice speed the creator picks (Dec 13): slower · normal · faster · fastest
+export const SPEEDS = [
+  { v: 0.9, label: "🐢 Slower", note: "calm, for stories and teaching" },
+  { v: 1.0, label: "Normal", note: "the style's own pace" },
+  { v: 1.1, label: "Faster", note: "lively" },
+  { v: 1.2, label: "⚡ Fastest", note: "short ads" },
+];
+
+export function readSeconds(text, style = "news", speed = 1) {
   const letters = String(text || "").replace(/\s/g, "").length;
-  return Math.max(3, letters * 0.11 * (STYLE_PACE[style] || 1));
+  return Math.max(3, (letters * 0.11 * (STYLE_PACE[style] || 1)) / (Number(speed) || 1));
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
@@ -36,11 +44,11 @@ export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
   let seconds = 0;
   if (job.kind === "voice") {
-    seconds = readSeconds(job.text);
+    seconds = readSeconds(job.text, "voice", job.speed);
   } else {
     style = job.style || "news";
     for (const sc of job.scenes || []) {
-      seconds += Math.max(Number(sc.seconds) || 0, sc.text ? readSeconds(sc.text, style) : 0, 3);
+      seconds += Math.max(Number(sc.seconds) || 0, sc.text ? readSeconds(sc.text, style, job.speed) : 0, 3);
     }
     seconds += Number(job.extraSeconds) || 0; // e.g. the stings between news stories
   }

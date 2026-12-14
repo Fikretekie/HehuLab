@@ -363,6 +363,14 @@ STYLE_TUNE = {
 STING_SECONDS = 1.5
 
 
+def with_speed(tune, job):
+    """🎚️ The creator's speed choice (0.9 slower … 1.2 fastest) on top of the style's own pace."""
+    t = {**tune, "speed": round(min(1.3, max(0.8, tune.get("speed", 1.0) * float(job.get("speed") or 1.0))), 3)}
+    if job.get("comma_mode") in ("split", "whole", "hint"):  # 🧪 owner A/B test of comma pauses (voice_try.sh)
+        t["comma_mode"] = job["comma_mode"]
+    return t
+
+
 def segment_sting(logo, name, out):
     """📺 The 1.5-second break between news stories: the logo fades in on the dark card, a light bar sweeps across,
     a soft "whoosh" we make ourselves (filtered noise — no music rights needed). No voice."""
@@ -528,7 +536,7 @@ def do_voice(jobs, jid, job, work):
     jobs.status(jid, status="running", progress=10, message="Making the voice")
     texts = job.get("texts") or [job["text"]]
     names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]
-    tune = STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"])  # same pace + pauses as the videos
+    tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)  # same pace + pauses as videos
     items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune} for t, n in zip(texts, names)]
     done = run_voice(items, work)
     keys = []
@@ -562,7 +570,7 @@ def do_video(jobs, jid, job, work):
                 with_stings.append({"text": "", "card": "sting", "seconds": STING_SECONDS, "motion": False, "image": None})
             with_stings.append(sc)
         scenes = with_stings
-    tune = STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"])
+    tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     # 1) voice per scene (at the style's pace)
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune}

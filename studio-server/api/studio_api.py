@@ -172,17 +172,28 @@ STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0
 STING_SECONDS = 1.5  # the short logo "sting" between news stories
 
 
-def read_seconds(text, style="news"):
+SPEEDS = (0.9, 1.0, 1.1, 1.2)  # 🎚️ creator's choice (Dec 13): 🐢 slower · normal · faster · ⚡ fastest
+
+
+def speed_of(job):
+    try:
+        v = float(job.get("speed") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(SPEEDS, key=lambda x: abs(x - v))
+
+
+def read_seconds(text, style="news", speed=1.0):
     """About how long our voice takes to read a text (same rule as the News Builder), at the style's pace."""
     letters = len(re.sub(r"\s", "", text or ""))
-    return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0))
+    return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0) / speed)
 
 
 def quote(job, discount_pct=0, promo=None):
     kind = job.get("kind")
     if kind == "voice":
         texts = job.get("texts") or [job.get("text", "")]
-        style, seconds = "voice", sum(read_seconds(t) for t in texts)
+        style, seconds = "voice", sum(read_seconds(t, "voice", speed_of(job)) for t in texts)
     else:
         style = job.get("style", "news")
         if style not in PRICES or style in ("voice", "series"):  # seasons are ordered from the seasons page
@@ -190,10 +201,10 @@ def quote(job, discount_pct=0, promo=None):
         scenes = job.get("scenes") or []
         seconds = 0.0
         for sc in scenes:
-            seconds += max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", ""), style) if sc.get("text") else 0, 3.0)
+            seconds += max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", ""), style, speed_of(job)) if sc.get("text") else 0, 3.0)
         for part in (job.get("intro"), job.get("outro")):  # my saved intro / outro (logo card + voice)
             if part:
-                seconds += max(4.0, read_seconds(part.get("text", ""), style) if part.get("text") else 0)
+                seconds += max(4.0, read_seconds(part.get("text", ""), style, speed_of(job)) if part.get("text") else 0)
         if job.get("transitions") and style == "news" and len(scenes) > 1:
             seconds += STING_SECONDS * (len(scenes) - 1)
     minutes = seconds / 60.0
@@ -307,7 +318,7 @@ def validate(job):
             raise ValueError("text is empty")
         if sum(len(t) for t in texts) > MAX_TEXT:
             raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
-        out = {"kind": "voice", "voice": voice, "title": str(job.get("title") or "")[:120]}
+        out = {"kind": "voice", "voice": voice, "title": str(job.get("title") or "")[:120], "speed": speed_of(job)}
         if len(texts) == 1 and job.get("texts") is None:
             out["text"] = texts[0]
         else:
@@ -364,7 +375,7 @@ def validate(job):
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
-            "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", **ends}
+            "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job), **ends}
 
 
 # ---------- GPU worker ----------

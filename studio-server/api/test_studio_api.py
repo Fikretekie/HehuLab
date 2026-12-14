@@ -657,3 +657,12 @@ def test_chain_waits_then_queues(api, monkeypatch):
     assert keys == ["studio/queue/B1", "studio/queue/B2"]
     assert "Contents" not in s3.list_objects_v2(Bucket=B, Prefix="studio/chain/")  # used once
     assert api.run_chains() == []
+
+
+def test_voice_speed_choice(api):
+    """🎚️ Dec 13: faster voice = shorter = cheaper; odd values snap to 0.9 / 1.0 / 1.1 / 1.2."""
+    t = "ሰላም " * 200
+    normal = api.quote({"kind": "voice", "text": t})["seconds"]
+    fast = api.quote({"kind": "voice", "text": t, "speed": 1.2})["seconds"]
+    assert fast < normal and abs(fast * 1.2 - normal) < 1
+    assert api.speed_of({"speed": 7}) == 1.2 and api.speed_of({"speed": "x"}) == 1.0

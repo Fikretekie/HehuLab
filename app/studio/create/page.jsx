@@ -8,6 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
+  SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
@@ -292,16 +293,16 @@ export default function StudioCreate() {
 
   const jobForQuote = useMemo(
     () => {
-      if (isVoice) return { kind: "voice", text };
+      if (isVoice) return { kind: "voice", text, speed: brand.speed || 1 };
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
-      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter,
+      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter, speed: brand.speed || 1,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, kind],
+    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -360,13 +361,13 @@ export default function StudioCreate() {
       let body;
       let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
       if (isVoice) {
-        body = { kind: "voice", voice: brand.voice, text, title };
+        body = { kind: "voice", voice: brand.voice, text, title, speed: brand.speed || 1 };
       } else {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
         if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true, speed: brand.speed || 1,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -645,6 +646,16 @@ export default function StudioCreate() {
                   ))}
                 </div>
                 <p className="mt-3 text-xs text-muted">AI voices blended from many speakers — they don't sound like any real person.</p>
+                <p className="mb-2 mt-5 font-extrabold">🎚️ Voice speed</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {SPEEDS.map((o) => (
+                    <button key={o.v} type="button" onClick={() => setBrandState({ ...brand, speed: o.v })}
+                      className={`rounded-2xl border-2 px-2 py-3 text-center ${(brand.speed || 1) === o.v ? "border-brand bg-soft" : "border-line"}`}>
+                      <b className="block">{o.label}</b><span className="text-xs text-muted">{o.note}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-muted">Faster makes the video a little shorter (and cheaper). Every voice pauses after each sentence and takes a short breath at commas.</p>
               </div>
             </div>
           </section>
@@ -861,7 +872,7 @@ export default function StudioCreate() {
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
-                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice}</li>
+                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}</li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo ? " · 🏷️ your logo" : ""}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
