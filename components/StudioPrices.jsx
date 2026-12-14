@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PRICES, MINIMUM, FAST_EXTRA, money, loadPrices } from "./studioApi";
+import { PRICES, MINIMUM, FAST_EXTRA, UHD_EXTRA, money, loadPrices } from "./studioApi";
 
 // 💲 The real per-minute prices (the owner can change them on the Owner page; this reads them live).
 export default function StudioPrices() {
@@ -17,6 +17,7 @@ export default function StudioPrices() {
         <ul className="space-y-2 text-muted">
           <li>✓ Every order is at least <b className="text-ink">{money(MINIMUM)}</b></li>
           <li>✓ 🚀 Fast delivery: +{Math.round(FAST_EXTRA * 100)}%</li>
+          <li>✓ 📺 4K video: +{Math.round(UHD_EXTRA * 100)}%</li>
           <li>✓ If a video cannot be made, you are not charged</li>
         </ul>
         <Link href="/studio/create/" className="btn-brand mt-5 inline-flex px-6">✨ See my price</Link>

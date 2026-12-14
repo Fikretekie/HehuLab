@@ -687,3 +687,13 @@ def test_presenter_real_names(api):
     """Dec 14: the girls keep the names Fik gave them (not the language names)."""
     names = {x["id"]: x["name"] for x in api.presenters_cfg()}
     assert names == {"rodas": "Rodas", "bilen": "Lula", "tigre": "Amna", "kunama": "Nyra", "somali": "Hodan"}
+
+
+def test_4k_costs_more(api):
+    """📺 Dec 14: 4K = +30% for every video kind (not voice), and the owner's cost goes up too."""
+    scenes = [{"text": "ሰላም " * 60, "seconds": 60}]
+    hd = api.quote({"kind": "video", "style": "movie", "scenes": scenes})
+    uhd = api.quote({"kind": "video", "style": "movie", "scenes": scenes, "quality": "4k"})
+    assert uhd["quality"] == "4k" and hd["quality"] == "hd"
+    assert abs(uhd["list_price_usd"] - max(api.MINIMUM, hd["list_price_usd"] * 1.3)) < 0.02 or uhd["minimum_applied"]
+    assert uhd["cost_usd"] > hd["cost_usd"]

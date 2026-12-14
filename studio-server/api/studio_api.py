@@ -96,6 +96,7 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
+UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
           "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
 MAX_TEXT = 6000        # letters per job
@@ -164,7 +165,7 @@ def save_prices(data, user):
 
 
 def prices_public():
-    return {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "gpu_rate": GPU_RATE}
+    return {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "uhd_extra": UHD_EXTRA, "gpu_rate": GPU_RATE}
 
 
 # ---------- price ----------
@@ -220,6 +221,9 @@ def quote(job, discount_pct=0, promo=None):
     fast = job.get("delivery") == "fast"
     if fast:
         price *= 1 + FAST_EXTRA
+    uhd = kind != "voice" and job.get("quality") == "4k"
+    if uhd:
+        price *= 1 + UHD_EXTRA
     price = max(MINIMUM, round(price + 1e-9, 2))
     list_price = price
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
@@ -239,11 +243,14 @@ def quote(job, discount_pct=0, promo=None):
     work_min = 10 + clips * 4 + minutes * 2
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
+    if uhd:  # 📺 AI sharpening of every frame + installing it
+        work_min += 3 + minutes * 3
     ready_min = int(round(work_min / (4 if fast else 1)))
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
             "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
             "minimum_applied": list_price == MINIMUM, "delivery": "fast" if fast else "standard",
+            "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
             "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
 
@@ -385,6 +392,7 @@ def validate(job):
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
             "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
+            "quality": "4k" if job.get("quality") == "4k" else "hd",
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None, **ends}
@@ -1429,7 +1437,7 @@ def presenters_list(admin=False):
         if admin:  # both versions, so the owner can compare
             item["versions"] = {str(v): s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET,
                                 "Key": presenter_photo_key(x["id"], v)}, ExpiresIn=7200)
-                                for v in (1, 2) if _exists(presenter_photo_key(x["id"], v))}
+                                for v in (1, 2, 3, 4) if _exists(presenter_photo_key(x["id"], v))}
         out.append(item)
     return _json(200, {"presenters": out, "corner_per_min": PRESENTER_CORNER_PER_MIN})
 
@@ -1447,8 +1455,8 @@ def presenters_save(data):
                     raise ValueError("the presenter needs a name")
                 x["name"] = name
             if "version" in data:
-                if int(data["version"]) not in (1, 2):
-                    raise ValueError("version must be 1 or 2")
+                if int(data["version"]) not in (1, 2, 3, 4):  # 3 + 4 = the cleaner photos of Dec 14
+                    raise ValueError("version must be 1 to 4")
                 x["version"] = int(data["version"])
             if "active" in data:
                 x["active"] = bool(data["active"])

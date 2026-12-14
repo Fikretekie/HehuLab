@@ -267,11 +267,60 @@ def run_lipsync(items, work):
     return made
 
 
-def add_corner(seg, talking, out):
-    """The presenter in a small box at the bottom left during a scene (her face from the middle of the frame)."""
-    bw, bh = 264, 352
+def setup_up():
+    """🖼️ Program folder for the presenter cutout (BiRefNet, MIT) and the 4K sharpener (Real-ESRGAN, BSD-3)."""
+    py = Path("/opt/up/bin/python")
+    if py.exists() and Path("/opt/up/.ready").exists():
+        return py
+    log("📦 Installing the cutout + 4K program (about 3 minutes, once per machine)...")
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.11", "/opt/up"])
+    sh(["uv", "pip", "install", "--python", str(py), "torch", "torchvision", "transformers>=4.45,<5", "timm", "kornia",
+        "einops", "spandrel", "pillow", "numpy"])
+    Path("/opt/up/.ready").write_text("ok")
+    return py
+
+
+def presenter_mask(frame, work):
+    """✂️ Her outline (white) from her still news photo — used for every frame of her talking video."""
+    try:
+        mask = work / "presenter_mask.png"
+        sh([str(setup_up()), str(HERE / "up_job.py"), "mask", str(frame), str(mask)])
+        return mask if mask.exists() else None
+    except Exception as e:
+        log(f"⚠️ presenter cutout: {str(e)[-300:]}")
+        return None
+
+
+def upscale_4k(video, work):
+    """📺 The finished video in 4K (3840x2160), sharpened by AI. Returns the new file, or None if it failed."""
+    try:
+        out = work / "video_4k.mp4"
+        sh([str(setup_up()), str(HERE / "up_job.py"), "upscale", str(video), str(out)])
+        return out if out.exists() else None
+    except Exception as e:
+        log(f"⚠️ 4K: {str(e)[-300:]}")
+        return None
+
+
+def add_corner(seg, talking, out, mask=None):
+    """The presenter at the bottom left during a scene. With her cutout (Dec 14): only HER, standing on the news
+    picture like TV, sharpened, with a soft shadow — no second studio background. Without it: the old framed box."""
+    bw, bh = 300, 400
+    crop = "crop=ih*3/4:ih:(iw-ih*3/4)/2:0"
+    if mask:
+        secs = media_seconds(talking)
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-i", str(talking), "-loop", "1", "-t", f"{secs:.3f}",
+            "-i", str(mask), "-filter_complex",
+            f"[1:v]{crop},scale={bw}:{bh}:flags=lanczos,unsharp=5:5:0.7,setsar=1,fps={FPS},format=rgba[pv];"
+            f"[2:v]{crop},scale={bw}:{bh}:flags=lanczos,format=gray,fps={FPS}[m];"
+            f"[pv][m]alphamerge,split[p1][p2];"
+            f"[p2]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.5,boxblur=10:2[sh];"
+            f"[0:v][sh]overlay=34:H-h-4:eof_action=pass[b];[b][p1]overlay=24:H-h:eof_action=pass[v]",
+            "-map", "[v]", "-map", "0:a", *ENC, str(out)])
+        return
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-i", str(talking), "-filter_complex",
-        f"[1:v]crop=ih*3/4:ih:(iw-ih*3/4)/2:0,scale={bw}:{bh},setsar=1,fps={FPS},"
+        f"[1:v]{crop},scale={bw}:{bh}:flags=lanczos,unsharp=5:5:0.6,setsar=1,fps={FPS},"
         f"pad={bw + 8}:{bh + 8}:4:4:color=white@0.9[p];"
         f"[0:v][p]overlay=24:H-h-24:eof_action=pass[v]", "-map", "[v]", "-map", "0:a", *ENC, str(out)])
 
@@ -662,6 +711,7 @@ def do_video(jobs, jid, job, work):
         dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
     # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
     talk = {}
+    pres_mask = None
     pres = job.get("presenter")
     if pres:
         jobs.status(jid, progress=15, message=f"{pres.get('name', 'The presenter')} is learning her lines (lip sync)")
@@ -671,6 +721,8 @@ def do_video(jobs, jid, job, work):
             s3.download_file(jobs.b, pres["photo"], str(photo))
             frame = work / "presenter_frame.jpg"
             presenter_frame(photo, frame)
+            if pres.get("mode") == "corner":  # ✂️ cut her out once, for the corner during every scene
+                pres_mask = presenter_mask(frame, work)
             for i, sc in enumerate(scenes):
                 wanted = sc.get("card") == "logo" or (pres.get("mode") == "corner" and not sc.get("card"))
                 if wanted and narr[i]:
@@ -736,7 +788,7 @@ def do_video(jobs, jid, job, work):
             segment_card(narr[i], dur[i], seg)
         if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box
             cornered = work / f"seg_{i:03d}_c.mp4"
-            add_corner(seg, talk[i], cornered)
+            add_corner(seg, talk[i], cornered, pres_mask)
             seg = cornered
         if sc.get("label"):
             labeled = work / f"seg_{i:03d}_h.mp4"
@@ -791,13 +843,21 @@ def do_video(jobs, jid, job, work):
             final = with_music
             status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
+    hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
+    if job.get("quality") == "4k":  # 📺 Dec 14: 4K for every video kind
+        jobs.status(jid, progress=96, message="Making it 4K (AI sharpening every frame)")
+        uhd = upscale_4k(final, work)
+        if uhd:
+            final = uhd
+        else:
+            status_extra["uhd_note"] = "4K could not be made this time, so you got the HD video — tell us and we refund the 4K extra."
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
     if srt:
         keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
         s3.put_object(Bucket=jobs.b, Key=keys[1], Body=srt.encode(), ContentType="text/plain; charset=utf-8")
     # 🖼️ 4 thumbnail choices for every video kind (news, story, ad, docu, animation)
     jobs.status(jid, progress=98, message="Making 4 thumbnails")
-    for th in make_thumbs(final, scenes, dur, job.get("title", ""), logo, work):
+    for th in make_thumbs(hd_final, scenes, dur, job.get("title", ""), logo, work):
         k = f"{jobs.p}jobs/{jid}/out/{th.name}"
         s3.upload_file(str(th), jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
         keys.append(k)
@@ -807,6 +867,8 @@ def do_video(jobs, jid, job, work):
     notes = [f"{missing} AI clip(s) could not be made; those scenes use the picture instead."] if missing else []
     if status_extra.get("music_note"):
         notes.append(status_extra["music_note"])
+    if status_extra.get("uhd_note"):
+        notes.append(status_extra["uhd_note"])
     if pres and pres.get("note"):
         notes.append(pres["note"])
     if status_extra:
@@ -893,6 +955,51 @@ def do_dataset(jobs, jid, job, work):
     if not rep.get("kept"):
         raise RuntimeError("no usable clips in this dataset")
     return samples, f"{rep['kept']} clips kept · {rep['hours']} hours · voices: {rep['speakers']}"
+
+
+QIE_PKGS = ["torch==2.6.0", "torchvision==0.21.0", "diffusers==0.38.0", "transformers>=4.57,<5", "accelerate",
+            "bitsandbytes", "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"]  # tested Dec 8
+PRESENTER_SRC = {"rodas": "backups/staging-20261125-1240/images/rodas.jpg",
+                 **{n: f"backups/staging-20261125-1240/images/teachers/{n}.jpg" for n in ("bilen", "tigre", "kunama", "somali")}}
+
+
+def do_presenter_photos(jobs, jid, job, work):
+    """🎤 Owner job (Dec 14): new, clean news photos of our 5 presenters → versions 3 and 4 on the Owner page."""
+    jobs.status(jid, status="running", progress=5, message="Installing the photo editor (about 15 minutes the first time)")
+    py = Path("/opt/qie/bin/python")
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.11", "/opt/qie"])
+    sh(["uv", "pip", "install", "--python", str(py), *QIE_PKGS])
+    names = [n for n in job.get("names", list(PRESENTER_SRC)) if n in PRESENTER_SRC]
+    for n in names:
+        s3.download_file(jobs.b, PRESENTER_SRC[n], str(work / f"{n}.jpg"))
+    f = work / "photos_job.json"
+    f.write_text(json.dumps({"work": str(work), "names": names, "seeds": [3, 4]}))
+    jobs.status(jid, progress=20, message="Making the new presenter photos (about 3 minutes each)")
+    out = sh([str(py), str(HERE / "presenter_photos.py"), str(f)],
+             env=dict(os.environ, HF_HUB_ENABLE_HF_TRANSFER="1", HF_HOME="/opt/qie/hf"))
+    keys, tiles = [], []
+    for line in out.splitlines():
+        if line.startswith("PHOTO "):
+            _, n, seed, path = line.split()[:4]
+            k = f"{jobs.p}presenters/src/{n}_{seed}.jpg"
+            s3.upload_file(path, jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
+            tiles.append((path, f"{n} v{seed}"))
+    if not tiles:
+        raise RuntimeError("no photos were made: " + out[-300:])
+    sheet = work / "all_presenters.jpg"
+    args, lays = [], []
+    for i, (path, label) in enumerate(tiles):
+        args += ["-i", path]
+        lays.append(f"{(i % 2) * 832}_{(i // 2) * 464}")
+    sh(["ffmpeg", "-y", "-loglevel", "error", *args, "-filter_complex",
+        "".join(f"[{i}:v]scale=832:464[t{i}];" for i in range(len(tiles))) +
+        "".join(f"[t{i}]" for i in range(len(tiles))) + f"xstack=inputs={len(tiles)}:layout={'|'.join(lays)}",
+        "-q:v", "3", str(sheet)])
+    k = f"{jobs.p}jobs/{jid}/out/all_presenters.jpg"
+    s3.upload_file(str(sheet), jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
+    keys.append(k)
+    return keys, f"{len(tiles)} new photos (versions 3 and 4) — pick one for each girl on the Owner page → Presenters"
 
 
 def machine_minutes():
@@ -1007,6 +1114,8 @@ def process(jobs, jid, root):
             outs, note = do_train(jobs, jid, job, work)
         elif job["kind"] == "dataset":
             outs, note = do_dataset(jobs, jid, job, work)
+        elif job["kind"] == "presenter_photos":
+            outs, note = do_presenter_photos(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",

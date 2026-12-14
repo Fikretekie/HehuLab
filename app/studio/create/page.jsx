@@ -8,6 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
+  UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
@@ -159,6 +160,7 @@ export default function StudioCreate() {
   const [scenes, setScenes] = useState([]);
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
+  const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160, +30%)
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
@@ -329,10 +331,10 @@ export default function StudioCreate() {
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
-      return { kind: "video", style: kind || "news", delivery, extraSeconds: stings, presenter, speed: brand.speed || 1,
+      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -397,7 +399,7 @@ export default function StudioCreate() {
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
         if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true, speed: brand.speed || 1, lang,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, quality, subtitles: true, speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -881,6 +883,18 @@ export default function StudioCreate() {
                       <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
                     </label>
                   ))}
+                  {!isVoice && (
+                    <>
+                      <p className="mb-3 mt-5 font-extrabold">Picture quality</p>
+                      {[["hd", "HD", "Sharp on phones and laptops · smaller file"],
+                        ["4k", `📺 4K (+${Math.round(UHD_EXTRA * 100)}%)`, "Every frame sharpened by AI · YouTube shows it in its best quality · about 4× bigger file"]].map(([id, name, note]) => (
+                        <label key={id} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${quality === id ? "border-brand bg-soft" : "border-line"}`}>
+                          <input type="radio" name="quality" checked={quality === id} onChange={() => setQuality(id)} />
+                          <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
+                        </label>
+                      ))}
+                    </>
+                  )}
                   <button className="btn-brand mt-4 w-full text-lg" onClick={make}>
                     ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : money(q.price)}
                   </button>
@@ -932,7 +946,7 @@ export default function StudioCreate() {
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
               {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged</p>}
-              <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""} · minimum {money(MINIMUM)}</p>
+              <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""}{quality === "4k" && !isVoice ? ` + ${Math.round(UHD_EXTRA * 100)}% 4K` : ""} · minimum {money(MINIMUM)}</p>
             </aside>
           </section>
         )}

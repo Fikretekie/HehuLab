@@ -15,6 +15,7 @@ export const PRICES = {
 // These change when the owner edits prices on the Owner page: loadPrices() reads them from the server.
 export let MINIMUM = 5;
 export let FAST_EXTRA = 0.15;
+export let UHD_EXTRA = 0.3; // 📺 4K video: +30% (every frame sharpened by AI)
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
 export const PRESENTER_CORNER_PER_MIN = 2; // 🎤 extra per minute for the presenter's corner box (same as the server)
 
@@ -55,7 +56,8 @@ export function quote(job, discountPct = 0, promo = null) {
   }
   const minutes = seconds / 60;
   const fast = job.delivery === "fast";
-  let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1);
+  const uhd = style !== "voice" && job.quality === "4k";
+  let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1) * (uhd ? 1 + UHD_EXTRA : 1);
   price = Math.max(MINIMUM, Math.round(price * 100) / 100);
   const minimumApplied = price === MINIMUM;
   // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
@@ -68,6 +70,7 @@ export function quote(job, discountPct = 0, promo = null) {
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   let work = 10 + clips * 4 + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
+  if (uhd) work += 3 + minutes * 3; // 📺 AI sharpening every frame
   return {
     seconds: Math.round(seconds),
     price,
@@ -159,6 +162,7 @@ export function loadPrices() {
         for (const [k, v] of Object.entries(d.prices)) if (PRICES[k]) PRICES[k].perMin = v.per_min;
         MINIMUM = d.minimum_usd;
         FAST_EXTRA = d.fast_extra;
+        UHD_EXTRA = d.uhd_extra ?? UHD_EXTRA;
         GPU_RATE = d.gpu_rate || GPU_RATE;
         return true;
       })
