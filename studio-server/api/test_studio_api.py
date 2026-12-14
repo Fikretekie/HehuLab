@@ -681,3 +681,9 @@ def test_ai_music_plan(api):
     m = api.music_clean({"mode": "ai", "genre": "jazz", "idea": "warm  evening"}, 3, "movie", [], True)
     assert m["ai"] == {"genre": "jazz", "idea": "warm evening"} and m["sections"][0]["key"] == "@ai" and m["intro"]["key"] == "@ai"
     assert api.music_clean({"mode": "ai", "genre": "metal!"}, 2, "ad", [], False)["ai"]["genre"] == "calm"
+
+
+def test_presenter_real_names(api):
+    """Dec 14: the girls keep the names Fik gave them (not the language names)."""
+    names = {x["id"]: x["name"] for x in api.presenters_cfg()}
+    assert names == {"rodas": "Rodas", "bilen": "Lula", "tigre": "Amna", "kunama": "Nyra", "somali": "Hodan"}

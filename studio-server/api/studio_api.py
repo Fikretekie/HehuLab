@@ -1387,6 +1387,8 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
 # (studio/presenters/src/<id>_1.jpg, _2.jpg, copied there by studio_deploy.sh); the owner picks one,
 # names her and switches her on or off on the Owner page.
 PRESENTER_IDS = ["rodas", "bilen", "tigre", "kunama", "somali"]
+# Their real names (Fik named them on the Education teachers pages, Nov 2026); the Owner page can still rename them
+PRESENTER_NAMES = {"rodas": "Rodas", "bilen": "Lula", "tigre": "Amna", "kunama": "Nyra", "somali": "Hodan"}
 PRESENTER_MODES = ("ends", "corner")      # ends = intro + outro · corner = also a small box during every scene
 PRESENTER_CORNER_PER_MIN = 2.0            # extra per minute for the corner box (lip sync of every scene)
 
@@ -1397,7 +1399,7 @@ def presenters_cfg():
     out = []
     for pid in PRESENTER_IDS:
         x = have.get(pid) or {}
-        out.append({"id": pid, "name": x.get("name") or pid.capitalize(), "version": int(x.get("version") or 1),
+        out.append({"id": pid, "name": x.get("name") or PRESENTER_NAMES.get(pid, pid.capitalize()), "version": int(x.get("version") or 1),
                     "active": x.get("active", True)})
     return out
 
