@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { langOf, useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 import { TEACHERS } from "../../../components/Avatars";
 import { Check, GamePad, Moon, Star } from "../../../components/Icons";
 import { cheer, family, usesGeez } from "../../../components/curriculum";
@@ -27,6 +28,7 @@ const TYPE_NAME = { letters: "Letters", words: "Words", math: "Math", story: "St
 const minutesOf = (lessons) => lessons.reduce((n, l) => n + (MINUTES[l.type] || 5), 0);
 
 function Stop({ state, big, label, sub, href, geez, type }) {
+  const { t } = useT();
   const ring =
     state === "done"
       ? "border-good bg-good-soft text-good"
@@ -52,7 +54,7 @@ function Stop({ state, big, label, sub, href, geez, type }) {
       </span>
       <span className={`mt-2 text-center text-sm font-extrabold leading-tight ${state === "locked" ? "text-muted/70" : ""}`}>{label}</span>
       {sub && <span className="text-center font-geez text-xs text-muted">{sub}</span>}
-      {state === "current" && <span className="btn-brand mt-2 px-4 py-1.5 text-sm">Start</span>}
+      {state === "current" && <span className="btn-brand mt-2 px-4 py-1.5 text-sm">{t("start")}</span>}
     </>
   );
   const cls = "flex w-28 flex-col items-center";
@@ -142,6 +144,7 @@ function hrefOf(l) {
 
 export default function LearningPath() {
   const { kid } = useKid();
+  const { t } = useT();
   const lang = langOf(kid);
   const adult = kid.learner === "adult";
   const english = kid.track === "english";
@@ -191,7 +194,7 @@ export default function LearningPath() {
     <main className="grid gap-8 lg:grid-cols-[1fr_320px]">
       <div className="min-w-0 space-y-6">
         <div>
-          <p className="eyebrow text-brand">{adult ? "Your course" : "Your learning path"}</p>
+          <p className="eyebrow text-brand">{adult ? t("path.your_course") : t("path.your_path")}</p>
           <h1 className="mt-1 text-4xl font-bold">
             {adult ? subject : `${kid.name}'s ${subject}`}
             {!adult && !english && kid.math ? " and math" : ""}
@@ -213,7 +216,7 @@ export default function LearningPath() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-extrabold uppercase tracking-wider text-white/75">
-              {doneCount ? "Next up" : "Start here"} · {TYPE_NAME[current.type]}
+              {doneCount ? t("path.next") : t("path.start_here")} · {TYPE_NAME[current.type]}
             </span>
             <span className={`block text-3xl font-bold ${current.type === "letters" && geez ? "font-geez" : ""}`}>{nextName}</span>
           </span>
@@ -224,10 +227,10 @@ export default function LearningPath() {
           <Link href="/app/placement/" className="flex items-center gap-4 rounded-2xl border-2 border-brand bg-white px-5 py-4 hover:bg-soft">
             <span className="text-3xl" aria-hidden="true">🧭</span>
             <span className="flex-1">
-              <b className="block text-lg">Not sure where to start?</b>
-              <span className="text-muted">Take the 2-minute placement test and we&apos;ll pick the right level.</span>
+              <b className="block text-lg">{t("path.not_sure")}</b>
+              <span className="text-muted">{t("path.placement")}</span>
             </span>
-            <span className="btn-brand px-4 py-2">Take the test</span>
+            <span className="btn-brand px-4 py-2">{t("path.take_test")}</span>
           </Link>
         )}
 
@@ -299,7 +302,7 @@ export default function LearningPath() {
         </div>
 
         <p className="text-center font-bold text-muted">
-          <Link href="/app/curriculum/" className="text-brand">See the whole plan, level by level →</Link>
+          <Link href="/app/curriculum/" className="text-brand">{t("path.plan")}</Link>
         </p>
       </div>
 
@@ -309,7 +312,7 @@ export default function LearningPath() {
           <div className="relative flex flex-col items-center bg-soft px-6 pb-5 pt-6 text-center">
             <teacher.Pic size={112} />
             <p className="mt-3 text-lg font-extrabold">{teacher.name}</p>
-            <span className="chip mt-1 bg-white">AI teacher</span>
+            <span className="chip mt-1 bg-white">{t("ai_teacher")}</span>
             <SpeakButton
               onClick={() => voice({ line: "welldone", text: `${yay.english} Let's do the next lesson together!` })}
               label={`Hear ${teacher.short || teacher.name}`}
@@ -326,15 +329,15 @@ export default function LearningPath() {
         </div>
 
         <div className="card p-6">
-          <h2 className="text-xl font-bold">Progress</h2>
+          <h2 className="text-xl font-bold">{t("progress")}</h2>
           <div className="mt-4 flex items-center justify-between">
-            <span className="font-bold text-muted">Lessons done</span>
+            <span className="font-bold text-muted">{t("lessons_done")}</span>
             <span className="font-extrabold">
               {doneCount} of {lessons.length}
             </span>
           </div>
           <div className="mt-4 flex items-center justify-between">
-            <span className="font-bold text-muted">Stars</span>
+            <span className="font-bold text-muted">{t("stars")}</span>
             <span className="flex items-center gap-1 font-extrabold">
               <Star /> {Object.values(stars).reduce((a, b) => a + b, 0)}
             </span>
@@ -345,10 +348,10 @@ export default function LearningPath() {
 
         <div className="grid grid-cols-2 gap-3">
           <Link href="/app/games/" className="card flex flex-col items-center gap-1 p-4 font-extrabold text-brand hover:border-brand">
-            <GamePad /> <span className="text-ink">Games</span>
+            <GamePad /> <span className="text-ink">{t("menu.games")}</span>
           </Link>
           <Link href="/app/stories/" className="card flex flex-col items-center gap-1 p-4 font-extrabold text-accent hover:border-brand">
-            <Moon /> <span className="text-ink">Stories</span>
+            <Moon /> <span className="text-ink">{t("menu.stories")}</span>
           </Link>
         </div>
       </aside>

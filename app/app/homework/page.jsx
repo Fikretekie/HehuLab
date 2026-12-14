@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { langOf, useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 import { Check, Sheet, Star } from "../../../components/Icons";
 import { NUMBER_WORDS, family, usesGeez } from "../../../components/curriculum";
 import { allLessons, lessonItems, levelsFor } from "../../../components/courses";
@@ -239,6 +240,7 @@ function Count({ words, onDone }) {
 
 export default function Homework() {
   const { kid } = useKid();
+  const { t } = useT();
   const lang = langOf(kid);
   const geez = usesGeez(kid.lang);
   const words = NUMBER_WORDS[kid.lang];
@@ -286,8 +288,8 @@ export default function Homework() {
 
       <div className="no-print mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow text-brand">Homework</p>
-          <h1 className="mt-1 text-4xl font-bold">This week&apos;s sheets</h1>
+          <p className="eyebrow text-brand">{t("menu.homework")}</p>
+          <h1 className="mt-1 text-4xl font-bold">{t("hw.title")}</h1>
           <p className="mt-2 text-lg text-muted">Made from what {kid.name} learned on the path. Do them on screen, or print them.</p>
         </div>
         <span className="chip bg-white text-base">

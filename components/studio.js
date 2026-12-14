@@ -40,9 +40,9 @@ export const PACKS = [
 
 export const STUDIO_LANGS = [ // soon: true = under construction (Fik, Dec 13): shown, but can't be picked yet
   { id: "ti", name: "Tigrinya", native: "ትግርኛ", voice: "Studio voices (AI, blended)" },
-  { id: "am", name: "Amharic", native: "አማርኛ", voice: "Coming this month" },
-  { id: "so", name: "Somali", native: "Soomaali", voice: "Coming this month" },
-  { id: "sw", name: "Swahili", native: "Kiswahili", voice: "Coming this month" },
+  { id: "am", name: "Amharic", native: "አማርኛ", voice: "Studio voices (AI, blended)" },
+  { id: "so", name: "Somali", native: "Soomaali", voice: "Studio voices · new (beta)" },
+  { id: "sw", name: "Swahili", native: "Kiswahili", voice: "Studio voices · new (beta)" },
   { id: "tig", name: "Tigre", native: "ትግሬ", voice: "🚧 Coming soon", soon: true },
   { id: "byn", name: "Bilen", native: "ብሊን", voice: "🚧 Coming soon", soon: true },
   { id: "kun", name: "Kunama", native: "Kunama", voice: "🚧 Coming soon", soon: true },

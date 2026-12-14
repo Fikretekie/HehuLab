@@ -173,6 +173,13 @@ STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0
 STING_SECONDS = 1.5  # the short logo "sting" between news stories
 
 
+LANGS_READY = ("ti", "am", "so", "sw")  # 🌍 Dec 13: what our voice model can read (so + sw = beta)
+
+
+def lang_of(job):
+    return job.get("lang") if job.get("lang") in LANGS_READY else "ti"
+
+
 SPEEDS = (0.9, 1.0, 1.1, 1.2)  # 🎚️ creator's choice (Dec 13): 🐢 slower · normal · faster · ⚡ fastest
 
 
@@ -319,7 +326,8 @@ def validate(job):
             raise ValueError("text is empty")
         if sum(len(t) for t in texts) > MAX_TEXT:
             raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
-        out = {"kind": "voice", "voice": voice, "title": str(job.get("title") or "")[:120], "speed": speed_of(job)}
+        out = {"kind": "voice", "voice": voice, "title": str(job.get("title") or "")[:120], "speed": speed_of(job),
+               "lang": lang_of(job)}
         if len(texts) == 1 and job.get("texts") is None:
             out["text"] = texts[0]
         else:
@@ -377,6 +385,7 @@ def validate(job):
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
             "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
+            "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None, **ends}
 
@@ -1333,6 +1342,11 @@ def music_plan_public(data):
     return _json(200, music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or "")))
 
 
+AI_GENRES = {"jazz": "Jazz", "country": "Country", "slowrock": "Slow rock", "pop": "Pop", "afrobeat": "Afrobeat",
+             "reggae": "Reggae", "hiphop": "Hip hop (lo-fi)", "classical": "Classical", "cinematic": "Film score",
+             "eritrean": "Eritrean (krar, kebero)", "kids": "Kids cartoon", "calm": "Calm"}
+
+
 def music_clean(mu, n_scenes, style, scenes, with_ends):
     """The job's music, checked: {"mode": "auto"} · {"id": track} (one song for everything) · {"sections": [...], "intro"}."""
     if not mu:
@@ -1340,6 +1354,12 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
     if not isinstance(mu, dict):
         mu = {"id": mu}
     vol = "medium" if mu.get("volume") == "medium" else "low"
+    if mu.get("mode") == "ai":  # 🎼 Dec 13: a NEW instrumental song made on our GPU for this video (+ intro/outro)
+        genre = mu.get("genre") if mu.get("genre") in AI_GENRES else "calm"
+        ai = {"genre": genre, "idea": re.sub(r"\s+", " ", str(mu.get("idea") or "")).strip()[:200]}
+        song = {"id": "ai", "key": "@ai", "title": f"AI music · {AI_GENRES[genre]}"}
+        return {"ai": ai, "intro": song if with_ends else None,
+                "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **song}], "volume": vol}
     if mu.get("mode") == "auto":
         plan = music_auto(style, scenes, with_ends, seed=uuid.uuid4().hex[:6])
     elif mu.get("id") and not mu.get("sections"):

@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { langOf, useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 import { Kokob, Rodas } from "../../../components/Avatars";
 import StoryScene from "../../../components/StoryScene";
 import { Moon, Play } from "../../../components/Icons";
@@ -47,6 +48,7 @@ function speakEnglish(text) {
 
 function StoriesPage() {
   const { kid, update } = useKid();
+  const { t } = useT();
   const lang = langOf(kid);
   const english = kid.track === "english";
   const params = useSearchParams();
@@ -130,8 +132,8 @@ function StoriesPage() {
   return (
     <main>
       <div className="mb-8">
-        <p className="eyebrow text-accent">Bedtime stories</p>
-        <h1 className="mt-1 text-4xl font-bold">Stories with Rodas</h1>
+        <p className="eyebrow text-accent">{t("stories.eyebrow")}</p>
+        <h1 className="mt-1 text-4xl font-bold">{t("stories.title")}</h1>
         <p className="mt-2 text-lg text-muted">
           {english ? `Stories in English, with ${lang.name} under each line.` : `Our stories in ${lang.name}.`} Watch, or turn the
           screen dark and just listen.

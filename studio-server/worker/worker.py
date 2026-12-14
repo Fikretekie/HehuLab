@@ -525,8 +525,78 @@ def add_music(video, parts, files, volume, out):
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{d:.2f}", "-movflags", "+faststart", str(out)])
 
 
-def music_files(jobs, parts, work):
-    files = {}
+def setup_music():
+    """🎼 The AI music program (ACE-Step 1.5 via diffusers) in its own folder, so it never disturbs the voice or video."""
+    py = Path("/opt/music/bin/python")
+    if py.exists() and Path("/opt/music/.ready").exists():
+        return py
+    log("📦 Installing the AI music program (about 5 minutes, once per machine)...")
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.11", "/opt/music"])
+    sh(["uv", "pip", "install", "--python", str(py), "torch", "transformers", "accelerate", "soundfile", "boto3"])
+    try:
+        sh(["uv", "pip", "install", "--python", str(py), "diffusers>=0.39"])
+        sh([str(py), "-c", "from diffusers import AceStepPipeline"])
+    except Exception:  # not in a release yet on this mirror: take it from the source
+        sh(["uv", "pip", "install", "--python", str(py), "git+https://github.com/huggingface/diffusers.git"])
+    Path("/opt/music/.ready").write_text("ok")
+    log("   ✅ AI music program ready")
+    return py
+
+
+def make_ai_music(ai, seconds, work, seed=7):
+    """🎼 A new instrumental song for this video: {"genre", "idea"} -> work/music_ai.wav (or None if it failed)."""
+    try:
+        py = setup_music()
+        out = work / "music_ai.wav"
+        f = work / "music_job.json"
+        f.write_text(json.dumps({**ai, "seconds": seconds, "out": str(out), "seed": seed}, ensure_ascii=False))
+        sh([str(py), str(HERE / "music_job.py"), str(f)], env=dict(os.environ, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"))
+        return out if out.exists() else None
+    except Exception as e:
+        log(f"⚠️ AI music: {str(e)[-300:]}")
+        return None
+
+
+def make_thumbs(video, scenes, dur, title, logo, work):
+    """🖼️ 4 thumbnail choices (1280x720 JPG): 4 different moments of the video, the title in 4 different layouts,
+    plus the logo in the corner. The creator downloads the one they like for YouTube / TikTok."""
+    t0, mids = 0.0, []
+    for sc, d in zip(scenes, dur):
+        if not sc.get("card"):
+            mids.append(t0 + d * 0.5)
+        t0 += d
+    if not mids:
+        mids = [t0 * 0.3]
+    picks = [mids[min(len(mids) - 1, round(i * (len(mids) - 1) / 3))] for i in range(4)] if len(mids) > 1 else mids * 4
+    words = (title or next((sc.get("text") for sc in scenes if sc.get("text") and not sc.get("card")), "") or "").split()
+    text = " ".join(words[:7])
+    layouts = [  # (align, size, box): bottom band · big top · middle · bottom-left
+        (2, 96, True), (8, 104, False), (5, 100, True), (1, 88, True)]
+    outs = []
+    for n, (at, (align, size, box)) in enumerate(zip(picks, layouts), 1):
+        frame = work / f"thumb_{n}_raw.jpg"
+        out = work / f"thumb_{n}.jpg"
+        try:
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(video), "-frames:v", "1",
+                "-vf", f"scale={W}:{H}", str(frame)])
+            vf = [f"eq=saturation=1.25:contrast=1.08{',zoompan=z=1.12:d=1:s=%dx%d' % (W, H) if n == 3 else ''}"]
+            if text:
+                vf.append(ass_filter(text, out, size=size, align=align, margin=48, box=box))
+            if logo:
+                cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(frame), "-i", str(logo), "-filter_complex",
+                       f"[0:v]{','.join(vf)}[b];[1:v]scale=-1:90[l];[b][l]overlay=W-w-30:30", "-q:v", "2", str(out)]
+            else:
+                cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(frame), "-vf", ",".join(vf), "-q:v", "2", str(out)]
+            sh(cmd)
+            outs.append(out)
+        except Exception as e:
+            log(f"⚠️ thumbnail {n}: {str(e)[-200:]}")
+    return outs
+
+
+def music_files(jobs, parts, work, made=None):
+    files = dict(made or {})
     for t in parts:
         if t["key"] not in files:
             files[t["key"]] = work / f"music_{len(files)}{Path(t['key']).suffix}"
@@ -541,7 +611,8 @@ def do_voice(jobs, jid, job, work):
     texts = job.get("texts") or [job["text"]]
     names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]
     tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)  # same pace + pauses as videos
-    items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune} for t, n in zip(texts, names)]
+    items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune, "lang": job.get("lang", "ti")}
+             for t, n in zip(texts, names)]
     done = run_voice(items, work)
     keys = []
     for it, n in zip(items, names):
@@ -577,7 +648,8 @@ def do_video(jobs, jid, job, work):
     tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     # 1) voice per scene (at the style's pace)
-    items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune}
+    items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
+              "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text")]
     voiced = run_voice(items, work)
     narr, dur = [], []
@@ -694,7 +766,20 @@ def do_video(jobs, jid, job, work):
             t0 += dur[i]
         ends.setdefault("body", t0)
         ends["all"] = t0
+        made_music = {}
+        if job["music"].get("ai"):  # 🎼 a NEW song made for this video (its intro + outro use it too)
+            jobs.status(jid, progress=93, message="Making your own music with AI")
+            song = make_ai_music(job["music"]["ai"], ends["all"], work, seed=int(jid[-6:], 16) % 10000)
+            if song:
+                made_music["@ai"] = song
+                mkey = f"{jobs.p}jobs/{jid}/out/music.mp3"
+                sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(song), "-b:a", "192k", str(work / "music.mp3")])
+                s3.upload_file(str(work / "music.mp3"), jobs.b, mkey, ExtraArgs={"ContentType": "audio/mpeg"})
+                status_extra["music_key"] = mkey
         parts = music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i)
+        if job["music"].get("ai") and "@ai" not in made_music:
+            parts = []  # the AI song could not be made: the video stays without music (said in the note)
+            status_extra["music_note"] = "The AI music could not be made this time, so the video has no music."
         if parts:
             # keep a copy without music (and where each part starts), so "Change music" only mixes again
             master = f"{jobs.p}jobs/{jid}/master/"
@@ -702,7 +787,7 @@ def do_video(jobs, jid, job, work):
             jobs.put(master + "times.json", {"starts": {str(k): v for k, v in starts.items()}, "ends": ends,
                                              "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"])})
             with_music = work / "video_music.mp4"
-            add_music(final, parts, music_files(jobs, parts, work), job["music"].get("volume", "low"), with_music)
+            add_music(final, parts, music_files(jobs, parts, work, made_music), job["music"].get("volume", "low"), with_music)
             final = with_music
             status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
@@ -710,8 +795,18 @@ def do_video(jobs, jid, job, work):
     if srt:
         keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
         s3.put_object(Bucket=jobs.b, Key=keys[1], Body=srt.encode(), ContentType="text/plain; charset=utf-8")
+    # 🖼️ 4 thumbnail choices for every video kind (news, story, ad, docu, animation)
+    jobs.status(jid, progress=98, message="Making 4 thumbnails")
+    for th in make_thumbs(final, scenes, dur, job.get("title", ""), logo, work):
+        k = f"{jobs.p}jobs/{jid}/out/{th.name}"
+        s3.upload_file(str(th), jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
+        keys.append(k)
+    if status_extra.get("music_key"):
+        keys.append(status_extra["music_key"])
     missing = len(clips) - len(made)
     notes = [f"{missing} AI clip(s) could not be made; those scenes use the picture instead."] if missing else []
+    if status_extra.get("music_note"):
+        notes.append(status_extra["music_note"])
     if pres and pres.get("note"):
         notes.append(pres["note"])
     if status_extra:

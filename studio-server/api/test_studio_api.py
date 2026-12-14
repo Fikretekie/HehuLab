@@ -674,3 +674,10 @@ def test_animation_kind(api):
     q = api.quote({"kind": "video", "style": "anim", "scenes": scenes})
     assert q["price_usd"] == 5.0 or abs(q["price_usd"] - 3.5) < 0.01 or q["minimum_applied"]
     assert api.PRICES["anim"]["per_min"] == 3.5 and api.PRICES["anim"]["video_share"] == 1.0
+
+
+def test_ai_music_plan(api):
+    """🎼 Dec 13: 'make new music with AI' = one song for the whole video, also the intro/outro."""
+    m = api.music_clean({"mode": "ai", "genre": "jazz", "idea": "warm  evening"}, 3, "movie", [], True)
+    assert m["ai"] == {"genre": "jazz", "idea": "warm evening"} and m["sections"][0]["key"] == "@ai" and m["intro"]["key"] == "@ai"
+    assert api.music_clean({"mode": "ai", "genre": "metal!"}, 2, "ad", [], False)["ai"]["genre"] == "calm"

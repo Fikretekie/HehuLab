@@ -22,8 +22,8 @@ const FOR = [
 
 // ready: true = order today · "month" = coming this month · false = coming as families record more
 const LANGS = [ // Dec 13 (Fik): launch with Tigrinya, English, Amharic, Somali, Swahili; Tigre, Bilen, Kunama later
-  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", "month"], ["Soomaali", "Somali", "month"],
-  ["Kiswahili", "Swahili", "month"], ["ትግሬ", "Tigre", false], ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false],
+  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", true], ["Soomaali", "Somali", "beta"],
+  ["Kiswahili", "Swahili", "beta"], ["ትግሬ", "Tigre", false], ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false],
 ];
 
 const FAQ = [
@@ -72,7 +72,7 @@ export default function StudioHome() {
             <p className="chip mb-5">🎬 HehuLab Studio · in our languages</p>
             <h1 className="mb-5 text-5xl font-bold leading-[1.1] lg:text-6xl">Tell your story in your own language.</h1>
             <p className="mb-8 max-w-xl text-xl text-muted">
-              Make YouTube news, ads, documentaries and short movies in Tigrinya and English — Amharic this month, more soon.
+              Make YouTube news, ads, documentaries, short movies and cartoons in Tigrinya, English and Amharic — and now Somali and Swahili (new).
               No camera, no studio, no editing.
               Just your words and your pictures.
             </p>
@@ -156,13 +156,13 @@ export default function StudioHome() {
           <div className="card flex flex-wrap items-center justify-between gap-6 p-8">
             <div>
               <h2 className="mb-1 text-3xl font-bold">Our languages</h2>
-              <p className="text-muted">Tigrinya and English are ready. Amharic, Somali and Swahili are coming this month. Tigre, Bilen and Kunama are under construction.</p>
+              <p className="text-muted">Tigrinya, English and Amharic are ready. Somali and Swahili are new (beta). Tigre, Bilen and Kunama are under construction.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {LANGS.map(([native, en, ready]) => (
                 <span key={en} className={`rounded-full border-2 px-4 py-2 font-extrabold ${ready === true ? "border-brand bg-brand text-white" : ready ? "border-brand/60 text-ink" : "border-line text-muted"}`}>
                   <span className="font-geez">{native}</span>{native !== en && <span className="ml-1.5 text-sm opacity-80">{en}</span>}
-                  {ready === true ? " ✓" : ready === "month" ? <span className="ml-1.5 text-xs">this month</span> : <span className="ml-1.5 text-xs">🚧 coming soon</span>}
+                  {ready === true ? " ✓" : ready === "beta" ? <span className="ml-1.5 text-xs">✓ new · beta</span> : ready === "month" ? <span className="ml-1.5 text-xs">this month</span> : <span className="ml-1.5 text-xs">🚧 coming soon</span>}
                 </span>
               ))}
             </div>

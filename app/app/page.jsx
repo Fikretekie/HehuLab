@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LANGS, langOf, useKid } from "../../components/KidState";
+import { useT } from "../../components/uiText";
 import { TEACHERS } from "../../components/Avatars";
 import { GRADES, LEARNERS, TRACKS } from "../../components/courses";
 
@@ -29,6 +30,7 @@ function Choice({ on, onClick, title, note, big }) {
 
 export default function Start() {
   const { kid, update } = useKid();
+  const { t } = useT();
   const lang = langOf(kid);
   const adult = kid.learner === "adult";
   const english = kid.track === "english";
@@ -38,15 +40,15 @@ export default function Start() {
   return (
     <main>
       <div className="mb-8">
-        <p className="eyebrow text-brand">Let&apos;s get started</p>
-        <h1 className="mt-1 text-4xl font-bold">Who is learning, and what?</h1>
+        <p className="eyebrow text-brand">{t("app.lets")}</p>
+        <h1 className="mt-1 text-4xl font-bold">{t("app.who_what")}</h1>
         <p className="mt-2 text-lg text-muted">We&apos;ll remember your choice. You can change it any time in Settings.</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         <section className="card space-y-7 p-7">
           <div>
-            <h2 className="mb-4 text-2xl font-bold">1. Who is learning?</h2>
+            <h2 className="mb-4 text-2xl font-bold">{t("app.who")}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {LEARNERS.map((l) => (
                 <Choice
@@ -83,7 +85,7 @@ export default function Start() {
           </div>
 
           <div>
-            <h2 className="mb-4 text-2xl font-bold">2. What do you want to learn?</h2>
+            <h2 className="mb-4 text-2xl font-bold">{t("app.what")}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {TRACKS.map((t) => (
                 <Choice
@@ -138,7 +140,7 @@ export default function Start() {
 
           {!adult && !english && (
             <div>
-              <h2 className="mb-3 text-2xl font-bold">4. Learn math too?</h2>
+              <h2 className="mb-3 text-2xl font-bold">{t("app.math")}</h2>
               <button
                 type="button"
                 role="switch"
@@ -160,7 +162,7 @@ export default function Start() {
         </section>
 
         <section className="card p-7 lg:self-start">
-          <h2 className="mb-5 text-2xl font-bold">{adult ? "Your teacher" : "Who will teach you?"}</h2>
+          <h2 className="mb-5 text-2xl font-bold">{adult ? t("app.your_teacher") : t("app.teacher_q")}</h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             {teachers.map(({ id, name, note, Pic }) => (
               <button

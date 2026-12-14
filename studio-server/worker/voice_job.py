@@ -91,8 +91,8 @@ def load_card(name):
     return _cards[name]
 
 
-def speak(text, cond, ref, cfg=0.5, temp=0.7, max_new=1000):
-    ids = torch.tensor([text_ids(text)], device=dev)
+def speak(text, cond, ref, cfg=0.5, temp=0.7, max_new=1000, lang="ti"):
+    ids = torch.tensor([text_ids(text, lang)], device=dev)
     ids = torch.cat([ids, ids], dim=0)
     with torch.inference_mode():
         st = t3.inference(t3_cond=cond, text_tokens=ids, max_new_tokens=max_new, temperature=temp, cfg_weight=cfg,
@@ -160,12 +160,12 @@ def mp3(wav, path, speed=1.0):
     w.unlink()
 
 
-def say(text, cond, ref, cfg, temp, check=True):
+def say(text, cond, ref, cfg, temp, check=True, lang="ti"):
     """Make one line; our listening AI checks it and it is made again (up to 3 tries) if words are missing."""
     clean = "".join(c for c in text if c not in "።፡፣?!.,\"“”")
     best = None
     for attempt in range(3 if check else 1):
-        wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000)
+        wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000, lang)
         if not check:
             return polish(wav), "", None, 1
         h = heard(wav)
@@ -251,12 +251,15 @@ def main():
             breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
             pieces, scores = [], []
             mode = tune.get("comma_mode", "split")  # split: each comma piece read alone + a breath (default)
-            for s in sentences(normalize(it["text"])):
+            lang = it.get("lang") or "ti"
+            # our listening AI checks Tigrinya only; numbers are written out in Tigrinya words only for Tigrinya
+            check = lang == "ti"
+            for s in sentences(normalize(it["text"]) if lang == "ti" else it["text"]):
                 if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
                     s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
                 cl = clauses(s) if len(breath) and mode == "split" else [s]
                 for k, c in enumerate(cl):
-                    w, _h, pct, _tries = say(c, cond, ref, cfg, temp)
+                    w, _h, pct, _tries = say(c, cond, ref, cfg, temp, check, lang)
                     pieces += [w, breath if k < len(cl) - 1 else pause]
                     if pct is not None:
                         scores.append(pct)

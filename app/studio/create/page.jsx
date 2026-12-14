@@ -18,6 +18,11 @@ import {
 // Screens: 1 What · 2 Your idea · 3 Your look · 4 Pictures · 5 Check the plan · 6 Make it · 7 Publish.
 // The price and the ready time sit at the bottom of every screen.
 
+// 🎼 the AI music styles (same list as the server's AI_GENRES)
+const AI_GENRES = [["calm", "😌 Calm"], ["jazz", "🎷 Jazz"], ["country", "🤠 Country"], ["slowrock", "🎸 Slow rock"], ["pop", "🎤 Pop"],
+  ["afrobeat", "🥁 Afrobeat"], ["reggae", "🌴 Reggae"], ["hiphop", "🎧 Hip hop (lo-fi)"], ["classical", "🎻 Classical"],
+  ["cinematic", "🎬 Film score"], ["eritrean", "🪕 Eritrean (krar, kebero)"], ["kids", "🧸 Kids cartoon"]];
+
 const KINDS = [
   { id: "news", title: "Daily news", text: "Your news stories as a video with your logo.", example: "Today's 3 top stories" },
   { id: "movie", title: "A story", text: "A short tale told scene by scene, with subtitles.", example: "A bedtime story, a legend" },
@@ -30,9 +35,9 @@ const KINDS = [
 
 const LANGS = [
   { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
-  { id: "am", name: "አማርኛ · Amharic", ready: false },
-  { id: "so", name: "Soomaali · Somali", ready: false },
-  { id: "sw", name: "Kiswahili · Swahili", ready: false },
+  { id: "am", name: "አማርኛ · Amharic", ready: true },
+  { id: "so", name: "Soomaali · Somali", ready: true, beta: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data)
+  { id: "sw", name: "Kiswahili · Swahili", ready: true, beta: true },
 ];
 
 const VOICES = [
@@ -364,19 +369,20 @@ export default function StudioCreate() {
       let body;
       let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
       if (isVoice) {
-        body = { kind: "voice", voice: brand.voice, text, title, speed: brand.speed || 1 };
+        body = { kind: "voice", voice: brand.voice, text, title, speed: brand.speed || 1, lang };
       } else {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
         if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true, speed: brand.speed || 1,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, subtitles: true, speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
           anim_type: kind === "anim" ? animType : undefined,
           presenter: brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
-          music: !tracks.length || !brand.music ? null
+          music: brand.music === "ai" ? { mode: "ai", genre: brand.ai_genre || "calm", idea: brand.ai_idea || "", volume: brand.music_volume || "low" }
+            : !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
                 ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, volume: brand.music_volume || "low" }
@@ -513,6 +519,7 @@ export default function StudioCreate() {
                   <input type="radio" name="lang" checked={lang === l.id} disabled={!l.ready} onChange={() => setLang(l.id)} />
                   <span className="font-geez">{l.name}</span>
                   {!l.ready && <span className="text-xs text-muted">soon</span>}
+                  {l.beta && <span className="rounded-full bg-sun px-2 text-xs font-extrabold text-ink">new · beta</span>}
                 </label>
               ))}
               <p className="mt-4 text-sm text-muted">Tip: numbers like 2026 are read as words automatically.</p>
@@ -598,8 +605,9 @@ export default function StudioCreate() {
                       <p className="font-extrabold">🎵 Background music <span className="text-sm font-semibold text-muted">(quiet under the voice · free to use)</span></p>
                       <div className="grid gap-2 md:grid-cols-3">
                         {[["auto", "🤖 Automatic", kind === "movie" || kind === "docu" || kind === "anim" ? "changes with the mood of the story" : "we pick a song that fits"],
-                          ["", "🚫 No music", "only the voice"], ["one", "🎵 One song", "the same song all the way"]].map(([id, name, note]) => {
-                          const on = id === "one" ? brand.music && brand.music !== "auto" : brand.music === id;
+                          ["", "🚫 No music", "only the voice"], ["one", "🎵 One song", "the same song all the way"],
+                          ["ai", "🎼 New music with AI", "pick a style, describe it — made just for your video"]].map(([id, name, note]) => {
+                          const on = id === "one" ? brand.music && brand.music !== "auto" && brand.music !== "ai" : brand.music === id;
                           return (
                             <button key={id} onClick={() => setBrandState({ ...brand, music: id === "one" ? (on ? brand.music : tracks[0].id) : id })}
                               className={`rounded-xl border-4 px-3 py-2 text-left ${on ? "border-brand" : "border-line"}`}>
@@ -608,7 +616,21 @@ export default function StudioCreate() {
                           );
                         })}
                       </div>
-                      {brand.music && brand.music !== "auto" && (
+                      {brand.music === "ai" && (
+                        <div className="rounded-xl border-2 border-line p-3">
+                          <p className="mb-2 text-sm font-bold">🎼 Music style</p>
+                          <div className="mb-3 flex flex-wrap gap-2">
+                            {AI_GENRES.map(([id, name]) => (
+                              <button key={id} type="button" onClick={() => setBrandState({ ...brand, ai_genre: id })}
+                                className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(brand.ai_genre || "calm") === id ? "border-brand bg-soft" : "border-line"}`}>{name}</button>
+                            ))}
+                          </div>
+                          <input className="input" maxLength={200} value={brand.ai_idea || ""} onChange={(e) => setBrandState({ ...brand, ai_idea: e.target.value })}
+                            placeholder="Describe it (optional), e.g. happy morning in Asmara, slow and warm, piano" />
+                          <p className="mt-2 text-xs text-muted">Made by our own AI on our computer, only for your video — no copyright problems. It also plays under your intro and outro. Instrumental (no singing).</p>
+                        </div>
+                      )}
+                      {brand.music && brand.music !== "auto" && brand.music !== "ai" && (
                         <div className="flex items-center gap-2">
                           <PlayButton url={tracks.find((t) => t.id === brand.music)?.url} />
                           <select className="input flex-1 py-2" value={brand.music} onChange={(e) => setBrandState({ ...brand, music: e.target.value })}>

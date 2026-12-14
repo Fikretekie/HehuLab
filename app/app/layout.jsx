@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { KidProvider } from "../../components/KidState";
-import KidTopBar from "../../components/KidTopBar";
+import KidTopBar, { KidFooter } from "../../components/KidTopBar";
 
 export const metadata = { title: "HehuLab: learn and play" };
 
@@ -12,8 +12,7 @@ export default function KidAppLayout({ children }) {
         <KidTopBar />
         <div className="wrap py-8">{children}</div>
         <footer className="wrap pb-8 text-sm text-muted">
-          <Link href="/" className="hover:text-brand">HehuLab</Link> · Rodas and the animal friends are AI teachers. Every
-          voice is a real family voice.
+          <Link href="/" className="hover:text-brand">HehuLab</Link> · <KidFooter />
         </footer>
       </div>
     </KidProvider>

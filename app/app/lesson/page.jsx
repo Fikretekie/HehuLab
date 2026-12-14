@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { langOf, useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 import { Star } from "../../../components/Icons";
 import RodasLive from "../../../components/RodasLive";
 import { LINES, REACTIONS, AUDIO, line } from "../../../components/rodasLines";
@@ -193,6 +194,7 @@ function SoundBar({ level, on }) {
 
 function Lesson() {
   const { kid, update } = useKid();
+  const { t } = useT();
   const params = useSearchParams();
   const lang = langOf(kid);
   const lesson = useLesson(kid, params);
@@ -437,7 +439,7 @@ function Lesson() {
                   <Star width="88" height="88" className="-mt-5" />
                   <Star width="64" height="64" />
                 </div>
-                <h2 className="text-4xl font-bold">You did it, {kid.name}!</h2>
+                <h2 className="text-4xl font-bold">{t("lesson.did_it", { name: kid.name })}</h2>
                 <p className="text-lg text-muted">
                   {stars.length} {stars.length === 1 ? "star" : "stars"} for <span className={`font-bold text-ink ${geez ? "font-geez" : ""}`}>{lesson.title}</span>.
                 </p>

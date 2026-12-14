@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 
 // 📖 Reading and ✍️ Writing (Fik, Dec 10): the stories from HehuLab Voices, on grade shelves.
 // Grade 1 to Grade 5+ (kids' stories, easiest first) and Grown-ups (culture, sports, news …). Not for Pre-K / K —
@@ -139,6 +140,7 @@ function Reader({ id, onBack }) {
 
 function Library() {
   const { kid } = useKid();
+  const { t } = useT();
   const params = useSearchParams();
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
@@ -163,8 +165,8 @@ function Library() {
   if (open) return <Reader id={open} onBack={() => openStory("")} />;
   return (
     <main>
-      <p className="eyebrow text-accent">Reading and writing</p>
-      <h1 className="mt-1 text-4xl font-bold">📖 Read a story, ✍️ then write it</h1>
+      <p className="eyebrow text-accent">{t("read.eyebrow")}</p>
+      <h1 className="mt-1 text-4xl font-bold">{t("read.title")}</h1>
       <p className="mt-2 text-lg text-muted">Pick your grade. Read line by line, then find the missing words.</p>
       {(kid.grade === "k0" || kid.grade === "k1") && kid.learner !== "adult" && (
         <p className="mt-4 rounded-2xl bg-white p-4 font-bold">🌙 Reading starts at Grade 1. For little ones, try the <Link href="/app/stories/" className="text-brand underline">bedtime stories</Link>.</p>

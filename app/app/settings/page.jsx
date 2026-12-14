@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LANGS, useKid } from "../../../components/KidState";
+import { useT } from "../../../components/uiText";
 import { TEACHERS } from "../../../components/Avatars";
 import { GRADES, LEARNERS, TRACKS } from "../../../components/courses";
 import { Check } from "../../../components/Icons";
@@ -34,6 +35,7 @@ function Field({ label, note, children }) {
 
 export default function Settings() {
   const { kid, update } = useKid();
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [miss, setMiss] = useState(null);
   const [resetAsk, setResetAsk] = useState(false);
@@ -46,7 +48,7 @@ export default function Settings() {
           <span className="text-brand">
             <Lock />
           </span>
-          <h1 className="mt-4 text-3xl font-bold">For grown-ups</h1>
+          <h1 className="mt-4 text-3xl font-bold">{t("settings.grownups")}</h1>
           <p className="mt-2 text-lg text-muted">Answer this to open Settings.</p>
           <p className="my-6 font-display text-5xl font-bold">{GATE.q} = ?</p>
           <div className="grid grid-cols-4 gap-3">
@@ -73,8 +75,8 @@ export default function Settings() {
     <main>
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow text-brand">Settings</p>
-          <h1 className="mt-1 text-4xl font-bold">{kid.name}&apos;s settings</h1>
+          <p className="eyebrow text-brand">{t("menu.settings")}</p>
+          <h1 className="mt-1 text-4xl font-bold">{t("settings.title", { name: kid.name })}</h1>
           <p className="mt-2 text-lg text-muted">Changes save right away on this device.</p>
         </div>
         <span className="chip bg-good-soft text-base text-good">
@@ -85,7 +87,7 @@ export default function Settings() {
       <div className="grid gap-8 lg:grid-cols-2">
         {/* The child */}
         <section className="card p-7">
-          <h2 className="mb-5 text-2xl font-bold">Your child</h2>
+          <h2 className="mb-5 text-2xl font-bold">{t("settings.child")}</h2>
           <Field label="Name">
             <input
               type="text"
@@ -129,7 +131,7 @@ export default function Settings() {
         <div className="space-y-8">
           {/* Teacher */}
           <section className="card p-7">
-            <h2 className="mb-5 text-2xl font-bold">Teacher</h2>
+            <h2 className="mb-5 text-2xl font-bold">{t("settings.teacher")}</h2>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               {TEACHERS.map(({ id, name, short, Pic }) => (
                 <button
@@ -150,7 +152,7 @@ export default function Settings() {
 
           {/* Parents */}
           <section className="card p-7">
-            <h2 className="mb-5 text-2xl font-bold">For parents</h2>
+            <h2 className="mb-5 text-2xl font-bold">{t("settings.parents")}</h2>
             <Field label="Rodas speaks out loud" note="Rodas reads each step and says the letters in her own voice.">
               <div className="flex items-center gap-4">
                 <button
