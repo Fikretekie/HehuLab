@@ -352,11 +352,13 @@ def segment_logo_card(logo, name, narration, seconds, out):
 
 # 🎚️ how each style is read (Fik, Dec 8): news steady · documentary slower and calmer with longer pauses ·
 # story with more feeling · ad a little faster. "pad" = quiet after each scene's voice.
+# Dec 13 (Fik: "a bit faster and lively, break after periods and commas") — for EVERY kind at once:
+# speed = gentle tempo-up that keeps the pitch; comma = short pause at ፣ , ፤ ; gap = pause after ። ? !
 STYLE_TUNE = {
-    "news": {"cfg_add": 0.0, "temp_add": 0.0, "emo_add": 0.0, "gap": 0.35, "pad": 0.4},
-    "docu": {"cfg_add": -0.15, "temp_add": -0.05, "emo_add": -0.1, "gap": 0.6, "pad": 0.9},
-    "movie": {"cfg_add": -0.05, "temp_add": 0.05, "emo_add": 0.1, "gap": 0.45, "pad": 0.6},
-    "ad": {"cfg_add": 0.15, "temp_add": 0.0, "emo_add": 0.15, "gap": 0.25, "pad": 0.3},
+    "news": {"cfg_add": 0.05, "temp_add": 0.0, "emo_add": 0.1, "gap": 0.45, "comma": 0.2, "speed": 1.1, "pad": 0.4},
+    "docu": {"cfg_add": -0.1, "temp_add": -0.05, "emo_add": 0.0, "gap": 0.6, "comma": 0.25, "speed": 1.05, "pad": 0.9},
+    "movie": {"cfg_add": 0.0, "temp_add": 0.05, "emo_add": 0.2, "gap": 0.5, "comma": 0.22, "speed": 1.08, "pad": 0.6},
+    "ad": {"cfg_add": 0.15, "temp_add": 0.0, "emo_add": 0.25, "gap": 0.35, "comma": 0.15, "speed": 1.12, "pad": 0.3},
 }
 STING_SECONDS = 1.5
 
@@ -526,7 +528,8 @@ def do_voice(jobs, jid, job, work):
     jobs.status(jid, status="running", progress=10, message="Making the voice")
     texts = job.get("texts") or [job["text"]]
     names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]
-    items = [{"text": t, "voice": job["voice"], "out": str(work / n)} for t, n in zip(texts, names)]
+    tune = STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"])  # same pace + pauses as the videos
+    items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune} for t, n in zip(texts, names)]
     done = run_voice(items, work)
     keys = []
     for it, n in zip(items, names):

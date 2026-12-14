@@ -150,10 +150,13 @@ def right_pct(a, b):
 
 
 
-def mp3(wav, path):
+def mp3(wav, path, speed=1.0):
+    """speed > 1: a little faster, same pitch (ffmpeg atempo); 1.0-1.15 still sounds natural."""
     w = path.with_suffix(".wav")
     sf.write(w, wav, S3GEN_SR)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(w), "-ac", "1", "-b:a", "64k", str(path)], check=True)
+    tempo = ["-filter:a", f"atempo={speed:.3f}"] if abs(speed - 1.0) > 0.005 else []
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(w), *tempo, "-ac", "1", "-b:a", "64k", str(path)],
+                   check=True)
     w.unlink()
 
 
@@ -206,8 +209,21 @@ def normalize(text):
 
 
 def sentences(block):
-    parts = re.split(r"(?<=[።?!፧])\s*", block.strip())
-    return [p.strip() for p in parts if p.strip()]
+    parts = re.split(r"(?<=[።?!፧.])\s+|(?<=[።?!፧])", block.strip())
+    return [p.strip() for p in parts if p and p.strip()]
+
+
+def clauses(sentence, min_words=3):
+    """Split one sentence at its commas (፣ , ፤ ፥ ፦) so the voice takes a short breath there.
+    A piece shorter than 3 words stays joined to its neighbour (tiny pieces sound choppy)."""
+    parts = [p.strip() for p in re.split(r"(?<=[፣,፤፥፦])\s*", sentence) if p.strip()]
+    out = []
+    for p in parts:
+        if out and (len(out[-1].split()) < min_words or len(p.split()) < min_words):
+            out[-1] = out[-1] + " " + p
+        else:
+            out.append(p)
+    return out or [sentence]
 
 
 
@@ -229,16 +245,21 @@ def main():
             temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
             if tune.get("emo_add"):
                 cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
-            pause = np.zeros(int(float(tune.get("gap", 0.35)) * S3GEN_SR), dtype=np.float32)
+            speed = min(1.25, max(0.8, float(tune.get("speed", 1.0))))
+            # pauses are made longer by the same factor, so after the speed-up they are exactly as set
+            pause = np.zeros(int(float(tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)
+            breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
             pieces, scores = [], []
             for s in sentences(normalize(it["text"])):
-                w, _h, pct, _tries = say(s, cond, ref, cfg, temp)
-                pieces += [w, pause]
-                if pct is not None:
-                    scores.append(pct)
+                cl = clauses(s) if len(breath) else [s]
+                for k, c in enumerate(cl):
+                    w, _h, pct, _tries = say(c, cond, ref, cfg, temp)
+                    pieces += [w, breath if k < len(cl) - 1 else pause]
+                    if pct is not None:
+                        scores.append(pct)
             wav = np.concatenate(pieces) if pieces else gap
             out.parent.mkdir(parents=True, exist_ok=True)
-            mp3(wav, out)
+            mp3(wav, out, speed)
             pct = round(float(np.mean(scores))) if scores else 0
             print(f"ITEM_DONE {out} {len(wav) / S3GEN_SR:.2f} {pct}", flush=True)
         except Exception as e:  # one bad item never stops the others
