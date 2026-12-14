@@ -23,6 +23,8 @@ const KINDS = [
   { id: "movie", title: "A story", text: "A short tale told scene by scene, with subtitles.", example: "A bedtime story, a legend" },
   { id: "ad", title: "An ad for my shop", text: "15–60 seconds that make people come in.", example: "A restaurant's new menu" },
   { id: "docu", title: "A documentary", text: "A place, a tradition or a person, in chapters.", example: "The coffee ceremony" },
+  { id: "anim", sub: "story", title: "Animation · cartoon story", text: "Cartoon pictures that move in every scene, a lively voice and happy music.", example: "The clever goat and the hyena" },
+  { id: "anim", sub: "lesson", title: "Animation · kids lesson", text: "A cartoon that teaches: letters, numbers, colors, good manners.", example: "Counting to 10 with Kokob" },
   { id: "voice", title: "Voice only", text: "Type the words, get an MP3 in our AI voice.", example: "A voice-over for your own video" },
 ];
 
@@ -116,6 +118,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
 export default function StudioCreate() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState(null);
+  const [animType, setAnimType] = useState("story"); // 🎨 animation: "story" or "lesson"
   const [lang, setLang] = useState("ti");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -213,7 +216,7 @@ export default function StudioCreate() {
     }
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
-    if (["news", "movie", "ad", "docu", "voice"].includes(want)) { setKind(want); setStep(1); }
+    if (["news", "movie", "ad", "docu", "voice", "anim"].includes(want)) { setKind(want); setStep(1); }
     const wantPresenter = new URLSearchParams(window.location.search).get("presenter"); // 🎤 picked on the News Builder
     if (want === "news" && wantPresenter) setBrandState((b) => ({ ...b, presenter: wantPresenter, use_intro: true }));
     studioConfig().then((c) => {
@@ -371,6 +374,7 @@ export default function StudioCreate() {
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
+          anim_type: kind === "anim" ? animType : undefined,
           presenter: brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
           music: !tracks.length || !brand.music ? null
             : brand.music === "auto"
@@ -457,8 +461,8 @@ export default function StudioCreate() {
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
             <div className="grid gap-4 md:grid-cols-3">
               {KINDS.map((k) => (
-                <button key={k.id} onClick={() => { setKind(k.id); setStep(1); }}
-                  className={`card flex flex-col p-5 text-left transition hover:-translate-y-1 hover:border-brand ${kind === k.id ? "border-brand" : ""}`}>
+                <button key={k.id + (k.sub || "")} onClick={() => { setKind(k.id); if (k.sub) setAnimType(k.sub); setStep(1); }}
+                  className={`card flex flex-col p-5 text-left transition hover:-translate-y-1 hover:border-brand ${kind === k.id && (!k.sub || k.sub === animType) ? "border-brand" : ""}`}>
                   <span className="mb-3 text-4xl" aria-hidden="true">{PRICES[k.id].icon}</span>
                   <span className="mb-1 text-xl font-bold">{k.title}</span>
                   <span className="mb-3 text-[15px] text-muted">{k.text}</span>
@@ -545,7 +549,7 @@ export default function StudioCreate() {
                       Start every video with my intro
                     </label>
                     {brand.use_intro && (
-                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News." : kind === "movie" ? "e.g. ሓደ ግዜ… A story from Fikre Films." : kind === "ad" ? "e.g. Mesob Store — groceries delivered." : "e.g. ሰላም! Welcome."}
+                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News." : kind === "movie" || kind === "anim" ? "e.g. ሓደ ግዜ… A cartoon from Fikre Films." : kind === "ad" ? "e.g. Mesob Store — groceries delivered." : "e.g. ሰላም! Welcome."}
                         value={brand.intro} onChange={(e) => setBrandState({ ...brand, intro: e.target.value })} />
                     )}
                     <label className="flex items-center gap-2 text-sm font-bold">
@@ -593,7 +597,7 @@ export default function StudioCreate() {
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎵 Background music <span className="text-sm font-semibold text-muted">(quiet under the voice · free to use)</span></p>
                       <div className="grid gap-2 md:grid-cols-3">
-                        {[["auto", "🤖 Automatic", kind === "movie" || kind === "docu" ? "changes with the mood of the story" : "we pick a song that fits"],
+                        {[["auto", "🤖 Automatic", kind === "movie" || kind === "docu" || kind === "anim" ? "changes with the mood of the story" : "we pick a song that fits"],
                           ["", "🚫 No music", "only the voice"], ["one", "🎵 One song", "the same song all the way"]].map(([id, name, note]) => {
                           const on = id === "one" ? brand.music && brand.music !== "auto" : brand.music === id;
                           return (
@@ -794,7 +798,7 @@ export default function StudioCreate() {
               <div className="card mt-6 p-5">
                 <p className="mb-1 text-lg font-extrabold">🎵 Music</p>
                 <p className="mb-3 text-sm text-muted">
-                  {kind === "movie" || kind === "docu"
+                  {kind === "movie" || kind === "docu" || kind === "anim"
                     ? "We read the story: the music changes when the mood changes (only for parts of 20 seconds or more). Press ▶ to listen, change any song."
                     : "We picked a song that fits. Press ▶ to listen, or change it."}
                 </p>
@@ -869,7 +873,7 @@ export default function StudioCreate() {
             <aside className="card h-fit p-5">
               <p className="mb-3 font-extrabold">Your order</p>
               <ul className="space-y-1 text-sm">
-                <li>{PRICES[kind].icon} {PRICES[kind].label}{title ? ` · ${title}` : ""}</li>
+                <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
                 <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}</li>

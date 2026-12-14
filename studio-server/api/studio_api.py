@@ -90,6 +90,7 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
     "docu": {"per_min": 1.5, "video_share": 0.30, "label": "Documentary"},
     "movie": {"per_min": 2.5, "video_share": 0.50, "label": "Short movie"},
     "ad": {"per_min": 4.0, "video_share": 1.00, "label": "Ad"},
+    "anim": {"per_min": 3.5, "video_share": 1.00, "label": "Animation (cartoon)"},  # Dec 13: every scene moves
     "voice": {"per_min": 0.25, "video_share": 0.0, "label": "Voice (MP3)"},
     "series": {"per_min": 2.0, "video_share": 0.20, "label": "Series (per minute of a season)"},  # price list only for now
 }
@@ -168,7 +169,7 @@ def prices_public():
 
 # ---------- price ----------
 # Each style is read at its own pace (the worker's STYLE_TUNE): documentaries slower, ads faster.
-STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0, "series": 1.05}
+STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0, "series": 1.05, "anim": 1.05}
 STING_SECONDS = 1.5  # the short logo "sting" between news stories
 
 
@@ -197,7 +198,7 @@ def quote(job, discount_pct=0, promo=None):
     else:
         style = job.get("style", "news")
         if style not in PRICES or style in ("voice", "series"):  # seasons are ordered from the seasons page
-            raise ValueError("style must be news, docu, movie or ad")
+            raise ValueError("style must be news, docu, movie, ad or anim")
         scenes = job.get("scenes") or []
         seconds = 0.0
         for sc in scenes:
@@ -375,7 +376,9 @@ def validate(job):
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
             "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
             "subtitles": bool(job.get("subtitles", True)),
-            "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job), **ends}
+            "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
+            "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
+            if job.get("style") == "anim" else None, **ends}
 
 
 # ---------- GPU worker ----------
@@ -1269,6 +1272,8 @@ def _folder_for(style, mood):
         return style
     if style == "docu" and mood == "calm":
         return "docu"
+    if style == "anim" and mood in ("sad", "action"):  # 🎨 cartoons for kids: keep it light
+        return "movie_happy"
     return "movie_" + mood
 
 
@@ -1293,7 +1298,7 @@ def music_auto(style, scenes, with_ends=False, seed=""):
     tracks = music_index()["tracks"]
     if not tracks or not scenes:
         return {"intro": None, "sections": []}
-    moods = [scene_mood(sc) if style in ("movie", "docu") else "calm" for sc in scenes]
+    moods = [scene_mood(sc) if style in ("movie", "docu", "anim") else "calm" for sc in scenes]
     secs = [max(3.0, float(sc.get("seconds") or 5), read_seconds(str(sc.get("text") or ""))) for sc in scenes]
     parts = []  # [from, to, mood, seconds]
     for i, m in enumerate(moods):
@@ -1433,7 +1438,7 @@ def presenters_save(data):
 # ---------- ⭐ samples on the Studio home page (studio/samples/<kind>.mp4 | voice.mp3) ----------
 # Short examples of what the Studio makes. The owner picks any finished order on the Owner page ("Use as sample");
 # studio_deploy.sh seeds the first ones from our GPU tests (camel, jebena, Rodas talking).
-SAMPLE_KINDS = ["news", "movie", "ad", "docu", "voice"]
+SAMPLE_KINDS = ["news", "movie", "anim", "ad", "docu", "voice"]
 
 
 def samples_list():

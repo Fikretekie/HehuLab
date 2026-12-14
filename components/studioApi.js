@@ -8,6 +8,7 @@ export const PRICES = {
   docu: { perMin: 1.5, videoShare: 0.3, label: "Documentary", icon: "🎞️" },
   movie: { perMin: 2.5, videoShare: 0.5, label: "Story / movie", icon: "🎬" },
   ad: { perMin: 4, videoShare: 1, label: "Ad", icon: "📣" },
+  anim: { perMin: 3.5, videoShare: 1, label: "Animation", icon: "🎨" },
   voice: { perMin: 0.25, videoShare: 0, label: "Voice only", icon: "🎙️" },
   series: { perMin: 2, videoShare: 0.2, label: "Series & seasons", icon: "📺" },
 };
@@ -23,7 +24,7 @@ const KEY_STORE = "hehu.studioKey";
 const BRAND_STORE = "hehu.studioBrand";
 
 // Each style is read at its own pace (same as the server): documentaries slower, ads faster.
-export const STYLE_PACE = { news: 1, docu: 1.12, movie: 1.05, ad: 0.92, voice: 1 };
+export const STYLE_PACE = { news: 1, docu: 1.12, movie: 1.05, ad: 0.92, voice: 1, anim: 1.05 };
 export const STING_SECONDS = 1.5; // the short logo break between news stories
 
 // 🎚️ voice speed the creator picks (Dec 13): slower · normal · faster · fastest

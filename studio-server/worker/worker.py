@@ -359,7 +359,11 @@ STYLE_TUNE = {
     "docu": {"cfg_add": -0.1, "temp_add": -0.05, "emo_add": 0.0, "gap": 0.6, "comma": 0.25, "speed": 1.05, "pad": 0.9},
     "movie": {"cfg_add": 0.0, "temp_add": 0.05, "emo_add": 0.2, "gap": 0.5, "comma": 0.22, "speed": 1.08, "pad": 0.6},
     "ad": {"cfg_add": 0.15, "temp_add": 0.0, "emo_add": 0.25, "gap": 0.35, "comma": 0.15, "speed": 1.12, "pad": 0.3},
+    "anim": {"cfg_add": 0.05, "temp_add": 0.05, "emo_add": 0.25, "gap": 0.5, "comma": 0.22, "speed": 1.05, "pad": 0.6},
 }
+# 🎨 Animation (Dec 13): every scene's picture moves in a cartoon way
+ANIM_LOOK = ("2D cartoon animation, smooth playful character movement, bright friendly colors, "
+             "children's animated film style")
 STING_SECONDS = 1.5
 
 
@@ -622,6 +626,8 @@ def do_video(jobs, jid, job, work):
     for i, sc in enumerate(scenes):
         if sc.get("motion"):
             prompt = sc.get("prompt") or "Slow, calm cinematic camera movement over the scene, realistic, natural light."
+            if job.get("style") == "anim":
+                prompt = (sc.get("prompt") + ". " if sc.get("prompt") else "") + ANIM_LOOK
             clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
                           "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4")})
     if clips:

@@ -8,7 +8,7 @@ import { PRICES, MINIMUM, FAST_EXTRA, money, loadPrices } from "./studioApi";
 export default function StudioPrices() {
   const [, redraw] = useState(0);
   useEffect(() => { loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
-  const order = ["news", "ad", "docu", "movie", "series", "voice"];
+  const order = ["news", "ad", "docu", "movie", "anim", "series", "voice"];
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr]">
       <div>

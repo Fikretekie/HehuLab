@@ -666,3 +666,11 @@ def test_voice_speed_choice(api):
     fast = api.quote({"kind": "voice", "text": t, "speed": 1.2})["seconds"]
     assert fast < normal and abs(fast * 1.2 - normal) < 1
     assert api.speed_of({"speed": 7}) == 1.2 and api.speed_of({"speed": "x"}) == 1.0
+
+
+def test_animation_kind(api):
+    """🎨 Dec 13: Animation = $3.50 a minute, every scene moves, story or kids lesson."""
+    scenes = [{"text": "ሓደ ግዜ", "prompt": "a goat dancing", "seconds": 30}] * 2  # 1 minute
+    q = api.quote({"kind": "video", "style": "anim", "scenes": scenes})
+    assert q["price_usd"] == 5.0 or abs(q["price_usd"] - 3.5) < 0.01 or q["minimum_applied"]
+    assert api.PRICES["anim"]["per_min"] == 3.5 and api.PRICES["anim"]["video_share"] == 1.0
