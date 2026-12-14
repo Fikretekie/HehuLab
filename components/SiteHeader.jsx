@@ -12,16 +12,44 @@ const MENUS = {
     { href: "/#parents", label: "Parents" },
     { href: "/#pricing", label: "Pricing" },
   ],
+  // Dec 14 (Fik: "the top bar is misleading"): every service sits under one "Make" menu, so nothing is missing
+  // (Animation was) and nothing is shown twice. How it works + Prices are one page.
   studio: [
-    { href: "/studio/create/", label: "Create" },
-    { href: "/studio/info/#how", label: "How it works" },
-    { href: "/studio/create/?kind=news", label: "Daily news" },
-    { href: "/studio/make/#series", label: "Movies & series" },
     { href: "/studio/library/", label: "Pictures" },
-    { href: "/studio/try/", label: "Free try" },
-    { href: "/studio/info/#prices", label: "Prices" },
+    // 🎁 Free try = the "Try it free" button on the right (visitors only — members make the real thing)
+    { href: "/studio/info/", label: "How it works & prices" },
   ],
 };
+
+// ✨ the Make menu: one line per service, each opens its own maker (long movies + series plan first)
+const MAKE = [
+  ["/studio/create/?kind=news", "📰", "Daily news", "a news bulletin with a presenter"],
+  ["/studio/create/?kind=ad", "📣", "Ad", "15–60 seconds for your shop or event"],
+  ["/studio/create/?kind=docu", "🎞️", "Documentary", "a calm film in chapters"],
+  ["/studio/create/?kind=movie", "🎬", "Short movie / story", "scene by scene, moving video"],
+  ["/studio/create/?kind=anim", "🎨", "Animation", "cartoon story or kids lesson · new"],
+  ["/studio/make/#series", "📺", "Long movie & series", "plan a season, see the budget"],
+  ["/studio/create/?kind=voice", "🎙️", "Voice only", "your text read aloud (MP3)"],
+];
+
+function MakeMenu() {
+  // opens on hover and on keyboard focus — no script needed
+  return (
+    <div className="group relative">
+      <a href="/studio/create/" className="flex items-center gap-1 hover:text-brand">✨ Make <span className="text-xs">▾</span></a>
+      <div className="invisible absolute left-0 top-full z-50 pt-3 opacity-0 transition group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+        <div className="w-80 rounded-2xl border-2 border-line bg-panel p-2 shadow-2xl">
+          {MAKE.map(([href, pic, name, note]) => (
+            <a key={href} href={href} className="flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-soft">
+              <span className="text-xl">{pic}</span>
+              <span><b className="block">{name}</b><span className="text-sm font-semibold text-muted">{note}</span></span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SiteHeader({ area = "edu" }) {
   const studio = area === "studio";
@@ -40,6 +68,7 @@ export default function SiteHeader({ area = "edu" }) {
         </div>
       </div>
       <nav aria-label="Main" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] font-bold">
+        {studio && <MakeMenu />}
         {MENUS[area].map((m) => (
           <a key={m.href} href={m.href} className="hover:text-brand">{m.label}</a>
         ))}
