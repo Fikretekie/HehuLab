@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { studioConfig } from "./studioApi";
+import { PRICES, loadPrices, money, signedIn, studioConfig } from "./studioApi";
 
 // 🎬 "What would you like to make?" — every service with a small example video (Fik, Dec 9).
 // The examples come from the Studio server (/studio/samples): the owner picks them on the Owner page.
-// Hover = the example plays (no sound); click = a bigger player with "Make this".
+// Dec 14 (Fik: "simplify — every service with its own info, sign up and a small video"):
+// each card = a small example video that plays by itself (no sound), one line, the price, and Sign up / Make it.
+// Click the video = a bigger player with sound.
+const FREE_TRY = { news: "/studio/try/#news", docu: "/studio/try/#docu", movie: "/studio/try/#movie" };
 
 export const MAKES = [
   { kind: "news", pic: "📰", title: "Daily news", tag: "Most popular",
@@ -40,6 +43,9 @@ function Placeholder({ m }) {
 export default function StudioShowcase() {
   const [samples, setSamples] = useState({});
   const [open, setOpen] = useState(null);
+  const [member, setMember] = useState(false);
+  const [, redraw] = useState(0);
+  useEffect(() => { setMember(signedIn()); loadPrices().then((ok) => ok && redraw((x) => x + 1)); }, []);
   useEffect(() => {
     studioConfig().then(({ api }) => api && fetch(api + "/studio/samples").then((r) => r.json()).then((d) => setSamples(d.samples || {})).catch(() => {}));
   }, []);
@@ -47,37 +53,40 @@ export default function StudioShowcase() {
 
   return (
     <>
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {MAKES.map((m) => {
           const s = samples[m.kind];
+          const price = PRICES[m.kind];
+          const make = m.href || `/studio/create/?kind=${m.kind}`;
           return (
-            <button key={m.kind} onClick={() => setOpen(m.kind)}
-              className={`card group flex flex-col overflow-hidden p-0 text-left transition hover:-translate-y-1 hover:border-brand ${m.tag ? "border-brand" : ""}`}>
-              <div className="relative aspect-video w-full bg-ink">
+            <div key={m.kind} className={`card flex flex-col overflow-hidden p-0 ${m.tag ? "border-brand" : ""}`}>
+              <button type="button" onClick={() => setOpen(m.kind)} className="group relative aspect-video w-full bg-ink" aria-label={`Watch the ${m.title} example`}>
                 {s && m.kind !== "voice" ? (
-                  <video src={s.url} muted loop playsInline preload="metadata" className="h-full w-full object-cover"
-                    onMouseEnter={(e) => e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
+                  <video src={s.url} muted loop autoPlay playsInline preload="metadata" className="h-full w-full object-cover" />
                 ) : s && m.kind === "voice" ? (
                   <div className="flex h-full w-full items-center justify-center gap-1 bg-gradient-to-br from-[#1d4f9e] to-[#0b1528]">
                     {[3, 6, 9, 5, 8, 4, 7, 10, 6, 3, 5, 8].map((h, i) => (
-                      <span key={i} className="w-1.5 rounded-full bg-sun transition-all group-hover:animate-pulse" style={{ height: `${h * 6}px` }} />
+                      <span key={i} className="w-1.5 animate-pulse rounded-full bg-sun" style={{ height: `${h * 6}px`, animationDelay: `${i * 90}ms` }} />
                     ))}
                   </div>
                 ) : <Placeholder m={m} />}
-                <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-extrabold text-white">{m.pic} {m.title}</span>
-                {s && <span className="absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full bg-sun text-ink shadow-lg">▶</span>}
+                {s && <span className="absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-sun text-ink shadow-lg transition group-hover:scale-110">▶</span>}
                 {m.tag && <span className="absolute right-2 top-2 rounded-full bg-good px-2 py-0.5 text-xs font-extrabold text-white">{m.tag}</span>}
+              </button>
+              <div className="flex flex-1 flex-col p-5">
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <h3 className="text-2xl font-bold">{m.pic} {m.title}</h3>
+                  {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> a min</span>}
+                </div>
+                <p className="mb-4 text-muted">{m.text} <span className="whitespace-nowrap">⏱ {m.time.toLowerCase()}.</span></p>
+                <div className="mt-auto flex flex-wrap gap-2">
+                  {member
+                    ? <Link href={make} className="btn-brand px-5">✨ Make it</Link>
+                    : <Link href="/studio/signup/" className="btn-brand px-5">Sign up</Link>}
+                  {!member && FREE_TRY[m.kind] && <Link href={FREE_TRY[m.kind]} className="btn-line px-5">🎁 Free try</Link>}
+                </div>
               </div>
-              <div className="flex flex-1 flex-col p-4">
-                <p className="mb-3 text-[15px] text-muted">{m.text}</p>
-                <dl className="mt-auto space-y-1 border-t border-line pt-3 text-sm">
-                  <div><dt className="inline font-extrabold">You give: </dt><dd className="inline text-muted">{m.give}</dd></div>
-                  <div><dt className="inline font-extrabold">You get: </dt><dd className="inline text-muted">{m.get}</dd></div>
-                  <div><dt className="inline font-extrabold">Ready in: </dt><dd className="inline text-muted">{m.time}</dd></div>
-                </dl>
-                <span className="mt-3 font-extrabold text-brand group-hover:underline">{s ? "▶ Watch the example" : "Make one →"}</span>
-              </div>
-            </button>
+            </div>
           );
         })}
       </div>
@@ -98,7 +107,7 @@ export default function StudioShowcase() {
             )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-muted">Made with HehuLab Studio · AI voice and AI video · marked “Made with AI”.</p>
-              <Link href={sel.href || `/studio/create/?kind=${sel.kind}`} className="btn-brand px-6">✨ Make this →</Link>
+              <Link href={member ? sel.href || `/studio/create/?kind=${sel.kind}` : "/studio/signup/"} className="btn-brand px-6">{member ? "✨ Make this →" : "Sign up to make this →"}</Link>
             </div>
           </div>
         </div>
