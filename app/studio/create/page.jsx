@@ -23,6 +23,28 @@ const AI_GENRES = [["calm", "😌 Calm"], ["jazz", "🎷 Jazz"], ["country", "�
   ["afrobeat", "🥁 Afrobeat"], ["reggae", "🌴 Reggae"], ["hiphop", "🎧 Hip hop (lo-fi)"], ["classical", "🎻 Classical"],
   ["cinematic", "🎬 Film score"], ["eritrean", "🪕 Eritrean (krar, kebero)"], ["kids", "🧸 Kids cartoon"]];
 
+// ✍️ Dec 14 (Fik: "every service takes me to the same title and box"): the idea step now says which service
+// you are making, with its own help, placeholders and example — same one maker (rule 11), its own words.
+const IDEA = {
+  news: { head: "📰 Daily news — write your news", help: "One news story per box: an empty line starts the next story. Each story gets its own pictures and headline.",
+    title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…\n\n(empty line = next story)",
+    ex: ["ዜና ሎሚ · Today's news", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ይጽበ።\n\nሓድሽ ቤት ትምህርቲ ኣብ ከረን ተኸፊቱ።"] },
+  ad: { head: "📣 Ad — what are you selling?", help: "Your shop or event, the offer, and how to reach you. Short and clear: 2–4 lines.",
+    title: "Shop or event name", ph: "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም!…",
+    ex: ["Mesob Restaurant · ad", "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም! ጥዑም ዝግኒ ምስ እንጀራ።\n\nሎሚ ቀዳመ ሰንበት ቅናሽ ኣሎ። ተራኸቡና!"] },
+  docu: { head: "🎞️ Documentary — your topic, chapter by chapter", help: "Tell it calmly. An empty line starts a new chapter, and each chapter gets its own pictures.",
+    title: "Film title, e.g. ቡና · The coffee ceremony", ph: "ቡና ኣብ ባህልና…", ex: null },
+  movie: { head: "🎬 Short movie — tell your story", help: "Scene by scene: an empty line starts a new scene. Who is in it, where, what happens.",
+    title: "Movie title", ph: "ሓደ ግዜ…",
+    ex: ["ሰናይትን ኣድጋን", "ሓደ ግዜ ኣብ ሓንቲ ንእሽቶ ዓዲ ሰናይት እትበሃል ጓል ነበረት።\n\nሓደ መዓልቲ ኣድጋ ጠፊኡ፡ ኣብ ጎቦ ክትደልዮ ከደት።"] },
+  anim: { head: "🎨 Animation — your cartoon", help: "Every scene moves like a cartoon. An empty line starts a new scene. Use cartoon-style pictures.",
+    title: "Cartoon title", ph: "ሓንቲ ጥበበኛ ጤል…",
+    ex: ["ጥበበኛ ጤል", "ሓንቲ ጥበበኛ ጤል ምስ ዝብኢ ተራኸበት።\n\nብጥበባ ናብ ገዛኣ ብደሓን ተመልሰት።"],
+    lesson: ["ሀ ሁ ሂ · Letters", "ሀ ሁ ሂ ሃ ሄ ህ ሆ።\n\nሓደ፡ ክልተ፡ ሰለስተ፡ ንቑጸር!"] },
+  voice: { head: "🎙️ Voice only — what should we read?", help: "Type or paste the words our AI voice should read. You get an MP3 file.",
+    title: "Name of the file", ph: "ሰላም፡ እንቋዕ ብደሓን መጻእኩም…", ex: ["ሰላምታ · Greeting", "ሰላም፡ እንቋዕ ብደሓን መጻእኩም። ሰናይ መዓልቲ ይግበረልኩም።"] },
+};
+
 const KINDS = [
   { id: "news", title: "Daily news", text: "Your news stories as a video with your logo.", example: "Today's 3 top stories" },
   { id: "movie", title: "A story", text: "A short tale told scene by scene, with subtitles.", example: "A bedtime story, a legend" },
@@ -501,14 +523,21 @@ export default function StudioCreate() {
         {step === 1 && (
           <section className="grid gap-8 lg:grid-cols-[1fr_280px]">
             <div>
-              <h1 className="mb-2 text-4xl font-bold">Tell us your idea</h1>
-              <p className="mb-6 text-lg text-muted">
-                {isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene."}
+              <p className="mb-2 text-sm font-bold text-muted">
+                {PRICES[kind]?.icon} {PRICES[kind]?.label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""} ·{" "}
+                <button type="button" className="text-brand hover:underline" onClick={() => setStep(0)}>change</button>
               </p>
-              <input className="input mb-3" placeholder="Title (for you and for YouTube)" value={title} onChange={(e) => setTitle(e.target.value)} />
-              <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder="ኣብዚ ጽሓፉ…" value={text} onChange={(e) => setText(e.target.value)} />
+              <h1 className="mb-2 text-4xl font-bold">{IDEA[kind]?.head || "Tell us your idea"}</h1>
+              <p className="mb-6 text-lg text-muted">
+                {IDEA[kind]?.help || (isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene.")}
+              </p>
+              <input className="input mb-3" placeholder={IDEA[kind]?.title || "Title (for you and for YouTube)"} value={title} onChange={(e) => setTitle(e.target.value)} />
+              <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "ኣብዚ ጽሓፉ…"} value={text} onChange={(e) => setText(e.target.value)} />
               <div className="mt-3 flex flex-wrap gap-3">
-                <button className="btn-line py-2" onClick={() => { setText(EXAMPLE); setTitle(title || "ቡና · The coffee ceremony"); }}>Use our example</button>
+                <button className="btn-line py-2" onClick={() => {
+                  const ex = (kind === "anim" && animType === "lesson" ? IDEA.anim.lesson : IDEA[kind]?.ex) || ["ቡና · The coffee ceremony", EXAMPLE];
+                  setText(ex[1]); setTitle(title || ex[0]);
+                }}>Use our example</button>
                 <button className="btn-line py-2 opacity-50" disabled title="Coming soon: speak your idea in Tigrinya">🎤 Speak it (soon)</button>
               </div>
             </div>
