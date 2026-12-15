@@ -930,6 +930,12 @@ def do_video(jobs, jid, job, work):
     srt = make_srt(scenes, dur, job.get("subs") or "spoken") if job.get("subtitles", True) else ""
     final = work / "video.mp4"
     assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
+    # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
+    clean = None
+    if job.get("youtube_copy") and srt:
+        clean = work / "video_youtube.mp4"
+        assemble(segs, "", logo, clean, work, shift_subs=False)
+    mix = None  # the music mix, so the YouTube copy gets the same music
     status_extra = {}
     if job.get("music"):  # 🎵 background music from our library
         jobs.status(jid, progress=95, message="Adding the music")
@@ -970,8 +976,13 @@ def do_video(jobs, jid, job, work):
             jobs.put(master + "times.json", {"starts": {str(k): v for k, v in starts.items()}, "ends": ends,
                                              "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"])})
             with_music = work / "video_music.mp4"
-            add_music(final, parts, music_files(jobs, parts, work, made_music), job["music"].get("volume", "low"), with_music)
+            mix = (parts, music_files(jobs, parts, work, made_music), job["music"].get("volume", "low"))
+            add_music(final, *mix, with_music)
             final = with_music
+            if clean:
+                clean_music = work / "video_youtube_music.mp4"
+                add_music(clean, *mix, clean_music)
+                clean = clean_music
             status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
@@ -980,12 +991,26 @@ def do_video(jobs, jid, job, work):
         uhd = upscale_4k(final, work)
         if uhd:
             final = uhd
+            if clean:  # the YouTube copy is sharpened too (its own pass)
+                (work / "yt").mkdir(exist_ok=True)
+                clean = upscale_4k(clean, work / "yt") or clean
         else:
             status_extra["uhd_note"] = "4K could not be made this time, so you got the HD video — tell us and we refund the 4K extra."
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
     if srt:
         keys.append(f"{jobs.p}jobs/{jid}/out/subtitles.srt")
         s3.put_object(Bucket=jobs.b, Key=keys[1], Body=srt.encode(), ContentType="text/plain; charset=utf-8")
+    if clean:  # 📺 the YouTube copy + one subtitle file per language, to upload as YouTube captions
+        k = f"{jobs.p}jobs/{jid}/out/video_youtube.mp4"
+        s3.upload_file(str(clean), jobs.b, k, ExtraArgs={"ContentType": "video/mp4"})
+        keys.append(k)
+        files = {job.get("lang", "ti"): make_srt(scenes, dur, "spoken")}
+        if any(sc.get("sub") for sc in scenes):
+            files["en"] = make_srt(scenes, dur, "en")
+        for code, text in files.items():
+            k = f"{jobs.p}jobs/{jid}/out/captions_{code}.srt"
+            s3.put_object(Bucket=jobs.b, Key=k, Body=text.encode(), ContentType="text/plain; charset=utf-8")
+            keys.append(k)
     # 🖼️ 4 thumbnail choices for every video kind (news, story, ad, docu, animation)
     jobs.status(jid, progress=98, message="Making 4 thumbnails")
     for th in make_thumbs(hd_final, scenes, dur, job.get("title", ""), logo, work):

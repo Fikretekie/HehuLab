@@ -200,6 +200,7 @@ def read_seconds(text, style="news", speed=1.0):
     return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0) / speed)
 
 
+YT_4K_EXTRA = 0.15    # 📺 a YouTube copy (no burned-in subtitles) of a 4K video: +15% (free in HD)
 EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed scenes are paid, at least $1
 
 
@@ -230,6 +231,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     uhd = kind != "voice" and job.get("quality") == "4k"
     if uhd:
         price *= 1 + UHD_EXTRA
+        if job.get("youtube_copy"):  # 📺 the YouTube copy is sharpened to 4K a second time
+            price *= 1 + YT_4K_EXTRA
     price = max(minimum, round(price + 1e-9, 2))
     list_price = price
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
@@ -405,6 +408,7 @@ def validate(job):
             "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
+            "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None,

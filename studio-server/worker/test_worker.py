@@ -327,3 +327,20 @@ def test_edit_video_reuses_unchanged_scenes(env, monkeypatch):
     assert 10.5 < worker.media_seconds(out) < 12.5
     idx2 = jobs.get("studio/jobs/1215-110000-bbbbbb/segs/index.json")
     assert idx2["pieces"][0]["key"] == idx["pieces"][0]["key"] and len(idx2["pieces"]) == 4
+
+
+def test_youtube_copy_and_english_subtitles(env):
+    """📺🔤 Dec 15: optional YouTube copy without burned-in subtitles + one .srt per language; English subtitles."""
+    worker, s3, tmp = env
+    job = {"kind": "video", "voice": "studio_same", "subtitles": True, "style": "movie", "subs": "both", "youtube_copy": True,
+           "lang": "ti", "scenes": [{"text": "ሰላም ኩልኹም።", "sub": "Hello everyone.", "prompt": "", "image": None, "motion": False, "seconds": 3}]}
+    add_job(s3, "1215-140000-cccccc", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1215-140000-cccccc/status.json")
+    assert st["status"] == "done", st
+    names = [k.rsplit("/", 1)[-1] for k in st["outputs"]]
+    assert names[0] == "video.mp4" and "video_youtube.mp4" in names and "captions_ti.srt" in names and "captions_en.srt" in names
+    en = s3.get_object(Bucket="bkt", Key="studio/jobs/1215-140000-cccccc/out/captions_en.srt")["Body"].read().decode()
+    burned = s3.get_object(Bucket="bkt", Key="studio/jobs/1215-140000-cccccc/out/subtitles.srt")["Body"].read().decode()
+    assert "Hello everyone." in en and "ሰላም" not in en and "ሰላም" in burned and "Hello everyone." in burned

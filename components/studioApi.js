@@ -15,6 +15,7 @@ export const PRICES = {
 // These change when the owner edits prices on the Owner page: loadPrices() reads them from the server.
 export let MINIMUM = 5;
 export let FAST_EXTRA = 0.15;
+export const YT_4K_EXTRA = 0.15; // 📺 YouTube copy of a 4K video (free in HD)
 export let UHD_EXTRA = 0.3; // 📺 4K video: +30% (every frame sharpened by AI)
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
 // ⭐ monthly plans (Dec 15) — the server's numbers replace these when the page loads
@@ -64,7 +65,8 @@ export function quote(job, discountPct = 0, promo = null) {
   const minutes = seconds / 60;
   const fast = job.delivery === "fast";
   const uhd = style !== "voice" && job.quality === "4k";
-  let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1) * (uhd ? 1 + UHD_EXTRA : 1);
+  let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1) * (uhd ? 1 + UHD_EXTRA : 1)
+    * (uhd && job.youtubeCopy ? 1 + YT_4K_EXTRA : 1); // 📺 a 4K YouTube copy is sharpened a second time
   const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
   price = Math.max(minimum, Math.round(price * 100) / 100);
   const minimumApplied = price === minimum;

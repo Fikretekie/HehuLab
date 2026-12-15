@@ -11,7 +11,7 @@ import {
   writeScript,
   UHD_EXTRA,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -251,6 +251,7 @@ export default function StudioCreate() {
   // 🔤 Dec 15 (Fik): subtitles in the spoken language, in English, or both (English lines pasted one per scene)
   const [subs, setSubs] = useState("spoken");
   const [subText, setSubText] = useState("");
+  const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
@@ -465,13 +466,13 @@ export default function StudioCreate() {
         const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : null,
           draw: s.pic !== null && s.pic !== undefined ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "" }));
         const changed = editChanges(now, editBase.job.scenes);
-        return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1,
+        return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
       }
-      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1,
+      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -557,6 +558,7 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "" })),
           subs,
+          youtube_copy: ytCopy,
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
@@ -1178,6 +1180,11 @@ export default function StudioCreate() {
                           <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
                         </label>
                       ))}
+                      <label className={`mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 ${ytCopy ? "border-brand bg-soft" : "border-line"}`}>
+                        <input type="checkbox" className="mt-1" checked={ytCopy} onChange={(e) => setYtCopy(e.target.checked)} />
+                        <span><b>📺 Also give me a YouTube copy</b> <span className="text-sm font-semibold text-muted">(optional{quality === "4k" ? ` · +${Math.round(YT_4K_EXTRA * 100)}% in 4K` : " · free in HD"})</span><br />
+                          <span className="text-sm text-muted">The same video without subtitles in the picture, plus subtitle files (.srt) to upload on YouTube — so viewers don't see them twice and can switch them on or off.</span></span>
+                      </label>
                     </>
                   )}
                   <button className="btn-brand mt-4 w-full text-lg" onClick={make}>
