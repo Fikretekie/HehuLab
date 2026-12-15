@@ -860,7 +860,8 @@ def secret(name):
 # ---------- ✍️ AI script writer (Dec 15): "type an idea → the script in your language, scene by scene" ----------
 WRITER_MODEL = os.environ.get("STUDIO_WRITER_MODEL", "claude-sonnet-5-5")
 BEDROCK_MODEL = os.environ.get("STUDIO_BEDROCK_MODEL", "global.anthropic.claude-sonnet-5-5")  # global = about 10% cheaper than US-only
-WRITER_VIA = os.environ.get("STUDIO_WRITER_VIA", "auto")  # auto = Bedrock, then the Anthropic key · bedrock · anthropic
+CLAUDE_AWS_REGION = os.environ.get("STUDIO_CLAUDE_AWS_REGION", "us-east-1")
+WRITER_VIA = os.environ.get("STUDIO_WRITER_VIA", "auto")  # auto = Claude on AWS, then Bedrock, then the Anthropic key · aws · bedrock · anthropic
 WRITES_PER_DAY = 30
 LANG_NAMES = {"ti": "Tigrinya (Eritrean, Ge'ez script)", "am": "Amharic (Ge'ez script)", "so": "Somali (Latin script)",
               "sw": "Swahili (Latin script)", "en": "English"}
@@ -906,11 +907,40 @@ def write_script(data, user):
     return {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
 
 
+def _claude_workspace():
+    """The workspace of 'Claude Platform on AWS' (SSM /hehulab/claude_workspace, saved by claude_aws.sh); '' = not set up."""
+    try:
+        return secret("claude_workspace").strip()
+    except Exception:
+        return ""
+
+
 def _claude_text(prompt, max_tokens):
     """One question to Claude. Dec 15 (Fik): through Amazon Bedrock first — paid on the AWS bill with the server's own
     AWS role, no key and no separate Anthropic credit. The direct Anthropic API (key in SSM) is only the back-up."""
     msgs = [{"role": "user", "content": prompt}]
     errors = []
+    ws = _claude_workspace() if WRITER_VIA in ("aws", "auto") else ""
+    if ws:  # 1st: Claude Platform on AWS — Anthropic's own API, signed with the server's AWS role, paid on the AWS bill
+        try:
+            from botocore.auth import SigV4Auth
+            from botocore.awsrequest import AWSRequest
+            url = f"https://aws-external-anthropic.{CLAUDE_AWS_REGION}.api.aws/v1/messages"
+            body = json.dumps({"model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs})
+            rq = AWSRequest(method="POST", url=url, data=body, headers={
+                "content-type": "application/json", "anthropic-version": "2023-06-01", "anthropic-workspace-id": ws})
+            SigV4Auth(boto3.Session().get_credentials().get_frozen_credentials(),
+                                    "aws-external-anthropic", CLAUDE_AWS_REGION).add_auth(rq)
+            req = urllib.request.Request(url, data=body.encode(), method="POST", headers=dict(rq.headers.items()))
+            with urllib.request.urlopen(req, timeout=26) as r:
+                out = json.load(r)
+            return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+        except urllib.error.HTTPError as e:
+            errors.append("claude-on-aws: " + e.read().decode(errors="ignore")[:200])
+        except Exception as e:
+            errors.append("claude-on-aws: " + str(e)[:200])
+        if WRITER_VIA == "aws":
+            raise RuntimeError(errors[0])
     if WRITER_VIA in ("bedrock", "auto"):
         try:
             br = boto3.client("bedrock-runtime", region_name=REGION,

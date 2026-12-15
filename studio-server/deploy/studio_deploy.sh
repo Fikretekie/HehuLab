@@ -75,13 +75,15 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": "iam:PassRole", "Resource": f"arn:aws:iam::{ACC}:role/hehu-gpu-role"},
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook",
-                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key"]},
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace"]},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},
     {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"},
     {"Effect": "Allow", "Action": ["ses:SendEmail", "ses:SendRawEmail"], "Resource": f"arn:aws:ses:*:{ACC}:identity/*"},
     {"Effect": "Allow", "Action": ["ses:GetAccount", "cloudwatch:GetMetricStatistics"], "Resource": "*"},
     # ✍️ the AI writer uses Claude through Amazon Bedrock (Dec 15) — paid on the AWS bill, no separate credit
     {"Effect": "Allow", "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"], "Resource": "*"},
+    {"Effect": "Allow", "Action": "aws-external-anthropic:*", "Resource": "*"},  # Claude Platform on AWS
     {"Effect": "Allow", "Action": ["aws-marketplace:ViewSubscriptions", "aws-marketplace:Subscribe"], "Resource": "*"},
     {"Effect": "Allow", "Action": "logs:FilterLogEvents", "Resource": f"arn:aws:logs:*:{ACC}:log-group:/aws/lambda/hehulab-studio-api:*"}]))
 print("   ✓ API: studio files, GPU worker, Stripe keys, count accounts, send email, read its own health")

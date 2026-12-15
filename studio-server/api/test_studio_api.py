@@ -714,7 +714,7 @@ def test_ai_writer_and_drawn_pictures(api, monkeypatch):
               '{"text": "ሓንቲ ጤል ነበረት።", "draw": "a goat on a hill"}, {"text": "ተመልሰት።", "draw": "a goat at home"}]}'}]}).encode())
     monkeypatch.setattr(api.urllib.request, "urlopen", fake)
     monkeypatch.setattr(api, "secret", lambda n: "sk-ant-test")
-    monkeypatch.setattr(api, "WRITER_VIA", "anthropic")
+    monkeypatch.setattr(api, "WRITER_VIA", "anthropic")  # (the direct key only)
     r = api.write_script({"idea": "a clever goat", "kind": "anim", "lang": "ti", "minutes": 0.5}, {"sub": "u1", "admin": False})
     assert r["title"] == "ጥበበኛ ጤል" and len(r["scenes"]) == 2 and r["scenes"][0]["draw"] == "a goat on a hill"
     assert "Tigrinya" in sent["body"]["messages"][0]["content"] and sent["body"]["model"] == api.WRITER_MODEL
@@ -737,9 +737,31 @@ def test_ai_writer_through_bedrock(api, monkeypatch):
     real = api.boto3.client
     monkeypatch.setattr(api.boto3, "client", lambda name, **k: BR() if name == "bedrock-runtime" else real(name, **k))
     monkeypatch.setattr(api, "WRITER_VIA", "auto")
+    monkeypatch.setattr(api, "_claude_workspace", lambda: "")  # Claude on AWS not set up → Bedrock
     r = api.write_script({"idea": "hello", "kind": "movie", "lang": "ti", "minutes": 0.5}, {"sub": "u2", "admin": False})
     assert r["scenes"][0]["text"] == "ሰላም።" and seen["model"] == api.BEDROCK_MODEL
     assert seen["body"]["anthropic_version"] == "bedrock-2023-05-31"
+
+
+def test_ai_writer_claude_on_aws(api, monkeypatch):
+    """✍️ Dec 15: Claude Platform on AWS first — SigV4-signed with the server's role + the workspace header."""
+    import io
+    seen = {}
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def fake(req, timeout=0):
+        seen["url"], seen["h"] = req.full_url, {k.lower(): v for k, v in req.header_items()}
+        return R(json.dumps({"content": [{"type": "text", "text": '{"title": "T", "scenes": [{"text": "x", "draw": "y"}]}'}]}).encode())
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIATEST"); monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(api, "WRITER_VIA", "auto")
+    monkeypatch.setattr(api, "_claude_workspace", lambda: "wrkspc_1")
+    r = api.write_script({"idea": "a happy camel story", "kind": "movie", "lang": "en", "minutes": 0.5}, {"sub": "u3", "admin": False})
+    assert r["scenes"][0]["text"] == "x" and "aws-external-anthropic.us-east-1.api.aws" in seen["url"]
+    assert seen["h"]["anthropic-workspace-id"] == "wrkspc_1" and seen["h"]["authorization"].startswith("AWS4-HMAC-SHA256")
 
 
 def test_plans_credit_and_access(api, monkeypatch):
