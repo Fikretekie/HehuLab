@@ -967,24 +967,36 @@ def do_edu_voices(jobs, jid, job, work):
     for lang, lines in job["lines"].items():
         texts = sorted(set(lines.values()))
         name = {t: hashlib.sha1(t.encode()).hexdigest()[:12] + ".mp3" for t in texts}
-        jobs.status(jid, status="running", progress=10, message=f"Reading {len(texts)} {lang} lines with our AI voice")
-        items = [{"text": t, "voice": job.get("voice", "studio_same"), "out": str(work / lang / name[t]), "tune": tune,
-                  "lang": lang} for t in texts]
+        old = (jobs.get(f"{jobs.p}edu_voices/{lang}.json", {}) or {}) if job.get("fill") else {}
+        have = {t for k, t in lines.items() if k in old}  # 🔁 fill: only the lines that are still missing
+        todo = [t for t in texts if t not in have]
+        jobs.status(jid, status="running", progress=10, message=f"Reading {len(todo)} {lang} lines with our AI voice")
         (work / lang).mkdir(parents=True, exist_ok=True)
-        done = run_voice(items, work)
-        made = {t for t in texts if str(work / lang / name[t]) in done}
+        made = set()
+        # very short lines (a letter sound like "ba") sometimes come out empty: try again with a full stop, then "!"
+        for attempt, ending in enumerate(["", ".", "!"]):
+            left = [t for t in todo if t not in made]
+            if not left:
+                break
+            items = [{"text": t if not ending or t[-1:] in ".!?" else t + ending, "voice": job.get("voice", "studio_same"),
+                      "out": str(work / lang / name[t]), "tune": tune, "lang": lang} for t in left]
+            done = run_voice(items, work)
+            made |= {t for t in left if str(work / lang / name[t]) in done}
         for t in made:
             s3.upload_file(str(work / lang / name[t]), jobs.b, f"{jobs.p}edu_voices/{lang}/{name[t]}",
                            ExtraArgs={"ContentType": "audio/mpeg"})
-        index = {k: name[t] for k, t in lines.items() if t in made}
+        index = {**{k: v for k, v in old.items() if k in lines}, **{k: name[t] for k, t in lines.items() if t in made}}
         jobs.put(f"{jobs.p}edu_voices/{lang}.json", index)
+        still = [t for t in texts if t not in made and t not in have]
+        if still:
+            log(f"   ⚠️ {lang} still missing: {still[:20]}")
         keys.append(f"{jobs.p}edu_voices/{lang}.json")
         sample = next((name[t] for t in texts if t in made and len(t) > 12), None)
         if sample:  # one longer line to listen to on the order page
             k = f"{jobs.p}jobs/{jid}/out/sample_{lang}.mp3"
             s3.copy_object(Bucket=jobs.b, Key=k, CopySource={"Bucket": jobs.b, "Key": f"{jobs.p}edu_voices/{lang}/{sample}"})
             keys.append(k)
-        notes.append(f"{lang}: {len(made)} of {len(texts)} lines")
+        notes.append(f"{lang}: {len(made | have)} of {len(texts)} lines" + (f" (missing: {', '.join(still[:8])})" if still else ""))
     return [k for k in keys if k.endswith(".mp3")], " · ".join(notes)
 
 

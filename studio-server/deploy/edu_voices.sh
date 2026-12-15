@@ -4,6 +4,7 @@
 # letters (as sounds: b → "ba"), numbers, all lesson words and sentences, cheers and Rodas's teacher lines.
 # Then the files are copied to the website (voices/ai/so + sw), where Rodas plays them.
 # Run:  bash ~/edu_voices.sh            (deploy + queue + live progress, then publishes by itself; ~30-40 min)
+#       bash ~/edu_voices.sh fill       (only the lines that are still missing, then publishes)
 #       bash ~/edu_voices.sh publish    (only the copy to the website, if you closed it before the end)
 B=hehulab-voices-data
 SITE=hehulab-kids-staging-807954077262
@@ -21,6 +22,8 @@ publish() {
   echo "🎧 Try it: staging.hehulab.org/app/ → pick Somali or Swahili → Learn → a lesson."
 }
 [ "$1" = "publish" ] && { publish; exit 0; }
+FILL=false
+[ "$1" = "fill" ] && FILL=true   # 🔁 only the lines still missing (tries short ones again with "." and "!")
 set -e
 echo "━━━ 1/3 Updating the server + website (go.sh) ━━━"
 bash ~/go.sh
@@ -29,13 +32,13 @@ JID=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
 for L in so sw; do
   curl -sL https://raw.githubusercontent.com/Fikretekie/HehuLab/studio-v1/studio-server/data/edu_lines_$L.json -o /tmp/edu_$L.json
 done
-JID=$JID python3 - <<'PY'
+JID=$JID FILL=$FILL python3 - <<'PY'
 import boto3, json, os
 from datetime import datetime, timezone
 B, P, JID = "hehulab-voices-data", "studio/", os.environ["JID"]
 s3 = boto3.client("s3")
 lines = {l: json.load(open(f"/tmp/edu_{l}.json")) for l in ("so", "sw")}
-job = {"id": JID, "kind": "edu_voices", "voice": "studio_same", "lines": lines, "title": "🧒 Kids' voices: Somali + Swahili",
+job = {"id": JID, "kind": "edu_voices", "voice": "studio_same", "lines": lines, "fill": os.environ["FILL"] == "true", "title": "🧒 Kids' voices: Somali + Swahili",
        "owner": "admin", "email": "", "created": datetime.now(timezone.utc).isoformat(),
        "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}}
 put = lambda k, v: s3.put_object(Bucket=B, Key=k, Body=json.dumps(v, ensure_ascii=False).encode(), ContentType="application/json")
