@@ -13,12 +13,13 @@ const T = {
   "menu.read": { en: "Read & Write", ti: "ንበብን ጽሓፍን", am: "አንብብና ጻፍ", so: "Akhri & Qor", sw: "Soma na Andika" },
   "menu.homework": { en: "Homework", ti: "ዕዮ ገዛ", am: "የቤት ስራ", so: "Shaqo guri", sw: "Kazi ya nyumbani" },
   "menu.settings": { en: "Settings", ti: "ምርጫታት", am: "ቅንብሮች", so: "Dejinta", sw: "Mipangilio" },
+  // Dec 15: Somali + Swahili are read by our AI voice (made from real family voices), so the footer says so honestly
   footer: {
-    en: "Rodas and the animal friends are AI teachers. Every voice is a real family voice.",
-    ti: "ሮዳስን ኣዕሩኽቲ እንስሳታትን AI መምህራን እዮም። ነፍሲ ወከፍ ድምጺ ናይ ሓቀኛ ስድራ ድምጺ እዩ።",
-    am: "ሮዳስ እና የእንስሳት ጓደኞቿ የAI አስተማሪዎች ናቸው። እያንዳንዱ ድምፅ የእውነተኛ ቤተሰብ ድምፅ ነው።",
-    so: "Rodas iyo saaxiibbada xayawaanku waa macallimiin AI ah. Cod kasta waa cod qoys dhab ah.",
-    sw: "Rodas na marafiki wanyama ni walimu wa AI. Kila sauti ni sauti ya familia halisi.",
+    en: "Rodas and the animal friends are AI teachers. Their voices are made from real family voices.",
+    ti: "ሮዳስን ኣዕሩኽቲ እንስሳታትን AI መምህራን እዮም። ድምጾም ካብ ድምጺ ሓቀኛ ስድራ እዩ ተሰሪሑ።",
+    am: "ሮዳስ እና የእንስሳት ጓደኞቿ የAI አስተማሪዎች ናቸው። ድምፃቸው ከእውነተኛ ቤተሰብ ድምፅ የተሰራ ነው።",
+    so: "Rodas iyo saaxiibbada xayawaanku waa macallimiin AI ah. Codadkooda waxaa laga sameeyay codad qoys dhab ah.",
+    sw: "Rodas na marafiki wanyama ni walimu wa AI. Sauti zao zimetengenezwa kutoka kwa sauti za familia halisi.",
   },
   "path.your_path": { en: "Your learning path", ti: "መንገዲ ትምህርትኻ", am: "የትምህርት መንገድህ", so: "Waddadaada waxbarasho", sw: "Njia yako ya kujifunza" },
   "path.your_course": { en: "Your course", ti: "ኮርስካ", am: "ኮርስህ", so: "Koorsadaada", sw: "Kozi yako" },

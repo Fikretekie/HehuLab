@@ -120,7 +120,7 @@ export default function Home() {
           <span className="flex items-center gap-2 font-bold text-ink">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand font-geez text-[rgb(var(--c-on-brand))]">ሀ</span> HehuLab
           </span>
-          <span>Heritage languages for the next generation. Every voice is a real family voice.</span>
+          <span>Heritage languages for the next generation. Our AI voices are made from real family voices.</span>
           <span>Mesob International · <a href="/privacy/" className="hover:text-ink">Privacy</a> · <a href="/terms/" className="hover:text-ink">Terms</a></span>
         </div>
       </footer>

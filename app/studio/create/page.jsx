@@ -59,8 +59,8 @@ const KINDS = [
 const LANGS = [
   { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
   { id: "am", name: "አማርኛ · Amharic", ready: true },
-  { id: "so", name: "Soomaali · Somali", ready: true, beta: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data)
-  { id: "sw", name: "Kiswahili · Swahili", ready: true, beta: true },
+  { id: "so", name: "Soomaali · Somali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
+  { id: "sw", name: "Kiswahili · Swahili", ready: true },
 ];
 
 const VOICES = [

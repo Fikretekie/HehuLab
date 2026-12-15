@@ -16,7 +16,7 @@ const BASE = process.env.NEXT_PUBLIC_VOICES_URL || "/voices";
 
 // Teacher lines in Tigrinya. Some have a girl and a boy form ("try again" to a girl or a boy).
 // Lines Rodas hasn't recorded yet fall back to the English text.
-const PHRASES = {
+export const PHRASES = {
   ti: {
     listen: { girl: "ስምዕኒ", boy: "ስምዓኒ" },
     say: { girl: "ደድሕረይ በሊ።", boy: "ደድሕረይ በል።" },
@@ -33,6 +33,23 @@ const PHRASES = {
     welldone: "ጎበዝ!",
     howmany: "ስንት?",
     hello: "ሰላም",
+  },
+  // 🌍 Dec 15: Somali + Swahili — read by our AI voice (no family recordings yet); a native speaker checks them
+  so: {
+    listen: "Dhegayso.",
+    say: "Igu celi.",
+    again: "Isku day mar kale.",
+    welldone: "Hambalyo!",
+    howmany: "Immisa?",
+    hello: "Salaan",
+  },
+  sw: {
+    listen: "Sikiliza.",
+    say: "Sema baada yangu.",
+    again: "Jaribu tena.",
+    welldone: "Hongera!",
+    howmany: "Ngapi?",
+    hello: "Habari",
   },
 };
 

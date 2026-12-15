@@ -957,6 +957,37 @@ def do_dataset(jobs, jid, job, work):
     return samples, f"{rep['kept']} clips kept · {rep['hours']} hours · voices: {rep['speakers']}"
 
 
+def do_edu_voices(jobs, jid, job, work):
+    """🧒 Owner job (Dec 15): the kids' website lines (letters, numbers, words, cheers, teacher lines) read by our AI
+    voice in a language with no family recordings yet (Somali, Swahili). Writes studio/edu_voices/<lang>/<file>.mp3 +
+    <lang>.json {key: file}; edu_voices.sh then copies them to the website's /voices/ai/."""
+    import hashlib
+    keys, notes = [], []
+    tune = {"cfg_add": 0.0, "temp_add": -0.05, "emo_add": 0.05, "gap": 0.25, "comma": 0.2, "speed": 0.95, "pad": 0.2}
+    for lang, lines in job["lines"].items():
+        texts = sorted(set(lines.values()))
+        name = {t: hashlib.sha1(t.encode()).hexdigest()[:12] + ".mp3" for t in texts}
+        jobs.status(jid, status="running", progress=10, message=f"Reading {len(texts)} {lang} lines with our AI voice")
+        items = [{"text": t, "voice": job.get("voice", "studio_same"), "out": str(work / lang / name[t]), "tune": tune,
+                  "lang": lang} for t in texts]
+        (work / lang).mkdir(parents=True, exist_ok=True)
+        done = run_voice(items, work)
+        made = {t for t in texts if str(work / lang / name[t]) in done}
+        for t in made:
+            s3.upload_file(str(work / lang / name[t]), jobs.b, f"{jobs.p}edu_voices/{lang}/{name[t]}",
+                           ExtraArgs={"ContentType": "audio/mpeg"})
+        index = {k: name[t] for k, t in lines.items() if t in made}
+        jobs.put(f"{jobs.p}edu_voices/{lang}.json", index)
+        keys.append(f"{jobs.p}edu_voices/{lang}.json")
+        sample = next((name[t] for t in texts if t in made and len(t) > 12), None)
+        if sample:  # one longer line to listen to on the order page
+            k = f"{jobs.p}jobs/{jid}/out/sample_{lang}.mp3"
+            s3.copy_object(Bucket=jobs.b, Key=k, CopySource={"Bucket": jobs.b, "Key": f"{jobs.p}edu_voices/{lang}/{sample}"})
+            keys.append(k)
+        notes.append(f"{lang}: {len(made)} of {len(texts)} lines")
+    return [k for k in keys if k.endswith(".mp3")], " · ".join(notes)
+
+
 QIE_PKGS = ["torch==2.6.0", "torchvision==0.21.0", "diffusers==0.38.0", "transformers>=4.57,<5", "accelerate",
             "bitsandbytes", "safetensors", "sentencepiece", "pillow", "huggingface_hub[hf_transfer]"]  # tested Dec 8
 PRESENTER_SRC = {"rodas": "backups/staging-20261125-1240/images/rodas.jpg",
@@ -1114,6 +1145,8 @@ def process(jobs, jid, root):
             outs, note = do_train(jobs, jid, job, work)
         elif job["kind"] == "dataset":
             outs, note = do_dataset(jobs, jid, job, work)
+        elif job["kind"] == "edu_voices":
+            outs, note = do_edu_voices(jobs, jid, job, work)
         elif job["kind"] == "presenter_photos":
             outs, note = do_presenter_photos(jobs, jid, job, work)
         else:

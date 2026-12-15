@@ -8,8 +8,8 @@ import StudioShowcase from "../../components/StudioShowcase";
 
 // ready: true = order today · "month" = coming this month · false = coming as families record more
 const LANGS = [ // Dec 13 (Fik): launch with Tigrinya, English, Amharic, Somali, Swahili; Tigre, Bilen, Kunama later
-  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", true], ["Soomaali", "Somali", "beta"],
-  ["Kiswahili", "Swahili", "beta"], ["ትግሬ", "Tigre", false], ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false],
+  ["English", "English", true], ["ትግርኛ", "Tigrinya", true], ["አማርኛ", "Amharic", true], ["Soomaali", "Somali", true],
+  ["Kiswahili", "Swahili", true], ["ትግሬ", "Tigre", false], ["ብሊን", "Bilen", false], ["Kunama", "Kunama", false],
 ];
 
 function NewsPreview() {
