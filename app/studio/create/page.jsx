@@ -204,6 +204,34 @@ export default function StudioCreate() {
   // ✍️ the AI writer: an idea in any language → the script in `lang`, plus a picture description per scene
   const [idea, setIdea] = useState("");
   const [ideaMin, setIdeaMin] = useState(1);
+  // 💬 Dec 15 (Fik): talk with the AI writer like Claude — it suggests, asks, then gives the final script
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chat, setChat] = useState([]); // [{role: "user"|"assistant", content, script?}]
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatSeries, setChatSeries] = useState(false);
+  const chatEnd = useRef(null);
+  useEffect(() => { chatEnd.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [chat, chatBusy]);
+  const useScript = (sc) => {
+    setText(sc.scenes.map((x) => x.text).join("\n\n"));
+    setDraws(sc.scenes.map((x) => x.draw || ""));
+    if (sc.title) setTitle(sc.title);
+  };
+  const sendChat = async (words) => {
+    const msg = (words ?? chatInput).trim();
+    if (!msg || chatBusy) return;
+    const next = [...chat, { role: "user", content: msg }];
+    setChat(next); setChatInput(""); setChatBusy(true); setWriteErr("");
+    try {
+      const r = await writeScript({ mode: "chat", lang, minutes: ideaMin, series: chatSeries,
+        kind: kind === "anim" && animType === "lesson" ? "anim" : kind,
+        messages: next.map((m) => ({ role: m.role, content: m.script ? `${m.content}\n[script: ${m.script.title}]\n${m.script.scenes.map((x) => x.text).join("\n")}` : m.content })) });
+      setChat([...next, { role: "assistant", content: r.reply, script: r.script }]);
+    } catch (e) {
+      setChat([...next, { role: "assistant", content: "⚠️ " + e.message, failed: true }]);
+    }
+    setChatBusy(false);
+  };
   const [writing, setWriting] = useState(false);
   const [writeErr, setWriteErr] = useState("");
   const [draws, setDraws] = useState([]); // AI picture descriptions, one per paragraph of `text`
@@ -642,6 +670,59 @@ export default function StudioCreate() {
                     </div>
                   )}
                   {writeErr && <p className="mt-2 text-sm font-bold text-accent">{writeErr}</p>}
+                  <div className="mt-3 border-t border-line pt-3">
+                    <button type="button" className="font-extrabold text-brand hover:underline" onClick={() => setChatOpen(!chatOpen)}>
+                      💬 {chatOpen ? "Hide the chat" : "Or talk it through with the AI writer — it suggests, asks, then writes the final script"}
+                    </button>
+                    {chatOpen && (
+                      <div className="mt-3">
+                        {kind === "movie" && (
+                          <label className="mb-2 flex items-center gap-2 text-sm font-bold">
+                            <input type="checkbox" checked={chatSeries} onChange={(e) => setChatSeries(e.target.checked)} />
+                            📺 It's a series — first a season plan, then one episode at a time
+                          </label>
+                        )}
+                        <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-2xl border-2 border-line bg-soft p-3">
+                          {chat.length === 0 && (
+                            <div className="text-sm text-muted">
+                              <p className="mb-2 font-bold">Say hello and tell the AI your idea, in any language. For example:</p>
+                              <div className="flex flex-wrap gap-2">
+                                {[chatSeries ? "Help me plan a 6-episode family series about a coffee shop in Asmara" : "I want a funny story for kids but I'm not sure what about — give me 3 ideas",
+                                  ...(CHIPS[kind] || []).slice(0, 2)].map((c) => (
+                                  <button key={c} type="button" onClick={() => sendChat(c)} className="rounded-full border-2 border-line px-3 py-1 text-left font-semibold text-ink hover:border-brand">{c}</button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {chat.map((m, i) => (
+                            <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                              <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${m.role === "user" ? "border-2 border-brand bg-panel" : m.failed ? "border-2 border-accent" : "border-2 border-line bg-panel"}`}>
+                                <p className="whitespace-pre-wrap font-geez leading-relaxed">{m.content}</p>
+                                {m.script && (
+                                  <div className="mt-2 rounded-xl border-2 border-brand p-3">
+                                    <p className="font-extrabold">📜 {m.script.title || "Your script"} <span className="text-sm font-semibold text-muted">· {m.script.scenes.length} scenes</span></p>
+                                    <ol className="mt-1 list-decimal space-y-1 pl-5 font-geez text-sm">
+                                      {m.script.scenes.map((x, k) => <li key={k}>{x.text}</li>)}
+                                    </ol>
+                                    <button type="button" className="btn-brand mt-2 py-1.5" onClick={() => useScript(m.script)}>✅ Use this script</button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                          {chatBusy && <p className="text-sm font-bold text-muted">✍️ The AI writer is thinking…</p>}
+                          <div ref={chatEnd} />
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          <textarea className="input min-h-[52px] flex-1" rows={2} maxLength={2000} value={chatInput} onChange={(e) => setChatInput(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } }}
+                            placeholder="Write to the AI writer… (Enter sends, Shift + Enter = new line)" />
+                          <button type="button" className="btn-brand px-5" disabled={chatBusy || !chatInput.trim()} onClick={() => sendChat()}>Send</button>
+                        </div>
+                        {chat.length > 0 && <button type="button" className="mt-1 text-xs font-bold text-muted hover:underline" onClick={() => setChat([])}>Start the chat again</button>}
+                      </div>
+                    )}
+                  </div>
                   <p className="mt-2 text-xs text-muted">The AI also describes a picture for every scene; if you don't add your own pictures, our AI draws them. Please read the script before you make the video — the AI can make mistakes, most of all in Tigrinya and Somali.</p>
                 </div>
               )}

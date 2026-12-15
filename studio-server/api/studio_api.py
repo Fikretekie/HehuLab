@@ -875,6 +875,8 @@ def write_script(data, user):
     mode "scene" (Dec 15): rewrite ONE scene the way the creator asks ("make it funnier") → {text, draw}."""
     if data.get("mode") == "scene":
         return rewrite_scene(data, user)
+    if data.get("mode") == "chat":
+        return chat_writer(data, user)
     idea = re.sub(r"\s+", " ", str(data.get("idea") or "")).strip()[:600]
     if len(idea) < 5:
         raise ValueError("Please describe your idea in a few words.")
@@ -915,10 +917,11 @@ def _claude_workspace():
         return ""
 
 
-def _claude_text(prompt, max_tokens):
+def _claude_text(prompt, max_tokens, system="", messages=None):
     """One question to Claude. Dec 15 (Fik): through Amazon Bedrock first — paid on the AWS bill with the server's own
     AWS role, no key and no separate Anthropic credit. The direct Anthropic API (key in SSM) is only the back-up."""
-    msgs = [{"role": "user", "content": prompt}]
+    msgs = messages or [{"role": "user", "content": prompt}]
+    extra = {"system": system} if system else {}
     errors = []
     ws = _claude_workspace() if WRITER_VIA in ("aws", "auto") else ""
     if ws:  # 1st: Claude Platform on AWS — Anthropic's own API, signed with the server's AWS role, paid on the AWS bill
@@ -926,7 +929,7 @@ def _claude_text(prompt, max_tokens):
             from botocore.auth import SigV4Auth
             from botocore.awsrequest import AWSRequest
             url = f"https://aws-external-anthropic.{CLAUDE_AWS_REGION}.api.aws/v1/messages"
-            body = json.dumps({"model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs})
+            body = json.dumps({"model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra})
             rq = AWSRequest(method="POST", url=url, data=body, headers={
                 "content-type": "application/json", "anthropic-version": "2023-06-01", "anthropic-workspace-id": ws})
             SigV4Auth(boto3.Session().get_credentials().get_frozen_credentials(),
@@ -946,7 +949,7 @@ def _claude_text(prompt, max_tokens):
             br = boto3.client("bedrock-runtime", region_name=REGION,
                               config=botocore.config.Config(read_timeout=27, retries={"max_attempts": 1}))
             r = br.invoke_model(modelId=BEDROCK_MODEL, body=json.dumps(
-                {"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "messages": msgs}))
+                {"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "messages": msgs, **extra}))
             out = json.loads(r["body"].read())
             return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
         except Exception as e:
@@ -955,7 +958,7 @@ def _claude_text(prompt, max_tokens):
                 raise RuntimeError(errors[0])
     try:
         req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
-            "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs}).encode(),
+            "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra}).encode(),
             headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=26) as r:
             out = json.load(r)
@@ -971,6 +974,66 @@ def _claude(prompt, max_tokens=1500):
     raw = _claude_text(prompt, max_tokens)
     m = re.search(r"\{.*\}", raw, re.S)
     return json.loads(m.group(0)) if m else {}
+
+
+CHAT_RULES = (
+    "You are the script writer of HehuLab Studio, a video maker for East African languages. You talk with a creator "
+    "like a friendly writing partner, the way Claude does: short answers (2-5 sentences), warm and simple, in the "
+    "language the creator writes in. Help them shape the idea: suggest 2-3 options when they are unsure, ask at most "
+    "ONE question at a time, and give honest advice. Family friendly, no politics.\n"
+    "When the creator wants the script (or the idea is clear enough), write it in {lang} and put it at the END of your "
+    "answer between <script> and </script> as JSON: "
+    '{{"title": "...", "scenes": [{{"text": "1-2 short spoken sentences", "draw": "ONE English sentence for the picture"}}]}}. '
+    "About {n} scenes (10-12 seconds each when read aloud); numbers as words. For Tigrinya use Eritrean spelling "
+    "(ሰ not ሠ, ጸ not ፀ, ሐ not ኀ; farmers = ሓረስቶት). People in pictures are East African Habesha people unless the "
+    "idea says otherwise; never text or letters in a picture.\n"
+    "For a SERIES: first agree on a season plan (characters + one line per episode) in plain text, then write ONE "
+    "episode script at a time when asked, keeping the same characters and names. This video is {kind}.")
+
+
+def chat_writer(data, user):
+    """💬 Dec 15 (Fik: "the same as Claude — a conversation, it can suggest, and gives the final output"):
+    the creator talks with the AI writer; when a script is ready it comes back as {title, scenes} next to the reply."""
+    lang = data.get("lang") if data.get("lang") in LANG_NAMES else "ti"
+    kind = data.get("kind") if data.get("kind") in KIND_WORDS else "movie"
+    minutes = min(3.0, max(0.5, float(data.get("minutes") or 1)))
+    msgs = []
+    for m in (data.get("messages") or [])[-20:]:
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        text = str(m.get("content") or "").strip()[:4000]
+        if text and (not msgs or msgs[-1]["role"] != role):
+            msgs.append({"role": role, "content": text})
+        elif text:
+            msgs[-1]["content"] += "\n\n" + text
+    while msgs and msgs[0]["role"] != "user":
+        msgs.pop(0)
+    if not msgs or msgs[-1]["role"] != "user":
+        raise ValueError("Write a message to the AI writer first.")
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    ck = f"{P}writes/{user['sub']}/{day}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= WRITES_PER_DAY * 3 and not user["admin"]:
+        raise ValueError("You talked with the AI writer a lot today. Please try again tomorrow.")
+    _put(ck, {"n": used + 1})
+    series = kind == "movie" and bool(data.get("series"))
+    rules = CHAT_RULES.format(lang=LANG_NAMES[lang], n=max(2, min(15, round(minutes * 60 / 12))),
+                              kind=("an episode of a series" if series else KIND_WORDS[kind]))
+    raw = _claude_text("", 4000, system=rules, messages=msgs)
+    script = None
+    m = re.search(r"<script>\s*(\{.*\})\s*</script>", raw, re.S)
+    if m:
+        try:
+            res = json.loads(m.group(1))
+            scenes = [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
+                      for x in res.get("scenes", []) if str(x.get("text", "")).strip()][:15]
+            if scenes:
+                script = {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
+        except Exception:
+            pass
+    reply = re.sub(r"<script>.*?(</script>|$)", "", raw, flags=re.S).strip()
+    if not reply:
+        reply = "Here is your script 👇" if script else "Sorry, I could not answer that. Please try other words."
+    return {"reply": reply[:4000], "script": script}
 
 
 def rewrite_scene(data, user):

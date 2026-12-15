@@ -764,6 +764,25 @@ def test_ai_writer_claude_on_aws(api, monkeypatch):
     assert seen["h"]["anthropic-workspace-id"] == "wrkspc_1" and seen["h"]["authorization"].startswith("AWS4-HMAC-SHA256")
 
 
+def test_ai_writer_chat(api, monkeypatch):
+    """💬 Dec 15: talk with the AI writer like Claude; a finished script comes back next to the reply."""
+    seen = {}
+
+    def fake(prompt, max_tokens, system="", messages=None):
+        seen["system"], seen["messages"] = system, messages
+        return ('Great idea! Here it is.\n<script>{"title": "ገመል", "scenes": [{"text": "ሓደ ገመል ነበረ።", "draw": "a camel"}]}</script>')
+    monkeypatch.setattr(api, "_claude_text", fake)
+    r = api.write_script({"mode": "chat", "lang": "ti", "kind": "movie", "series": True, "messages": [
+        {"role": "assistant", "content": "Hi!"}, {"role": "user", "content": "a lost camel"},
+        {"role": "assistant", "content": "Funny or sad?"}, {"role": "user", "content": "funny, write it"}]}, {"sub": "u4", "admin": False})
+    assert r["reply"] == "Great idea! Here it is." and r["script"]["scenes"][0]["draw"] == "a camel"
+    assert seen["messages"][0]["role"] == "user" and seen["messages"][-1]["content"] == "funny, write it"
+    assert "Tigrinya" in seen["system"] and "episode of a series" in seen["system"]
+    monkeypatch.setattr(api, "_claude_text", lambda *a, **k: "Do you want it funny or sad?")
+    r = api.write_script({"mode": "chat", "lang": "so", "kind": "ad", "messages": [{"role": "user", "content": "shop ad"}]}, {"sub": "u4", "admin": False})
+    assert r["script"] is None and "funny" in r["reply"]
+
+
 def test_plans_credit_and_access(api, monkeypatch):
     """⭐ Dec 15: a plan opens only what was bought; Creator credit pays for videos; Stripe tells us each month."""
     assert api.opens({"plan": "education"}, "education") and not api.opens({"plan": "education"}, "studio")
