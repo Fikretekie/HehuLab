@@ -100,7 +100,7 @@ export default function Report() {
 
           <div className={`space-y-6 p-7 ${GEEZ[lang] && !missing ? "font-geez" : ""}`}>
             <div className="flex items-center gap-4">
-              <Rodas size={72} />
+              <Rodas size={72} lang={kid?.lang} />
               <div>
                 <p className="text-2xl font-bold">{t.hello(name)}</p>
                 <p className="mt-1 text-lg text-muted">{done.length ? t.summary(name, girl, done.length, starCount) : t.none(girl)}</p>

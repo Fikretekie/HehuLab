@@ -1,9 +1,18 @@
 // The teachers. Rodas is a photo; the animal friends and Kokob are drawings.
+// 👩🏾‍🏫 Dec 15 (Fik): each language has its OWN AI teacher girl — Rodas only for Tigrinya and Amharic,
+// Hodan (the Somali teacher) for Somali, Neema (the girl from the Bilen photo) for Swahili.
+export const LANG_TEACHER = {
+  ti: { name: "Rodas", photo: "/images/rodas.jpg", clips: true },
+  am: { name: "Rodas", photo: "/images/rodas.jpg", clips: true },
+  so: { name: "Hodan", photo: "/images/teachers/somali.jpg" },
+  sw: { name: "Neema", photo: "/images/teachers/bilen.jpg" },
+};
+export const mainTeacher = (lang) => LANG_TEACHER[lang] || LANG_TEACHER.ti;
 
-export function Rodas({ size = 64, className = "" }) {
+export function Rodas({ size = 64, className = "", lang = "ti" }) {
   return (
     <img
-      src="/images/rodas.jpg"
+      src={mainTeacher(lang).photo}
       alt=""
       width={size}
       height={size}
@@ -81,6 +90,12 @@ export function Kokob({ size = 64 }) {
       <path d="M40 104 Q60 94 80 104" stroke="#1760CF" strokeWidth="8" fill="none" strokeLinecap="round" />
     </svg>
   );
+}
+
+// the first teacher ("rodas" slot) is the language's own teacher girl
+export function teachersFor(lang) {
+  const t = mainTeacher(lang);
+  return TEACHERS.map((x) => (x.id === "rodas" ? { ...x, name: t.name, Pic: (p) => <Rodas {...p} lang={lang} /> } : x));
 }
 
 export const TEACHERS = [

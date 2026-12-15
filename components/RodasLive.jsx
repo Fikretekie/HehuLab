@@ -25,7 +25,8 @@ function hasClip(state) {
 }
 
 // `size` = width in pixels on big screens. `small` = width on phones and narrow windows (under 1024 px wide).
-export default function RodasLive({ state = "listening", size = 320, small = size, label = true }) {
+export default function RodasLive({ state = "listening", size = 320, small = size, label = true, teacher = null }) {
+  const who = teacher || { name: "Rodas", photo: "/images/rodas.jpg", clips: true }; // Hodan / Neema have no clips yet
   const [clips, setClips] = useState({}); // state -> true when that clip exists
   const videos = useRef({});
 
@@ -71,7 +72,7 @@ export default function RodasLive({ state = "listening", size = 320, small = siz
     return () => cancelAnimationFrame(raf);
   }, [state, clips]);
 
-  const showClip = clips[state];
+  const showClip = clips[state] && who.clips;
   // The CSS movement (bob, bounce, tilt) is only for when there is no video clip: the clip already moves,
   // and moving the whole circle as well made her picture jump.
   const move = showClip ? "" : `rodas-${state}`;
@@ -82,8 +83,8 @@ export default function RodasLive({ state = "listening", size = 320, small = siz
         className={`rodas-live ${move} relative overflow-hidden rounded-full border-[6px] border-white bg-white`}
         style={{ width: "var(--rodas-size)", height: "var(--rodas-size)", "--rodas-small": `${small}px`, "--rodas-big": `${size}px` }}
       >
-        <img src="/images/rodas.jpg" alt="Rodas" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: "50% 18%" }} />
-        {STATES.filter((s) => clips[s]).map((s) => (
+        <img src={who.photo} alt={who.name} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: "50% 18%" }} />
+        {STATES.filter((s) => clips[s] && who.clips).map((s) => (
           <video
             key={s}
             ref={(el) => (videos.current[s] = el)}
@@ -99,7 +100,7 @@ export default function RodasLive({ state = "listening", size = 320, small = siz
       </div>
       {label && (
         <>
-          <p className="mt-3 text-xl font-extrabold">Rodas</p>
+          <p className="mt-3 text-xl font-extrabold">{who.name}</p>
           <span className="chip mt-1 bg-white">AI teacher</span>
         </>
       )}

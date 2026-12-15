@@ -5,7 +5,7 @@ import Link from "next/link";
 import { langOf, useKid } from "../../../components/KidState";
 import { FREE_LESSONS, Paywall, useAccess } from "../../../components/Access";
 import { useT } from "../../../components/uiText";
-import { TEACHERS } from "../../../components/Avatars";
+import { teachersFor } from "../../../components/Avatars";
 import { Check, GamePad, Moon, Star } from "../../../components/Icons";
 import { cheer, family, usesGeez } from "../../../components/curriculum";
 import { HAS_WORDS, MINUTES, allLessons, levelsFor } from "../../../components/courses";
@@ -151,6 +151,7 @@ export default function LearningPath() {
   const adult = kid.learner === "adult";
   const english = kid.track === "english";
   const geez = usesGeez(kid.lang);
+  const TEACHERS = teachersFor(kid.lang); // 👩🏾‍🏫 the language's own teacher girl first
   const teacher = TEACHERS.find((t) => t.id === kid.teacher) || TEACHERS[0];
   const yay = cheer(kid.lang, kid.gender);
   const voice = useVoice();

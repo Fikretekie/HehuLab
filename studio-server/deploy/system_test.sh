@@ -13,7 +13,10 @@ PASS=0; FAIL=0; FIXED=0; REPORT=()
 ok()   { PASS=$((PASS+1)); REPORT+=("✅ $1"); echo "   ✅ $1"; }
 bad()  { FAIL=$((FAIL+1)); REPORT+=("❌ $1"); echo "   ❌ $1"; }
 fixd() { FIXED=$((FIXED+1)); REPORT+=("🔧 $1"); echo "   🔧 $1"; }
-API=$(curl -s $SITE/studio-config.json | python3 -c "import json,sys; print(json.load(sys.stdin).get('api',''))" 2>/dev/null)
+BRANCH=studio-v1   # ⚠️ every fix deploys THIS branch (Dec 15: a fix without it put the old main site + server back)
+SBUCKET=hehulab-kids-staging-807954077262
+# staging is behind a password (401 for robots), so files are checked in the bucket, not through the web
+API=$(aws s3 cp s3://$SBUCKET/studio-config.json - 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('api',''))" 2>/dev/null)
 API=${API%/}
 
 pages() {
@@ -21,8 +24,8 @@ pages() {
   local missing=0
   for p in / /education/ /studio/ /studio/create/ /studio/info/ /studio/try/ /account/ /app/ /app/path/ /app/lesson/ \
            /app/stories/ /app/games/ /app/homework/ /signup/ /login/ /studio/video/ /studio/my/ /admin/; do
-    c=$(curl -s -o /dev/null -w "%{http_code}" "$SITE$p")
-    if [ "$c" = "200" ]; then ok "page $p"; else bad "page $p answered $c"; missing=1; fi
+    k="${p#/}index.html"; [ "$p" = "/" ] && k="index.html"
+    if aws s3 ls "s3://$SBUCKET/$k" >/dev/null 2>&1; then ok "page $p"; else bad "page $p missing on the website"; missing=1; fi
   done
   return $missing
 }
@@ -45,14 +48,19 @@ server() {
 }
 
 echo "🩺 HehuLab system test · $(date)"
+echo "━━━ 0. Is the website the NEW one ($BRANCH)? ━━━"
+if aws s3 ls "s3://$SBUCKET/account/index.html" >/dev/null 2>&1 && aws s3 ls "s3://$SBUCKET/education/index.html" >/dev/null 2>&1; then
+  M=$(aws s3 ls "s3://$SBUCKET/index.html" | awk '{print $1" "$2}'); A=$(aws s3 ls "s3://$SBUCKET/app/index.html" | awk '{print $1" "$2}')
+  ok "new pages are there (home $M · kids app $A)"
+fi
 pages; P1=$?
 if [ $P1 != 0 ]; then
-  echo "   → fixing: redeploying the website..."; bash ~/deploy_staging.sh >/tmp/st_site.log 2>&1 && fixd "website redeployed" || bad "website redeploy failed (see /tmp/st_site.log)"
+  echo "   → fixing: redeploying the website ($BRANCH)..."; bash ~/deploy_staging.sh $BRANCH >/tmp/st_site.log 2>&1 && fixd "website redeployed" || bad "website redeploy failed (see /tmp/st_site.log)"
   sleep 30; pages
 fi
 server; S1=$?
 if [ $S1 != 0 ]; then
-  echo "   → fixing: redeploying the Studio server..."; bash ~/studio_deploy.sh >/tmp/st_api.log 2>&1 && fixd "server redeployed" || bad "server redeploy failed (see /tmp/st_api.log)"
+  echo "   → fixing: redeploying the Studio server ($BRANCH)..."; bash ~/studio_deploy.sh $BRANCH >/tmp/st_api.log 2>&1 && fixd "server redeployed" || bad "server redeploy failed (see /tmp/st_api.log)"
   sleep 15; server
 fi
 
@@ -91,7 +99,7 @@ done
 
 echo "━━━ 6. Kids' voices on the website ━━━"
 for L in so sw; do
-  n=$(curl -s "$SITE/voices/ai/$L.json" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null)
+  n=$(aws s3 cp "s3://$SBUCKET/voices/ai/$L.json" - 2>/dev/null | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null)
   [ "${n:-0}" -gt 100 ] && ok "$L kids' voice: $n lines" || bad "$L kids' voice missing → run: bash ~/edu_voices.sh publish"
 done
 

@@ -11,7 +11,7 @@ SITE=hehulab-kids-staging-807954077262
 P=studio/
 publish() {
   echo "━━━ Copying the voices to the kids' website ━━━"
-  for L in so sw; do
+  for L in so sw am; do
     aws s3 ls s3://$B/${P}edu_voices/$L.json >/dev/null || { echo "   ⚠️ $L not made yet"; continue; }
     aws s3 sync s3://$B/${P}edu_voices/$L/ s3://$SITE/voices/ai/$L/ --only-show-errors --content-type audio/mpeg
     aws s3 cp s3://$B/${P}edu_voices/$L.json s3://$SITE/voices/ai/$L.json --only-show-errors --content-type application/json
@@ -26,10 +26,10 @@ FILL=false
 [ "$1" = "fill" ] && FILL=true   # 🔁 only the lines still missing (tries short ones again with "." and "!")
 set -e
 echo "━━━ 1/3 Updating the server + website (go.sh) ━━━"
-bash ~/go.sh
+[ -n "$NODEPLOY" ] && echo "   (skipped: already updated)" || bash ~/go.sh
 echo; echo "━━━ 2/3 Queuing the Somali + Swahili kids' voices ━━━"
 JID=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
-for L in so sw; do
+for L in so sw am; do
   curl -sL https://raw.githubusercontent.com/Fikretekie/HehuLab/studio-v1/studio-server/data/edu_lines_$L.json -o /tmp/edu_$L.json
 done
 JID=$JID FILL=$FILL python3 - <<'PY'
@@ -37,15 +37,15 @@ import boto3, json, os
 from datetime import datetime, timezone
 B, P, JID = "hehulab-voices-data", "studio/", os.environ["JID"]
 s3 = boto3.client("s3")
-lines = {l: json.load(open(f"/tmp/edu_{l}.json")) for l in ("so", "sw")}
-job = {"id": JID, "kind": "edu_voices", "voice": "studio_same", "lines": lines, "fill": os.environ["FILL"] == "true", "title": "🧒 Kids' voices: Somali + Swahili",
+lines = {l: json.load(open(f"/tmp/edu_{l}.json")) for l in ("so", "sw", "am")}
+job = {"id": JID, "kind": "edu_voices", "voice": "studio_same", "lines": lines, "fill": os.environ["FILL"] == "true", "title": "🧒 Kids' voices: Somali + Swahili + Amharic",
        "owner": "admin", "email": "", "created": datetime.now(timezone.utc).isoformat(),
        "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}}
 put = lambda k, v: s3.put_object(Bucket=B, Key=k, Body=json.dumps(v, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
 put(f"{P}jobs/{JID}/status.json", {"id": JID, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
 s3.put_object(Bucket=B, Key=f"{P}queue/{JID}", Body=b"")
-print(f"   ✓ queued: Somali {len(lines['so'])} lines · Swahili {len(lines['sw'])} lines  ({JID})")
+print(f"   ✓ queued: Somali {len(lines['so'])} · Swahili {len(lines['sw'])} · Amharic {len(lines['am'])} lines  ({JID})")
 PY
 aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out \
   --payload '{"hehu_watch": true}' /tmp/watch.json >/dev/null && echo "   ✓ GPU asked to start"

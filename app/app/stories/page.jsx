@@ -171,7 +171,7 @@ function StoriesPage() {
               <div className="flex items-end gap-10">
                 <div className="flex flex-col items-center gap-2">
                   <div className="rounded-full bg-white/10 p-3">
-                    {mode === "watch" ? <Kokob size={120} /> : <Rodas size={120} />}
+                    {mode === "watch" ? <Kokob size={120} /> : <Rodas size={120} lang={kid.lang} />}
                   </div>
                   <span className="text-sm font-bold text-white/70">{mode === "watch" ? "Kokob tells it" : "Rodas tells it"}</span>
                 </div>
@@ -240,7 +240,7 @@ function StoriesPage() {
         {/* All stories */}
         <aside className="space-y-4">
           <div className="card flex items-center gap-4 bg-accent-soft p-5">
-            <Rodas size={64} />
+            <Rodas size={64} lang={kid.lang} />
             <p className="font-bold">&ldquo;Come sit with me, {kid.name}. Which story tonight?&rdquo;</p>
           </div>
           {STORIES.map((s) => (

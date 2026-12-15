@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LANGS, langOf, useKid } from "../../components/KidState";
 import { useT } from "../../components/uiText";
-import { TEACHERS } from "../../components/Avatars";
+import { teachersFor } from "../../components/Avatars";
 import { GRADES, LEARNERS, TRACKS } from "../../components/courses";
 
 // Screen 2 (web): who is learning (a child or a grown-up), what (their own language, or English taught in their
@@ -34,6 +34,7 @@ export default function Start() {
   const lang = langOf(kid);
   const adult = kid.learner === "adult";
   const english = kid.track === "english";
+  const TEACHERS = teachersFor(kid.lang); // 👩🏾‍🏫 the language's own teacher girl first
   const teacher = TEACHERS.find((t) => t.id === kid.teacher) || TEACHERS[0];
   const teachers = adult ? TEACHERS.filter((t) => t.id === "rodas" || t.id === "kokob") : TEACHERS;
 
@@ -126,14 +127,10 @@ export default function Start() {
                 </div>
               </div>
             ))}
-            {kid.lang === "so" ? (
-              <p className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">
-                Somali letters and words work today. The Somali voice recordings are being added next.
-              </p>
-            ) : kid.lang !== "ti" && (
-              <p className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">
-                {lang.name} lessons are being recorded by families right now. Letters work today; words and Rodas&apos;s
-                voice in {lang.name} come soon.
+            {["am", "so", "sw"].includes(kid.lang) && (
+              <p className="rounded-2xl bg-soft px-4 py-3 text-sm font-bold">
+                ✅ {lang.name}: letters, words, sentences, numbers and math are ready. {teacher.name} teaches with our AI voice
+                (made from real family voices) — a native speaker is checking the words.
               </p>
             )}
           </div>

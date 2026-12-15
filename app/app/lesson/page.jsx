@@ -8,6 +8,7 @@ import { FREE_LESSONS, Paywall, useAccess } from "../../../components/Access";
 import { useT } from "../../../components/uiText";
 import { Star } from "../../../components/Icons";
 import RodasLive from "../../../components/RodasLive";
+import { mainTeacher } from "../../../components/Avatars";
 import { LINES, REACTIONS, AUDIO, line } from "../../../components/rodasLines";
 import { MATH, NUMBER_WORDS, family, letterUnits, usesGeez } from "../../../components/curriculum";
 import { allLessons, findLesson, lessonItems, levelsFor, mathItems } from "../../../components/courses";
@@ -206,7 +207,7 @@ function Lesson() {
   const [phase, setPhase] = useState("ready"); // ready | live | paused | done
   const [idx, setIdx] = useState(0);
   const [mood, setMood] = useState("smiling"); // Rodas's state
-  const [bubble, setBubble] = useState({ text: { so: "Iska warran!", am: "ሰላም!", ti: "ሰላም!" }[kid.lang] || (usesGeez(kid.lang) ? "ሰላም!" : "Selam!"), english: `Hello ${kid.name}! Let's learn ${lesson.title}.` });
+  const [bubble, setBubble] = useState({ text: { so: "Iska warran!", sw: "Habari!", am: "ሰላም!", ti: "ሰላም!" }[kid.lang] || (usesGeez(kid.lang) ? "ሰላም!" : "Selam!"), english: `Hello ${kid.name}! Let's learn ${lesson.title}.` });
   const [listening, setListening] = useState(false);
   const [stars, setStars] = useState([]); // index of every letter that got a star
   const [manual, setManual] = useState(null); // no microphone: a button the child taps after saying it
@@ -392,13 +393,13 @@ function Lesson() {
         {/* Narrow screens: a small Rodas beside her bubble, stuck to the top, so the child sees her and the letter together */}
         <section className="card sticky top-2 z-10 flex flex-row items-center gap-4 bg-accent-soft p-4 text-left lg:static lg:flex-col lg:gap-6 lg:p-8 lg:text-center">
           <div className="flex shrink-0 flex-col items-center">
-            <RodasLive state={mood} size={300} small={120} label={false} />
-            <p className="mt-4 hidden text-xl font-extrabold lg:block">Rodas</p>
+            <RodasLive state={mood} size={300} small={120} label={false} teacher={mainTeacher(kid.lang)} />
+            <p className="mt-4 hidden text-xl font-extrabold lg:block">{mainTeacher(kid.lang).name}</p>
             <span className="chip mt-1 hidden bg-white lg:inline-flex">AI teacher</span>
           </div>
           <div className="relative w-full max-w-sm rounded-3xl bg-white p-4 lg:p-6">
             <span className="absolute -left-2.5 top-1/2 h-5 w-5 -translate-y-1/2 rotate-45 bg-white lg:-top-2.5 lg:left-1/2 lg:top-auto lg:-translate-x-1/2 lg:translate-y-0" aria-hidden="true" />
-            <p className="text-xs font-extrabold text-muted lg:hidden">Rodas · AI teacher</p>
+            <p className="text-xs font-extrabold text-muted lg:hidden">{mainTeacher(kid.lang).name} · AI teacher</p>
             <p className="font-geez text-2xl font-bold text-brand lg:text-4xl" lang="ti">{bubble.text}</p>
             {bubble.english && <p className="mt-1 text-base text-muted lg:mt-2 lg:text-lg">{bubble.english}</p>}
           </div>

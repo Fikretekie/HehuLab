@@ -10,6 +10,7 @@
 import { LETTERS, NUMBER_WORDS } from "./curriculum";
 import { SOMALI, SOMALI_SENTENCES } from "./somali";
 import { SWAHILI } from "./swahili";
+import { AMHARIC } from "./amharic";
 
 export const LEARNERS = [
   { id: "kid", title: "A child", note: "Ages 3 to 11: letters, words, stories, math, games" },
@@ -503,10 +504,10 @@ export function lessonItems(lesson, track, lang) {
 }
 
 // Does this language have its own words yet? Somali's come from Fik's lists (recordings are on the voices site).
-export const HAS_WORDS = { ti: true, so: true, sw: true };
+export const HAS_WORDS = { ti: true, am: true, so: true, sw: true };
 
 // Languages whose words are matched to the Tigrinya list by their English meaning.
-const TRANSLATED = { so: SOMALI, sw: SWAHILI };
+const TRANSLATED = { am: AMHARIC, so: SOMALI, sw: SWAHILI }; // Dec 15: Amharic too
 const meaningKey = (en) => en.replace(/ (to a (girl|boy))/, "").toLowerCase().replace(/[.!?]$/, "");
 
 // A theme's words in a language: [word, English, picture, recording name]. Tigrinya (and languages without their
