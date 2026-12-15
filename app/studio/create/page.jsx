@@ -244,6 +244,7 @@ export default function StudioCreate() {
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
   const [draftNote, setDraftNote] = useState(null); // {saved} when an old draft was brought back
   const [savedAt, setSavedAt] = useState("");
+  const [pendingDraft, setPendingDraft] = useState(null); // an unfinished video, offered (not opened) when the page opens
   const [prevDraft, setPrevDraft] = useState(null); // {title, kind, saved}: the video set aside by "Start a new one"
   const bringBack = async () => {
     try { const r = await bringBackDraft(); setPrevDraft(null); if (r.draft) restoreDraft(r.draft, account); } catch (e) { setError(e.message); }
@@ -260,7 +261,7 @@ export default function StudioCreate() {
       setBrandState((b) => ({ ...b, ...d.brand, logo, save: true }));
       if (d.logo && d.logo_url) setAccountLogo({ url: d.logo_url, key: d.logo });
     }
-    setStep(Math.min(5, d.step || 0));
+    setStep(Math.min(4, d.step || 0)); // back to the storyboard at most, so they see their video first
     setDraftNote({ saved: d.saved });
   };
   const startNew = () => {
@@ -326,7 +327,9 @@ export default function StudioCreate() {
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
             return getDraftInfo().then((r) => {
-              if (r.draft && r.draft.kind) restoreDraft(r.draft, m);
+              // Dec 15 (Fik: "Make a video jumped to the make page"): never jump into an old draft by itself —
+              // the chooser (or the kind asked for) opens, with a "continue your unfinished video" choice on top
+              if (r.draft && r.draft.kind) setPendingDraft({ draft: r.draft, me: m });
               else if (r.previous) setPrevDraft(r.previous);
             });
           })
@@ -358,6 +361,13 @@ export default function StudioCreate() {
         try { logo = keyOf[brand.logo] || (await uploadPicture(brand.logo)); setLibKeys((k) => ({ ...k, [brand.logo]: logo })); setAccountLogo({ url: brand.logo, key: logo }); } catch { /* */ }
       }
       const { logo: _l, save: _s, ...look } = brand;
+      // an unfinished video is still offered on top: keep it safe — save the new one only once they write
+      // something, and first set the old one aside (it can be brought back with "Bring it back")
+      if (pendingDraft) {
+        if (!title && !text && !scenes.length) return;
+        try { await clearDraft(true); } catch { return; }
+        setPendingDraft(null);
+      }
       try {
         await saveDraft({ step, kind, lang, title, text, draws, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
@@ -366,7 +376,7 @@ export default function StudioCreate() {
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -517,6 +527,15 @@ export default function StudioCreate() {
             <div className="flex gap-2">
               <button className="btn-line py-1.5" onClick={() => setDraftNote(null)}>OK</button>
               <button className="btn-line py-1.5" onClick={() => startNew()}>Start a new one</button>
+            </div>
+          </div>
+        )}
+        {pendingDraft && !draftNote && step <= 1 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
+            <p className="font-bold">📝 You have an unfinished video: “{pendingDraft.draft.title || "untitled"}”{pendingDraft.draft.saved ? ` (${new Date(pendingDraft.draft.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}.</p>
+            <div className="flex gap-2">
+              <button className="btn-brand py-1.5" onClick={() => { restoreDraft(pendingDraft.draft, pendingDraft.me); setPendingDraft(null); }}>Continue it</button>
+              <button className="btn-line py-1.5" onClick={() => { setPendingDraft(null); startNew(); }}>Start a new one</button>
             </div>
           </div>
         )}
@@ -813,7 +832,7 @@ export default function StudioCreate() {
 
         {/* 3. Your look */}
         {screen === 1 && (
-          <Fold open={isVoice} title={isVoice ? "🎙️ Pick a voice" : "🎨 Your look — voice, speed, music, logo, presenter"} note={isVoice ? "" : savedBrand ? "we kept your look from last time" : "good defaults are already chosen — change anything"}>
+          <Fold open={isVoice} title={isVoice ? "🎙️ Pick a voice" : (kind === "news" ? "🎨 Your look — voice, speed, music, logo, presenter" : "🎨 Your look — voice, speed, music, logo")} note={isVoice ? "" : savedBrand ? "we kept your look from last time" : "good defaults are already chosen — change anything"}>
           <section>
             <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
             <p className="mb-6 text-lg text-muted">

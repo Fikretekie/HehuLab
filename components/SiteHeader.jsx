@@ -33,21 +33,10 @@ const MAKE = [
 ];
 
 function MakeMenu() {
-  // opens on hover and on keyboard focus — no script needed
+  // Dec 15 (Fik): no drop-down any more — one clear button. The Create page itself shows the big
+  // "What would you like to make?" cards (news, movie, ad…), so a first-time user has one choice at a time.
   return (
-    <div className="group relative">
-      <a href="/studio/create/" className="flex items-center gap-1 hover:text-brand">✨ Make <span className="text-xs">▾</span></a>
-      <div className="invisible absolute left-0 top-full z-50 pt-3 opacity-0 transition group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
-        <div className="w-80 rounded-2xl border-2 border-line bg-panel p-2 shadow-2xl">
-          {MAKE.map(([href, pic, name, note]) => (
-            <a key={href} href={href} className="flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-soft">
-              <span className="text-xl">{pic}</span>
-              <span><b className="block">{name}</b><span className="text-sm font-semibold text-muted">{note}</span></span>
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
+    <a href="/studio/create/" className="btn-brand px-5 py-2.5">✨ Make a video</a>
   );
 }
 
