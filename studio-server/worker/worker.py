@@ -525,13 +525,20 @@ def srt_time(t):
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
-def make_srt(scenes, durations):
-    """Subtitles: each scene's words in short pieces spread over its time."""
+def make_srt(scenes, durations, mode="spoken"):
+    """Subtitles: each scene's words in short pieces spread over its time.
+    🔤 Dec 15 (Fik: Tigrinya voice, English subtitles for the church screen): mode "spoken" = the spoken words,
+    "en" = the scene's English line ("sub"), "both" = the spoken words with the English under them."""
     lines, t, n = [], 0.0, 1
     for sc, d in zip(scenes, durations):
-        words = (sc.get("text") or "").split()
+        spoken = (sc.get("text") or "").split()
+        english = (sc.get("sub") or "").split()
+        words = english if mode == "en" and english else spoken
         if words:
             pieces = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+            if mode == "both" and english and len(spoken) == len(words):
+                per = math.ceil(len(english) / len(pieces))  # the English cut into as many pieces, one under each
+                pieces = [p + "\n" + " ".join(english[k * per:(k + 1) * per]) for k, p in enumerate(pieces)]
             step = d / len(pieces)
             for k, p in enumerate(pieces):
                 a, b = t + k * step, t + (k + 1) * step - 0.05
@@ -920,7 +927,7 @@ def do_video(jobs, jid, job, work):
     except Exception as e:
         log(f"⚠️ could not keep the scene pieces: {e}")
     # 5) subtitles
-    srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
+    srt = make_srt(scenes, dur, job.get("subs") or "spoken") if job.get("subtitles", True) else ""
     final = work / "video.mp4"
     assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
     status_extra = {}

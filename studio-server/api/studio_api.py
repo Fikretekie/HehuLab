@@ -367,7 +367,8 @@ def validate(job):
         total += len(text)
         clean.append({"text": text, "prompt": prompt, "image": image, "draw": draw, "motion": motion,
                       "seconds": min(30, max(3, float(sc.get("seconds") or 5))),
-                      "headline": str(sc.get("headline") or "").strip()[:70]})
+                      "headline": str(sc.get("headline") or "").strip()[:70],
+                      "sub": re.sub(r"\s+", " ", str(sc.get("sub") or "")).strip()[:600]})  # 🔤 the English subtitle line
     if total > MAX_TEXT:
         raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
     logo = job.get("logo")
@@ -403,6 +404,7 @@ def validate(job):
             "subtitles": bool(job.get("subtitles", True)),
             "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
             "quality": "4k" if job.get("quality") == "4k" else "hd",
+            "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None,

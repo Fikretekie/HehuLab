@@ -248,6 +248,9 @@ export default function StudioCreate() {
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
   const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160, +30%)
+  // 🔤 Dec 15 (Fik): subtitles in the spoken language, in English, or both (English lines pasted one per scene)
+  const [subs, setSubs] = useState("spoken");
+  const [subText, setSubText] = useState("");
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
@@ -263,8 +266,9 @@ export default function StudioCreate() {
       setText(body); setPics(urls); setDraws([]);
       setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
-        prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "" })));
-      setPlanFor(body + "|" + urls.length);
+        prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "" })));
+      setPlanFor(body + "|" + urls.length + "|");
+      setSubs(j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
       setEditBase({ id: j.id, job: j });
       setPendingDraft(null);
@@ -306,6 +310,7 @@ export default function StudioCreate() {
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
+    setSubs(d.subs || "spoken"); setSubText(d.subText || "");
     setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
@@ -425,14 +430,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -492,12 +497,13 @@ export default function StudioCreate() {
       prompt: "",
       seconds: 5,
       headline: kind === "news" ? autoHeadline(t) : "",
+      sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
     })));
-    setPlanFor(text + "|" + pics.length);
+    setPlanFor(text + "|" + pics.length + "|" + subText);
   }
 
   function goPlan() {
-    if (planFor !== text + "|" + pics.length) buildPlan();
+    if (planFor !== text + "|" + pics.length + "|" + subText) buildPlan();
     setStep(4);
   }
 
@@ -549,7 +555,8 @@ export default function StudioCreate() {
                 : { mode: "auto", volume: brand.music_volume || "low" })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
-            headline: kind === "news" ? (s.headline || "").trim() : "" })),
+            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "" })),
+          subs,
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
@@ -799,6 +806,23 @@ export default function StudioCreate() {
                 </label>
               ))}
               <p className="mt-4 text-sm text-muted">Tip: numbers like 2026 are read as words automatically.</p>
+              {!isVoice && (
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="mb-2 font-extrabold">🔤 Subtitles</p>
+                  {[["spoken", "In the spoken language"], ["en", "In English"], ["both", "Both (English under it)"]].map(([id, name]) => (
+                    <label key={id} className="mb-1.5 flex items-center gap-2">
+                      <input type="radio" name="subs" checked={subs === id} onChange={() => setSubs(id)} /> {name}
+                    </label>
+                  ))}
+                  {subs !== "spoken" && (
+                    <>
+                      <textarea className="input mt-2 min-h-[120px] text-sm" value={subText} onChange={(e) => setSubText(e.target.value)}
+                        placeholder={"Paste the English lines: one per scene, with an empty line between them (the same order as your text)."} />
+                      <p className="mt-1 text-xs text-muted">You can also type or fix each English line on the storyboard.</p>
+                    </>
+                  )}
+                </div>
+              )}
             </aside>
           </section>
         )}
@@ -843,6 +867,10 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} onChange={(patch) => setScene(i, patch)} />
+                    {subs !== "spoken" && (
+                      <input className="input mt-2 text-sm" maxLength={600} value={s.sub || ""} onChange={(e) => setScene(i, { sub: e.target.value })}
+                        placeholder="🔤 English subtitle for this scene" />
+                    )}
                     {s.pic === null && (
                       <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
                         placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
