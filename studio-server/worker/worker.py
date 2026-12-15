@@ -722,6 +722,35 @@ def do_voice(jobs, jid, job, work):
     return keys
 
 
+# ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
+SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds")
+
+
+def scene_print(sc, job):
+    """A fingerprint of everything that decides how a scene looks and sounds. Same print = the old piece can be reused."""
+    import hashlib
+    pres = job.get("presenter") or {}
+    look = {k: sc.get(k) for k in SCENE_KEYS}
+    look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
+                 "comma": job.get("comma"),
+                 "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH], "v": 1})
+    return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+
+
+def old_pieces(jobs, base):
+    """The pieces of the video being edited: {print: [{"key", "dur"}, ...]}."""
+    try:
+        idx = json.loads(s3.get_object(Bucket=jobs.b, Key=f"{jobs.p}jobs/{base}/segs/index.json")["Body"].read())
+    except Exception as e:
+        log(f"⚠️ edit: no pieces kept for {base} ({e}) — every scene is made again")
+        return {}
+    out = {}
+    for x in idx.get("pieces", []):
+        out.setdefault(x["fp"], []).append(x)
+    return out
+
+
 def do_video(jobs, jid, job, work):
     scenes = [{**sc, "_k": k} for k, sc in enumerate(job["scenes"])]  # _k = the scene's number in the order
     # 🎬 the saved intro / outro become a logo card at the start / end
@@ -744,16 +773,28 @@ def do_video(jobs, jid, job, work):
             with_stings.append(sc)
         scenes = with_stings
     tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)
+    prints = [scene_print(sc, job) for sc in scenes]
+    reuse = {}  # i -> old piece {"key", "dur"}: unchanged scenes of the video being edited
+    if job.get("base"):
+        old = old_pieces(jobs, job["base"])
+        for i, fp in enumerate(prints):
+            if old.get(fp):
+                reuse[i] = old[fp].pop(0)
+        jobs.status(jid, status="running", progress=3, edit_note=f"✏️ {len(reuse)} of {len(scenes)} scenes kept, "
+                    f"{len(scenes) - len(reuse)} made new")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     # 1) voice per scene (at the style's pace)
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
               "lang": job.get("lang", "ti")}
-             for i, sc in enumerate(scenes) if sc.get("text")]
+             for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
     voiced = run_voice(items, work)
     narr, dur = [], []
     for i, sc in enumerate(scenes):
         p = str(work / f"voice_{i}.mp3")
         narr.append(p if p in voiced else None)
+        if i in reuse:
+            dur.append(float(reuse[i]["dur"]))
+            continue
         if sc.get("card") == "sting":
             dur.append(STING_SECONDS)
             continue
@@ -773,7 +814,7 @@ def do_video(jobs, jid, job, work):
             if pres.get("mode") == "corner":  # ✂️ cut her out once, for the corner during every scene
                 pres_mask = presenter_mask(frame, work)
             for i, sc in enumerate(scenes):
-                wanted = sc.get("card") == "logo" or (pres.get("mode") == "corner" and not sc.get("card"))
+                wanted = i not in reuse and (sc.get("card") == "logo" or (pres.get("mode") == "corner" and not sc.get("card")))
                 if wanted and narr[i]:
                     lip_items.append({"frame": frame, "voice": narr[i], "out": str(work / f"talk_{i}.mp4"), "i": i})
         except Exception as e:
@@ -785,7 +826,7 @@ def do_video(jobs, jid, job, work):
     # 2) pictures
     pics = []
     for i, sc in enumerate(scenes):
-        if sc.get("image"):
+        if sc.get("image") and i not in reuse:
             local = work / f"pic_{i}{Path(sc['image']).suffix}"
             s3.download_file(jobs.b, sc["image"], str(local))
             fitted = work / f"pic_{i}_fit.jpg"
@@ -795,7 +836,7 @@ def do_video(jobs, jid, job, work):
         else:
             pics.append(None)
     # 2b) 🎨 scenes with no picture but a description: our AI draws them (cartoon look for animations)
-    want = [i for i, sc in enumerate(scenes) if not pics[i] and sc.get("draw")]
+    want = [i for i, sc in enumerate(scenes) if not pics[i] and sc.get("draw") and i not in reuse]
     if want:
         jobs.status(jid, progress=25, message=f"Drawing {len(want)} picture(s) with our AI")
         drawn = draw_pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i}
@@ -813,7 +854,7 @@ def do_video(jobs, jid, job, work):
     # 3) AI clips
     clips = []
     for i, sc in enumerate(scenes):
-        if sc.get("motion"):
+        if sc.get("motion") and i not in reuse:
             prompt = sc.get("prompt") or "Slow, calm cinematic camera movement over the scene, realistic, natural light."
             if job.get("style") == "anim":
                 prompt = (sc.get("prompt") + ". " if sc.get("prompt") else "") + ANIM_LOOK
@@ -832,6 +873,13 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
         seg = work / f"seg_{i:03d}.mp4"
         clip = str(work / f"clip_{i}.mp4")
+        if i in reuse:  # ✏️ unchanged scene of the video being edited: its old piece, as it was
+            try:
+                s3.download_file(jobs.b, reuse[i]["key"], str(seg))
+                segs.append(seg)
+                continue
+            except Exception as e:
+                raise RuntimeError(f"could not get the kept scene {i + 1} ({e}); please try the edit again")
         if sc.get("card") == "sting":
             segment_sting(logo, (job.get("intro") or {}).get("name") or job.get("title", ""), seg)
             segs.append(seg)
@@ -860,6 +908,17 @@ def do_video(jobs, jid, job, work):
             add_headline(seg, sc["label"], labeled)
             seg = labeled
         segs.append(seg)
+    # ✏️ keep every scene as its own piece (and its fingerprint), so a later edit remakes only what changed
+    try:
+        pieces = []
+        for i, seg in enumerate(segs):
+            key = reuse[i]["key"] if i in reuse else f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4"
+            if i not in reuse:
+                s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+            pieces.append({"fp": prints[i], "key": key, "dur": dur[i]})
+        jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": pieces, "base": job.get("base")})
+    except Exception as e:
+        log(f"⚠️ could not keep the scene pieces: {e}")
     # 5) subtitles
     srt = make_srt(scenes, dur) if job.get("subtitles", True) else ""
     final = work / "video.mp4"

@@ -65,8 +65,9 @@ export function quote(job, discountPct = 0, promo = null) {
   const fast = job.delivery === "fast";
   const uhd = style !== "voice" && job.quality === "4k";
   let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1) * (uhd ? 1 + UHD_EXTRA : 1);
-  price = Math.max(MINIMUM, Math.round(price * 100) / 100);
-  const minimumApplied = price === MINIMUM;
+  const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
+  price = Math.max(minimum, Math.round(price * 100) / 100);
+  const minimumApplied = price === minimum;
   // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
   if (job.presenter?.mode === "corner") price = Math.round((price + PRESENTER_CORNER_PER_MIN * minutes * (fast ? 1 + FAST_EXTRA : 1)) * 100) / 100;
   const listPrice = price;
@@ -86,6 +87,7 @@ export function quote(job, discountPct = 0, promo = null) {
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     cost: Math.round((work / 60) * GPU_RATE * 100) / 100, // our GPU cost (owner videos)
     minimumApplied,
+    edit: job.minimum !== undefined, // ✏️ an edit of a finished video
     clips,
     readyMinutes: Math.max(10, Math.round(work / (fast ? 4 : 1))),
   };
@@ -303,6 +305,16 @@ export async function uploadPicture(src) {
 
 export const createJob = (job) => call("/studio/jobs", { method: "POST", body: job });
 export const getJob = (id) => call(`/studio/jobs/${id}`);
+export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
+export const EDIT_MINIMUM = 1;
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline"];
+// which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
+export function editChanges(scenes, baseScenes) {
+  const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => sc[k] ?? (k === "headline" || k === "draw" || k === "prompt" || k === "text" ? "" : null)));
+  const old = {};
+  for (const sc of baseScenes || []) old[sig(sc)] = (old[sig(sc)] || 0) + 1;
+  return scenes.map((sc, i) => [i, sig(sc)]).filter(([, g]) => (old[g] ? (old[g]--, false) : true)).map(([i]) => i);
+}
 
 // Wait for a job, telling `onStatus` each time something changes. Resolves with the finished status.
 export async function waitForJob(id, onStatus, everyMs = 8000) {

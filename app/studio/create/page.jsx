@@ -11,7 +11,7 @@ import {
   writeScript,
   UHD_EXTRA,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
+  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -178,7 +178,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               <span className="text-sm text-muted">
-                {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? ` · minimum order ${money(MINIMUM)}` : ""}
+                {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
               </span>
             </>
           )}
@@ -248,6 +248,31 @@ export default function StudioCreate() {
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
   const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160, +30%)
+  // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
+  // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
+  const [editBase, setEditBase] = useState(null); // {id, job}
+  const [editErr, setEditErr] = useState("");
+  const openForEdit = async (jid) => {
+    try {
+      const j = await getJobForEdit(jid);
+      const urls = j.pics.map((x) => x.url);
+      const idx = Object.fromEntries(j.pics.map((x, i) => [x.key, i]));
+      const body = j.scenes.map((sc) => sc.text).join("\n\n");
+      setKind(j.style); setLang(j.lang || "ti"); setTitle(j.title || ""); setQuality(j.quality === "4k" ? "4k" : "hd");
+      if (j.anim_type) setAnimType(j.anim_type);
+      setText(body); setPics(urls); setDraws([]);
+      setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
+      setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
+        prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "" })));
+      setPlanFor(body + "|" + urls.length);
+      setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
+      setEditBase({ id: j.id, job: j });
+      setPendingDraft(null);
+      setStep(4);
+    } catch (e) {
+      setEditErr(e.message);
+    }
+  };
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
@@ -336,10 +361,12 @@ export default function StudioCreate() {
     if (["news", "movie", "ad", "docu", "voice", "anim"].includes(want)) { setKind(want); setStep(1); }
     const wantPresenter = new URLSearchParams(window.location.search).get("presenter"); // 🎤 picked on the News Builder
     if (want === "news" && wantPresenter) setBrandState((b) => ({ ...b, presenter: wantPresenter, use_intro: true }));
+    const wantEdit = new URLSearchParams(window.location.search).get("edit"); // ✏️ Edit my video
     studioConfig().then((c) => {
       setServer({ api: c.api, checked: true });
       setLoggedIn(signedIn());
       setHasUser(Boolean(currentUser()));
+      if (c.api && signedIn() && wantEdit) openForEdit(wantEdit);
       if (c.api && signedIn()) {
         applyRememberedPromo()
           .then(() => getMe())
@@ -357,6 +384,7 @@ export default function StudioCreate() {
             return getDraftInfo().then((r) => {
               // Dec 15 (Fik: "Make a video jumped to the make page"): never jump into an old draft by itself —
               // the chooser (or the kind asked for) opens, with a "continue your unfinished video" choice on top
+              if (wantEdit) return; // ✏️ editing a finished video: leave the draft alone
               if (r.draft && r.draft.kind) setPendingDraft({ draft: r.draft, me: m });
               else if (r.previous) setPrevDraft(r.previous);
             });
@@ -369,7 +397,7 @@ export default function StudioCreate() {
 
   // 📝 save the draft 1.5 s after every change (pictures are uploaded once, then only their keys are saved)
   useEffect(() => {
-    if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6) return;
+    if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6 || editBase) return; // ✏️ an edit is not a draft
     const t = setTimeout(async () => {
       const keyOf = { ...libKeys };
       if (account?.can_order) {
@@ -404,7 +432,7 @@ export default function StudioCreate() {
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -428,10 +456,17 @@ export default function StudioCreate() {
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
+      if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
+        const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : null,
+          draw: s.pic !== null && s.pic !== undefined ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "" }));
+        const changed = editChanges(now, editBase.job.scenes);
+        return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1,
+          scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
+      }
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -516,6 +551,12 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
+        if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
+          const b0 = editBase.job;
+          body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: b0.logo,
+            intro: b0.intro, outro: b0.outro, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
+            music: b0.music, transitions: b0.transitions, anim_type: b0.anim_type || undefined };
+        }
       }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
       if (brand.save && account) {
@@ -556,6 +597,16 @@ export default function StudioCreate() {
               <button className="btn-line py-1.5" onClick={() => setDraftNote(null)}>OK</button>
               <button className="btn-line py-1.5" onClick={() => startNew()}>Start a new one</button>
             </div>
+          </div>
+        )}
+        {editErr && <div className="mb-5 rounded-2xl border-2 border-accent px-5 py-3 font-bold">✏️ {editErr}</div>}
+        {editBase && (
+          <div className="mb-5 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
+            <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
+            <p className="text-sm font-semibold text-muted">
+              Only the new or changed scenes are made again{jobForQuote.changedCount !== undefined ? ` (now ${jobForQuote.changedCount} of ${scenes.length})` : ""} — and only those are paid.
+              The voice, music and look stay as in your video. The video you have now is kept.
+            </p>
           </div>
         )}
         {pendingDraft && !draftNote && step <= 1 && (

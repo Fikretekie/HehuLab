@@ -296,3 +296,34 @@ def test_train_job(env, monkeypatch):
     # samples are copied into the order's own folder (the website may only read studio/…)
     assert st["outputs"] == ["studio/jobs/1210-140000-bbbbbb/out/sample_old_model.mp3",
                              "studio/jobs/1210-140000-bbbbbb/out/sample_new_model.mp3"]
+
+
+def test_edit_video_reuses_unchanged_scenes(env, monkeypatch):
+    """✏️ Dec 15: an edit remakes only the changed / new scenes; unchanged scenes reuse their kept pieces."""
+    worker, s3, tmp = env
+    scenes = [{"text": f"ትዕይንቲ {n}።", "prompt": "", "image": None, "motion": False, "seconds": 2} for n in range(1, 4)]
+    job = {"kind": "video", "voice": "studio_same", "subtitles": True, "style": "movie", "scenes": scenes}
+    add_job(s3, "1215-100000-aaaaaa", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w1")
+    idx = jobs.get("studio/jobs/1215-100000-aaaaaa/segs/index.json")
+    assert len(idx["pieces"]) == 3
+    said = []
+    real = worker.run_voice
+
+    def counting(items, work):
+        said.extend(it["text"] for it in items)
+        return real(items, work)
+    monkeypatch.setattr(worker, "run_voice", counting)
+    edited = [scenes[0], {**scenes[1], "text": "ዝተቐየረ ትዕይንቲ።"}, {"text": "ሓድሽ።", "prompt": "", "image": None, "motion": False, "seconds": 2}, scenes[2]]
+    add_job(s3, "1215-110000-bbbbbb", {**job, "scenes": edited, "base": "1215-100000-aaaaaa"})
+    worker.process(jobs, jobs.claim(), tmp / "w2")
+    st = jobs.get("studio/jobs/1215-110000-bbbbbb/status.json")
+    assert st["status"] == "done", st
+    assert sorted(said) == sorted(["ዝተቐየረ ትዕይንቲ።", "ሓድሽ።"])  # only the 2 changed/new scenes got a new voice
+    assert "2 of 4 scenes kept" in st.get("edit_note", "")
+    out = tmp / "e.mp4"
+    s3.download_file("bkt", "studio/jobs/1215-110000-bbbbbb/out/video.mp4", str(out))
+    assert 10.5 < worker.media_seconds(out) < 12.5
+    idx2 = jobs.get("studio/jobs/1215-110000-bbbbbb/segs/index.json")
+    assert idx2["pieces"][0]["key"] == idx["pieces"][0]["key"] and len(idx2["pieces"]) == 4

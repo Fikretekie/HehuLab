@@ -100,8 +100,8 @@ FAST_EXTRA = 0.15      # Fast delivery: +15%
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
           "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
-MAX_TEXT = 6000        # letters per job
-MAX_SCENES = 40
+MAX_TEXT = 24000       # letters per job (about 20+ minutes of speech)
+MAX_SCENES = 120      # Dec 15: up to a 20-minute video (Fik: Bible stories for the church screen)
 CLIP_SECONDS = 5       # one AI video clip
 
 
@@ -200,7 +200,11 @@ def read_seconds(text, style="news", speed=1.0):
     return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0) / speed)
 
 
-def quote(job, discount_pct=0, promo=None):
+EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed scenes are paid, at least $1
+
+
+def quote(job, discount_pct=0, promo=None, minimum=None):
+    minimum = MINIMUM if minimum is None else minimum
     kind = job.get("kind")
     if kind == "voice":
         texts = job.get("texts") or [job.get("text", "")]
@@ -226,7 +230,7 @@ def quote(job, discount_pct=0, promo=None):
     uhd = kind != "voice" and job.get("quality") == "4k"
     if uhd:
         price *= 1 + UHD_EXTRA
-    price = max(MINIMUM, round(price + 1e-9, 2))
+    price = max(minimum, round(price + 1e-9, 2))
     list_price = price
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
     if corner:  # 🎤 the presenter in a corner box during every scene: lip sync of the whole video
@@ -254,7 +258,7 @@ def quote(job, discount_pct=0, promo=None):
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
             "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
-            "minimum_applied": list_price == MINIMUM, "delivery": "fast" if fast else "standard",
+            "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
             "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
@@ -401,7 +405,44 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
-            if job.get("style") == "anim" else None, **ends}
+            if job.get("style") == "anim" else None,
+            **({"base": job["base"]} if re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", str(job.get("base") or "")) else {}),
+            **ends}
+
+
+# ---------- ✏️ Edit my video (Dec 15) ----------
+EDIT_SAME = ("voice", "style", "speed", "lang", "logo", "presenter")  # change one of these and every scene is made again
+SCENE_SAME = ("text", "image", "draw", "motion", "prompt", "seconds", "headline")
+
+
+def edit_changes(job, base_job):
+    """Which scenes of an edit are new or changed compared with the video being edited (the worker reuses the rest)."""
+    if any(job.get(k) != base_job.get(k) for k in EDIT_SAME):
+        return list(range(len(job["scenes"])))
+    old = {}
+    for sc in base_job.get("scenes") or []:
+        sig = json.dumps([sc.get(k) for k in SCENE_SAME], ensure_ascii=False)
+        old[sig] = old.get(sig, 0) + 1
+    changed = []
+    for i, sc in enumerate(job["scenes"]):
+        sig = json.dumps([sc.get(k) for k in SCENE_SAME], ensure_ascii=False)
+        if old.get(sig):
+            old[sig] -= 1
+        else:
+            changed.append(i)
+    return changed
+
+
+def edit_check(job, user):
+    """The video being edited must be this person's own finished video. Returns (base_job, changed scene numbers)."""
+    base = job["base"]
+    base_job = _get(f"{P}jobs/{base}/job.json") or {}
+    st = _get(f"{P}jobs/{base}/status.json") or {}
+    if not base_job or (base_job.get("owner") != user["sub"] and not user["admin"]):
+        raise ValueError("That video was not found.")
+    if st.get("status") != "done" or not _get(f"{P}jobs/{base}/segs/index.json"):
+        raise ValueError("Only finished videos made after Dec 15, 2026 can be edited scene by scene.")
+    return base_job, edit_changes(job, base_job)
 
 
 # ---------- GPU worker ----------
@@ -1238,7 +1279,16 @@ def create_job(data, user, site=SITES[0]):
     if not user["admin"] and not voice_public(job.get("voice", "studio_same")):
         return _json(400, {"error": "This voice is not available yet. Please pick another voice."})
     promo = None if user["admin"] else active_promo(prof, "studio")
-    q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
+    if job.get("base"):  # ✏️ an edit: the price counts only the new / changed scenes
+        try:
+            _, changed = edit_check(job, user)
+        except ValueError as e:
+            return _json(400, {"error": str(e)})
+        paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "transitions": False}
+        q = quote(paid, 0 if user["admin"] else prof.get("discount_pct", 0), promo, minimum=EDIT_MINIMUM)
+        q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
+    else:
+        q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
     if user["admin"]:
         q["owner_video"] = True  # made at our cost, never charged
     today = _now().strftime("%Y-%m-%d")
@@ -1382,7 +1432,9 @@ def get_job(jid, user):
                "created": job.get("created"), "scenes": len(job.get("scenes") or []),
                "motion": sum(1 for x in job.get("scenes") or [] if x.get("motion")),
                "price_usd": (job.get("quote") or {}).get("price_usd"),
-               "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master"))})
+               "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
+               # ✏️ Dec 15: finished videos that kept their scene pieces can be edited scene by scene
+               "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
     links = []
     for key in st.get("outputs", []):
         name = key.rsplit("/", 1)[-1]
@@ -1396,6 +1448,23 @@ def get_job(jid, user):
                       "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
     st["downloads"] = links
     return _json(200, st)
+
+
+def job_for_edit(jid, user):
+    """✏️ The video's scenes and settings, so Create can open it for editing (pictures as short-lived links)."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
+        return _json(400, {"error": "bad job id"})
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not job or (not user["admin"] and job.get("owner") != user["sub"]):
+        return _json(404, {"error": "video not found"})
+    if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
+        return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
+    keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
+            "transitions", "anim_type", "subtitles", "delivery")
+    pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
+    return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
+                       "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
+                                                                            ExpiresIn=7200)} for k in pics]})
 
 
 def upload_link(data):
@@ -2367,6 +2436,9 @@ def handler(event, context=None):
         site = hdr.get("origin") if hdr.get("origin") in SITES else SITES[0]
         if path == "/studio/jobs" and method == "POST":
             return create_job(body(event), user, site)
+        m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/edit", path)
+        if m and method == "GET":  # ✏️ open a finished video in Create to change / add scenes
+            return job_for_edit(m.group(1), user)
         m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/music", path)
         if m and method == "POST":
             return change_music(m.group(1), body(event), user)

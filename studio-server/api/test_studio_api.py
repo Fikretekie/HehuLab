@@ -794,3 +794,26 @@ def test_plans_credit_and_access(api, monkeypatch):
     prof = api.set_plan("u9", "", note="cancelled")
     assert prof["plan"] == "" and prof["credit_usd"] == 18.0  # credit stays after cancelling
     assert api.plan_cfg()["both"]["usd"] < api.plan_cfg()["education"]["usd"] + api.plan_cfg()["creator"]["usd"]
+
+
+def test_edit_my_video_prices_only_changes(api):
+    """✏️ Dec 15: an edit of a finished video pays only for the new / changed scenes (at least $1)."""
+    sc = lambda t: {"text": t, "image": None, "draw": "a hill", "motion": False, "seconds": 5}
+    base = api.validate({"kind": "video", "style": "movie", "voice": "studio_same", "scenes": [sc("ሓደ።"), sc("ክልተ።"), sc("ሰለስተ።")]})
+    base.update({"owner": "u5"})
+    api._put(f"{api.P}jobs/1215-120000-abcdef/job.json", base)
+    api._put(f"{api.P}jobs/1215-120000-abcdef/status.json", {"status": "done"})
+    api._put(f"{api.P}jobs/1215-120000-abcdef/segs/index.json", {"pieces": []})
+    edit = api.validate({"kind": "video", "style": "movie", "voice": "studio_same", "base": "1215-120000-abcdef",
+                         "scenes": [sc("ሓደ።"), sc("ዝተቐየረ።"), sc("ሓድሽ።"), sc("ሰለስተ።")]})
+    assert edit["base"] == "1215-120000-abcdef"
+    _, changed = api.edit_check(edit, {"sub": "u5", "admin": False})
+    assert changed == [1, 2]
+    assert api.edit_changes({**edit, "voice": "other"}, base) == [0, 1, 2, 3]  # another voice: all scenes again
+    try:
+        api.edit_check(edit, {"sub": "someone-else", "admin": False})
+        assert False
+    except ValueError:
+        pass
+    q = api.quote({**edit, "scenes": [edit["scenes"][i] for i in changed]}, minimum=api.EDIT_MINIMUM)
+    assert q["price_usd"] < api.MINIMUM and q["price_usd"] >= api.EDIT_MINIMUM

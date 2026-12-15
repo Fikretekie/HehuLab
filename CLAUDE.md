@@ -82,3 +82,7 @@ session, not here.
 - Open: translate bedtime stories (am/so/sw, waiting on Fik's word table), 18+ checkbox + Terms, Anthropic billing, publish am kids' voices.
 - ✍️ AI writer: 1st **Claude Platform on AWS** (SigV4 + workspace in SSM `/hehulab/claude_workspace`, claude_aws.sh), 2nd **Claude via Amazon Bedrock** (`global.anthropic.claude-sonnet-5-5`, ~10% cheaper than us., Lambda IAM role, AWS bill). The Anthropic key
   in SSM is only a back-up (the Claude app subscription does NOT give API credit). Owner sees the real error under "busy".
+- ✏️ **Edit my video** (Dec 15): the worker keeps each scene as a piece (`jobs/<id>/segs/` + `index.json` fingerprints); Create
+  `?edit=<id>` reopens a finished video; an edit job has `base`, reuses unchanged scenes, pays only changed ones ($1 min).
+  Up to 120 scenes / 24,000 letters (20-minute videos). Note: 4K sharpening still re-runs on the whole video per edit.
+- 💬 Chat with the AI writer (`/studio/write` mode "chat"), series checkbox = season plan then one episode at a time.

@@ -124,6 +124,7 @@ export default function VideoPage() {
               )}
               <div className="mt-5 flex flex-wrap gap-3">
                 {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
+                {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-brand">✏️ Edit my video</Link>}
                 {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
                 <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
               </div>
