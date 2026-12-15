@@ -2,7 +2,7 @@
 # ✍️ AI writer through Amazon Bedrock (Dec 15): Claude paid on the AWS bill — no separate Anthropic credit.
 # 1) one small test call to Claude on Bedrock  2) if it works: go.sh (gives the server the Bedrock permission + new code)
 REGION=us-east-1
-MODEL=us.anthropic.claude-sonnet-5-5
+MODEL=global.anthropic.claude-sonnet-5-5
 echo "━━━ 1/2 Test: Claude on Amazon Bedrock ($MODEL) ━━━"
 T0=$(date +%s)
 aws bedrock-runtime invoke-model --region $REGION --model-id $MODEL \

@@ -859,7 +859,7 @@ def secret(name):
 
 # ---------- ✍️ AI script writer (Dec 15): "type an idea → the script in your language, scene by scene" ----------
 WRITER_MODEL = os.environ.get("STUDIO_WRITER_MODEL", "claude-sonnet-5-5")
-BEDROCK_MODEL = os.environ.get("STUDIO_BEDROCK_MODEL", "us.anthropic.claude-sonnet-5-5")  # US-only routing
+BEDROCK_MODEL = os.environ.get("STUDIO_BEDROCK_MODEL", "global.anthropic.claude-sonnet-5-5")  # global = about 10% cheaper than US-only
 WRITER_VIA = os.environ.get("STUDIO_WRITER_VIA", "auto")  # auto = Bedrock, then the Anthropic key · bedrock · anthropic
 WRITES_PER_DAY = 30
 LANG_NAMES = {"ti": "Tigrinya (Eritrean, Ge'ez script)", "am": "Amharic (Ge'ez script)", "so": "Somali (Latin script)",
