@@ -174,7 +174,7 @@ STYLE_PACE = {"news": 1.0, "docu": 1.12, "movie": 1.05, "ad": 0.92, "voice": 1.0
 STING_SECONDS = 1.5  # the short logo "sting" between news stories
 
 
-LANGS_READY = ("ti", "am", "so", "sw")  # 🌍 Dec 13: what our voice model can read (so + sw = beta)
+LANGS_READY = ("ti", "am", "so", "sw", "en")  # 🌍 Dec 13: so + sw; Dec 15: English (the base model's [en])
 
 
 def lang_of(job):
@@ -243,6 +243,9 @@ def quote(job, discount_pct=0, promo=None):
     work_min = 10 + clips * 4 + minutes * 2
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
+    draws = sum(1 for sc in (job.get("scenes") or []) if sc.get("draw") and not sc.get("image"))
+    if kind != "voice" and draws:  # 🎨 AI draws the missing pictures (install ~6 min, then seconds per picture)
+        work_min += 6 + draws * 0.2
     if uhd:  # 📺 AI sharpening of every frame + installing it
         work_min += 3 + minutes * 3
     ready_min = int(round(work_min / (4 if fast else 1)))
@@ -351,11 +354,12 @@ def validate(job):
         image = sc.get("image")
         if image and not (str(image).startswith(P + "uploads/") or str(image).startswith(P + "library/photos/")):
             raise ValueError(f"scene {i + 1}: picture must be an uploaded file")
+        draw = "" if image else str(sc.get("draw") or "").strip()[:400]  # 🎨 no picture: our AI draws this one
         motion = bool(sc.get("motion", True))
-        if motion and not (prompt or image):
+        if motion and not (prompt or image or draw):
             raise ValueError(f"scene {i + 1}: AI motion needs a picture or a description")
         total += len(text)
-        clean.append({"text": text, "prompt": prompt, "image": image, "motion": motion,
+        clean.append({"text": text, "prompt": prompt, "image": image, "draw": draw, "motion": motion,
                       "seconds": min(30, max(3, float(sc.get("seconds") or 5))),
                       "headline": str(sc.get("headline") or "").strip()[:70]})
     if total > MAX_TEXT:
@@ -846,6 +850,57 @@ def secret(name):
         ssm = boto3.client("ssm", region_name=REGION)
         _SECRETS[name] = ssm.get_parameter(Name=f"/hehulab/{name}", WithDecryption=True)["Parameter"]["Value"]
     return _SECRETS[name]
+
+
+# ---------- ✍️ AI script writer (Dec 15): "type an idea → the script in your language, scene by scene" ----------
+WRITER_MODEL = os.environ.get("STUDIO_WRITER_MODEL", "claude-sonnet-5-5")
+WRITES_PER_DAY = 30
+LANG_NAMES = {"ti": "Tigrinya (Eritrean, Ge'ez script)", "am": "Amharic (Ge'ez script)", "so": "Somali (Latin script)",
+              "sw": "Swahili (Latin script)", "en": "English"}
+KIND_WORDS = {"news": "a TV news bulletin (one short news story per scene)", "ad": "a short, lively advert",
+              "docu": "a calm documentary in chapters", "movie": "a short story / movie for families",
+              "anim": "a cartoon for children", "voice": "a text to be read aloud"}
+
+
+def write_script(data, user):
+    """Calls Claude (Anthropic API, key in SSM /hehulab/anthropic_key). Returns {title, scenes:[{text, draw}]}."""
+    idea = re.sub(r"\s+", " ", str(data.get("idea") or "")).strip()[:600]
+    if len(idea) < 5:
+        raise ValueError("Please describe your idea in a few words.")
+    lang = data.get("lang") if data.get("lang") in LANG_NAMES else "ti"
+    kind = data.get("kind") if data.get("kind") in KIND_WORDS else "movie"
+    minutes = min(3.0, max(0.5, float(data.get("minutes") or 1)))
+    n = max(2, min(15, round(minutes * 60 / 12)))
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    ck = f"{P}writes/{user['sub']}/{day}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= WRITES_PER_DAY and not user["admin"]:
+        raise ValueError(f"You used the AI writer {WRITES_PER_DAY} times today. Please try again tomorrow.")
+    _put(ck, {"n": used + 1})
+    prompt = (
+        f"Write {KIND_WORDS[kind]} in {LANG_NAMES[lang]} about this idea from a creator:\n\n{idea}\n\n"
+        f"Make exactly {n} scenes. Each scene is 1-2 short spoken sentences (about 10-12 seconds read aloud).\n"
+        "Rules: natural, simple, warm language a native speaker would really say; family friendly; no politics; "
+        "write numbers as words. For Tigrinya use Eritrean spelling (ሰ not ሠ, ጸ not ፀ, ሐ not ኀ) and Eritrean words "
+        "(farmers = ሓረስቶት, never ገበሬታት).\n"
+        "For every scene also write 'draw': ONE English sentence describing a picture for that scene (who, where, "
+        "what they do, light, mood). When people appear, describe them as East African Habesha people (Eritrean/"
+        "Ethiopian) unless the idea says otherwise, with correct traditional white cotton dress (zuria/netela) only "
+        "when it fits. Never ask for text or letters in the picture.\n"
+        'Answer ONLY with JSON: {"title": "...", "scenes": [{"text": "...", "draw": "..."}]}')
+    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
+        "model": WRITER_MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]}).encode(),
+        headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=26) as r:
+        out = json.load(r)
+    raw = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+    m = re.search(r"\{.*\}", raw, re.S)
+    res = json.loads(m.group(0)) if m else {}
+    scenes = [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
+              for x in res.get("scenes", []) if str(x.get("text", "")).strip()][:15]
+    if not scenes:
+        raise ValueError("The AI writer could not write this one. Please try different words.")
+    return {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
 
 
 def stripe(path, fields):
@@ -2046,6 +2101,14 @@ def handler(event, context=None):
                                "waiting": True})
         if path == "/studio/warm" and method == "POST":
             return warm(user)
+        if path == "/studio/write" and method == "POST":  # ✍️ AI writes the script from an idea
+            try:
+                return _json(200, write_script(body(event), user))
+            except ValueError as e:
+                return _json(400, {"error": str(e)})
+            except Exception as e:
+                print("ERROR write", str(e)[:300])
+                return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute."})
         if path == "/studio/uploads" and method == "POST":
             return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}

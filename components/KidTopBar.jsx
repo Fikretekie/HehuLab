@@ -28,7 +28,7 @@ export default function KidTopBar() {
   return (
     <header className="sticky top-0 z-10 border-b-2 border-line bg-white">
       <div className="wrap flex flex-wrap items-center justify-between gap-4 py-3">
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href="/education/" className="flex items-center gap-2.5">
           <span className="rounded-xl bg-brand px-2.5 py-0.5 font-geez text-lg font-bold text-white">ሀሁ</span>
           <span className="font-display text-2xl font-bold">HehuLab</span>
         </Link>

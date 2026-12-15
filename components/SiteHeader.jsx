@@ -6,11 +6,11 @@ import StudioUser from "./StudioUser";
 //   🎬 Studio    = making media (movies, news, documentaries, ads, voice / text to speech, credits)
 const MENUS = {
   edu: [
-    { href: "/#features", label: "Features" },
-    { href: "/#grades", label: "Curriculum" },
-    { href: "/#stories", label: "Bedtime stories" },
-    { href: "/#parents", label: "Parents" },
-    { href: "/#pricing", label: "Pricing" },
+    { href: "/education/#features", label: "Features" },
+    { href: "/education/#grades", label: "Curriculum" },
+    { href: "/education/#stories", label: "Bedtime stories" },
+    { href: "/education/#parents", label: "Parents" },
+    { href: "/education/#pricing", label: "Pricing" },
   ],
   // Dec 14 (Fik: "the top bar is misleading"): every service sits under one "Make" menu, so nothing is missing
   // (Animation was) and nothing is shown twice. How it works + Prices are one page.
@@ -58,12 +58,12 @@ export default function SiteHeader({ area = "edu" }) {
   return (
     <header className="wrap flex flex-wrap items-center justify-between gap-4 py-4">
       <div className="flex flex-wrap items-center gap-5">
-        <Link href={studio ? "/studio/" : "/"} className="flex items-center gap-2.5 no-underline">
+        <Link href={studio ? "/studio/" : "/education/"} className="flex items-center gap-2.5 no-underline">
           <span className="rounded-xl bg-brand px-2.5 py-0.5 font-geez text-lg font-bold text-white">ሀሁ</span>
           <span className="font-display text-2xl font-bold text-ink">HehuLab</span>
         </Link>
         <div className="flex rounded-full border border-line bg-panel p-1" role="tablist" aria-label="HehuLab sections">
-          <Link href="/" className={tab(!studio)} aria-selected={!studio}>📚 Education</Link>
+          <Link href="/education/" className={tab(!studio)} aria-selected={!studio}>📚 Education</Link>
           <Link href="/studio/" className={tab(studio)} aria-selected={studio}>🎬 Studio</Link>
         </div>
       </div>

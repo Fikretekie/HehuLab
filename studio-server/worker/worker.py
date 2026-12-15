@@ -267,6 +267,54 @@ def run_lipsync(items, work):
     return made
 
 
+def setup_img():
+    """🎨 Program folder for drawing pictures (FLUX.1-schnell, Apache 2.0)."""
+    py = Path("/opt/img/bin/python")
+    if py.exists() and Path("/opt/img/.ready").exists():
+        return py
+    log("📦 Installing the picture drawer (about 5 minutes, once per machine)...")
+    if not py.exists():
+        sh(["uv", "venv", "-p", "3.11", "/opt/img"])
+    sh(["uv", "pip", "install", "--python", str(py), "torch", "diffusers>=0.32", "transformers>=4.45,<5", "accelerate",
+        "sentencepiece", "protobuf", "pillow", "huggingface_hub[hf_transfer]"])
+    Path("/opt/img/.ready").write_text("ok")
+    return py
+
+
+def draw_pictures(items, work, style="photo"):
+    """items: [{"prompt", "out", "seed"}] -> set of outs drawn. The model loads once for all of them."""
+    if not items:
+        return set()
+    try:
+        py = setup_img()
+        f = work / "img_job.json"
+        f.write_text(json.dumps({"items": items, "style": style}, ensure_ascii=False))
+        token = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
+                    "--query", "Parameter.Value", "--output", "text"]).strip()
+        out = sh([str(py), str(HERE / "img_job.py"), str(f)],
+                 env=dict(os.environ, HF_TOKEN=token, HF_HUB_ENABLE_HF_TRANSFER="1", HF_HOME="/opt/img/hf"))
+        return {l.split()[1] for l in out.splitlines() if l.startswith("IMG ")}
+    except Exception as e:
+        log(f"⚠️ drawing pictures: {str(e)[-300:]}")
+        return set()
+
+
+def do_draw_test(jobs, jid, job, work):
+    """🧪 Owner job (Dec 15): how well does our AI draw Habesha / East African faces? 10 pictures + one sheet."""
+    jobs.status(jid, status="running", progress=10, message="Drawing the test pictures")
+    items = [{"prompt": t, "out": str(work / f"test_{n + 1:02d}.jpg"), "seed": 11 + n} for n, t in enumerate(job["prompts"])]
+    drawn = draw_pictures(items, work, job.get("style", "photo"))
+    keys = []
+    for it in items:
+        if it["out"] in drawn:
+            k = f"{jobs.p}jobs/{jid}/out/{Path(it['out']).name}"
+            s3.upload_file(it["out"], jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
+            keys.append(k)
+    if not keys:
+        raise RuntimeError("no pictures were drawn")
+    return keys, f"{len(keys)} of {len(items)} pictures drawn — judge the faces, hair and dress"
+
+
 def setup_up():
     """🖼️ Program folder for the presenter cutout (BiRefNet, MIT) and the 4K sharpener (Real-ESRGAN, BSD-3)."""
     py = Path("/opt/up/bin/python")
@@ -517,6 +565,7 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
         v = "[vl]"
     sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, "-map", "0:a",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy",
+        "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)",  # 🤖 honest label inside the file
         "-movflags", "+faststart", str(out)])
 
 
@@ -745,6 +794,22 @@ def do_video(jobs, jid, job, work):
             pics.append(fitted)
         else:
             pics.append(None)
+    # 2b) 🎨 scenes with no picture but a description: our AI draws them (cartoon look for animations)
+    want = [i for i, sc in enumerate(scenes) if not pics[i] and sc.get("draw")]
+    if want:
+        jobs.status(jid, progress=25, message=f"Drawing {len(want)} picture(s) with our AI")
+        drawn = draw_pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i}
+                               for i in want], work, "cartoon" if job.get("style") == "anim" else "photo")
+        for i in want:
+            src = work / f"pic_{i}_ai.jpg"
+            if str(src) in drawn:
+                fitted = work / f"pic_{i}_fit.jpg"
+                sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vf",
+                    f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}", "-q:v", "2", str(fitted)])
+                pics[i] = fitted
+        if len(drawn) < len(want):
+            status_note_draw = f"{len(want) - len(drawn)} picture(s) could not be drawn; those scenes show the words instead."
+            jobs.status(jid, draw_note=status_note_draw)
     # 3) AI clips
     clips = []
     for i, sc in enumerate(scenes):
@@ -1157,6 +1222,8 @@ def process(jobs, jid, root):
             outs, note = do_train(jobs, jid, job, work)
         elif job["kind"] == "dataset":
             outs, note = do_dataset(jobs, jid, job, work)
+        elif job["kind"] == "draw_test":
+            outs, note = do_draw_test(jobs, jid, job, work)
         elif job["kind"] == "edu_voices":
             outs, note = do_edu_voices(jobs, jid, job, work)
         elif job["kind"] == "presenter_photos":

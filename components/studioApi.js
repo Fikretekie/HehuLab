@@ -144,6 +144,9 @@ async function call(path, { method = "GET", body } = {}) {
   return data;
 }
 
+// ✍️ AI writer (Dec 15): idea → {title, scenes:[{text, draw}]} in the chosen language
+export const writeScript = (data) => call("/studio/write", { method: "POST", body: data });
+
 // Logged in (or the owner's key)?
 export const signedIn = () => Boolean(currentUser() || getKey());
 // Our GPU cost for one minute of finished video (same rule as quote(): 2 GPU-minutes a minute + 4 per 5-second AI clip),

@@ -443,7 +443,7 @@ export default function Studio() {
             </table>
           </div>
           <p className="mt-4 text-sm text-muted">Rules: true prices and claims in ads, no fake reviews, no real person's face or voice without their written OK, and every video is labelled “Made with AI”.</p>
-          <p className="mt-2 text-sm"><Link href="/" className="font-bold text-brand">📚 Go to HehuLab Education →</Link></p>
+          <p className="mt-2 text-sm"><Link href="/education/" className="font-bold text-brand">📚 Go to HehuLab Education →</Link></p>
         </section>
       </main>
     </>

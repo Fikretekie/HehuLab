@@ -47,6 +47,7 @@ export default function VideoPage() {
   const kind = job ? PRICES[job.kind === "voice" ? "voice" : job.style] || PRICES.news : null;
   const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name)) || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
   const thumbs = (job?.downloads || []).filter((d) => /^thumb_\d\.jpg$/.test(d.name));
+  const photos = (job?.downloads || []).filter((d) => /\.(jpg|png)$/.test(d.name) && !thumbs.includes(d)); // test pictures, presenter photos
   const sounds = (job?.downloads || []).filter((d) => /\.mp3$/.test(d.name) && d !== media);
   const making = job && ["queued", "running"].includes(job.status);
 
@@ -92,6 +93,22 @@ export default function VideoPage() {
               {sounds.map((d) => (  // 🎼 the AI song of this video, training samples …
                 <div key={d.name} className="mt-3"><p className="text-sm font-bold">🎧 {d.name}</p><audio controls src={d.play || d.url} className="w-full" /></div>
               ))}
+              {/\.mp4$/.test(media?.name || "") && (
+                <p className="mt-3 rounded-2xl bg-soft p-3 text-sm">
+                  🤖 <b>Made with HehuLab AI.</b> When you upload it to YouTube, TikTok or Facebook, turn on their
+                  “AI-generated / altered or synthetic content” label — they ask for it when voices or people are made by AI.
+                </p>
+              )}
+              {photos.length > 0 && (
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  {photos.map((d) => (
+                    <a key={d.name} href={d.url} download className="block overflow-hidden rounded-xl border-2 border-line hover:border-brand">
+                      <img src={d.play || d.url} alt={d.name} className="w-full" />
+                      <span className="block p-2 text-center text-sm font-bold">⬇️ {d.name}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
               {thumbs.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-2 text-lg font-extrabold">🖼️ Pick a thumbnail <span className="text-sm font-semibold text-muted">(the picture people see before they press play)</span></p>
@@ -106,7 +123,7 @@ export default function VideoPage() {
                 </div>
               )}
               <div className="mt-5 flex flex-wrap gap-3">
-                {job.downloads.filter((d) => !thumbs.includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
+                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
                 {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
                 <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
               </div>

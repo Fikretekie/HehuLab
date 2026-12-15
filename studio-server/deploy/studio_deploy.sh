@@ -29,7 +29,7 @@ cd $W/studio-server
 echo "   ✓ $(git log -1 --format='%h · %s' | cut -c1-80)"
 
 echo "2. Copying the GPU worker programs to S3..."
-for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py; do
+for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py; do
   aws s3 cp $f s3://$B/${P}worker/$(basename $f) --only-show-errors && echo "   ⬆️  $(basename $f)"
 done
 
@@ -74,7 +74,8 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": ["ec2:RunInstances", "ec2:CreateTags", "ec2:DescribeInstances", "ec2:DescribeImages", "ec2:DescribeSubnets"], "Resource": "*"},
     {"Effect": "Allow", "Action": "iam:PassRole", "Resource": f"arn:aws:iam::{ACC}:role/hehu-gpu-role"},
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
-                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook"]},
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key"]},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},
     {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"},
     {"Effect": "Allow", "Action": ["ses:SendEmail", "ses:SendRawEmail"], "Resource": f"arn:aws:ses:*:{ACC}:identity/*"},

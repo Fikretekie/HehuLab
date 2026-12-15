@@ -8,6 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
+  writeScript,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo,
@@ -61,6 +62,7 @@ const LANGS = [
   { id: "am", name: "አማርኛ · Amharic", ready: true },
   { id: "so", name: "Soomaali · Somali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
   { id: "sw", name: "Kiswahili · Swahili", ready: true },
+  { id: "en", name: "English", ready: true }, // Dec 15: our model's English (from its base); first test with voice_try
 ];
 
 const VOICES = [
@@ -148,6 +150,12 @@ export default function StudioCreate() {
   const [kind, setKind] = useState(null);
   const [animType, setAnimType] = useState("story"); // 🎨 animation: "story" or "lesson"
   const [lang, setLang] = useState("ti");
+  // ✍️ the AI writer: an idea in any language → the script in `lang`, plus a picture description per scene
+  const [idea, setIdea] = useState("");
+  const [ideaMin, setIdeaMin] = useState(1);
+  const [writing, setWriting] = useState(false);
+  const [writeErr, setWriteErr] = useState("");
+  const [draws, setDraws] = useState([]); // AI picture descriptions, one per paragraph of `text`
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
@@ -193,7 +201,7 @@ export default function StudioCreate() {
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
-    setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || "");
+    setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
     if (d.brand) {
@@ -300,14 +308,14 @@ export default function StudioCreate() {
       }
       const { logo: _l, save: _s, ...look } = brand;
       try {
-        await saveDraft({ step, kind, lang, title, text, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, scenes, pics, delivery, mplan, brand, planFor, job, account]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, scenes, pics, delivery, mplan, brand, planFor, job, account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -349,10 +357,12 @@ export default function StudioCreate() {
   function buildPlan() {
     const parts = splitScenes(text);
     const motion = motionPlan(parts.length, kind);
+    const aiDraw = (i) => (draws.length === parts.length ? draws[i] : "") || "";
     setScenes(parts.map((t, i) => ({
       text: t,
       pic: pics.length ? i % pics.length : null,
-      motion: motion[i] && pics.length > 0,
+      draw: pics.length ? "" : aiDraw(i), // 🎨 no pictures of their own: our AI draws this one
+      motion: motion[i] && (pics.length > 0 || Boolean(aiDraw(i))),
       prompt: "",
       seconds: 5,
       headline: kind === "news" ? autoHeadline(t) : "",
@@ -412,7 +422,7 @@ export default function StudioCreate() {
                 ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, volume: brand.music_volume || "low" }
                 : { mode: "auto", volume: brand.music_volume || "low" })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
-          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, motion: s.motion, seconds: s.seconds,
+          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "" })),
         };
       }
@@ -533,10 +543,35 @@ export default function StudioCreate() {
               <p className="mb-6 text-lg text-muted">
                 {IDEA[kind]?.help || (isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene.")}
               </p>
+              {!isVoice && (
+                <div className="card mb-5 border-brand p-4">
+                  <p className="mb-2 font-extrabold">✨ Let our AI write it for you <span className="text-sm font-semibold text-muted">— type your idea in any language, get the script in {LANGS.find((l) => l.id === lang)?.name.split(" · ").pop()}</span></p>
+                  <div className="flex flex-wrap gap-2">
+                    <input className="input min-w-[260px] flex-1" maxLength={600} value={idea} onChange={(e) => setIdea(e.target.value)}
+                      placeholder={IDEA[kind]?.idea || "e.g. a clever goat outsmarts a hyena on the way to the market"} />
+                    <select className="input w-auto" value={ideaMin} onChange={(e) => setIdeaMin(Number(e.target.value))} aria-label="How long">
+                      {[0.5, 1, 2, 3].map((m) => <option key={m} value={m}>{m < 1 ? "30 seconds" : `${m} minute${m > 1 ? "s" : ""}`}</option>)}
+                    </select>
+                    <button className="btn-brand px-5" disabled={writing || idea.trim().length < 5} onClick={async () => {
+                      setWriting(true); setWriteErr("");
+                      try {
+                        const r = await writeScript({ idea, kind: kind === "anim" && animType === "lesson" ? "anim" : kind, lang, minutes: ideaMin });
+                        setText(r.scenes.map((x) => x.text).join("\n\n"));
+                        setDraws(r.scenes.map((x) => x.draw || ""));
+                        if (r.title) setTitle(r.title);
+                      } catch (e) { setWriteErr(e.message); }
+                      setWriting(false);
+                    }}>{writing ? "✍️ Writing… (about 20 s)" : "✍️ Write it"}</button>
+                  </div>
+                  {writeErr && <p className="mt-2 text-sm font-bold text-accent">{writeErr}</p>}
+                  <p className="mt-2 text-xs text-muted">The AI also describes a picture for every scene; if you don't add your own pictures, our AI draws them. Please read the script before you make the video — the AI can make mistakes, most of all in Tigrinya and Somali.</p>
+                </div>
+              )}
               <input className="input mb-3" placeholder={IDEA[kind]?.title || "Title (for you and for YouTube)"} value={title} onChange={(e) => setTitle(e.target.value)} />
               <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "ኣብዚ ጽሓፉ…"} value={text} onChange={(e) => setText(e.target.value)} />
               <div className="mt-3 flex flex-wrap gap-3">
                 <button className="btn-line py-2" onClick={() => {
+                  setDraws([]);
                   const ex = (kind === "anim" && animType === "lesson" ? IDEA.anim.lesson : IDEA[kind]?.ex) || ["ቡና · The coffee ceremony", EXAMPLE];
                   setText(ex[1]); setTitle(title || ex[0]);
                 }}>Use our example</button>
@@ -804,7 +839,9 @@ export default function StudioCreate() {
                 <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
                   <div>
                     <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
-                      {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" /> : <span className="text-sm text-muted">No picture</span>}
+                      {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
+                        : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
+                        : <span className="text-sm text-muted">No picture</span>}
                     </div>
                     {pics.length > 0 && (
                       <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
@@ -822,11 +859,15 @@ export default function StudioCreate() {
                         placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
+                    {s.pic === null && (
+                      <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
+                        placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
+                    )}
                     {s.motion && (
                       <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
                         placeholder={s.pic !== null ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
                     )}
-                    {s.motion && s.pic === null && !s.prompt.trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
+                    {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
                   </div>
                   <div className="flex flex-col gap-2">
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>

@@ -117,7 +117,7 @@ export default function StudioInfo() {
             </div>
           </div>
           <p className="mt-8 text-center">
-            <Link href="/" className="font-extrabold text-brand hover:underline">📚 Go to HehuLab Education →</Link>
+            <Link href="/education/" className="font-extrabold text-brand hover:underline">📚 Go to HehuLab Education →</Link>
           </p>
         </section>
       </main>

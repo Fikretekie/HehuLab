@@ -12,7 +12,7 @@ export default function KidAppLayout({ children }) {
         <KidTopBar />
         <div className="wrap py-8">{children}</div>
         <footer className="wrap pb-8 text-sm text-muted">
-          <Link href="/" className="hover:text-brand">HehuLab</Link> · <KidFooter />
+          <Link href="/education/" className="hover:text-brand">HehuLab</Link> · <KidFooter />
         </footer>
       </div>
     </KidProvider>

@@ -697,3 +697,26 @@ def test_4k_costs_more(api):
     assert uhd["quality"] == "4k" and hd["quality"] == "hd"
     assert abs(uhd["list_price_usd"] - max(api.MINIMUM, hd["list_price_usd"] * 1.3)) < 0.02 or uhd["minimum_applied"]
     assert uhd["cost_usd"] > hd["cost_usd"]
+
+
+def test_ai_writer_and_drawn_pictures(api, monkeypatch):
+    """✍️🎨 Dec 15: idea → script in the language (Claude, key in SSM); scenes without a picture keep 'draw'."""
+    import io
+    sent = {}
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def fake(req, timeout=0):
+        sent["body"] = json.loads(req.data)
+        return R(json.dumps({"content": [{"type": "text", "text": '{"title": "ጥበበኛ ጤል", "scenes": ['
+              '{"text": "ሓንቲ ጤል ነበረት።", "draw": "a goat on a hill"}, {"text": "ተመልሰት።", "draw": "a goat at home"}]}'}]}).encode())
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(api, "secret", lambda n: "sk-ant-test")
+    r = api.write_script({"idea": "a clever goat", "kind": "anim", "lang": "ti", "minutes": 0.5}, {"sub": "u1", "admin": False})
+    assert r["title"] == "ጥበበኛ ጤል" and len(r["scenes"]) == 2 and r["scenes"][0]["draw"] == "a goat on a hill"
+    assert "Tigrinya" in sent["body"]["messages"][0]["content"] and sent["body"]["model"] == api.WRITER_MODEL
+    q = api.quote({"kind": "video", "style": "movie", "scenes": [{"text": "x " * 40, "draw": "a camel", "seconds": 10}]})
+    assert q["price_usd"] > 0
+    assert "en" in api.LANGS_READY
