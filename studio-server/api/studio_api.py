@@ -1592,7 +1592,10 @@ def presenters_cfg():
     out = []
     for pid in PRESENTER_IDS:
         x = have.get(pid) or {}
-        out.append({"id": pid, "name": x.get("name") or PRESENTER_NAMES.get(pid, pid.capitalize()), "version": int(x.get("version") or 1),
+        ver = int(x.get("version") or 0)
+        if not ver:  # Dec 15 (Fik: "their look is not clear"): no pick yet → the clean photos of Dec 14 first
+            ver = next((v for v in (3, 4, 1, 2) if _exists(presenter_photo_key(pid, v))), 1)
+        out.append({"id": pid, "name": x.get("name") or PRESENTER_NAMES.get(pid, pid.capitalize()), "version": ver,
                     "active": x.get("active", True)})
     return out
 
