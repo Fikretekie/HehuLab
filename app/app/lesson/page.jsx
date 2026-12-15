@@ -4,12 +4,13 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { langOf, useKid } from "../../../components/KidState";
+import { FREE_LESSONS, Paywall, useAccess } from "../../../components/Access";
 import { useT } from "../../../components/uiText";
 import { Star } from "../../../components/Icons";
 import RodasLive from "../../../components/RodasLive";
 import { LINES, REACTIONS, AUDIO, line } from "../../../components/rodasLines";
 import { MATH, NUMBER_WORDS, family, letterUnits, usesGeez } from "../../../components/curriculum";
-import { findLesson, lessonItems, levelsFor, mathItems } from "../../../components/courses";
+import { allLessons, findLesson, lessonItems, levelsFor, mathItems } from "../../../components/courses";
 import { playClip, recordingUrl, stop as stopVoice } from "../../../components/Voice";
 
 // Screen 4 (web): a guided talk with Rodas. For each letter of one family (ሀ ሁ ሂ ሃ ሄ ህ ሆ):
@@ -517,10 +518,21 @@ function Lesson() {
 }
 
 // useSearchParams needs a Suspense wrapper when the site is built as static files.
+// ⭐ lessons after the free demo need the Education plan
+function Gate() {
+  const { kid } = useKid();
+  const params = useSearchParams();
+  const access = useAccess("education");
+  const id = params.get("lesson");
+  const at = id ? allLessons(levelsFor(kid.learner, kid.track, kid.lang, kid.math)).findIndex((l) => l.id === id) : 0;
+  if (!access.loading && !access.full && at >= FREE_LESSONS) return <Paywall what="all lessons" />;
+  return <Lesson />;
+}
+
 export default function LessonPage() {
   return (
     <Suspense fallback={null}>
-      <Lesson />
+      <Gate />
     </Suspense>
   );
 }

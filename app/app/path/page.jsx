@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { langOf, useKid } from "../../../components/KidState";
+import { FREE_LESSONS, Paywall, useAccess } from "../../../components/Access";
 import { useT } from "../../../components/uiText";
 import { TEACHERS } from "../../../components/Avatars";
 import { Check, GamePad, Moon, Star } from "../../../components/Icons";
@@ -144,6 +145,7 @@ function hrefOf(l) {
 
 export default function LearningPath() {
   const { kid } = useKid();
+  const access = useAccess("education"); // ⭐ no Education plan: the first FREE_LESSONS lessons are the free demo
   const { t } = useT();
   const lang = langOf(kid);
   const adult = kid.learner === "adult";
@@ -171,7 +173,8 @@ export default function LearningPath() {
   const [opened, setOpened] = useState({});
   const isOpen = (u) => opened[u.id] ?? u.id === current.unit;
 
-  const stateOf = (l) => (stars[l.id] ? "done" : l.id === current.id ? "current" : adult || order[l.id] < currentAt ? "open" : "locked");
+  const paid = (l) => access.loading || access.full || order[l.id] < FREE_LESSONS;
+  const stateOf = (l) => (!paid(l) ? "locked" : stars[l.id] ? "done" : l.id === current.id ? "current" : adult || order[l.id] < currentAt ? "open" : "locked");
   const unitState = (u) =>
     u.lessons.every((l) => stars[l.id]) ? "done" : u.id === current.unit ? "current" : u.lessons.some((l) => stateOf(l) !== "locked") ? "open" : "locked";
 
@@ -194,6 +197,12 @@ export default function LearningPath() {
     <main className="grid gap-8 lg:grid-cols-[1fr_320px]">
       <div className="min-w-0 space-y-6">
         <div>
+          {!access.loading && !access.full && (
+            <Link href="/account/?plan=education" className="mb-4 flex items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3 font-bold no-underline">
+              <span>🎁 Free demo: the first {FREE_LESSONS} lessons, games and stories.</span>
+              <span className="btn-brand px-4 py-1.5 text-sm">🔓 Unlock everything</span>
+            </Link>
+          )}
           <p className="eyebrow text-brand">{adult ? t("path.your_course") : t("path.your_path")}</p>
           <h1 className="mt-1 text-4xl font-bold">
             {adult ? subject : `${kid.name}'s ${subject}`}

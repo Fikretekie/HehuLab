@@ -6,6 +6,7 @@ import { useT } from "../../../components/uiText";
 import { Check, Sheet, Star } from "../../../components/Icons";
 import { NUMBER_WORDS, family, usesGeez } from "../../../components/curriculum";
 import { allLessons, lessonItems, levelsFor } from "../../../components/courses";
+import { Paywall, useAccess } from "../../../components/Access";
 
 // Screen 7 (web): Homework. This week's sheets on the left; the open sheet on the right.
 // Sheets follow the path (the lessons with stars): trace the newest letter family, match the letters learned, match
@@ -238,7 +239,7 @@ function Count({ words, onDone }) {
   );
 }
 
-export default function Homework() {
+function HomeworkInner() {
   const { kid } = useKid();
   const { t } = useT();
   const lang = langOf(kid);
@@ -362,4 +363,11 @@ export default function Homework() {
       </div>
     </main>
   );
+}
+
+// ⭐ homework sheets: part of the Education plan (the free demo shows the lock with prices)
+export default function Homework() {
+  const access = useAccess("education");
+  if (!access.loading && !access.full) return <Paywall what="homework sheets" />;
+  return <HomeworkInner />;
 }

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useKid } from "../../../components/KidState";
 import { useT } from "../../../components/uiText";
+import { Paywall, useAccess } from "../../../components/Access";
 
 // 📖 Reading and ✍️ Writing (Fik, Dec 10): the stories from HehuLab Voices, on grade shelves.
 // Grade 1 to Grade 5+ (kids' stories, easiest first) and Grown-ups (culture, sports, news …). Not for Pre-K / K —
@@ -211,10 +212,17 @@ function Library() {
 }
 
 // useSearchParams needs a Suspense wrapper when the site is built as static files.
-export default function ReadPage() {
+function ReadPageInner() {
   return (
     <Suspense fallback={null}>
       <Library />
     </Suspense>
   );
+}
+
+// ⭐ reading and writing: part of the Education plan (the free demo shows the lock with prices)
+export default function ReadPage() {
+  const access = useAccess("education");
+  if (!access.loading && !access.full) return <Paywall what="reading and writing" />;
+  return <ReadPageInner />;
 }

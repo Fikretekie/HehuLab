@@ -31,7 +31,8 @@ if [ "$MODE" != "off" ]; then
     curl -s -X DELETE "https://api.stripe.com/v1/webhook_endpoints/$OLD" -u "$SK:" >/dev/null && echo "   (old webhook removed)"
   done
   WH=$(curl -s https://api.stripe.com/v1/webhook_endpoints -u "$SK:" -d url="$HOOK" \
-        -d "enabled_events[]=checkout.session.completed" -d description="HehuLab Studio")
+        -d "enabled_events[]=checkout.session.completed" -d "enabled_events[]=invoice.paid" \
+        -d "enabled_events[]=customer.subscription.deleted" -d description="HehuLab Studio")
   WHSEC=$(echo "$WH" | python3 -c "import json,sys; print(json.load(sys.stdin).get('secret',''))")
   [ -n "$WHSEC" ] || { echo "   STOP: Stripe did not make the webhook: $WH" | cut -c1-300; exit 1; }
   aws ssm put-parameter --name /hehulab/stripe_webhook --type SecureString --value "$WHSEC" --overwrite >/dev/null

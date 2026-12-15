@@ -720,3 +720,16 @@ def test_ai_writer_and_drawn_pictures(api, monkeypatch):
     q = api.quote({"kind": "video", "style": "movie", "scenes": [{"text": "x " * 40, "draw": "a camel", "seconds": 10}]})
     assert q["price_usd"] > 0
     assert "en" in api.LANGS_READY
+
+
+def test_plans_credit_and_access(api, monkeypatch):
+    """⭐ Dec 15: a plan opens only what was bought; Creator credit pays for videos; Stripe tells us each month."""
+    assert api.opens({"plan": "education"}, "education") and not api.opens({"plan": "education"}, "studio")
+    assert api.opens({"plan": "both"}, "studio") and not api.opens({}, "education")
+    prof = api.set_plan("u9", "creator", subscription="sub_1", note="bought")
+    assert prof["plan"] == "creator"
+    prof = api.set_plan("u9", "creator", credit_add=api.plan_cfg()["creator"]["credit"])
+    assert prof["credit_usd"] == 18.0
+    prof = api.set_plan("u9", "", note="cancelled")
+    assert prof["plan"] == "" and prof["credit_usd"] == 18.0  # credit stays after cancelling
+    assert api.plan_cfg()["both"]["usd"] < api.plan_cfg()["education"]["usd"] + api.plan_cfg()["creator"]["usd"]

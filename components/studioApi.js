@@ -17,6 +17,13 @@ export let MINIMUM = 5;
 export let FAST_EXTRA = 0.15;
 export let UHD_EXTRA = 0.3; // 📺 4K video: +30% (every frame sharpened by AI)
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
+// ⭐ monthly plans (Dec 15) — the server's numbers replace these when the page loads
+export const PLANS = {
+  education: { usd: 13.99, credit: 0, name: "Education", opens: ["education"] },
+  creator: { usd: 15, credit: 18, name: "Studio Creator", opens: ["studio"] },
+  both: { usd: 24.99, credit: 18, name: "Education + Studio", opens: ["education", "studio"] },
+};
+export const buyPlan = (plan) => call("/studio/plan", { method: "POST", body: { plan } });
 export const PRESENTER_CORNER_PER_MIN = 2; // 🎤 extra per minute for the presenter's corner box (same as the server)
 
 import { getIdToken, currentUser } from "./auth";
@@ -167,6 +174,7 @@ export function loadPrices() {
         FAST_EXTRA = d.fast_extra;
         UHD_EXTRA = d.uhd_extra ?? UHD_EXTRA;
         GPU_RATE = d.gpu_rate || GPU_RATE;
+        for (const [k, v] of Object.entries(d.plans || {})) if (PLANS[k]) Object.assign(PLANS[k], { usd: v.usd, credit: v.credit });
         return true;
       })
       .catch(() => false);

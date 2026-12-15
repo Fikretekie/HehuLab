@@ -27,6 +27,15 @@ const AI_GENRES = [["calm", "😌 Calm"], ["jazz", "🎷 Jazz"], ["country", "�
 
 // ✍️ Dec 14 (Fik: "every service takes me to the same title and box"): the idea step now says which service
 // you are making, with its own help, placeholders and example — same one maker (rule 11), its own words.
+// 💡 tap-to-try ideas for the AI writer, per kind (Fik's audience: Eritrean / East African creators)
+const CHIPS = {
+  news: ["Today's weather and a new school opening in Keren", "A community coffee fundraiser this weekend", "Sports: our local team wins the final"],
+  ad: ["My restaurant's new injera combo, 10% off this week", "A barber shop opening in our neighborhood", "Mesob Store: send groceries to family back home"],
+  docu: ["The Eritrean coffee ceremony, step by step", "Asmara's art deco buildings", "How injera is made, from teff to table"],
+  movie: ["A shepherd boy finds a lost camel and brings it home", "A grandmother's wise advice saves the harvest", "Two friends start a small shop together"],
+  anim: ["A clever goat outsmarts a hyena", "Counting to ten with Kokob the star", "A little donkey learns to share"],
+};
+
 const IDEA = {
   news: { head: "📰 Daily news — write your news", help: "One news story per box: an empty line starts the next story. Each story gets its own pictures and headline.",
     title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…\n\n(empty line = next story)",
@@ -78,6 +87,48 @@ const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታ
 ቡና ሰለስተ ግዜ ይፈልሕ፡ ኣቦል፡ ቶና፡ በረኸት። ኩሉ ሰብ ብሓባር ተኣኪቡ ይዛረብ።`;
 
 const STEPS = ["What", "Your idea", "Your look", "Pictures", "Check the plan", "Make it", "Publish"];
+// 🍰 Dec 15 (Fik: "a piece of cake"): the 7 steps live inside 3 screens — 💡 Idea · 🎬 Storyboard · ✨ Make
+const SCREENS = ["💡 Idea", "🎬 Storyboard", "✨ Make"];
+const screenOf = (step) => (step <= 1 ? 0 : step <= 4 ? 1 : 2);
+
+// ✏️ change one scene with plain words ("make it funnier", "shorter", "show a market instead")
+function SceneAsk({ scene, lang, kind, onChange }) {
+  const [ask, setAsk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function go() {
+    setBusy(true); setErr("");
+    try {
+      const r = await writeScript({ mode: "scene", text: scene.text, draw: scene.draw || "", instruction: ask, lang, kind });
+      onChange({ text: r.text, ...(scene.pic === null ? { draw: r.draw } : {}) });
+      setAsk("");
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  return (
+    <div className="mt-2">
+      <div className="flex gap-2">
+        <input className="input flex-1 py-2 text-sm" maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && ask.trim() && !busy && go()}
+          placeholder="✏️ Change it with words: make it funnier · shorter · show a market instead" />
+        <button type="button" className="btn-line px-3 py-2 text-sm" disabled={!ask.trim() || busy} onClick={go}>{busy ? "…" : "Change"}</button>
+      </div>
+      {err && <p className="mt-1 text-xs font-bold text-accent">{err}</p>}
+    </div>
+  );
+}
+
+// a folded box (open on click) — keeps screen 2 calm: the storyboard first, the rest one click away
+function Fold({ title, note, open = false, children }) {
+  return (
+    <details className="card mt-6 p-0" open={open}>
+      <summary className="cursor-pointer list-none p-5 text-lg font-extrabold">
+        {title} {note && <span className="ml-2 text-sm font-semibold text-muted">· {note}</span>} <span className="float-right text-muted">▾</span>
+      </summary>
+      <div className="border-t border-line p-5">{children}</div>
+    </details>
+  );
+}
 
 function fileToDataUrl(file) {
   return new Promise((ok, no) => {
@@ -351,8 +402,10 @@ export default function StudioCreate() {
   // the steps a voice-only job skips
   const order = isVoice ? [0, 1, 2, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
   const pos = order.indexOf(step);
-  const next = () => setStep(order[Math.min(order.length - 1, pos + 1)]);
-  const back = () => setStep(order[Math.max(0, pos - 1)]);
+  const screen = screenOf(step);
+  // next / back move a whole screen: Idea → Storyboard (the plan is built) → Make
+  const next = () => (screen === 0 ? (isVoice ? setStep(2) : goPlan()) : setStep(5));
+  const back = () => (screen === 0 ? (setKind(null), setStep(0)) : setStep(screen === 2 ? (isVoice ? 2 : 4) : 1));
 
   function buildPlan() {
     const parts = splitScenes(text);
@@ -448,11 +501,9 @@ export default function StudioCreate() {
   }
 
   const canNext =
-    (step === 0 && kind) ||
-    (step === 1 && text.trim().length > 0) ||
-    step === 2 ||
-    step === 3 ||
-    (step === 4 && scenes.length > 0 && scenes.every((s) => !s.motion || s.pic !== null || s.prompt.trim()));
+    (screen === 0 && kind && text.trim().length > 0) ||
+    (screen === 1 && (isVoice || (scenes.length > 0 &&
+      scenes.every((s) => !s.motion || s.pic !== null || s.prompt.trim() || (s.draw || "").trim()))));
 
   const result = job?.downloads?.[0];
 
@@ -479,14 +530,14 @@ export default function StudioCreate() {
         {/* top: the steps + the beta key */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <ol className="flex flex-wrap gap-2">
-            {order.map((s, k) => (
-              <li key={s}>
+            {SCREENS.map((name, k) => (
+              <li key={name}>
                 <button
-                  className={`rounded-full px-3 py-1.5 text-sm font-extrabold ${s === step ? "bg-brand text-white" : k < pos ? "bg-soft text-ink" : "text-muted"}`}
-                  onClick={() => k < pos && setStep(s)}
-                  disabled={k > pos}
+                  className={`rounded-full px-4 py-2 text-base font-extrabold ${k === screen ? "bg-brand text-white" : k < screen ? "bg-soft text-ink" : "text-muted"}`}
+                  onClick={() => k < screen && setStep(k === 0 ? 1 : isVoice ? 2 : 4)}
+                  disabled={k > screen}
                 >
-                  {k + 1}. {STEPS[s]}
+                  {k + 1}. {name}
                 </button>
               </li>
             ))}
@@ -495,7 +546,7 @@ export default function StudioCreate() {
         </div>
 
         {/* 1. What */}
-        {step === 0 && (
+        {screen === 0 && !kind && (
           <section>
             <h1 className="mb-2 text-4xl font-bold">What would you like to make?</h1>
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
@@ -532,12 +583,12 @@ export default function StudioCreate() {
         )}
 
         {/* 2. Your idea */}
-        {step === 1 && (
+        {screen === 0 && kind && (
           <section className="grid gap-8 lg:grid-cols-[1fr_280px]">
             <div>
               <p className="mb-2 text-sm font-bold text-muted">
                 {PRICES[kind]?.icon} {PRICES[kind]?.label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""} ·{" "}
-                <button type="button" className="text-brand hover:underline" onClick={() => setStep(0)}>change</button>
+                <button type="button" className="text-brand hover:underline" onClick={() => { setKind(null); setStep(0); }}>change</button>
               </p>
               <h1 className="mb-2 text-4xl font-bold">{IDEA[kind]?.head || "Tell us your idea"}</h1>
               <p className="mb-6 text-lg text-muted">
@@ -563,6 +614,14 @@ export default function StudioCreate() {
                       setWriting(false);
                     }}>{writing ? "✍️ Writing… (about 20 s)" : "✍️ Write it"}</button>
                   </div>
+                  {(CHIPS[kind] || []).length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <span className="text-sm font-bold text-muted">💡 Try:</span>
+                      {CHIPS[kind].map((c) => (
+                        <button key={c} type="button" onClick={() => setIdea(c)} className="rounded-full border-2 border-line px-3 py-1 text-sm font-semibold hover:border-brand">{c}</button>
+                      ))}
+                    </div>
+                  )}
                   {writeErr && <p className="mt-2 text-sm font-bold text-accent">{writeErr}</p>}
                   <p className="mt-2 text-xs text-muted">The AI also describes a picture for every scene; if you don't add your own pictures, our AI draws them. Please read the script before you make the video — the AI can make mistakes, most of all in Tigrinya and Somali.</p>
                 </div>
@@ -593,8 +652,168 @@ export default function StudioCreate() {
           </section>
         )}
 
+        {/* 5. Check the plan */}
+        {screen === 1 && !isVoice && (
+          <section>
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="mb-2 text-4xl font-bold">Your storyboard</h1>
+                <p className="text-lg text-muted">Your video, scene by scene. Change anything — with the buttons or with words. Nothing is paid yet.</p>
+              </div>
+              <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
+            </div>
+            <div className="grid gap-4">
+              {scenes.map((s, i) => (
+                <div key={i} className="grid gap-4">
+                {i > 0 && kind === "news" && brand.use_sting !== false && (
+                  <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
+                )}
+                <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
+                  <div>
+                    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
+                      {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
+                        : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
+                        : <span className="text-sm text-muted">No picture</span>}
+                    </div>
+                    {pics.length > 0 && (
+                      <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
+                        🖼️ Change picture
+                      </button>
+                    )}
+                  </div>
+                  <div>
+                    <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
+                    {kind === "news" && (
+                      <label className="mb-1 block text-xs font-extrabold text-muted">📰 Headline on screen (top left, first 5 s) — change it or empty it</label>
+                    )}
+                    {kind === "news" && (
+                      <input className="input mb-2 py-2 text-sm font-bold" maxLength={70} value={s.headline || ""} onChange={(e) => setScene(i, { headline: e.target.value })}
+                        placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
+                    )}
+                    <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
+                    <SceneAsk scene={s} lang={lang} kind={kind} onChange={(patch) => setScene(i, patch)} />
+                    {s.pic === null && (
+                      <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
+                        placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
+                    )}
+                    {s.motion && (
+                      <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
+                        placeholder={s.pic !== null ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
+                    )}
+                    {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
+                      🎥 AI motion {s.motion ? "on" : "off"}
+                    </button>
+                    <div className="flex gap-2">
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.max(3, s.seconds - 2) })}>Shorter</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.min(30, s.seconds + 2) })}>Longer</button>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, -1)} aria-label="Move up">↑</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, 1)} aria-label="Move down">↓</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
+                    </div>
+                  </div>
+                </div>
+                </div>
+              ))}
+            </div>
+            <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
+            {brand.music === "auto" && tracks.length > 0 && (
+              <div className="card mt-6 p-5">
+                <p className="mb-1 text-lg font-extrabold">🎵 Music</p>
+                <p className="mb-3 text-sm text-muted">
+                  {kind === "movie" || kind === "docu" || kind === "anim"
+                    ? "We read the story: the music changes when the mood changes (only for parts of 20 seconds or more). Press ▶ to listen, change any song."
+                    : "We picked a song that fits. Press ▶ to listen, or change it."}
+                </p>
+                {mplan && mplan.n === scenes.length
+                  ? <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
+                      onAgain={() => loadMusicPlan(String(Date.now()))} />
+                  : <p className="text-sm text-muted">Choosing the music…</p>}
+              </div>
+            )}
+            <p className="mt-4 text-sm text-muted">
+              🎥 = real AI video (it costs more). Other scenes show the picture with a slow zoom. The voice length decides how long each scene lasts.
+            </p>
+          </section>
+        )}
+
+        {/* 4. Pictures */}
+        {screen === 1 && !isVoice && (
+          <Fold title="🖼️ Add your own pictures (optional)" note={pics.length ? `${pics.length} added` : "no photos? our AI draws them"}>
+          <section>
+            <h1 className="mb-2 text-4xl font-bold">Your pictures</h1>
+            <p className="mb-6 text-lg text-muted">
+              Add your own photos — every scene starts from a picture, then our AI makes it move. About {splitScenes(text).length} fit your text.
+            </p>
+            <label
+              className="card flex cursor-pointer flex-col items-center justify-center border-dashed p-10 text-center hover:border-brand"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); addPics(e.dataTransfer.files); }}
+            >
+              <span className="mb-2 text-4xl">🖼️</span>
+              <span className="text-lg font-extrabold">Drop photos here, or click to choose</span>
+              <span className="text-sm text-muted">JPG or PNG · up to 40</span>
+              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { addPics([...e.target.files]); e.target.value = ""; }} />
+            </label>
+            <button className="btn-line mt-4" onClick={openLib}>📚 Pick from the HehuLab picture library</button>
+            {lib && (
+              <div className="card mt-4 p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-xl font-bold">📚 HehuLab picture library</h2>
+                  <button className="text-muted" onClick={() => setLib(null)} aria-label="Close">✕</button>
+                </div>
+                {lib.error ? <p className="font-bold text-accent">⚠️ {lib.error}</p> : !lib.items ? <p className="text-muted">Loading…</p> : (
+                  <>
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      <button className={`chip ${!lib.group ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: "" })}>All</button>
+                      {LIBRARY_GROUPS.filter((g) => lib.items.some((it) => it.group === g.id)).map((g) => (
+                        <button key={g.id} className={`chip ${lib.group === g.id ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: g.id })}>{g.icon} {g.name}</button>
+                      ))}
+                    </div>
+                    {lib.items.length === 0 && <p className="text-muted">The library is empty for now.</p>}
+                    <div className="grid max-h-96 grid-cols-3 gap-3 overflow-y-auto md:grid-cols-5">
+                      {lib.items.filter((it) => !lib.group || it.group === lib.group).map((it) => {
+                        const on = pics.includes(it.url);
+                        return (
+                          <button key={it.id} title={it.caption || ""} onClick={() => pickLib(it)}
+                            className={`relative overflow-hidden rounded-2xl border-4 text-left ${on ? "border-brand" : "border-transparent"}`}>
+                            <img src={it.url} alt={it.caption || ""} className="aspect-video w-full object-cover" />
+                            {on && <span className="absolute right-1 top-1 rounded-full bg-brand px-2 text-white">✓</span>}
+                            {it.caption && <span className="block truncate px-1 text-xs text-muted">{it.caption}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {pics.length > 0 && (
+              <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-6">
+                {pics.map((p, i) => (
+                  <div key={i} className="group relative overflow-hidden rounded-2xl border-2 border-line">
+                    <img src={p} alt={`Picture ${i + 1}`} className="aspect-video w-full object-cover" />
+                    <button className="absolute right-1 top-1 rounded-full bg-black/60 px-2 text-white" onClick={() => setPics(pics.filter((_, k) => k !== i))} aria-label="Remove">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="mt-6 text-sm text-muted">
+              No photos? You can still go on: scenes without a picture show the words on a calm background, or you describe a scene in the next step and our AI makes it.
+              AI-made pictures that know our culture are coming soon.
+            </p>
+          </section>
+            {pics.length > 0 && <button className="btn-brand mt-4" onClick={() => buildPlan()}>🔁 Use my pictures in the scenes</button>}
+          </Fold>
+        )}
+
         {/* 3. Your look */}
-        {step === 2 && (
+        {screen === 1 && (
+          <Fold open={isVoice} title={isVoice ? "🎙️ Pick a voice" : "🎨 Your look — voice, speed, music, logo, presenter"} note={isVoice ? "" : savedBrand ? "we kept your look from last time" : "good defaults are already chosen — change anything"}>
           <section>
             <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
             <p className="mb-6 text-lg text-muted">
@@ -751,165 +970,11 @@ export default function StudioCreate() {
               </div>
             </div>
           </section>
-        )}
-
-        {/* 4. Pictures */}
-        {step === 3 && (
-          <section>
-            <h1 className="mb-2 text-4xl font-bold">Your pictures</h1>
-            <p className="mb-6 text-lg text-muted">
-              Add your own photos — every scene starts from a picture, then our AI makes it move. About {splitScenes(text).length} fit your text.
-            </p>
-            <label
-              className="card flex cursor-pointer flex-col items-center justify-center border-dashed p-10 text-center hover:border-brand"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); addPics(e.dataTransfer.files); }}
-            >
-              <span className="mb-2 text-4xl">🖼️</span>
-              <span className="text-lg font-extrabold">Drop photos here, or click to choose</span>
-              <span className="text-sm text-muted">JPG or PNG · up to 40</span>
-              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { addPics([...e.target.files]); e.target.value = ""; }} />
-            </label>
-            <button className="btn-line mt-4" onClick={openLib}>📚 Pick from the HehuLab picture library</button>
-            {lib && (
-              <div className="card mt-4 p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-xl font-bold">📚 HehuLab picture library</h2>
-                  <button className="text-muted" onClick={() => setLib(null)} aria-label="Close">✕</button>
-                </div>
-                {lib.error ? <p className="font-bold text-accent">⚠️ {lib.error}</p> : !lib.items ? <p className="text-muted">Loading…</p> : (
-                  <>
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      <button className={`chip ${!lib.group ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: "" })}>All</button>
-                      {LIBRARY_GROUPS.filter((g) => lib.items.some((it) => it.group === g.id)).map((g) => (
-                        <button key={g.id} className={`chip ${lib.group === g.id ? "border-brand text-brand" : ""}`} onClick={() => setLib({ ...lib, group: g.id })}>{g.icon} {g.name}</button>
-                      ))}
-                    </div>
-                    {lib.items.length === 0 && <p className="text-muted">The library is empty for now.</p>}
-                    <div className="grid max-h-96 grid-cols-3 gap-3 overflow-y-auto md:grid-cols-5">
-                      {lib.items.filter((it) => !lib.group || it.group === lib.group).map((it) => {
-                        const on = pics.includes(it.url);
-                        return (
-                          <button key={it.id} title={it.caption || ""} onClick={() => pickLib(it)}
-                            className={`relative overflow-hidden rounded-2xl border-4 text-left ${on ? "border-brand" : "border-transparent"}`}>
-                            <img src={it.url} alt={it.caption || ""} className="aspect-video w-full object-cover" />
-                            {on && <span className="absolute right-1 top-1 rounded-full bg-brand px-2 text-white">✓</span>}
-                            {it.caption && <span className="block truncate px-1 text-xs text-muted">{it.caption}</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-            {pics.length > 0 && (
-              <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-6">
-                {pics.map((p, i) => (
-                  <div key={i} className="group relative overflow-hidden rounded-2xl border-2 border-line">
-                    <img src={p} alt={`Picture ${i + 1}`} className="aspect-video w-full object-cover" />
-                    <button className="absolute right-1 top-1 rounded-full bg-black/60 px-2 text-white" onClick={() => setPics(pics.filter((_, k) => k !== i))} aria-label="Remove">✕</button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <p className="mt-6 text-sm text-muted">
-              No photos? You can still go on: scenes without a picture show the words on a calm background, or you describe a scene in the next step and our AI makes it.
-              AI-made pictures that know our culture are coming soon.
-            </p>
-          </section>
-        )}
-
-        {/* 5. Check the plan */}
-        {step === 4 && (
-          <section>
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h1 className="mb-2 text-4xl font-bold">Check the plan</h1>
-                <p className="text-lg text-muted">Your video, scene by scene. Change anything with the buttons.</p>
-              </div>
-              <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
-            </div>
-            <div className="grid gap-4">
-              {scenes.map((s, i) => (
-                <div key={i} className="grid gap-4">
-                {i > 0 && kind === "news" && brand.use_sting !== false && (
-                  <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
-                )}
-                <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
-                  <div>
-                    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
-                      {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
-                        : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
-                        : <span className="text-sm text-muted">No picture</span>}
-                    </div>
-                    {pics.length > 0 && (
-                      <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
-                        🖼️ Change picture
-                      </button>
-                    )}
-                  </div>
-                  <div>
-                    <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
-                    {kind === "news" && (
-                      <label className="mb-1 block text-xs font-extrabold text-muted">📰 Headline on screen (top left, first 5 s) — change it or empty it</label>
-                    )}
-                    {kind === "news" && (
-                      <input className="input mb-2 py-2 text-sm font-bold" maxLength={70} value={s.headline || ""} onChange={(e) => setScene(i, { headline: e.target.value })}
-                        placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
-                    )}
-                    <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
-                    {s.pic === null && (
-                      <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
-                        placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
-                    )}
-                    {s.motion && (
-                      <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
-                        placeholder={s.pic !== null ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
-                    )}
-                    {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
-                      🎥 AI motion {s.motion ? "on" : "off"}
-                    </button>
-                    <div className="flex gap-2">
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.max(3, s.seconds - 2) })}>Shorter</button>
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.min(30, s.seconds + 2) })}>Longer</button>
-                    </div>
-                    <div className="flex gap-2">
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, -1)} aria-label="Move up">↑</button>
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, 1)} aria-label="Move down">↓</button>
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
-                    </div>
-                  </div>
-                </div>
-                </div>
-              ))}
-            </div>
-            <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
-            {brand.music === "auto" && tracks.length > 0 && (
-              <div className="card mt-6 p-5">
-                <p className="mb-1 text-lg font-extrabold">🎵 Music</p>
-                <p className="mb-3 text-sm text-muted">
-                  {kind === "movie" || kind === "docu" || kind === "anim"
-                    ? "We read the story: the music changes when the mood changes (only for parts of 20 seconds or more). Press ▶ to listen, change any song."
-                    : "We picked a song that fits. Press ▶ to listen, or change it."}
-                </p>
-                {mplan && mplan.n === scenes.length
-                  ? <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
-                      onAgain={() => loadMusicPlan(String(Date.now()))} />
-                  : <p className="text-sm text-muted">Choosing the music…</p>}
-              </div>
-            )}
-            <p className="mt-4 text-sm text-muted">
-              🎥 = real AI video (it costs more). Other scenes show the picture with a slow zoom. The voice length decides how long each scene lasts.
-            </p>
-          </section>
+          </Fold>
         )}
 
         {/* 6. Make it */}
-        {step === 5 && (
+        {screen === 2 && step === 5 && (
           <section className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <div>
               <h1 className="mb-2 text-4xl font-bold">Make it</h1>
@@ -993,7 +1058,7 @@ export default function StudioCreate() {
         )}
 
         {/* 7. Publish */}
-        {step === 6 && (
+        {screen === 2 && step === 6 && (
           <section>
             <h1 className="mb-2 text-4xl font-bold">🎉 It's ready</h1>
             <p className="mb-6 text-lg text-muted">Watch it, then download it or send it to YouTube.</p>
@@ -1018,12 +1083,12 @@ export default function StudioCreate() {
           q={q}
           kind={kind}
           step={pos}
-          onNext={step === 0 || step === 5 ? null : step === 3 ? goPlan : next}
+          onNext={!kind || screen === 2 ? null : next}
           nextDisabled={!canNext}
-          nextLabel={step === 3 ? "Make the plan →" : step === 4 ? "Looks good →" : undefined}
+          nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : "See the storyboard →") : "Make it →"}
         />
       )}
-      {step > 0 && step < 6 && (
+      {(kind || step > 0) && step < 6 && (
         <button className="fixed bottom-24 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
       )}
     </>

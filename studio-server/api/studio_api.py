@@ -165,7 +165,8 @@ def save_prices(data, user):
 
 
 def prices_public():
-    return {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "uhd_extra": UHD_EXTRA, "gpu_rate": GPU_RATE}
+    return {"prices": PRICES, "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "uhd_extra": UHD_EXTRA, "gpu_rate": GPU_RATE,
+            "plans": plan_cfg()}
 
 
 # ---------- price ----------
@@ -694,6 +695,9 @@ def me(user, data=None):
                 "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": prof.get("discount_pct", 0)})
     pr = active_promo(prof, "studio")
     out["promo"] = {**pr, "text": promo_text(pr), "until": prof["promo"].get("until")} if pr else None
+    out["opens"] = ["education", "studio"] if user["admin"] else PLANS.get(prof.get("plan") or "", {}).get("opens", [])
+    out["credit_usd"] = round(float(prof.get("credit_usd") or 0), 2)
+    out.pop("history", None)
     return _json(200, out)
 
 
@@ -863,7 +867,10 @@ KIND_WORDS = {"news": "a TV news bulletin (one short news story per scene)", "ad
 
 
 def write_script(data, user):
-    """Calls Claude (Anthropic API, key in SSM /hehulab/anthropic_key). Returns {title, scenes:[{text, draw}]}."""
+    """Calls Claude (Anthropic API, key in SSM /hehulab/anthropic_key). Returns {title, scenes:[{text, draw}]}.
+    mode "scene" (Dec 15): rewrite ONE scene the way the creator asks ("make it funnier") → {text, draw}."""
+    if data.get("mode") == "scene":
+        return rewrite_scene(data, user)
     idea = re.sub(r"\s+", " ", str(data.get("idea") or "")).strip()[:600]
     if len(idea) < 5:
         raise ValueError("Please describe your idea in a few words.")
@@ -903,6 +910,41 @@ def write_script(data, user):
     return {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
 
 
+def _claude(prompt, max_tokens=1500):
+    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
+        "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}).encode(),
+        headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=26) as r:
+        out = json.load(r)
+    raw = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+    m = re.search(r"\{.*\}", raw, re.S)
+    return json.loads(m.group(0)) if m else {}
+
+
+def rewrite_scene(data, user):
+    text = str(data.get("text") or "").strip()[:800]
+    ask = re.sub(r"\s+", " ", str(data.get("instruction") or "")).strip()[:300]
+    if not ask:
+        raise ValueError("Tell the AI what to change, e.g. 'make it funnier' or 'shorter'.")
+    lang = data.get("lang") if data.get("lang") in LANG_NAMES else "ti"
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    ck = f"{P}writes/{user['sub']}/{day}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= WRITES_PER_DAY * 3 and not user["admin"]:
+        raise ValueError("You used the AI writer a lot today. Please try again tomorrow.")
+    _put(ck, {"n": used + 1})
+    res = _claude(
+        f"This is one scene of a video, written in {LANG_NAMES[lang]}:\n\n{text or '(empty)'}\n\n"
+        f"Picture now: {str(data.get('draw') or '(none)')[:300]}\n\nThe creator asks: {ask}\n\n"
+        f"Rewrite the scene in {LANG_NAMES[lang]} as asked (1-2 short spoken sentences, natural, family friendly, "
+        "numbers as words; Tigrinya in Eritrean spelling, farmers = ሓረስቶት). If the request is about the picture, "
+        "change 'draw' (ONE English sentence, no text in the picture) and keep the words. "
+        'Answer ONLY with JSON: {"text": "...", "draw": "..."}')
+    if not str(res.get("text", "")).strip():
+        raise ValueError("The AI writer could not change this scene. Please try other words.")
+    return {"text": str(res["text"]).strip()[:600], "draw": str(res.get("draw") or data.get("draw") or "").strip()[:300]}
+
+
 def stripe(path, fields):
     req = urllib.request.Request("https://api.stripe.com/v1/" + path, data=urllib.parse.urlencode(fields).encode(),
                                  headers={"authorization": "Bearer " + secret("stripe_secret")})
@@ -914,6 +956,68 @@ def stripe(path, fields):
 
 
 STUDIO_TAX_CODE = os.environ.get("STRIPE_TAX_CODE", "txcd_10105002")
+
+
+# ---------- ⭐ plans (Dec 15): pay per video stays; plans are monthly and open what you pay for ----------
+#   education = the kids' site (one child) · creator = Studio credit every month (+20% bonus) · both = the bundle
+PLANS = {
+    "education": {"usd": 13.99, "credit": 0.0, "opens": ["education"], "name": "HehuLab Education (1 child)"},
+    "creator": {"usd": 15.00, "credit": 18.0, "opens": ["studio"], "name": "HehuLab Studio Creator ($18 video credit)"},
+    "both": {"usd": 24.99, "credit": 18.0, "opens": ["education", "studio"], "name": "HehuLab Education + Studio"},
+}
+
+
+def plan_cfg():
+    cfg = _get(P + "config/plans.json", {}) or {}  # the owner can change prices on the Owner page later
+    return {k: {**v, **{x: float(cfg[k][x]) for x in ("usd", "credit") if x in cfg.get(k, {})}} for k, v in PLANS.items()}
+
+
+def plan_checkout(data, user, site):
+    plan = data.get("plan")
+    if plan not in PLANS:
+        return _json(400, {"error": "Pick a plan: education, creator or both."})
+    if PAYMENTS not in ("test", "live"):
+        return _json(400, {"error": "Payments are not switched on yet."})
+    pc = plan_cfg()[plan]
+    fields = {
+        "mode": "subscription",
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": int(round(pc["usd"] * 100)),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": pc["name"],
+        "line_items[0][price_data][product_data][tax_code]": STUDIO_TAX_CODE,
+        "client_reference_id": user["sub"],
+        "metadata[user]": user["sub"], "metadata[plan]": plan,
+        "subscription_data[metadata][user]": user["sub"], "subscription_data[metadata][plan]": plan,
+        "success_url": f"{site}/account/?plan={plan}&ok=1",
+        "cancel_url": f"{site}/account/?plan={plan}&cancelled=1",
+    }
+    if user.get("email"):
+        fields["customer_email"] = user["email"]
+    sess = stripe("checkout/sessions", fields)
+    return _json(200, {"checkout_url": sess["url"]})
+
+
+def set_plan(sub, plan, subscription=None, credit_add=0.0, note=""):
+    """Change one person's plan (from Stripe's messages) and add monthly credit."""
+    key = f"{P}users/{sub}/profile.json"
+    prof = _get(key, {}) or {}
+    if plan is not None:
+        prof["plan"] = plan
+    if subscription is not None:
+        prof["subscription"] = subscription
+    if credit_add:
+        prof["credit_usd"] = round(float(prof.get("credit_usd") or 0) + credit_add, 2)
+    prof.setdefault("history", []).append({"at": _now().isoformat(), "plan": prof.get("plan"), "credit": credit_add, "note": note})
+    prof["history"] = prof["history"][-30:]
+    _put(key, prof)
+    return prof
+
+
+def opens(prof, area):
+    """Does this person's plan open 'education' or 'studio'? (pay-per-video Studio needs no plan)"""
+    return area in PLANS.get(prof.get("plan") or "", {}).get("opens", [])
 
 
 def checkout(job, user, site):
@@ -953,9 +1057,25 @@ def stripe_webhook(event):
     if not any(hmac.compare_digest(want, s_) for s_ in sigs) or abs(time.time() - int(t)) > 600:
         return _json(400, {"error": "bad signature"})
     ev = json.loads(raw)
+    obj = ev.get("data", {}).get("object", {})
+    meta = obj.get("metadata") or {}
+    if ev.get("type") == "checkout.session.completed" and obj.get("mode") == "subscription":  # ⭐ a plan was bought
+        if meta.get("user") and meta.get("plan") in PLANS:
+            set_plan(meta["user"], meta["plan"], subscription=obj.get("subscription"), note="bought")
+        return _json(200, {"ok": True, "plan": meta.get("plan")})
+    if ev.get("type") == "invoice.paid":  # every month (and the first time): the plan's video credit
+        line = ((obj.get("lines") or {}).get("data") or [{}])[0]
+        m = (obj.get("subscription_details") or {}).get("metadata") or line.get("metadata") or {}
+        if m.get("user") and m.get("plan") in PLANS:
+            set_plan(m["user"], m["plan"], credit_add=plan_cfg()[m["plan"]]["credit"], note="monthly credit")
+        return _json(200, {"ok": True})
+    if ev.get("type") == "customer.subscription.deleted":  # cancelled: back to pay per video (credit stays)
+        if meta.get("user"):
+            set_plan(meta["user"], "", note="cancelled")
+        return _json(200, {"ok": True})
     if ev.get("type") != "checkout.session.completed":
         return _json(200, {"ok": True, "ignored": ev.get("type")})
-    sess = ev["data"]["object"]
+    sess = obj
     jid = (sess.get("metadata") or {}).get("job_id", "")
     if sess.get("payment_status") != "paid" or not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid):
         return _json(200, {"ok": True, "ignored": "not paid"})
@@ -1015,6 +1135,16 @@ def create_job(data, user, site=SITES[0]):
                 "promo": q.get("promo")})
     _put(f"{P}jobs/{jid}/job.json", job)
     s3.put_object(Bucket=BUCKET, Key=f"{P}users/{user['sub']}/jobs/{jid}", Body=b"")
+    # ⭐ Creator credit pays first (no card needed) when it covers the whole price
+    credit = float(prof.get("credit_usd") or 0)
+    if not user["admin"] and q["price_usd"] > 0 and credit >= q["price_usd"]:
+        prof["credit_usd"] = round(credit - q["price_usd"], 2)
+        _put(f"{P}users/{user['sub']}/profile.json", prof)
+        job["payment"] = {"credit_usd": q["price_usd"], "paid": _now().isoformat()}
+        _put(f"{P}jobs/{jid}/job.json", job)
+        w = start_job(jid, q)
+        return _json(200, {"id": jid, "status": "queued", "worker": w, "quote": q, "paid_with_credit": q["price_usd"],
+                           "credit_left": prof["credit_usd"]})
     # pay first: everyone except the owner (beta key), and approved beta testers while payments are off
     if PAYMENTS in ("test", "live") and not user["admin"] and q["price_usd"] > 0:
         _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "awaiting_payment", "progress": 0,
@@ -2101,6 +2231,9 @@ def handler(event, context=None):
                                "waiting": True})
         if path == "/studio/warm" and method == "POST":
             return warm(user)
+        if path == "/studio/plan" and method == "POST":  # ⭐ buy a monthly plan (Stripe subscription)
+            hdr0 = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+            return plan_checkout(body(event), user, hdr0.get("origin") if hdr0.get("origin") in SITES else SITES[0])
         if path == "/studio/write" and method == "POST":  # ✍️ AI writes the script from an idea
             try:
                 return _json(200, write_script(body(event), user))

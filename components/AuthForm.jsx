@@ -49,6 +49,13 @@ export default function AuthForm({ mode, area = "edu" }) {
   const [promoInfo, setPromoInfo] = useState(null);
   const [country, setCountry] = useState(""); // 👤 sign-up: country (guessed, changeable) + what they came for
   const [product, setProduct] = useState("studio");
+  // ⭐ came from a plan button (?product=education|studio|both): that choice is already ticked
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get("product");
+    if (["studio", "education", "both"].includes(p)) setProduct(p);
+  }, []);
+  // where a new account goes first: Studio → make a video · Education / both → pick the plan
+  const firstStop = (name) => (product === "studio" ? `/studio/create/?welcome=${encodeURIComponent(name || "")}` : `/account/?plan=${product}`);
   useEffect(() => {
     if (!studio) return;
     authReady().then(setReal);
@@ -163,7 +170,7 @@ export default function AuthForm({ mode, area = "edu" }) {
             {real && stage !== "form" ? (
               <form className="grid gap-4" onSubmit={(e) => {
                 e.preventDefault();
-                if (stage === "code") return run(async () => { await confirmSignUp(email, code); await signIn(email, password).then(async () => { await applyRememberedPromo(); await applySignupAbout(); router.push(`/studio/create/?welcome=${encodeURIComponent(name)}`); }).catch(() => { setStage("form"); setNote("✅ Email confirmed! Now log in."); }); });
+                if (stage === "code") return run(async () => { await confirmSignUp(email, code); await signIn(email, password).then(async () => { await applyRememberedPromo(); await applySignupAbout(); router.push(firstStop(name)); }).catch(() => { setStage("form"); setNote("✅ Email confirmed! Now log in."); }); });
                 if (stage === "forgot") return run(async () => { await forgotPassword(email); setStage("reset"); setNote(`If ${email} has an account, we sent it a code.`); });
                 if (stage === "reset") return run(async () => { await resetPassword(email, code, password); await logIn(); });
               }}>
@@ -229,7 +236,7 @@ export default function AuthForm({ mode, area = "edu" }) {
                 </button>
               )}
               {note && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">{note}</p>}
-              {studio && signup && (
+              {(studio || real) && signup && (
                 <div className="grid grid-cols-2 gap-3">
                   <label className="grid gap-1.5 font-extrabold">
                     Country
@@ -239,15 +246,19 @@ export default function AuthForm({ mode, area = "edu" }) {
                       {COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </label>
-                  <label className="grid gap-1.5 font-extrabold">
-                    I'm here for
-                    <select value={product} onChange={(e) => setProduct(e.target.value)}
-                      className="rounded-2xl border-2 border-line px-4 py-3 font-semibold outline-none focus:border-brand">
-                      <option value="studio">🎬 Studio (videos)</option>
-                      <option value="education">📚 Education (learning)</option>
-                      <option value="both">🎬 + 📚 Both</option>
-                    </select>
-                  </label>
+                  <div className="grid gap-1.5 font-extrabold sm:col-span-2">
+                    What would you like?
+                    <div className="grid grid-cols-3 gap-2">
+                      {[["education", "📚", "Learning", "for my child"], ["studio", "🎬", "Making videos", "pay per video"], ["both", "⭐", "Both", "save $4 a month"]].map(([id, icon, name, note]) => (
+                        <button key={id} type="button" onClick={() => setProduct(id)}
+                          className={`rounded-2xl border-2 px-3 py-3 text-center ${product === id ? "border-brand bg-soft" : "border-line"}`}>
+                          <span className="block text-2xl">{icon}</span>
+                          <b className="block">{name}</b>
+                          <span className="text-xs font-semibold text-muted">{note}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               {studio && signup && (

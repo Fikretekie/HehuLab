@@ -38,6 +38,7 @@ export default function StudioUser() {
     <span className="flex items-center gap-2">
       {team && <a href="/admin/" className="text-xl hover:text-brand" title="HehuLab Owner page" aria-label="Owner page">⚙️</a>}
       <a href="/studio/my/" className="chip" title={`${user.email} · My videos`}>👤 {user.name}</a>
+      <a href="/account/" className="chip" title="My plan and Studio credit">⭐ My plan</a>
       <button className="text-muted hover:text-brand" onClick={() => { signOut(); try { sessionStorage.removeItem("hehu.team"); } catch {} window.location.href = "/studio/"; }}>Log out</button>
     </span>
   );
