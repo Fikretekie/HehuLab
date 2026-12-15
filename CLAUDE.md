@@ -65,3 +65,18 @@ Deployed from AWS CloudShell with `~/hehulab-voices/update-api.sh` and `deploy-s
 DynamoDB + S3 + Cognito). Latest deployed update: **65 or later** (seen 2026-12-11: recorder folders, repeat check that drops lines already in any folder or already recorded; earlier: one sentence = one person, side-by-side
 Tigrinya + English paragraphs, "Mark all ready", up to 3-minute recordings). That work happens in the claude.ai
 session, not here.
+
+## Done Dec 14–15, 2026 (branch studio-v1) — never redo, only edit in place
+- Voices: 4-language model; Somali + Swahili live (Studio + Education); faster/livelier voice, comma/period pauses, 🎚️ speed.
+- Studio kinds: news, story, ad, docu, 🎨 animation (cartoon/kids lesson), voice, series. 🖼️ thumbnails, 🎼 AI music, 📺 4K (+30%) on every kind.
+  Languages ti, am, so, sw, en. Presenters Rodas, Lula, Amna, Nyra, Hodan — **News only** (never story/ad/docu/anim/series).
+- Front door `/` → `/education/` and `/studio/`. "Made with AI" labels.
+- Create = 3 screens (Idea · Storyboard · Make), idea chips, scene "change with words", ✍️ AI writer (SSM `/hehulab/anthropic_key`),
+  🎨 AI-drawn pictures. Header = one "✨ Make a video" button (no drop-down). An old draft is OFFERED (Continue it / Start a new one),
+  never auto-opened — auto-opening once forced every kind to news (Dec 15).
+- Plans: Education $13.99, Studio Creator $15 (→ $18 credit), both $24.99; sign-up asks Learning/Videos/Both; access per plan;
+  Education demo = first 3 lessons (`components/Access.jsx`).
+- Education teachers per language (`LANG_TEACHER` in Avatars.jsx): Rodas ti/am, Hodan so, Neema sw. Amharic complete.
+- `studio-server/deploy/system_test.sh` (studio-v1 only, checks S3 since staging has a password). NEVER run deploy_staging.sh /
+  studio_deploy.sh without BRANCH=studio-v1 (they default to main).
+- Open: translate bedtime stories (am/so/sw, waiting on Fik's word table), 18+ checkbox + Terms, Anthropic billing, publish am kids' voices.
