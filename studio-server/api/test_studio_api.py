@@ -714,12 +714,32 @@ def test_ai_writer_and_drawn_pictures(api, monkeypatch):
               '{"text": "ሓንቲ ጤል ነበረት።", "draw": "a goat on a hill"}, {"text": "ተመልሰት።", "draw": "a goat at home"}]}'}]}).encode())
     monkeypatch.setattr(api.urllib.request, "urlopen", fake)
     monkeypatch.setattr(api, "secret", lambda n: "sk-ant-test")
+    monkeypatch.setattr(api, "WRITER_VIA", "anthropic")
     r = api.write_script({"idea": "a clever goat", "kind": "anim", "lang": "ti", "minutes": 0.5}, {"sub": "u1", "admin": False})
     assert r["title"] == "ጥበበኛ ጤል" and len(r["scenes"]) == 2 and r["scenes"][0]["draw"] == "a goat on a hill"
     assert "Tigrinya" in sent["body"]["messages"][0]["content"] and sent["body"]["model"] == api.WRITER_MODEL
     q = api.quote({"kind": "video", "style": "movie", "scenes": [{"text": "x " * 40, "draw": "a camel", "seconds": 10}]})
     assert q["price_usd"] > 0
     assert "en" in api.LANGS_READY
+
+
+def test_ai_writer_through_bedrock(api, monkeypatch):
+    """✍️ Dec 15: Claude through Amazon Bedrock (AWS bill, no key); if Bedrock fails, the Anthropic key is the back-up."""
+    import io
+    seen = {}
+
+    class BR:
+        def invoke_model(self, modelId, body):
+            seen["model"], seen["body"] = modelId, json.loads(body)
+            return {"body": io.BytesIO(json.dumps({"content": [{"type": "text", "text":
+                    '{"title": "T", "scenes": [{"text": "ሰላም።", "draw": "a hill"}]}'}]}).encode())}
+
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda name, **k: BR() if name == "bedrock-runtime" else real(name, **k))
+    monkeypatch.setattr(api, "WRITER_VIA", "auto")
+    r = api.write_script({"idea": "hello", "kind": "movie", "lang": "ti", "minutes": 0.5}, {"sub": "u2", "admin": False})
+    assert r["scenes"][0]["text"] == "ሰላም።" and seen["model"] == api.BEDROCK_MODEL
+    assert seen["body"]["anthropic_version"] == "bedrock-2023-05-31"
 
 
 def test_plans_credit_and_access(api, monkeypatch):

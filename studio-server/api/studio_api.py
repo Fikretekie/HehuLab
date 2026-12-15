@@ -63,6 +63,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import boto3
+import botocore.config
 
 BUCKET = os.environ.get("BUCKET", "hehulab-voices-data")
 P = os.environ.get("PREFIX", "studio/")
@@ -858,6 +859,8 @@ def secret(name):
 
 # ---------- ✍️ AI script writer (Dec 15): "type an idea → the script in your language, scene by scene" ----------
 WRITER_MODEL = os.environ.get("STUDIO_WRITER_MODEL", "claude-sonnet-5-5")
+BEDROCK_MODEL = os.environ.get("STUDIO_BEDROCK_MODEL", "us.anthropic.claude-sonnet-5-5")  # US-only routing
+WRITER_VIA = os.environ.get("STUDIO_WRITER_VIA", "auto")  # auto = Bedrock, then the Anthropic key · bedrock · anthropic
 WRITES_PER_DAY = 30
 LANG_NAMES = {"ti": "Tigrinya (Eritrean, Ge'ez script)", "am": "Amharic (Ge'ez script)", "so": "Somali (Latin script)",
               "sw": "Swahili (Latin script)", "en": "English"}
@@ -895,14 +898,7 @@ def write_script(data, user):
         "Ethiopian) unless the idea says otherwise, with correct traditional white cotton dress (zuria/netela) only "
         "when it fits. Never ask for text or letters in the picture.\n"
         'Answer ONLY with JSON: {"title": "...", "scenes": [{"text": "...", "draw": "..."}]}')
-    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
-        "model": WRITER_MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]}).encode(),
-        headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=26) as r:
-        out = json.load(r)
-    raw = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
-    m = re.search(r"\{.*\}", raw, re.S)
-    res = json.loads(m.group(0)) if m else {}
+    res = _claude(prompt, max_tokens=4000)
     scenes = [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
               for x in res.get("scenes", []) if str(x.get("text", "")).strip()][:15]
     if not scenes:
@@ -910,13 +906,39 @@ def write_script(data, user):
     return {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
 
 
+def _claude_text(prompt, max_tokens):
+    """One question to Claude. Dec 15 (Fik): through Amazon Bedrock first — paid on the AWS bill with the server's own
+    AWS role, no key and no separate Anthropic credit. The direct Anthropic API (key in SSM) is only the back-up."""
+    msgs = [{"role": "user", "content": prompt}]
+    errors = []
+    if WRITER_VIA in ("bedrock", "auto"):
+        try:
+            br = boto3.client("bedrock-runtime", region_name=REGION,
+                              config=botocore.config.Config(read_timeout=27, retries={"max_attempts": 1}))
+            r = br.invoke_model(modelId=BEDROCK_MODEL, body=json.dumps(
+                {"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "messages": msgs}))
+            out = json.loads(r["body"].read())
+            return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+        except Exception as e:
+            errors.append("bedrock: " + str(e)[:200])
+            if WRITER_VIA == "bedrock":
+                raise RuntimeError(errors[0])
+    try:
+        req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
+            "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs}).encode(),
+            headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
+        with urllib.request.urlopen(req, timeout=26) as r:
+            out = json.load(r)
+        return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+    except urllib.error.HTTPError as e:
+        errors.append("anthropic: " + e.read().decode(errors="ignore")[:200])
+    except Exception as e:
+        errors.append("anthropic: " + str(e)[:200])
+    raise RuntimeError(" | ".join(errors))
+
+
 def _claude(prompt, max_tokens=1500):
-    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
-        "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}).encode(),
-        headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=26) as r:
-        out = json.load(r)
-    raw = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
+    raw = _claude_text(prompt, max_tokens)
     m = re.search(r"\{.*\}", raw, re.S)
     return json.loads(m.group(0)) if m else {}
 
@@ -2244,7 +2266,8 @@ def handler(event, context=None):
                 return _json(400, {"error": str(e)})
             except Exception as e:
                 print("ERROR write", str(e)[:300])
-                return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute."})
+                why = f" (owner only: {str(e)[:200]})" if user.get("admin") else ""  # 👑 the real reason, not just "busy"
+                return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/uploads" and method == "POST":
             return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}

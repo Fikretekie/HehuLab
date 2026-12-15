@@ -80,3 +80,5 @@ session, not here.
 - `studio-server/deploy/system_test.sh` (studio-v1 only, checks S3 since staging has a password). NEVER run deploy_staging.sh /
   studio_deploy.sh without BRANCH=studio-v1 (they default to main).
 - Open: translate bedtime stories (am/so/sw, waiting on Fik's word table), 18+ checkbox + Terms, Anthropic billing, publish am kids' voices.
+- ✍️ AI writer runs on **Claude via Amazon Bedrock** (`us.anthropic.claude-sonnet-5-5`, Lambda IAM role, AWS bill). The Anthropic key
+  in SSM is only a back-up (the Claude app subscription does NOT give API credit). Owner sees the real error under "busy".
