@@ -251,6 +251,7 @@ export default function StudioCreate() {
   // 🔤 Dec 15 (Fik): subtitles in the spoken language, in English, or both (English lines pasted one per scene)
   const [subs, setSubs] = useState("spoken");
   const [subText, setSubText] = useState("");
+  const [drawText, setDrawText] = useState(""); // 🎨 Dec 15: picture descriptions pasted once, one per scene
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
@@ -268,7 +269,7 @@ export default function StudioCreate() {
       setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "" })));
-      setPlanFor(body + "|" + urls.length + "|");
+      setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
       setEditBase({ id: j.id, job: j });
@@ -311,7 +312,7 @@ export default function StudioCreate() {
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
-    setSubs(d.subs || "spoken"); setSubText(d.subText || "");
+    setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
@@ -431,14 +432,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -500,11 +501,11 @@ export default function StudioCreate() {
       headline: kind === "news" ? autoHeadline(t) : "",
       sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
     })));
-    setPlanFor(text + "|" + pics.length + "|" + subText);
+    setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText);
   }
 
   function goPlan() {
-    if (planFor !== text + "|" + pics.length + "|" + subText) buildPlan();
+    if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan();
     setStep(4);
   }
 
@@ -808,6 +809,15 @@ export default function StudioCreate() {
                 </label>
               ))}
               <p className="mt-4 text-sm text-muted">Tip: numbers like 2026 are read as words automatically.</p>
+              {!isVoice && (
+                <details className="mt-5 border-t border-line pt-4" open={Boolean(drawText)}>
+                  <summary className="cursor-pointer font-extrabold">🎨 Picture descriptions <span className="text-sm font-semibold text-muted">(optional)</span></summary>
+                  <textarea className="input mt-2 min-h-[120px] text-sm" value={drawText}
+                    onChange={(e) => { setDrawText(e.target.value); setDraws(splitScenes(e.target.value)); }}
+                    placeholder={"Paste one picture description per scene (in English), with an empty line between them — the same order as your text. Our AI draws them."} />
+                  {drawText && <p className="mt-1 text-xs text-muted">{splitScenes(drawText).length} descriptions · {splitScenes(text).length} scenes{splitScenes(drawText).length !== splitScenes(text).length ? " — the numbers must match" : " ✓"}</p>}
+                </details>
+              )}
               {!isVoice && (
                 <div className="mt-5 border-t border-line pt-4">
                   <p className="mb-2 font-extrabold">🔤 Subtitles</p>
