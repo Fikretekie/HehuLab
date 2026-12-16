@@ -100,8 +100,8 @@ FAST_EXTRA = 0.15      # Fast delivery: +15%
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
           "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
-MAX_TEXT = 24000       # letters per job (about 20+ minutes of speech)
-MAX_SCENES = 120      # Dec 15: up to a 20-minute video (Fik: Bible stories for the church screen)
+MAX_TEXT = 30000       # letters per job (about 20+ minutes of speech)
+MAX_SCENES = 200      # Dec 15: up to a 20-minute video (Fik: Bible stories for the church screen; 3 stories ≈ 190 scenes)
 CLIP_SECONDS = 5       # one AI video clip
 
 
