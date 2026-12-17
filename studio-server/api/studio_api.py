@@ -1564,7 +1564,9 @@ def library_edit(iid, data, delete=False):
 # 🤖 Auto music: the intro/outro cards get an Intro song; the background comes from the folder of the video's kind.
 # Movies and documentaries change music when the mood changes (happy / sad / action / calm) — but only for parts of at
 # least MIN_SECTION seconds, so it never jumps every 5-second scene. The creator can change any part before or after.
-FOLDERS = ["intro", "news", "ad", "docu", "movie_happy", "movie_sad", "movie_action", "movie_calm"]
+FOLDERS = ["intro", "news", "ad", "docu", "movie_happy", "movie_sad", "movie_action", "movie_calm",
+           # Dec 17 (Fik): own folders for openings/endings, news openings/endings, ⚡ moments, suspense and kids cartoons
+           "outro", "news_intro", "news_outro", "moments", "movie_suspense", "kids"]
 OLD_MOODS = {"happy": ["ad", "movie_happy"], "calm": ["docu", "movie_calm"], "news": ["news"], "traditional": ["intro", "docu"],
              "dramatic": ["movie_action"], "other": []}
 MUSIC_INDEX = "music/index.json"
@@ -1574,6 +1576,8 @@ MOOD_WORDS = {  # a simple first guess from the scene's words (Tigrinya + the En
             "sad", "cry", "tears", "funeral", "lonely", "rain", "goodbye", "sick"],
     "action": ["ጉያ", "ጎየ", "ሃደመ", "ሃደሙ", "ሓደጋ", "ቅልጡፍ", "ተኸተለ", "ባርዕ", "ህጹጽ", "ማዕበል",
                "run", "chase", "fight", "storm", "danger", "fast", "escape", "fire", "race"],
+    "suspense": ["ጸልማት", "ፍርሒ", "ፈሪሑ", "ፈሪሖም", "ፈሪሐ", "ዒላ", "ጭቃ", "ለይቲ", "ጸጥታ", "ተሓብአ", "ተሓብኡ",
+                 "dark", "night", "fear", "afraid", "well", "prison", "shadow", "silent", "hide", "hid"],
     "happy": ["ሓጎስ", "ሕጉስ", "ሕጉሳት", "መርዓ", "በዓል", "ጸወታ", "ሳሕቕ", "ስሕቕ", "ፍቕሪ", "ዓወት", "ሳዕሲዑ", "ሳዕስዒት",
               "happy", "smile", "laugh", "wedding", "dance", "celebrat", "party", "love", "win"],
 }
@@ -1664,14 +1668,16 @@ def _folder_for(style, mood):
         return style
     if style == "docu" and mood == "calm":
         return "docu"
-    if style == "anim" and mood in ("sad", "action"):  # 🎨 cartoons for kids: keep it light
-        return "movie_happy"
+    if style == "anim":  # 🎨 cartoons for kids: keep it light (the kids folder first)
+        return "kids"
     return "movie_" + mood
 
 
 FALLBACK = {"movie_calm": ["docu", "movie_happy"], "docu": ["movie_calm"], "movie_happy": ["ad", "movie_calm"],
             "movie_sad": ["movie_calm", "docu"], "movie_action": ["movie_happy"], "ad": ["movie_happy"],
-            "news": ["docu"], "intro": ["news", "ad"]}
+            "news": ["docu"], "intro": ["news", "ad"],
+            "movie_suspense": ["movie_sad", "movie_calm"], "kids": ["movie_happy", "ad"], "moments": ["movie_action"],
+            "outro": ["intro", "movie_calm"], "news_intro": ["intro", "news"], "news_outro": ["news_intro", "outro", "intro"]}
 
 
 def _choose(tracks, folder, seed, avoid=None):
@@ -1715,8 +1721,9 @@ def music_auto(style, scenes, with_ends=False, seed=""):
         if pick:
             out.append({"from": a, "to": b, "mood": m, **pick})
             last = pick["id"]
-    intro = _choose(tracks, "intro", seed) if with_ends else None
-    return {"intro": intro, "sections": out}
+    intro = _choose(tracks, "news_intro" if style == "news" else "intro", seed) if with_ends else None
+    outro = _choose(tracks, "news_outro" if style == "news" else "outro", seed) if with_ends else None
+    return {"intro": intro, "outro": outro, "sections": out}
 
 
 def music_plan_public(data):
@@ -1759,7 +1766,8 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
         if secs and nxt != n_scenes:
             raise ValueError("music parts must cover every scene")
         intro = music_pick(mu["intro"]["id"] if isinstance(mu.get("intro"), dict) else mu["intro"]) if mu.get("intro") and with_ends else None
-        plan = {"intro": intro, "sections": secs}
+        outro = music_pick(mu["outro"]["id"] if isinstance(mu.get("outro"), dict) else mu["outro"]) if mu.get("outro") and with_ends else None
+        plan = {"intro": intro, "outro": outro, "sections": secs}
     if not plan["sections"] and not plan["intro"]:
         return None
     return {**plan, "volume": vol}

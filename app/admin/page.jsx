@@ -462,8 +462,9 @@ function Music() {
   return (
     <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
       <div>
-        <p className="mb-2 text-muted">Put every song in one or more folders. 🤖 Automatic music picks from them: the Intro folder for the logo cards,
-          then News, Ads or Documentaries, and for movies the happy / sad / action / calm folder that fits each part of the story.</p>
+        <p className="mb-2 text-muted">Put every song in one or more folders. 🤖 Automatic music picks from them: Intro for the opening and Outro for the
+          ending (News intro / News outro for news), then News, Ads or Documentaries, for movies the happy / sad / action / calm / suspense folder that
+          fits each part of the story, Kids cartoons for animations, and ⚡ Special moments for short build-ups. An empty folder borrows from a nearby one.</p>
         {empty.length > 0 && d.tracks.length > 0 && <p className="mb-3 text-sm font-bold text-accent">Empty folders: {empty.map((x) => x.name).join(", ")} — a nearby folder is used instead.</p>}
         {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
         {!d ? <p className="text-muted">Loading…</p> : d.tracks.length === 0 ? (

@@ -592,8 +592,9 @@ def music_times(music, n_scenes, starts, ends, intro_i, outro_i):
         a = starts[sec["from"]] if k else (ends["intro"] if intro_i is not None else 0.0)
         b = starts[secs[k + 1]["from"]] if k + 1 < len(secs) else ends["body"]
         out.append({"key": sec["key"], "start": a, "end": b})
-    if outro_i is not None and (intro_key or secs):
-        out.append({"key": intro_key or secs[-1]["key"], "start": ends["body"], "end": ends["all"], "card": True})
+    outro_key = (music.get("outro") or {}).get("key") or intro_key  # Dec 17: its own ending song when there is one
+    if outro_i is not None and (outro_key or secs):
+        out.append({"key": outro_key or secs[-1]["key"], "start": ends["body"], "end": ends["all"], "card": True})
     merged = []  # the same song twice in a row plays on without a break
     for t in out:
         if merged and merged[-1]["key"] == t["key"]:

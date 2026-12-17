@@ -817,3 +817,18 @@ def test_edit_my_video_prices_only_changes(api):
         pass
     q = api.quote({**edit, "scenes": [edit["scenes"][i] for i in changed]}, minimum=api.EDIT_MINIMUM)
     assert q["price_usd"] < api.MINIMUM and q["price_usd"] >= api.EDIT_MINIMUM
+
+
+def test_music_folders_outro_and_suspense(api):
+    """🎵 Dec 17: own Outro / News intro / News outro folders; dark scenes get the suspense folder."""
+    idx = {"tracks": [{"id": "a", "key": "k/a.mp3", "title": "Open", "folders": ["intro"]},
+                      {"id": "b", "key": "k/b.mp3", "title": "End", "folders": ["outro"]},
+                      {"id": "c", "key": "k/c.mp3", "title": "Dark", "folders": ["movie_suspense"]},
+                      {"id": "d", "key": "k/d.mp3", "title": "NewsOpen", "folders": ["news_intro"]}]}
+    api._put(api.P + api.MUSIC_INDEX, idx)
+    scenes = [{"text": "ኤርምያስ ኣብቲ ጸልማት ዒላ ፈሪሑ ነበረ።", "seconds": 30}]
+    plan = api.music_auto("movie", scenes, with_ends=True, seed="x")
+    assert plan["intro"]["id"] == "a" and plan["outro"]["id"] == "b"
+    assert plan["sections"][0]["mood"] == "suspense" and plan["sections"][0]["id"] == "c"
+    news = api.music_auto("news", [{"text": "ዜና", "seconds": 30}], with_ends=True, seed="x")
+    assert news["intro"]["id"] == "d"

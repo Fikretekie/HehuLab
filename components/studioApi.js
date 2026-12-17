@@ -261,11 +261,14 @@ export const voicesList = () => call("/studio/voices").catch(() => ({ voices: []
 
 // 🎵 music library (free, licensed tracks the owner uploaded, in folders)
 export const MUSIC_FOLDERS = [
-  { id: "intro", name: "🎬 Intro / outro" }, { id: "news", name: "📰 News" }, { id: "ad", name: "📣 Ads" },
+  { id: "intro", name: "🎬 Intro (openings)" }, { id: "news", name: "📰 News" }, { id: "ad", name: "📣 Ads" },
   { id: "docu", name: "🎞️ Documentaries" }, { id: "movie_happy", name: "😊 Movie · happy" }, { id: "movie_sad", name: "😢 Movie · sad" },
   { id: "movie_action", name: "⚡ Movie · action" }, { id: "movie_calm", name: "🌙 Movie · calm" },
+  // Dec 17 (Fik): separate openings / endings, news openings / endings, ⚡ special moments, suspense, kids cartoons
+  { id: "outro", name: "🏁 Outro (endings)" }, { id: "news_intro", name: "📰 News intro" }, { id: "news_outro", name: "📰 News outro" },
+  { id: "moments", name: "⚡ Special moments" }, { id: "movie_suspense", name: "🌑 Movie · suspense" }, { id: "kids", name: "🧒 Kids cartoons" },
 ];
-export const MOOD_NAMES = { happy: "😊 happy", sad: "😢 sad", action: "⚡ action", calm: "🌙 calm" };
+export const MOOD_NAMES = { happy: "😊 happy", sad: "😢 sad", action: "⚡ action", calm: "🌙 calm", suspense: "🌑 suspense" };
 export const musicList = () => call("/studio/music").catch(() => ({ tracks: [] }));
 export const musicPlan = (style, scenes, ends, seed) =>
   call("/studio/music/plan", { method: "POST", body: { style, ends, seed, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds })) } });
