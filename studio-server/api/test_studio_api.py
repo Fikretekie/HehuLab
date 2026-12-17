@@ -52,7 +52,8 @@ def test_key_needed(api):
     assert code == 401
 
 
-def test_quote_minimum_and_fast(api):
+def test_quote_minimum_and_fast(api, monkeypatch):
+    monkeypatch.setattr(api, "FAST_READY", True)  # (Fast is off in the live system until more GPUs; priced when on)
     code, q = call(api, "POST", "/studio/quote", {"kind": "voice", "text": "ሰላም ከመይ ኣለኹም።"}, key=None)
     assert code == 200 and q["price_usd"] == 5.0 and q["minimum_applied"]
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20  # 10 minutes
@@ -841,3 +842,11 @@ def test_moment_music_from_its_folder(api, monkeypatch):
         {"id": "z", "key": "k/z", "title": "Zap", "folders": ["moments"]}]})
     got = api.music_moments([{"text": "x"}, {"text": "y", "moment": True}])
     assert [(m["at"], m["id"]) for m in got] == [(1, "z")]
+
+
+def test_fast_is_off_until_more_gpus(api):
+    """🚀 Dec 17: nobody pays +15% for Fast while it still runs on one GPU."""
+    scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20
+    _, std = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
+    _, fast = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
+    assert fast["price_usd"] == std["price_usd"] and fast["delivery"] == "standard"

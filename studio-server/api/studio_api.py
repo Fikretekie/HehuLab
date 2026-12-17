@@ -97,6 +97,7 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
+FAST_READY = os.environ.get("FAST_READY") == "1"  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
           "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
@@ -229,7 +230,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
             seconds += STING_SECONDS * (len(scenes) - 1)
     minutes = seconds / 60.0
     price = PRICES[style]["per_min"] * minutes
-    fast = job.get("delivery") == "fast"
+    fast = job.get("delivery") == "fast" and FAST_READY  # 🚀 Dec 17: off until Fast really uses more GPUs
     if fast:
         price *= 1 + FAST_EXTRA
     uhd = kind != "voice" and job.get("quality") == "4k"

@@ -171,6 +171,8 @@ function BookendCard({ part, value, set, title }) {
   );
 }
 
+const FAST_READY = false; // 🚀 see "When do you need it?" — on again when Fast uses more GPUs
+
 function Fold({ title, note, open = false, children }) {
   return (
     <details className="card mt-6 p-0" open={open}>
@@ -375,7 +377,7 @@ export default function StudioCreate() {
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
-    setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
+    setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
     if (d.brand) {
@@ -1252,9 +1254,11 @@ export default function StudioCreate() {
                 <div className="card p-6">
                   <p className="mb-3 font-extrabold">When do you need it?</p>
                   {[["standard", "📦 Standard", `Ready in about ${quote({ ...jobForQuote, delivery: "standard" }).readyMinutes} minutes — we email you`],
-                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes`]].map(([id, name, note]) => (
-                    <label key={id} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${delivery === id ? "border-brand bg-soft" : "border-line"} ${isVoice && id === "fast" ? "hidden" : ""}`}>
-                      <input type="radio" name="delivery" checked={delivery === id} onChange={() => setDelivery(id)} />
+                    // 🚀 Dec 17 (Fik): Fast is switched OFF until AWS allows more GPUs (it promised 4× sooner on the same one GPU).
+                    // FAST_READY = true turns it back on once Fast really uses 2 GPUs and Fastest 4.
+                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, FAST_READY ? `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes` : "Coming soon — we're adding more GPUs so it's really faster"]].map(([id, name, note]) => (
+                    <label key={id} className={`mb-2 flex items-center gap-3 rounded-2xl border-2 p-4 ${delivery === id ? "border-brand bg-soft" : "border-line"} ${isVoice && id === "fast" ? "hidden" : ""} ${id === "fast" && !FAST_READY ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
+                      <input type="radio" name="delivery" checked={delivery === id} disabled={id === "fast" && !FAST_READY} onChange={() => setDelivery(id)} />
                       <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
                     </label>
                   ))}
