@@ -621,6 +621,27 @@ def music_times(music, n_scenes, starts, ends, intro_i, outro_i):
         a = starts[sec["from"]] if k else (ends["intro"] if intro_i is not None else 0.0)
         b = starts[secs[k + 1]["from"]] if k + 1 < len(secs) else ends["body"]
         out.append({"key": sec["key"], "start": a, "end": b})
+    # ⚡ Dec 17: a special moment cuts into the mood music for just its scene, a bit louder, then the mood music returns
+    for m in sorted(music.get("moments") or [], key=lambda x: x["at"]):
+        i = int(m["at"])
+        if i not in starts or not m.get("key"):
+            continue
+        a = starts[i]
+        later = [starts[j] for j in starts if j > i]
+        b = min(later) if later else ends["body"]
+        if b - a < 0.5:
+            continue
+        cut = []
+        for t in out:
+            if t.get("card") or t["end"] <= a or t["start"] >= b:
+                cut.append(t)
+                continue
+            if t["start"] < a:
+                cut.append({**t, "end": a})
+            if t["end"] > b:
+                cut.append({**t, "start": b})
+        cut.append({"key": m["key"], "start": a, "end": b, "moment": True})
+        out = sorted(cut, key=lambda x: x["start"])
     outro_key = (music.get("outro") or {}).get("key") or intro_key  # Dec 17: its own ending song when there is one
     if outro_i is not None and (outro_key or secs):
         out.append({"key": outro_key or secs[-1]["key"], "start": ends["body"], "end": ends["all"], "card": True})
@@ -647,7 +668,7 @@ def add_music(video, parts, files, volume, out):
         fout = min(2.5, length / 3) if n + 1 == len(parts) else XFADE
         inputs += ["-stream_loop", "-1", "-i", str(files[t["key"]])]
         chains.append(f"[{n + 1}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{length:.2f},asetpts=PTS-STARTPTS,"
-                      f"volume={vol * (1.4 if t.get('card') else 1):.3f},afade=t=in:d={min(fin, length / 2):.2f},"
+                      f"volume={vol * (1.4 if t.get('card') else 1.5 if t.get('moment') else 1):.3f},afade=t=in:d={min(fin, length / 2):.2f},"
                       f"afade=t=out:st={max(0, length - fout):.2f}:d={min(fout, length / 2):.2f},"
                       f"adelay={int(a * 1000)}:all=1[m{n}]")
         labels.append(f"[m{n}]")

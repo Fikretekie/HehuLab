@@ -376,7 +376,8 @@ def validate(job):
         clean.append({"text": text, "prompt": prompt, "image": image, "draw": draw, "motion": motion,
                       "seconds": min(30, max(3, float(sc.get("seconds") or 5))),
                       "headline": str(sc.get("headline") or "").strip()[:70],
-                      "sub": re.sub(r"\s+", " ", str(sc.get("sub") or "")).strip()[:600]})  # 🔤 the English subtitle line
+                      "sub": re.sub(r"\s+", " ", str(sc.get("sub") or "")).strip()[:600],  # 🔤 the English subtitle line
+                      "moment": bool(sc.get("moment"))})  # ⚡ Dec 17: a special moment — its own music over this scene
     if total > MAX_TEXT:
         raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
     logo = job.get("logo")
@@ -1751,10 +1752,36 @@ def music_auto(style, scenes, with_ends=False, seed=""):
     return {"intro": intro, "outro": outro, "sections": out}
 
 
+def music_moments(scenes, given=None, seed=""):
+    """⚡ Dec 17 (Fik: "special moments … action music when he goes to Jeremiah"): every scene marked ⚡ gets its own
+    song from the ⚡ Special moments folder (or the one the creator picked) over just that scene; then the mood music
+    comes back. given = {scene number: track id}."""
+    given = given if isinstance(given, dict) else {}
+    tracks = None
+    out = []
+    for i, sc in enumerate(scenes or []):
+        if not sc.get("moment"):
+            continue
+        pick = None
+        if given.get(str(i)):
+            try:
+                pick = music_pick(given[str(i)])
+            except Exception:
+                pick = None
+        if not pick:
+            tracks = tracks if tracks is not None else music_index()["tracks"]
+            pick = _choose(tracks, "moments", f"{seed}m{i}") if tracks else None
+        if pick:
+            out.append({"at": i, **pick})
+    return out
+
+
 def music_plan_public(data):
     style = data.get("style") or "news"
     scenes = (data.get("scenes") or [])[:MAX_SCENES]
-    return _json(200, music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or "")))
+    plan = music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or ""))
+    plan["moments"] = music_moments(scenes, seed=str(data.get("seed") or ""))
+    return _json(200, plan)
 
 
 AI_GENRES = {"jazz": "Jazz", "country": "Country", "slowrock": "Slow rock", "pop": "Pop", "afrobeat": "Afrobeat",
@@ -1774,7 +1801,8 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
         ai = {"genre": genre, "idea": re.sub(r"\s+", " ", str(mu.get("idea") or "")).strip()[:200]}
         song = {"id": "ai", "key": "@ai", "title": f"AI music · {AI_GENRES[genre]}"}
         return {"ai": ai, "intro": song if with_ends else None,
-                "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **song}], "volume": vol}
+                "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **song}], "volume": vol,
+                "moments": music_moments(scenes, mu.get("moments"))}
     if mu.get("mode") == "auto":
         plan = music_auto(style, scenes, with_ends, seed=uuid.uuid4().hex[:6])
     elif mu.get("id") and not mu.get("sections"):
@@ -1793,7 +1821,8 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
         intro = music_pick(mu["intro"]["id"] if isinstance(mu.get("intro"), dict) else mu["intro"]) if mu.get("intro") and with_ends else None
         outro = music_pick(mu["outro"]["id"] if isinstance(mu.get("outro"), dict) else mu["outro"]) if mu.get("outro") and with_ends else None
         plan = {"intro": intro, "outro": outro, "sections": secs}
-    if not plan["sections"] and not plan["intro"]:
+    plan["moments"] = music_moments(scenes, mu.get("moments"), seed=uuid.uuid4().hex[:6])
+    if not plan["sections"] and not plan["intro"] and not plan["moments"]:
         return None
     return {**plan, "volume": vol}
 

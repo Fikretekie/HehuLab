@@ -86,4 +86,4 @@ session, not here.
   `?edit=<id>` reopens a finished video; an edit job has `base`, reuses unchanged scenes, pays only changed ones ($1 min).
   Up to 200 scenes / 30,000 letters (20-minute videos). Note: 4K sharpening still re-runs on the whole video per edit.
 - 💬 Chat with the AI writer (`/studio/write` mode "chat"), series checkbox = season plan then one episode at a time.
-- 🎬 **Opening / Closing** (Dec 17): story, docu, anim, series (never news/ads) get a title card + end card (picture uploaded or AI-drawn, big + small words, no voice) with the 🎬 Intro / 🏁 Outro folder songs; separate Opening and Ending music rows. ⚡ Moment button: not built yet.
+- 🎬 **Opening / Closing** (Dec 17): story, docu, anim, series (never news/ads) get a title card + end card (picture uploaded or AI-drawn, big + small words, no voice) with the 🎬 Intro / 🏁 Outro folder songs; separate Opening and Ending music rows. ⚡ Moment button per scene (story/docu/anim/series/ads, not news): its own song from the ⚡ moments folder over just that scene, then the mood music returns; each moment has its own row in 🎵 Music.

@@ -832,3 +832,12 @@ def test_music_folders_outro_and_suspense(api):
     assert plan["sections"][0]["mood"] == "suspense" and plan["sections"][0]["id"] == "c"
     news = api.music_auto("news", [{"text": "ዜና", "seconds": 30}], with_ends=True, seed="x")
     assert news["intro"]["id"] == "d"
+
+
+def test_moment_music_from_its_folder(api, monkeypatch):
+    """⚡ Dec 17: scenes marked as a moment get a song from the ⚡ Special moments folder."""
+    monkeypatch.setattr(api, "music_index", lambda: {"tracks": [
+        {"id": "a", "key": "k/a", "title": "Calm", "folders": ["movie_calm"]},
+        {"id": "z", "key": "k/z", "title": "Zap", "folders": ["moments"]}]})
+    got = api.music_moments([{"text": "x"}, {"text": "y", "moment": True}])
+    assert [(m["at"], m["id"]) for m in got] == [(1, "z")]

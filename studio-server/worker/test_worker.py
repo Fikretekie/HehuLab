@@ -363,3 +363,14 @@ def test_opening_and_closing_cards(env):
     assert 11.5 < worker.media_seconds(out) < 14.5
     idx = jobs.get("studio/jobs/1217-090000-dddddd/segs/index.json")
     assert len(idx["pieces"]) == 3  # opening · story · closing, each kept for ✏️ edits
+
+
+def test_moment_cuts_into_mood_music(env):
+    """⚡ Dec 17: a special moment plays its own song over just its scene, then the mood music comes back."""
+    worker, s3, tmp = env
+    music = {"sections": [{"from": 0, "to": 2, "key": "calm"}], "intro": {"key": "op"}, "outro": {"key": "end"},
+             "moments": [{"at": 1, "key": "zap"}]}
+    parts = worker.music_times(music, 3, {0: 6.0, 1: 11.0, 2: 16.0}, {"intro": 6.0, "body": 21.0, "all": 29.0}, 0, 4)
+    got = [(t["key"], t["start"], t["end"]) for t in parts]
+    assert got == [("op", 0.0, 6.0), ("calm", 6.0, 11.0), ("zap", 11.0, 16.0), ("calm", 16.0, 21.0), ("end", 21.0, 29.0)]
+    assert parts[2].get("moment")

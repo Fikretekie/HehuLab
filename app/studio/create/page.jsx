@@ -354,9 +354,10 @@ export default function StudioCreate() {
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
   const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
+  const momentSig = scenes.map((s, i) => (s && s.moment ? i : "")).filter((x) => x !== "").join(","); // ⚡ which scenes
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
-    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds })).catch(() => setMplan(null));
+    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig })).catch(() => setMplan(null));
   };
   // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
@@ -513,8 +514,8 @@ export default function StudioCreate() {
   }, [step, account, job, isVoice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (step === 4 && (!mplan || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds)) loadMusicPlan();
-  }, [step, scenes.length, tracks.length, brand.music]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (step === 4 && (!mplan || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
+  }, [step, scenes.length, tracks.length, brand.music, hasEnds, momentSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jobForQuote = useMemo(
     () => {
@@ -618,11 +619,13 @@ export default function StudioCreate() {
             : !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
-                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null, volume: brand.music_volume || "low" }
+                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null,
+                  moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low" }
                 : { mode: "auto", volume: brand.music_volume || "low" })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
-            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "" })),
+            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
+            moment: kind !== "news" && Boolean(s.moment) })),
           subs,
           youtube_copy: ytCopy,
           opening: await bookend(opening, title),
@@ -965,6 +968,12 @@ export default function StudioCreate() {
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
                       🎥 AI motion {s.motion ? "on" : "off"}
                     </button>
+                    {kind !== "news" && brand.music && ( // ⚡ Dec 17: this scene gets its own "special moment" music
+                      <button className={`btn py-2 ${s.moment ? "bg-sun text-ink" : "border-2 border-line"}`} title="Its own music for just this scene (from your ⚡ Special moments folder), then the mood music comes back"
+                        onClick={() => setScene(i, { moment: !s.moment })}>
+                        ⚡ Moment {s.moment ? "on" : "off"}
+                      </button>
+                    )}
                     <div className="flex gap-2">
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.max(3, s.seconds - 2) })}>Shorter</button>
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.min(30, s.seconds + 2) })}>Longer</button>

@@ -61,6 +61,14 @@ export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
           <TrackSelect tracks={tracks} value={s.id} onChange={(t) => setPart(k, t)} />
         </div>
       ))}
+      {(plan.moments || []).map((m) => ( // ⚡ Dec 17: each special moment's own song (just over that scene)
+        <div key={`m${m.at}`} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-sun p-2">
+          <span className="w-44 text-sm font-extrabold">⚡ Moment · scene {m.at + 1}</span>
+          <PlayButton url={url(m.id)} />
+          <TrackSelect tracks={tracks} value={m.id}
+            onChange={(t) => onChange({ ...plan, moments: plan.moments.map((x) => (x.at === m.at ? { ...x, id: t.id, title: t.title } : x)) })} />
+        </div>
+      ))}
       {hasEnds && (plan.outro || plan.intro) && ( // 🏁 Dec 17: the ending has its own song (from the 🏁 Outro folder)
         <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line p-2">
           <span className="w-44 text-sm font-extrabold">🏁 Ending music</span>
