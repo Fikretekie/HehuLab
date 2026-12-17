@@ -305,10 +305,95 @@ def scene_names(scenes, idx):
     return ", ".join(names)
 
 
+# 🎨 Dec 17 (Fik: "the drawings are not clear like ChatGPT, let's use OpenAI first"): OpenAI's image model draws first
+# (key in SSM /hehulab/openai_key, a few cents a picture on the OpenAI bill); whatever it can't draw, our free FLUX
+# on the GPU draws. The model name can be changed without code: SSM /hehulab/openai_image_model.
+OPENAI_IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
+OPENAI_STYLE = {
+    "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
+    "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
+               "round shapes, original characters only (no existing cartoon characters). ",
+}
+OPENAI_USED = [0]  # pictures OpenAI drew in this job (for the owner's cost)
+
+
+def _ssm(name):
+    try:
+        return sh(["aws", "ssm", "get-parameter", "--name", name, "--with-decryption",
+                   "--query", "Parameter.Value", "--output", "text"]).strip()
+    except Exception:
+        return ""
+
+
+def openai_draw(items, style="photo"):
+    """Draws with OpenAI's image API, 4 at a time. Returns the set of outs drawn ({} if there is no key)."""
+    key = _ssm("/hehulab/openai_key")
+    if not key or not items:
+        return set()
+    import base64
+    import concurrent.futures
+    import urllib.error
+    import urllib.request
+    chosen = _ssm("/hehulab/openai_image_model")
+    models = [chosen] + [m for m in OPENAI_IMAGE_MODELS if m != chosen] if chosen else list(OPENAI_IMAGE_MODELS)
+    look = OPENAI_STYLE.get(style, OPENAI_STYLE["photo"])
+
+    def one(it, model):
+        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. No text, no letters, no logo.",
+                           "size": "1536x1024", "quality": "high", "n": 1}).encode()
+        req = urllib.request.Request("https://api.openai.com/v1/images/generations", data=body, method="POST",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = json.loads(r.read())["data"][0]
+        raw = base64.b64decode(data["b64_json"]) if data.get("b64_json") else urllib.request.urlopen(data["url"], timeout=60).read()
+        png = Path(it["out"] + ".src.png")
+        png.write_bytes(raw)
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-q:v", "2", it["out"]])
+        return it["out"]
+
+    model = None
+    for m in models:  # find a model name this account may use (names change over time)
+        try:
+            done = {one(items[0], m)}
+            model = m
+            break
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="ignore")[:300]
+            DRAW_ERROR[0] = f"OpenAI {m}: HTTP {e.code} {msg}"
+            log(f"   ⚠️ OpenAI drawing with {m}: HTTP {e.code} {msg}")
+            if e.code in (401, 429) or "billing" in msg or "quota" in msg:
+                return set()  # wrong key or no credit: the free drawer takes over
+        except Exception as e:
+            DRAW_ERROR[0] = f"OpenAI {m}: {str(e)[:200]}"
+            log(f"   ⚠️ OpenAI drawing with {m}: {e}")
+            return set()
+    if not model:
+        return set()
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        futs = {pool.submit(one, it, model): it for it in items[1:]}
+        for f in concurrent.futures.as_completed(futs):
+            try:
+                done.add(f.result())
+            except Exception as e:
+                log(f"   ⚠️ OpenAI drawing: {str(e)[:200]}")
+    OPENAI_USED[0] += len(done)
+    log(f"   🎨 OpenAI ({model}) drew {len(done)} of {len(items)} picture(s)")
+    return done
+
+
 def draw_pictures(items, work, style="photo"):
-    """items: [{"prompt", "out", "seed"}] -> set of outs drawn. The model loads once for all of them."""
+    """items: [{"prompt", "out", "seed"}] -> set of outs drawn. OpenAI first, then our FLUX for the rest."""
     if not items:
         return set()
+    done = openai_draw(items, style)
+    rest = [it for it in items if it["out"] not in done]
+    if not rest:
+        return done
+    return done | flux_draw(rest, work, style)
+
+
+def flux_draw(items, work, style="photo"):
+    """Our own FLUX.1-schnell on the GPU (free). The model loads once for all of them."""
     try:
         py = setup_img()
         f = work / "img_job.json"
@@ -939,8 +1024,10 @@ def do_video(jobs, jid, job, work):
     want = [i for i, sc in enumerate(scenes) if not pics[i] and sc.get("draw") and i not in reuse]
     if want:
         jobs.status(jid, progress=25, message=f"Drawing {len(want)} picture(s) with our AI")
+        OPENAI_USED[0] = 0
         drawn = draw_pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i}
                                for i in want], work, "cartoon" if job.get("style") == "anim" else "photo")
+        jobs.status(jid, drawn_openai=OPENAI_USED[0])  # 👑 how many pictures OpenAI drew (a few cents each)
         for i in want:
             src = work / f"pic_{i}_ai.jpg"
             if str(src) in drawn:

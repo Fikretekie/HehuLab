@@ -390,3 +390,31 @@ def test_failed_drawing_stops_with_a_clear_message(env, monkeypatch):
     assert st["status"] == "failed"
     assert "could not draw the picture for scene 1" in st["message"] and "not charged" in st["message"]
     assert "gated" in st["owner_error"]
+
+
+def test_openai_draws_first_flux_does_the_rest(env, monkeypatch):
+    """🎨 Dec 17: OpenAI draws first; anything it can't draw goes to our free FLUX."""
+    import base64, io, json as J, subprocess, urllib.request
+    worker, s3, tmp = env
+    png = tmp / "x.png"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=green:s=64x48", "-frames:v", "1", str(png)], check=True)
+    b64 = base64.b64encode(png.read_bytes()).decode()
+    monkeypatch.setattr(worker, "_ssm", lambda n: "sk-test" if n.endswith("openai_key") else "")
+    calls = []
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout=0):
+        body = J.loads(req.data)
+        calls.append(body["model"])
+        if "goat" not in body["prompt"]:
+            raise RuntimeError("busy")
+        return R(J.dumps({"data": [{"b64_json": b64}]}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(worker, "flux_draw", lambda items, work, style="photo": {it["out"] for it in items})
+    items = [{"prompt": "a white goat", "out": str(tmp / "a.jpg")}, {"prompt": "a barn", "out": str(tmp / "b.jpg")}]
+    got = worker.draw_pictures(items, tmp, "cartoon")
+    assert got == {str(tmp / "a.jpg"), str(tmp / "b.jpg")} and (tmp / "a.jpg").exists()
+    assert calls[0] == worker.OPENAI_IMAGE_MODELS[0] and worker.OPENAI_USED[0] == 1

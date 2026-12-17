@@ -535,10 +535,11 @@ export default function StudioCreate() {
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
       }
-      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy,
+      const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.key && (b.draw || "").trim()).length : 0;
+      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);

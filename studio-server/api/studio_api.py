@@ -97,6 +97,7 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
+OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
 FAST_READY = os.environ.get("FAST_READY") == "1"  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
@@ -254,7 +255,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         price = 0.5  # the smallest card payment Stripe takes
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
     clips = 0 if style == "voice" else int(round(seconds * PRICES[style]["video_share"] / CLIP_SECONDS))
-    work_min = 10 + clips * 4 + minutes * 2
+    work_min = 10 + clips * 5.5 + minutes * 2  # ⏱️ Dec 17: a moving clip really took ~5.5 GPU-minutes
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
     draws = sum(1 for sc in (job.get("scenes") or []) if sc.get("draw") and not sc.get("image"))
@@ -270,7 +271,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
             "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
-            "cost_usd": round(work_min / 60.0 * GPU_RATE, 2)}  # our GPU cost (one machine), for the Owner page
+            "cost_usd": round(work_min / 60.0 * GPU_RATE + (draws * OPENAI_PICTURE if kind != "voice" else 0), 2)}  # our GPU cost (one machine), for the Owner page
 
 
 # ---------- 🎙️ AI voices: the built-in ones + new blended voice cards (studio/config/voices.json) ----------

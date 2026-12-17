@@ -50,6 +50,8 @@ export function readSeconds(text, style = "news", speed = 1) {
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
+export const OPENAI_PICTURE = 0.05; // 🎨 our cost per OpenAI drawing (Dec 17)
+
 export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
   let seconds = 0;
@@ -78,7 +80,10 @@ export function quote(job, discountPct = 0, promo = null) {
   if (promo?.kind === "amount") price = Math.max(0, Math.round((price - promo.value) * 100) / 100);
   if (price > 0 && price < 0.5) price = 0.5;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
-  let work = 10 + clips * 4 + minutes * 2;
+  // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
+  let work = 10 + clips * 5.5 + minutes * 2;
+  const draws = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image && (s.draw || "").trim()).length
+    + (Number(job.extraDraws) || 0);
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) work += 3 + minutes * 3; // 📺 AI sharpening every frame
   return {
@@ -87,7 +92,7 @@ export function quote(job, discountPct = 0, promo = null) {
     listPrice,
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
-    cost: Math.round((work / 60) * GPU_RATE * 100) / 100, // our GPU cost (owner videos)
+    cost: Math.round(((work / 60) * GPU_RATE + draws * OPENAI_PICTURE) * 100) / 100, // our GPU + OpenAI drawing cost
     minimumApplied,
     edit: job.minimum !== undefined, // ✏️ an edit of a finished video
     clips,

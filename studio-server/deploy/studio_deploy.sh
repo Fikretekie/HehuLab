@@ -99,9 +99,10 @@ if aws("iam", "get-instance-profile", "--instance-profile-name", "hehu-gpu-profi
     print("   (new GPU permission, waiting 15 seconds)"); time.sleep(15)
 aws("iam", "put-role-policy", "--role-name", "hehu-gpu-role", "--policy-name", "hehu-studio", "--policy-document", doc([
     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": f"arn:aws:s3:::{B}/{P}*"},
-    {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": f"arn:aws:ssm:*:{ACC}:parameter/hehulab/hf_token"},
+    {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/hf_token",
+        f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key", f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_image_model"]},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}}]))
-print("   ✓ GPU machine: studio jobs + the Hugging Face token")
+print("   ✓ GPU machine: studio jobs + the Hugging Face token + the OpenAI key (drawings)")
 PYEOF
 
 echo "5. The Studio API..."
