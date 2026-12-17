@@ -200,6 +200,7 @@ def read_seconds(text, style="news", speed=1.0):
     return max(3.0, letters * 0.11 * STYLE_PACE.get(style, 1.0) / speed)
 
 
+BOOKEND_STYLES = ("movie", "docu", "anim")  # 🎬 who gets an Opening / Closing (not news, not ads)
 YT_4K_EXTRA = 0.15    # 📺 a YouTube copy (no burned-in subtitles) of a 4K video: +15% (free in HD)
 EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed scenes are paid, at least $1
 
@@ -221,6 +222,9 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         for part in (job.get("intro"), job.get("outro")):  # my saved intro / outro (logo card + voice)
             if part:
                 seconds += max(4.0, read_seconds(part.get("text", ""), style, speed_of(job)) if part.get("text") else 0)
+        for part in (job.get("opening"), job.get("closing")):  # 🎬 Dec 17: the film's own opening / closing card
+            if part:
+                seconds += float(part.get("seconds") or 5)
         if job.get("transitions") and style == "news" and len(scenes) > 1:
             seconds += STING_SECONDS * (len(scenes) - 1)
     minutes = seconds / 60.0
@@ -253,6 +257,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
     draws = sum(1 for sc in (job.get("scenes") or []) if sc.get("draw") and not sc.get("image"))
+    draws += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict) and v.get("draw") and not v.get("image"))
     if kind != "voice" and draws:  # 🎨 AI draws the missing pictures (install ~6 min, then seconds per picture)
         work_min += 6 + draws * 0.2
     if uhd:  # 📺 AI sharpening of every frame + installing it
@@ -385,6 +390,24 @@ def validate(job):
             if not text and not logo:
                 raise ValueError(f"the {part} needs words or a logo")
             ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
+    # 🎬 Dec 17 (Fik): a film's own OPENING (big title over a picture, its own music) and CLOSING (the end / lesson /
+    # credits over a picture, its own music) — for stories, series, documentaries and animations; never news or ads
+    bookends = {}
+    if job.get("style") in BOOKEND_STYLES:
+        for part, size in (("opening", 6), ("closing", 8)):
+            v = job.get(part)
+            if not isinstance(v, dict) or not v.get("on", True):
+                continue
+            img = v.get("image")
+            if img and not (str(img).startswith(P + "uploads/") or str(img).startswith(P + "library/photos/")):
+                raise ValueError(f"the {part} picture must be an uploaded file")
+            big = re.sub(r"\s+", " ", str(v.get("big") or "")).strip()[:80]
+            small = re.sub(r"[ \t]+", " ", str(v.get("small") or "")).strip()[:300]
+            if not big and not small:
+                continue
+            bookends[part] = {"big": big, "small": small, "image": img or None,
+                              "draw": "" if img else re.sub(r"\s+", " ", str(v.get("draw") or "")).strip()[:300],
+                              "seconds": min(10.0, max(3.0, float(v.get("seconds") or size)))}
     pres = None
     if job.get("style", "news") != "news":
         job.pop("presenter", None)  # 🎤 the AI presenter is for news only (Fik, Dec 12)
@@ -399,7 +422,8 @@ def validate(job):
         pres = {"id": pick["id"], "name": pick["name"], "mode": mode, "photo": presenter_photo_key(pick["id"], pick["version"])}
     if pres:
         ends["presenter"] = pres
-    music = music_clean(job.get("music"), len(clean), job.get("style", "news"), clean, bool(ends.get("intro") or ends.get("outro")))
+    music = music_clean(job.get("music"), len(clean), job.get("style", "news"), clean,
+                        bool(ends.get("intro") or ends.get("outro") or bookends))
     if music:  # 🎵 background music from our library (automatic, one song, or a song per part)
         ends["music"] = music
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
@@ -409,6 +433,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
+            **bookends,
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None,
@@ -417,7 +442,7 @@ def validate(job):
 
 
 # ---------- ✏️ Edit my video (Dec 15) ----------
-EDIT_SAME = ("voice", "style", "speed", "lang", "logo", "presenter")  # change one of these and every scene is made again
+EDIT_SAME = ("voice", "style", "speed", "lang", "logo", "presenter")  # (the opening / closing are their own pieces)  # change one of these and every scene is made again
 SCENE_SAME = ("text", "image", "draw", "motion", "prompt", "seconds", "headline")
 
 
@@ -1290,7 +1315,7 @@ def create_job(data, user, site=SITES[0]):
             _, changed = edit_check(job, user)
         except ValueError as e:
             return _json(400, {"error": str(e)})
-        paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "transitions": False}
+        paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "transitions": False}
         q = quote(paid, 0 if user["admin"] else prof.get("discount_pct", 0), promo, minimum=EDIT_MINIMUM)
         q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
     else:
@@ -1412,7 +1437,7 @@ def change_music(jid, data, user):
         return _json(429, {"error": "You changed the music of this video 5 times already."})
     scenes = job.get("scenes") or []
     music = music_clean(data.get("music"), len(scenes), job.get("style", "news"), scenes,
-                        bool(job.get("intro") or job.get("outro")))
+                        bool(job.get("intro") or job.get("outro") or job.get("opening") or job.get("closing")))
     nid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     q = {"price_usd": 0, "cost_usd": 0, "seconds": (job.get("quote") or {}).get("seconds", 0), "remix": True}
     _put(f"{P}jobs/{nid}/job.json", {"id": nid, "kind": "remix", "parent": jid, "music": music, "style": job.get("style"),
@@ -1466,7 +1491,7 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},

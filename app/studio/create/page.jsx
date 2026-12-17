@@ -119,6 +119,58 @@ function SceneAsk({ scene, lang, kind, onChange }) {
 }
 
 // a folded box (open on click) — keeps screen 2 calm: the storyboard first, the rest one click away
+// 🎬 Dec 17 (Fik): the film's Opening / Closing card on the storyboard — big words, a small line, a picture (upload one,
+// or describe it and our AI draws it), how long, and on/off. Its music is the 🎬 Intro / 🏁 Outro folder song.
+function BookendCard({ part, value, set, title }) {
+  const open = part === "opening";
+  const [busy, setBusy] = useState(false);
+  const pick = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try { const pic = await fileToDataUrl(file); const key = await uploadPicture(pic); set((v) => ({ ...v, pic, key })); }
+    catch { /* stays without a picture */ } finally { setBusy(false); }
+  };
+  const big = value.big || (open ? title : "");
+  return (
+    <div className={`card grid gap-4 p-4 md:grid-cols-[300px_1fr] ${value.on ? "border-2 border-brand" : "opacity-60"}`}>
+      <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-[#0b1a33] text-center">
+        {value.pic && <img src={value.pic} alt="" className="absolute inset-0 h-full w-full object-cover brightness-75" />}
+        <div className="relative px-3">
+          <p className="text-2xl font-extrabold text-white drop-shadow">{big || (open ? "Your title" : "The End")}</p>
+          {value.small && <p className="mt-2 text-xs text-white/90 drop-shadow">{value.small}</p>}
+        </div>
+        {!value.pic && <span className="absolute bottom-1 right-2 text-[10px] text-white/70">{value.key ? "📷 your picture" : value.draw ? "🎨 AI draws the picture" : "dark background"}</span>}
+      </div>
+      <div className="grid content-start gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-lg font-extrabold">{open ? "🎬 Opening" : "🏁 Closing"} <span className="text-sm font-bold text-muted">· plays the {open ? "🎬 Intro" : "🏁 Outro"} music · {value.seconds} s · no voice</span></p>
+          <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={value.on} onChange={(e) => set((v) => ({ ...v, on: e.target.checked }))} /> Use it</label>
+        </div>
+        {value.on && (<>
+          <input className="input" maxLength={80} value={value.big} placeholder={open ? `Big title (empty = your title${title ? ": " + title : ""})` : "Big words, e.g. መወዳእታ · The End"}
+            onChange={(e) => set((v) => ({ ...v, big: e.target.value }))} />
+          <textarea className="input" rows={2} maxLength={300} value={value.small}
+            placeholder={open ? "Small line under it, e.g. ኤርምያስ 38 · Jeremiah 38" : "The lesson and credits, e.g. ኣብ ኣምላኽ ተኣመን። · Made with HehuLab Studio"}
+            onChange={(e) => set((v) => ({ ...v, small: e.target.value }))} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="btn-line cursor-pointer py-1.5 text-sm">{busy ? "Uploading…" : value.key ? "📷 Change picture" : "📷 Upload a picture"}
+              <input type="file" accept="image/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} /></label>
+            {value.key && <button className="btn-line py-1.5 text-sm" onClick={() => set((v) => ({ ...v, pic: null, key: null }))}>Remove picture</button>}
+            <select className="input w-auto py-1.5 text-sm" value={value.seconds} onChange={(e) => set((v) => ({ ...v, seconds: Number(e.target.value) }))}>
+              {[4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n} seconds</option>)}
+            </select>
+          </div>
+          {!value.key && (
+            <input className="input text-sm" maxLength={300} value={value.draw}
+              placeholder="…or describe the picture and our AI draws it, e.g. an old palace in Jerusalem at sunset"
+              onChange={(e) => set((v) => ({ ...v, draw: e.target.value }))} />
+          )}
+        </>)}
+      </div>
+    </div>
+  );
+}
+
 function Fold({ title, note, open = false, children }) {
   return (
     <details className="card mt-6 p-0" open={open}>
@@ -253,6 +305,12 @@ export default function StudioCreate() {
   const [subText, setSubText] = useState("");
   const [drawText, setDrawText] = useState(""); // 🎨 Dec 15: picture descriptions pasted once, one per scene
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
+  // 🎬 Dec 17 (Fik): the film's own Opening (big title over a picture, its own opening music) and Closing (the end,
+  // the lesson, credits — over a picture, its own ending music). Stories, series, documentaries, animations; not news / ads.
+  const BOOKEND_KINDS = ["movie", "docu", "anim"];
+  const hasBookends = BOOKEND_KINDS.includes(kind);
+  const [opening, setOpening] = useState({ on: true, big: "", small: "", draw: "", pic: null, seconds: 6 });
+  const [closing, setClosing] = useState({ on: true, big: "መወዳእታ · The End", small: "Made with HehuLab Studio · AI voices", draw: "", pic: null, seconds: 8 });
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
@@ -294,10 +352,11 @@ export default function StudioCreate() {
   const [tracks, setTracks] = useState([]); // 🎵 the music library
   useEffect(() => { musicList().then((r) => setTracks(r.tracks || [])); }, []);
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
-  const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim()));
+  const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
+    || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
-    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length })).catch(() => setMplan(null));
+    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds })).catch(() => setMplan(null));
   };
   // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
@@ -313,6 +372,8 @@ export default function StudioCreate() {
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
+    if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
+    if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
     setScenes(d.scenes || []); setDelivery(d.delivery || "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
@@ -432,14 +493,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -452,7 +513,7 @@ export default function StudioCreate() {
   }, [step, account, job, isVoice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (step === 4 && (!mplan || mplan.n !== scenes.length)) loadMusicPlan();
+    if (step === 4 && (!mplan || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds)) loadMusicPlan();
   }, [step, scenes.length, tracks.length, brand.music]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jobForQuote = useMemo(
@@ -461,7 +522,8 @@ export default function StudioCreate() {
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
-      const stings = kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0;
+      const stings = (kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0)
+        + (hasBookends && !editBase ? (opening.on ? opening.seconds : 0) + (closing.on ? closing.seconds : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
         const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : null,
@@ -473,7 +535,7 @@ export default function StudioCreate() {
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -542,6 +604,9 @@ export default function StudioCreate() {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
         if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
+        const bookend = async (b, fallback) => (!hasBookends || !b.on || !(b.big || fallback || b.small) ? null
+          : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
+            draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
           kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, quality, subtitles: true, speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
@@ -553,18 +618,20 @@ export default function StudioCreate() {
             : !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
-                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, volume: brand.music_volume || "low" }
+                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null, volume: brand.music_volume || "low" }
                 : { mode: "auto", volume: brand.music_volume || "low" })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "" })),
           subs,
           youtube_copy: ytCopy,
+          opening: await bookend(opening, title),
+          closing: await bookend(closing, ""),
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
           body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: b0.logo,
-            intro: b0.intro, outro: b0.outro, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
+            intro: b0.intro, outro: b0.outro, opening: b0.opening || null, closing: b0.closing || null, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
             music: b0.music, transitions: b0.transitions, anim_type: b0.anim_type || undefined };
         }
       }
@@ -850,6 +917,7 @@ export default function StudioCreate() {
               <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
             </div>
             <div className="grid gap-4">
+              {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title} />}
               {scenes.map((s, i) => (
                 <div key={i} className="grid gap-4">
                 {i > 0 && kind === "news" && brand.use_sting !== false && (
@@ -910,6 +978,7 @@ export default function StudioCreate() {
                 </div>
                 </div>
               ))}
+              {hasBookends && !editBase && <BookendCard part="closing" value={closing} set={setClosing} title={title} />}
             </div>
             <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
             {brand.music === "auto" && tracks.length > 0 && (

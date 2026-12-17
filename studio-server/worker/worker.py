@@ -420,6 +420,35 @@ def segment_card(narration, seconds, out):
         "-t", f"{seconds:.3f}", str(out)])
 
 
+def segment_bookend(picture, big, small, seconds, out, work):
+    """🎬 Dec 17 (Fik): the film's OPENING / CLOSING card — its picture with a slow zoom (or a dark card), darkened a
+    little so the words read well, the big title (or "The end") in the middle and a smaller line under it, soft fades.
+    No voice: the opening / ending music plays here."""
+    base = Path(str(out) + ".base.mp4")
+    if picture:
+        segment_from_picture(picture, None, seconds, base)
+    else:
+        segment_card(None, seconds, base)
+    ass = Path(str(out) + ".ass")
+    esc = lambda t: str(t).replace("{", "(").replace("}", ")")
+    lines = []
+    if big:
+        lines.append("Dialogue: 0,0:00:00.40,0:00:%05.2f,Big,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), esc(big).replace("\n", " ")))
+    if small:
+        lines.append("Dialogue: 0,0:00:01.00,0:00:%05.2f,Small,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), esc(small).replace("\n", "\\N")))
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+        "Style: Big,%s,%d,&H00FFFFFF,&HA0000000,&H00000000,1,1,3,2,5,80,80,%d\n"
+        "Style: Small,%s,%d,&H00E8F1FF,&HA0000000,&H00000000,0,1,2,1,2,80,80,%d\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Text\n%s\n"
+        % (W, H, FONT, int(H * 0.15), 0 if not small else int(H * 0.07), FONT, int(H * 0.05), int(H * 0.15), "\n".join(lines)),
+        encoding="utf-8")
+    vf = (f"colorchannelmixer=rr=0.72:gg=0.72:bb=0.72,subtitles='{ass}',"
+          f"fade=t=in:st=0:d=0.6,fade=t=out:st={max(0.0, seconds - 0.7):.3f}:d=0.7")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(base), "-vf", vf, *ENC, str(out)])
+
+
 def segment_logo_card(logo, name, narration, seconds, out):
     """The saved intro / outro: the logo big in the middle of a dark card, the channel name under it, a soft fade."""
     ain, af = audio_input(narration, seconds)
@@ -731,7 +760,7 @@ def do_voice(jobs, jid, job, work):
 
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
-SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds")
+SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small")
 
 
 def scene_print(sc, job):
@@ -768,15 +797,26 @@ def do_video(jobs, jid, job, work):
     if job.get("outro"):
         scenes.append({"text": job["outro"].get("text", ""), "card": "logo", "name": job["outro"].get("name", ""),
                        "seconds": 4, "motion": False, "image": None})
+    # 🎬 Dec 17: the film's own opening (after the channel intro) and closing (before the channel outro)
+    if job.get("opening"):
+        o = job["opening"]
+        at = 1 if scenes and scenes[0].get("card") == "logo" else 0
+        scenes.insert(at, {"text": "", "card": "title", "big": o.get("big", ""), "small": o.get("small", ""),
+                           "image": o.get("image"), "draw": o.get("draw", ""), "seconds": o.get("seconds", 6), "motion": False})
+    if job.get("closing"):
+        c = job["closing"]
+        at = len(scenes) - 1 if job.get("outro") else len(scenes)
+        scenes.insert(at, {"text": "", "card": "end", "big": c.get("big", ""), "small": c.get("small", ""),
+                           "image": c.get("image"), "draw": c.get("draw", ""), "seconds": c.get("seconds", 8), "motion": False})
     # 📺 news: a 1.5-second logo sting between stories + "2/4 · headline" at the top of each story
-    body = [sc for sc in scenes if sc.get("card") != "logo"]
+    body = [sc for sc in scenes if not sc.get("card")]
     for k, sc in enumerate(body):
         if sc.get("headline") and job.get("style") == "news":
             sc["label"] = f"{k + 1}/{len(body)} · {sc['headline']}" if len(body) > 1 else sc["headline"]
     if job.get("transitions") and job.get("style") == "news" and len(body) > 1:
         with_stings = []
         for sc in scenes:
-            if sc.get("card") != "logo" and sc is not body[0]:
+            if not sc.get("card") and sc is not body[0]:
                 with_stings.append({"text": "", "card": "sting", "seconds": STING_SECONDS, "motion": False, "image": None})
             with_stings.append(sc)
         scenes = with_stings
@@ -901,6 +941,8 @@ def do_video(jobs, jid, job, work):
                 seg = named
         elif sc.get("card") == "logo":
             segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg)
+        elif sc.get("card") in ("title", "end"):
+            segment_bookend(pics[i], sc.get("big", ""), sc.get("small", ""), dur[i], seg, work)
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
         elif pics[i]:
@@ -941,12 +983,13 @@ def do_video(jobs, jid, job, work):
     if job.get("music"):  # 🎵 background music from our library
         jobs.status(jid, progress=95, message="Adding the music")
         t0, starts, ends, intro_i, outro_i = 0.0, {}, {}, None, None
+        first_body = next((i for i, sc in enumerate(scenes) if not sc.get("card") or sc.get("card") == "sting"), len(scenes))
         for i, sc in enumerate(scenes):
-            if sc.get("card") == "logo":
-                if i == 0:
-                    intro_i = i
+            if sc.get("card") in ("logo", "title", "end"):  # the opening cards before the story / the ending cards after it
+                if i < first_body:
+                    intro_i = 0
                     ends["intro"] = t0 + dur[i]
-                else:
+                elif outro_i is None:
                     outro_i = i
                     ends["body"] = t0
             elif sc.get("card") == "sting":

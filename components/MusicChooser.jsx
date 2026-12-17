@@ -46,7 +46,7 @@ export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
     <div className="grid gap-2">
       {hasEnds && plan.intro && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line p-2">
-          <span className="w-44 text-sm font-extrabold">🎬 Intro and outro</span>
+          <span className="w-44 text-sm font-extrabold">🎬 Opening music</span>
           <PlayButton url={url(plan.intro.id)} />
           <TrackSelect tracks={tracks} value={plan.intro.id} onChange={(t) => onChange({ ...plan, intro: { id: t.id, title: t.title } })} />
         </div>
@@ -61,6 +61,13 @@ export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
           <TrackSelect tracks={tracks} value={s.id} onChange={(t) => setPart(k, t)} />
         </div>
       ))}
+      {hasEnds && (plan.outro || plan.intro) && ( // 🏁 Dec 17: the ending has its own song (from the 🏁 Outro folder)
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-line p-2">
+          <span className="w-44 text-sm font-extrabold">🏁 Ending music</span>
+          <PlayButton url={url((plan.outro || plan.intro).id)} />
+          <TrackSelect tracks={tracks} value={(plan.outro || plan.intro).id} onChange={(t) => onChange({ ...plan, outro: { id: t.id, title: t.title } })} />
+        </div>
+      )}
       {onAgain && <button type="button" className="w-fit text-sm font-extrabold text-brand" onClick={onAgain}>🤖 Pick other songs</button>}
     </div>
   );

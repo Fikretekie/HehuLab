@@ -344,3 +344,22 @@ def test_youtube_copy_and_english_subtitles(env):
     en = s3.get_object(Bucket="bkt", Key="studio/jobs/1215-140000-cccccc/out/captions_en.srt")["Body"].read().decode()
     burned = s3.get_object(Bucket="bkt", Key="studio/jobs/1215-140000-cccccc/out/subtitles.srt")["Body"].read().decode()
     assert "Hello everyone." in en and "ሰላም" not in en and "ሰላም" in burned and "Hello everyone." in burned
+
+
+def test_opening_and_closing_cards(env):
+    """🎬 Dec 17: the film's own opening (big title) and closing (the end + credits) cards around the story."""
+    worker, s3, tmp = env
+    job = {"kind": "video", "voice": "studio_same", "subtitles": True, "style": "movie", "lang": "ti",
+           "opening": {"big": "ኣቤድሜሌክ", "small": "Jeremiah 38", "image": None, "draw": "", "seconds": 4},
+           "closing": {"big": "ኣምላኽ ይባርኽኩም", "small": "Made with HehuLab Studio", "image": None, "draw": "", "seconds": 5},
+           "scenes": [{"text": "ሰላም ኩልኹም።", "prompt": "", "image": None, "motion": False, "seconds": 3}]}
+    add_job(s3, "1217-090000-dddddd", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1217-090000-dddddd/status.json")
+    assert st["status"] == "done", st
+    out = tmp / "v.mp4"
+    s3.download_file("bkt", "studio/jobs/1217-090000-dddddd/out/video.mp4", str(out))
+    assert 11.5 < worker.media_seconds(out) < 14.5
+    idx = jobs.get("studio/jobs/1217-090000-dddddd/segs/index.json")
+    assert len(idx["pieces"]) == 3  # opening · story · closing, each kept for ✏️ edits
