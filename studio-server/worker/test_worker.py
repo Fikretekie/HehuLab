@@ -374,3 +374,19 @@ def test_moment_cuts_into_mood_music(env):
     got = [(t["key"], t["start"], t["end"]) for t in parts]
     assert got == [("op", 0.0, 6.0), ("calm", 6.0, 11.0), ("zap", 11.0, 16.0), ("calm", 16.0, 21.0), ("end", 21.0, 29.0)]
     assert parts[2].get("moment")
+
+
+def test_failed_drawing_stops_with_a_clear_message(env, monkeypatch):
+    """🛑 Dec 17 (Lost Goat): if our AI can't draw, the video stops and says so — no random cartoons, no charge."""
+    worker, s3, tmp = env
+    monkeypatch.setattr(worker, "draw_pictures", lambda items, work, style="photo": set())
+    worker.DRAW_ERROR[0] = "Cannot access gated repo FLUX.1-schnell"
+    job = {"kind": "video", "voice": "studio_same", "subtitles": True, "style": "anim", "lang": "ti",
+           "scenes": [{"text": "ሰላም።", "prompt": "", "image": None, "draw": "a white goat", "motion": True, "seconds": 3}]}
+    add_job(s3, "1217-120000-eeeeee", job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get("studio/jobs/1217-120000-eeeeee/status.json")
+    assert st["status"] == "failed"
+    assert "could not draw the picture for scene 1" in st["message"] and "not charged" in st["message"]
+    assert "gated" in st["owner_error"]

@@ -208,9 +208,16 @@ def normalize(text):
     return re.sub(r"\d+", lambda m: num_words(m.group()), text)
 
 
+QUOTES = "\"“”„«»‹›'‘’`"
+
+
 def sentences(block):
+    # 🐐 Dec 17 (Lost Goat, scene 7 had no voice): quote marks are not spoken. After `ተሻቒለ!"` the split left a
+    # piece that was only `"`, and the voice model crashed on it ("Expected reduction dim 1 to have non-zero size").
+    # So quotes are removed, and a piece with no letters at all is never sent to the voice.
+    block = re.sub("[" + re.escape(QUOTES) + "]", "", block)
     parts = re.split(r"(?<=[።?!፧.])\s+|(?<=[።?!፧])", block.strip())
-    return [p.strip() for p in parts if p and p.strip()]
+    return [p.strip() for p in parts if p and re.search(r"\w", p)]
 
 
 def clauses(sentence, min_words=3):

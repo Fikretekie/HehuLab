@@ -164,7 +164,11 @@ def run_voice(items, work):
             done[path] = float(sec)
         elif line.startswith("ITEM_FAIL "):
             log("   ⚠️ " + line[:200])
+            VOICE_ERROR[0] = line[:300]
     return done
+
+
+VOICE_ERROR = [""]
 
 
 def run_ltx(clips, work):
@@ -281,6 +285,26 @@ def setup_img():
     return py
 
 
+class CustomerError(Exception):
+    """🛑 Dec 17 (Fik): a problem the customer must understand. `str(e)` = plain words for the customer (what failed,
+    they were not charged, what to do); `owner` = the technical reason, shown only to the owner."""
+    def __init__(self, msg, owner=""):
+        super().__init__(msg)
+        self.owner = owner
+
+
+DRAW_ERROR = [""]  # the last reason our AI could not draw (for the owner)
+
+
+def scene_names(scenes, idx):
+    """Customer words for scenes: "scene 3", "the Opening picture"…"""
+    names = []
+    for i in idx:
+        c = scenes[i].get("card")
+        names.append("the Opening" if c == "title" else "the Closing" if c == "end" else f"scene {scenes[i].get('_k', i) + 1}")
+    return ", ".join(names)
+
+
 def draw_pictures(items, work, style="photo"):
     """items: [{"prompt", "out", "seed"}] -> set of outs drawn. The model loads once for all of them."""
     if not items:
@@ -295,6 +319,7 @@ def draw_pictures(items, work, style="photo"):
                  env=dict(os.environ, HF_TOKEN=token, HF_HUB_ENABLE_HF_TRANSFER="1", HF_HOME="/opt/img/hf"))
         return {l.split()[1] for l in out.splitlines() if l.startswith("IMG ")}
     except Exception as e:
+        DRAW_ERROR[0] = str(e)[-300:]
         log(f"⚠️ drawing pictures: {str(e)[-300:]}")
         return set()
 
@@ -490,6 +515,7 @@ STYLE_TUNE = {
 # 🎨 Animation (Dec 13): every scene's picture moves in a cartoon way
 ANIM_LOOK = ("2D cartoon animation, smooth playful character movement, bright friendly colors, "
              "children's animated film style")
+NARRATED = ", the characters do not talk, mouths closed, a narrator tells the story, original characters only"
 STING_SECONDS = 1.5
 
 
@@ -857,6 +883,11 @@ def do_video(jobs, jid, job, work):
               "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
     voiced = run_voice(items, work)
+    silent = [i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse and str(work / f"voice_{i}.mp3") not in voiced]
+    if silent:  # 🛑 never a silent scene by surprise (Lost Goat, Dec 17: scene 7 had no voice)
+        raise CustomerError(f"Our AI voice could not read {scene_names(scenes, silent)}. You were not charged. "
+                            "Your work is saved: open it, change a word or two in that scene and press Make again.",
+                            owner=VOICE_ERROR[0])
     narr, dur = [], []
     for i, sc in enumerate(scenes):
         p = str(work / f"voice_{i}.mp3")
@@ -917,6 +948,11 @@ def do_video(jobs, jid, job, work):
                 sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vf",
                     f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}", "-q:v", "2", str(fitted)])
                 pics[i] = fitted
+        missing = [i for i in want if not pics[i]]
+        if missing:  # 🛑 Dec 17 (Lost Goat): no drawing = no video, instead of random cartoons (and before the costly motion)
+            raise CustomerError(f"Our AI could not draw the picture for {scene_names(scenes, missing)}. You were not charged. "
+                                "Your work is saved: press Make again in a few minutes, or add your own pictures for those scenes.",
+                                owner=DRAW_ERROR[0])
         if len(drawn) < len(want):
             status_note_draw = f"{len(want) - len(drawn)} picture(s) could not be drawn; those scenes show the words instead."
             jobs.status(jid, draw_note=status_note_draw)
@@ -924,9 +960,14 @@ def do_video(jobs, jid, job, work):
     clips = []
     for i, sc in enumerate(scenes):
         if sc.get("motion") and i not in reuse:
-            prompt = sc.get("prompt") or "Slow, calm cinematic camera movement over the scene, realistic, natural light."
+            # 🐐 Dec 17 (Lost Goat): the motion always gets the scene's own description — with only "cartoon animation"
+            # it invented other studios' characters. The narrator tells the story, so characters don't talk.
+            what = sc.get("prompt") or sc.get("draw") or ""
+            prompt = (what + ". " if what else "") + "Slow, calm cinematic camera movement over the scene, realistic, natural light."
             if job.get("style") == "anim":
-                prompt = (sc.get("prompt") + ". " if sc.get("prompt") else "") + ANIM_LOOK
+                prompt = (what + ". " if what else "") + ANIM_LOOK + NARRATED
+            if not pics[i] and not what:
+                continue  # nothing to show what this scene is: it keeps its card instead of a made-up clip
             clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
                           "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4")})
     if clips:
@@ -1389,6 +1430,9 @@ def process(jobs, jid, root):
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
                     took_seconds=round(time.time() - t))
         log(f"✅ {jid} done in {time.time() - t:.0f} s")
+    except CustomerError as e:  # 🛑 a clear reason for the customer, the technical one for the owner
+        log(f"❌ {jid}: {e} | {e.owner}")
+        jobs.status(jid, status="failed", message=str(e), owner_error=e.owner[-300:])
     except Exception as e:
         log(f"❌ {jid}: {e}")
         jobs.status(jid, status="failed", message="Something went wrong while making it. Your credits are not used. "

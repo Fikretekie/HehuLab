@@ -31,6 +31,9 @@ export default function MakingCard({ job, onRetry }) {
         <p className="mb-2 text-xl font-extrabold">😕 This video could not be made</p>
         <p className="mb-3 rounded-xl bg-soft p-3 font-semibold">{job.message || "Something went wrong."}</p>
         <p className="mb-4 text-sm text-muted">Nothing was charged. Your script, pictures and plan are saved — fix the problem above and press Try again.</p>
+        {job.owner_error && ( // 👑 owner only (the API hides it from customers): the technical reason, to fix it
+          <p className="mb-4 rounded-xl border border-line p-3 font-mono text-xs text-muted">👑 Technical reason: {job.owner_error}</p>
+        )}
         <button className="btn-brand" onClick={onRetry}>↻ Try again</button>
         {job.id && <p className="mt-3 text-xs text-muted">Order number (for help): {job.id}</p>}
       </div>

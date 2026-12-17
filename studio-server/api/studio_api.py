@@ -1468,6 +1468,8 @@ def get_job(jid, user):
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
                # ✏️ Dec 15: finished videos that kept their scene pieces can be edited scene by scene
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
+    if not user["admin"]:
+        st.pop("owner_error", None)  # 🛑 the technical reason is for the owner only; customers get the plain message
     links = []
     for key in st.get("outputs", []):
         name = key.rsplit("/", 1)[-1]
