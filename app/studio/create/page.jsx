@@ -625,7 +625,7 @@ export default function StudioCreate() {
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
-            moment: kind !== "news" && Boolean(s.moment) })),
+            moment: hasBookends && Boolean(s.moment) })),
           subs,
           youtube_copy: ytCopy,
           opening: await bookend(opening, title),
@@ -968,7 +968,7 @@ export default function StudioCreate() {
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
                       🎥 AI motion {s.motion ? "on" : "off"}
                     </button>
-                    {kind !== "news" && brand.music && ( // ⚡ Dec 17: this scene gets its own "special moment" music
+                    {hasBookends && brand.music && ( // ⚡ Dec 17: this scene gets its own "special moment" music
                       <button className={`btn py-2 ${s.moment ? "bg-sun text-ink" : "border-2 border-line"}`} title="Its own music for just this scene (from your ⚡ Special moments folder), then the mood music comes back"
                         onClick={() => setScene(i, { moment: !s.moment })}>
                         ⚡ Moment {s.moment ? "on" : "off"}
