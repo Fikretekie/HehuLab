@@ -10,11 +10,19 @@ for k in $(aws s3 ls s3://$B/$P/users/ --recursive | awk '/draft.json$/{print $4
 import json, sys
 d = json.load(sys.stdin)
 sc = d.get("scenes") or []
-print(f"  • {d.get(\"kind\")} · \"{(d.get(\"title\") or \"(no title)\")[:50]}\" · step {d.get(\"step\", 0) + 1} of 7")
-print(f"    {len(sc)} scenes · {sum(1 for s in sc if s.get(\"motion\"))} with AI motion · {len(d.get(\"pics\") or [])} photos saved · logo: {\"yes\" if d.get(\"logo\") else \"no\"}")
-print(f"    saved at {d.get(\"saved\", \"?\")[:19].replace(\"T\", \" \")} (UTC)")
+kind, title = d.get("kind"), (d.get("title") or "(no title)")[:50]
+step, saved = d.get("step", 0) + 1, (d.get("saved") or "?")[:19].replace("T", " ")
+moving, photos = sum(1 for s in sc if s.get("motion")), len(d.get("pics") or [])
+logo = "yes" if d.get("logo") else "no"
+print(f"  • {kind} · {title} · step {step}")
+print(f"    {len(sc)} scenes · {moving} with AI motion · {photos} photos saved · logo: {logo}")
+print(f"    saved at {saved} (UTC)")
 '
 done
+echo
+echo "━━━ 🚀 Is today's deploy live? ━━━"
+T=$(aws lambda get-function-configuration --function-name hehulab-studio-api --query Timeout --output text 2>/dev/null)
+[ "$T" = "240" ] && echo "  ✅ yes — the server has today's picture previews (Dec 17)" || echo "  ⚠️ not yet (server timeout $T) — run: bash ~/go.sh"
 echo
 echo "━━━ 🖼️ Photos uploaded today ($TODAY) ━━━"
 N=$(aws s3 ls s3://$B/$P/uploads/ | grep -c "$TODAY-")
