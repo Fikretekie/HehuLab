@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
+import { MAKES } from "../../components/StudioShowcase";
 import { PRICES, money, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
 
 // ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
@@ -19,6 +20,7 @@ const TABS = [
   { id: "promos", name: "Promo codes", icon: "🎁" },
   { id: "presenters", name: "Presenters", icon: "🎤" },
   { id: "music", name: "Music", icon: "🎵", area: "presenters" },
+  { id: "examples", name: "Examples", icon: "⭐", area: "orders" },
   { id: "voices", name: "Voices", icon: "🎙️", area: "presenters" },
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
@@ -432,6 +434,79 @@ function Folders({ value, onChange }) {
   );
 }
 
+// ⭐ Dec 17 (Fik): the example video on every Studio card (Daily news, Ads, Documentaries, Short movies, Animation,
+// Series, Voice only) — see it, upload one from the computer, change it, or remove it. ("⭐ Use as sample" in Orders
+// still works too.)
+function Examples() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState({});
+  const [titles, setTitles] = useState({});
+  const load = () => adminGet("samples").then((r) => setD(r.samples || {})).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const upload = async (kind, file) => {
+    if (!file) return;
+    setErr("");
+    try {
+      const { upload_url: url, content_type: ctype } = await adminPost("samples", { action: "upload", kind });
+      await new Promise((ok, bad) => { // plain PUT with progress (videos can be 100+ MB)
+        const x = new XMLHttpRequest();
+        x.open("PUT", url);
+        x.setRequestHeader("Content-Type", ctype);
+        x.upload.onprogress = (e) => e.lengthComputable && setBusy((b) => ({ ...b, [kind]: Math.round((100 * e.loaded) / e.total) }));
+        x.onload = () => (x.status < 300 ? ok() : bad(new Error(`upload failed (${x.status})`)));
+        x.onerror = () => bad(new Error("upload failed — check the connection"));
+        x.send(file);
+      });
+      const r = await adminPost("samples", { action: "uploaded", kind, title: titles[kind] || file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 80) });
+      setD(r.samples || {});
+    } catch (e) { setErr(e.message); }
+    setBusy((b) => ({ ...b, [kind]: undefined }));
+  };
+  const remove = async (m) => {
+    if (!window.confirm(`Remove the example video from “${m.title}”? The card will show "example coming soon" again.`)) return;
+    try { const r = await adminPost("samples", { action: "remove", kind: m.kind }); setD(r.samples || {}); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <div>
+      <p className="mb-4 text-muted">The small video on each card of the Studio page. Upload a video from your computer (MP4; MP3 for Voice only),
+        change it any time, or remove it. You can also pick a finished order with ⭐ Use as sample in Orders.</p>
+      {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+      {!d ? <p className="text-muted">Loading…</p> : (
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {MAKES.map((m) => {
+            const s = d[m.kind];
+            const pct = busy[m.kind];
+            return (
+              <div key={m.kind} className="card overflow-hidden p-0">
+                <div className="aspect-video w-full bg-ink">
+                  {s ? (m.kind === "voice" ? <div className="flex h-full items-center justify-center p-4"><audio src={s.url} controls className="w-full" /></div>
+                    : <video src={s.url} controls muted playsInline preload="metadata" className="h-full w-full object-cover" />)
+                    : <div className="flex h-full flex-col items-center justify-center gap-1 text-white/70"><span className="text-4xl">{m.pic}</span><span className="text-xs font-bold">no example yet</span></div>}
+                </div>
+                <div className="p-4">
+                  <p className="font-extrabold">{m.pic} {m.title}</p>
+                  <p className="mb-3 text-sm text-muted">{s ? `Now: ${s.title || "(no title)"}` : "Shows “example coming soon”."}</p>
+                  <input className="input mb-2 text-sm" maxLength={80} placeholder="Title (optional), e.g. The Rabbit and the Baby Bird"
+                    value={titles[m.kind] || ""} onChange={(e) => setTitles({ ...titles, [m.kind]: e.target.value })} />
+                  <div className="flex flex-wrap gap-2">
+                    <label className={`btn-brand cursor-pointer px-4 py-2 text-sm ${pct !== undefined ? "opacity-60" : ""}`}>
+                      {pct !== undefined ? `Uploading… ${pct}%` : s ? "🔁 Change video" : "⬆️ Upload video"}
+                      <input type="file" accept={m.kind === "voice" ? "audio/mpeg,.mp3" : "video/mp4,.mp4"} className="hidden" disabled={pct !== undefined}
+                        onChange={(e) => { upload(m.kind, e.target.files[0]); e.target.value = ""; }} />
+                    </label>
+                    {s && <button className="btn-line px-4 py-2 text-sm" onClick={() => remove(m)}>🗑 Remove</button>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Music() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -654,6 +729,7 @@ export default function OwnerPage() {
               {tab === "promos" && <Promos />}
               {tab === "presenters" && <Presenters />}
               {tab === "music" && <Music />}
+              {tab === "examples" && <Examples />}
               {tab === "voices" && <Voices />}
               {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (

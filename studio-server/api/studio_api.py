@@ -1912,7 +1912,7 @@ def presenters_save(data):
 # ---------- ⭐ samples on the Studio home page (studio/samples/<kind>.mp4 | voice.mp3) ----------
 # Short examples of what the Studio makes. The owner picks any finished order on the Owner page ("Use as sample");
 # studio_deploy.sh seeds the first ones from our GPU tests (camel, jebena, Rodas talking).
-SAMPLE_KINDS = ["news", "movie", "anim", "ad", "docu", "voice"]
+SAMPLE_KINDS = ["news", "movie", "anim", "ad", "docu", "series", "voice"]  # Dec 17: + series (every card on the Studio page)
 
 
 def samples_list():
@@ -1927,7 +1927,27 @@ def samples_list():
 
 
 def samples_set(data):
-    jid, kind = data.get("job_id", ""), data.get("kind")
+    """⭐ Owner page: {job_id, kind} = use a finished order · {action: "upload", kind, type} = a link to upload a video
+    from the computer · {action: "uploaded", kind, title} = done uploading · {action: "remove", kind}  (Dec 17, Fik)."""
+    kind = data.get("kind")
+    ext = lambda k: "mp3" if k == "voice" else "mp4"
+    if data.get("action") in ("upload", "uploaded", "remove"):
+        if kind not in SAMPLE_KINDS:
+            raise ValueError("pick a kind")
+        key = f"{P}samples/{kind}.{ext(kind)}"
+        if data["action"] == "upload":
+            ctype = "audio/mpeg" if kind == "voice" else "video/mp4"
+            url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=3600)
+            return _json(200, {"upload_url": url, "content_type": ctype})
+        if data["action"] == "uploaded":
+            if not _exists(key):
+                raise ValueError("the upload did not arrive — please try again")
+            _put(f"{P}samples/{kind}.json", {"job": None, "title": str(data.get("title") or "")[:80], "set": _now().isoformat()})
+            return samples_list()
+        s3.delete_object(Bucket=BUCKET, Key=key)
+        s3.delete_object(Bucket=BUCKET, Key=f"{P}samples/{kind}.json")
+        return samples_list()
+    jid = data.get("job_id", "")
     if kind not in SAMPLE_KINDS or not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         raise ValueError("pick a finished order and a kind (news, movie, ad, docu or voice)")
     st = _get(f"{P}jobs/{jid}/status.json") or {}
@@ -2404,9 +2424,9 @@ def admin_route(path, method, event, user):
         need(user, "promos")
         n = promo_reports(only=str(body(event).get("code") or "").upper() or None)
         return _json(200, {"sent": n, "to": owner_emails()})
-    if path == "/studio/admin/samples" and post:
+    if path == "/studio/admin/samples":
         need(user, "orders")
-        return samples_set(body(event))
+        return samples_set(body(event)) if post else samples_list()
     if path == "/studio/admin/music":
         need(user, "presenters")  # same area as the presenters: the Studio's shared content
         return music_save(body(event)) if post else music_list(admin=True)

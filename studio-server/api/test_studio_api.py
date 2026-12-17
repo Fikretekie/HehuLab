@@ -893,3 +893,16 @@ def test_picture_previews_lock_characters(api, monkeypatch):
     code, r = call(api, "POST", f"/studio/preview/{pid}/redraw", {"item": "pic_1", "draw": "A big storm at night"})
     code, v = call(api, "GET", f"/studio/preview/{pid}")
     assert v["scenes"][1]["redraws_left"] == 2 and v["scenes"][1]["draw"] == "A big storm at night"
+
+
+def test_owner_examples_upload_and_remove(api):
+    """⭐ Dec 17: the owner uploads / changes / removes the example video of any card (incl. animation and series)."""
+    code, r = call(api, "POST", "/studio/admin/samples", {"action": "upload", "kind": "anim"})
+    assert code == 200 and "upload_url" in r and r["content_type"] == "video/mp4"
+    api.s3.put_object(Bucket=api.BUCKET, Key="studio/samples/anim.mp4", Body=b"mp4")
+    code, r = call(api, "POST", "/studio/admin/samples", {"action": "uploaded", "kind": "anim", "title": "The Rabbit"})
+    assert code == 200 and r["samples"]["anim"]["title"] == "The Rabbit"
+    code, r = call(api, "GET", "/studio/samples", key=None)
+    assert "anim" in r["samples"]
+    code, r = call(api, "POST", "/studio/admin/samples", {"action": "remove", "kind": "anim"})
+    assert code == 200 and "anim" not in r["samples"]
