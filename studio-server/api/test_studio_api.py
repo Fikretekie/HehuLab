@@ -906,3 +906,22 @@ def test_owner_examples_upload_and_remove(api):
     assert "anim" in r["samples"]
     code, r = call(api, "POST", "/studio/admin/samples", {"action": "remove", "kind": "anim"})
     assert code == 200 and "anim" not in r["samples"]
+
+
+def test_previews_draw_a_few_at_a_time(api, monkeypatch):
+    """🎨 Dec 17 (Ebed-Melech = 132 scenes): only PREVIEW_AT_ONCE pictures are asked from OpenAI at the same time."""
+    started = []
+
+    class SlowLambda:  # background runs that have not finished yet
+        def invoke(self, FunctionName, InvocationType, Payload):
+            started.append(json.loads(Payload)["hehu_preview"]["item"])
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "movie", "scenes": [f"ሰላም {i}" for i in range(20)]})
+    pid = b["id"]
+    st = api._get(api._pv(pid, "state.json"))
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "opening": "", "closing": "",
+             "lesson": "", "moment": None, "scenes": [{"draw": f"scene {i}", "who": []} for i in range(20)]}})
+    call(api, "GET", f"/studio/preview/{pid}")
+    call(api, "GET", f"/studio/preview/{pid}")
+    assert len([x for x in started if x.startswith("pic_")]) == api.PREVIEW_AT_ONCE

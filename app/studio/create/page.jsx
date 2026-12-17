@@ -675,7 +675,7 @@ export default function StudioCreate() {
       {pv?.stage === "drawing" && pv.characters?.length === 0 && <p className="text-sm text-muted">No repeating characters in this story — each scene is drawn on its own.</p>}
       {pv?.stage === "drawing" && (
         <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Draw again under it."
-          : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about a minute)`}
+          : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
       )}
       {pvErr && <p className="mt-2 text-sm font-bold text-accent">{pvErr}</p>}

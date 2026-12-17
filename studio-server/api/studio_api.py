@@ -57,6 +57,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -2466,6 +2467,7 @@ OPENAI_TEXT_MODELS = ["gpt-5.6", "gpt-5.5", "gpt-5", "gpt-4.1"]
 OPENAI_IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
 PREVIEWS_PER_DAY = 10          # new picture sets per customer per day (owner: no limit)
 REDRAWS_PER_PICTURE = 3        # 🔄 free redraws per picture
+PREVIEW_AT_ONCE = int(os.environ.get("PREVIEW_AT_ONCE", "5"))  # pictures drawn at the same time (OpenAI's per-minute limit)
 PICTURE_STYLE = {
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
@@ -2567,6 +2569,17 @@ def draw_one(prompt, style, refs=()):
     return base64.b64decode(d["b64_json"]) if d.get("b64_json") else urllib.request.urlopen(d["url"], timeout=60).read()
 
 
+def _with_retry(fn, tries=4):
+    """OpenAI says "too many at once" (HTTP 429) or is briefly busy (5xx): wait and try again."""
+    for k in range(tries):
+        try:
+            return fn()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503) or k == tries - 1:
+                raise
+            time.sleep(15 * (k + 1))
+
+
 def _pv(pid, name=""):
     return f"{P}previews/{pid}/{name}"
 
@@ -2643,7 +2656,7 @@ def preview_task(task):
             c = plan["characters"][int(item[5:])]
             prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
                       "plain soft light background, nothing else in the picture.")
-            png = draw_one(prompt, st["style"])
+            png = _with_retry(lambda: draw_one(prompt, st["style"]))
         else:
             if item == "open":
                 prompt, who = plan["opening"], []
@@ -2658,7 +2671,7 @@ def preview_task(task):
                     it = _get(_pv(pid, f"items/char_{i}.json"), {})
                     if it.get("key"):
                         refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
-            png = draw_one(prompt, st["style"], refs[:4])
+            png = _with_retry(lambda: draw_one(prompt, st["style"], refs[:4]))
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
         _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0)})
@@ -2681,14 +2694,21 @@ def preview_get(pid, user):
         name = o["Key"].rsplit("/", 1)[-1][:-5]
         items[name] = _get(o["Key"], {})
     chars_ready = all(items.get(f"char_{i}", {}).get("status") in ("done", "failed") for i in range(len(plan["characters"])))
-    if chars_ready:  # 👥 the characters are drawn: now every scene, drawn from them (at the same time)
-        for i in range(len(plan["scenes"])):
-            if not (st.get("skip") or [False] * 999)[i] and plan["scenes"][i]["draw"]:
-                _kick(pid, f"pic_{i}")
+    if chars_ready:  # 👥 the characters are drawn: now the scenes, drawn from them — PREVIEW_AT_ONCE at a time
+        todo = []
         if st.get("bookends"):
-            for b in ("open", "close"):
-                if plan.get("opening" if b == "open" else "closing"):
-                    _kick(pid, b)
+            todo += [b for b in ("open", "close") if plan.get("opening" if b == "open" else "closing")]
+        skip = st.get("skip") or []
+        todo += [f"pic_{i}" for i in range(len(plan["scenes"])) if not (i < len(skip) and skip[i]) and plan["scenes"][i]["draw"]]
+        old = (_now() - timedelta(minutes=6)).isoformat()  # a run that died (timeout) no longer blocks the line
+        busy = sum(1 for v in items.values() if v.get("status") == "drawing" and (v.get("started") or "9") > old)
+        for name in todo:
+            if busy >= PREVIEW_AT_ONCE:
+                break
+            if name not in items:
+                _kick(pid, name)
+                items[name] = {"status": "drawing"}
+                busy += 1
     link = lambda k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
 
     def view(name):
