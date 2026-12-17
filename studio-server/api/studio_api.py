@@ -2428,9 +2428,288 @@ def admin_route(path, method, event, user):
     return _json(404, {"error": "not found"})
 
 
+
+# ---------- 🎨 Picture previews with locked characters (Dec 17, 2026) ----------
+# Fik (Lost Goat + Rabbit tests): the customer writes ONLY the story (any language). OpenAI reads it with our word
+# list, describes every picture in English, first draws each main character ONCE (a character card), then draws every
+# scene FROM those cards, so Ruby stays the same brown rabbit and the bird stays the bird. The customer sees the
+# pictures on the storyboard before paying, can 🔄 draw one again, and the same pictures go into the video.
+# Each picture is its own background run of this Lambda (InvocationType=Event), so they draw at the same time.
+GLOSSARY = {  # HehuLab words AI models get wrong (Fik, Dec 3 + Dec 17 tests). Owner can add more: studio/config/glossary.json
+    "ማንቲለ": "hare / rabbit", "ጎብየ": "tortoise", "ጋብያ": "bird's nest", "ሓረስቶት": "farmers", "ሓርማዝ": "elephant",
+    "ምጹጹላይ": "mouse-deer (kancil)", "ምጹጽላይ": "mouse-deer (kancil)", "ጽውጹዋይ": "children's folk tale", "ሓሸማ": "pig",
+    "ሓርገጽ": "crocodile", "ሓራግጽ": "crocodiles", "ህበይ": "monkey", "ጉማሬ": "hippo", "ነብሪ": "tiger", "ኩኽ": "persimmon",
+    "ጤል": "goat (female)", "ፊንስትራ": "window", "ሓጻቢት": "washerwoman", "ኣፍንጫ ሓርማዝ": "elephant's trunk",
+    "ኩሽ": "Cush (ancient land)", "ኩሻዊ": "a man from Cush",
+}
+OPENAI_TEXT_MODELS = ["gpt-5.6", "gpt-5.5", "gpt-5", "gpt-4.1"]
+OPENAI_IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
+PREVIEWS_PER_DAY = 10          # new picture sets per customer per day (owner: no limit)
+REDRAWS_PER_PICTURE = 3        # 🔄 free redraws per picture
+PICTURE_STYLE = {
+    "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
+               "round shapes, original characters only (no existing cartoon characters). ",
+    "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
+}
+_OPENAI_PICK = {}
+
+
+def _openai(path, payload=None, files=None, timeout=170):
+    """Calls OpenAI (key in SSM /hehulab/openai_key). files = [(field, filename, bytes)] -> multipart/form-data."""
+    headers = {"Authorization": f"Bearer {secret('openai_key')}"}
+    data = None
+    if files is not None:
+        bnd = "hehu" + uuid.uuid4().hex
+        parts = []
+        for k, v in (payload or {}).items():
+            parts.append(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        for field, name, raw in files:
+            parts.append(f'--{bnd}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
+                         f'Content-Type: image/png\r\n\r\n'.encode() + raw + b"\r\n")
+        data = b"".join(parts) + f"--{bnd}--\r\n".encode()
+        headers["Content-Type"] = f"multipart/form-data; boundary={bnd}"
+    elif payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request("https://api.openai.com" + path, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def _openai_model(kind):
+    """The best model this OpenAI account may use (names change over time)."""
+    if kind not in _OPENAI_PICK:
+        try:
+            have = {m["id"] for m in _openai("/v1/models")["data"]}
+        except Exception:
+            have = set()
+        prefs = OPENAI_TEXT_MODELS if kind == "text" else OPENAI_IMAGE_MODELS
+        _OPENAI_PICK[kind] = next((m for m in prefs if m in have), prefs[0])
+    return _OPENAI_PICK[kind]
+
+
+def glossary():
+    return {**GLOSSARY, **(_get(f"{P}config/glossary.json", {}) or {})}
+
+
+def describe_pictures(story):
+    """OpenAI reads the story (with our word list) -> characters + one English picture description per scene."""
+    lang = {"ti": "Tigrinya (Eritrea)", "am": "Amharic", "so": "Somali", "sw": "Swahili", "en": "English"}.get(story.get("lang"), "Tigrinya")
+    words = "\n".join(f"{k} = {v}" for k, v in glossary().items())
+    scenes = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(story["scenes"]))
+    rules = (
+        f"You plan the pictures for a {story.get('kind_name', 'story')} video. The story is in {lang}. "
+        "Our word list (always use these meanings):\n" + words + "\n\n"
+        "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\"]}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"lesson\": \"...\", \"moment\": 0}.\n"
+        "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
+        "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
+        "Animals stay animals. Leave it empty if there are no repeating characters.\n"
+        "- scenes: exactly one per numbered scene, in order. draw = ONE English sentence for a wide picture of that "
+        "moment, naming each character by name AND look. who = the ids of the characters in that picture.\n"
+        "- opening: one English sentence for a title picture of the story's world (no people's faces up close).\n"
+        "- closing: one English sentence for a calm happy ending picture.\n"
+        f"- lesson: the story's lesson in ONE short sentence in {lang} (empty if there is none).\n"
+        "- moment: the number (1-based) of the most exciting scene.\n"
+        "- Never put text, letters or logos in pictures. Never use existing famous cartoon characters.")
+    out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                                           "messages": [{"role": "system", "content": rules},
+                                                        {"role": "user", "content": "Title: " + story.get("title", "") + "\n" + scenes}]},
+                  timeout=120)
+    plan = json.loads(out["choices"][0]["message"]["content"])
+    n = len(story["scenes"])
+    chars = [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200]}
+             for i, c in enumerate((plan.get("characters") or [])[:4]) if c.get("look")]
+    ids = {c["id"] for c in chars}
+    sc = (plan.get("scenes") or [])[:n]
+    sc += [{"draw": "", "who": []}] * (n - len(sc))
+    mom = plan.get("moment")
+    return {"characters": chars,
+            "scenes": [{"draw": str(x.get("draw") or "")[:400], "who": [w for w in (x.get("who") or []) if w in ids]} for x in sc],
+            "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
+            "lesson": str(plan.get("lesson") or "")[:160],
+            "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n else None}
+
+
+def draw_one(prompt, style, refs=()):
+    """One OpenAI picture (1536x1024). refs = character card PNG bytes to copy the characters from. -> PNG bytes."""
+    look = PICTURE_STYLE.get(style, PICTURE_STYLE["photo"])
+    full = look + prompt.strip() + (" Use the characters EXACTLY as in the reference pictures (same kind, colors and look)." if refs else "") \
+        + " Wide 16:9 scene. No text, no letters, no logo."
+    model = _openai_model("image")
+    if refs:
+        out = _openai("/v1/images/edits", {"model": model, "prompt": full, "size": "1536x1024", "quality": "high", "n": "1"},
+                      files=[("image[]", f"ref{i}.png", r) for i, r in enumerate(refs)])
+    else:
+        out = _openai("/v1/images/generations", {"model": model, "prompt": full, "size": "1536x1024", "quality": "high", "n": 1})
+    d = out["data"][0]
+    return base64.b64decode(d["b64_json"]) if d.get("b64_json") else urllib.request.urlopen(d["url"], timeout=60).read()
+
+
+def _pv(pid, name=""):
+    return f"{P}previews/{pid}/{name}"
+
+
+def _claim(key):
+    """Exactly one run gets each task (S3 conditional write)."""
+    try:
+        s3.put_object(Bucket=BUCKET, Key=key, Body=b"1", IfNoneMatch="*")
+        return True
+    except Exception:
+        return False
+
+
+def _kick(pid, item, attempt=0):
+    if _claim(_pv(pid, f"claims/{item}-{attempt}")):
+        _put(_pv(pid, f"items/{item}.json"), {"status": "drawing", "try": attempt, "started": _now().isoformat()})
+        boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
+                                                          Payload=json.dumps({"hehu_preview": {"pid": pid, "item": item, "try": attempt}}).encode())
+
+
+def preview_start(data, user):
+    """POST /studio/preview {title, lang, kind, scenes: [text], draws: [own description or ""], opening, closing}."""
+    if not user.get("admin"):
+        day = f"{P}previews/_count/{user['sub']}/{_now():%Y%m%d}.json"
+        c = _get(day, {"n": 0})
+        if c["n"] >= PREVIEWS_PER_DAY:
+            return _json(429, {"error": f"You drew {PREVIEWS_PER_DAY} picture sets today. Please try again tomorrow, or add your own pictures."})
+        _put(day, {"n": c["n"] + 1})
+    scenes = [re.sub(r"\s+", " ", str(t or "")).strip()[:600] for t in (data.get("scenes") or [])][:MAX_SCENES]
+    if not any(scenes):
+        return _json(400, {"error": "write the story first"})
+    kind = data.get("kind") if data.get("kind") in PRICES else "movie"
+    pid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    st = {"id": pid, "owner": user["sub"], "stage": "describing", "created": _now().isoformat(),
+          "style": "cartoon" if kind == "anim" else "photo", "kind": kind,
+          "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
+                    "kind_name": PRICES[kind]["label"]},
+          "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
+          "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
+          "own_open": str(data.get("opening") or "")[:300], "own_close": str(data.get("closing") or "")[:300],
+          "bookends": bool(data.get("bookends"))}
+    _put(_pv(pid, "state.json"), st)
+    boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
+                                                      Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "describe"}}).encode())
+    return _json(200, {"id": pid})
+
+
+def preview_task(task):
+    """A background run: 'describe', or one picture ('char_0', 'pic_3', 'open', 'close')."""
+    pid, item = task["pid"], task["item"]
+    st = _get(_pv(pid, "state.json"))
+    if not st:
+        return
+    if item == "describe":
+        try:
+            plan = describe_pictures(st["story"])
+            for i, own in enumerate(st.get("own") or []):
+                if own:  # the customer's own description wins
+                    plan["scenes"][i]["draw"] = own
+            if st.get("own_open"):
+                plan["opening"] = st["own_open"]
+            if st.get("own_close"):
+                plan["closing"] = st["own_close"]
+            _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
+            for i in range(len(plan["characters"])):
+                _kick(pid, f"char_{i}")
+        except Exception as e:
+            print("ERROR preview describe", str(e)[:300])
+            _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
+        return
+    plan = st["plan"]
+    try:
+        if item.startswith("char_"):
+            c = plan["characters"][int(item[5:])]
+            prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
+                      "plain soft light background, nothing else in the picture.")
+            png = draw_one(prompt, st["style"])
+        else:
+            if item == "open":
+                prompt, who = plan["opening"], []
+            elif item == "close":
+                prompt, who = plan["closing"], [c["id"] for c in plan["characters"]]
+            else:
+                sc = plan["scenes"][int(item[4:])]
+                prompt, who = sc["draw"], sc["who"]
+            refs = []
+            for i, c in enumerate(plan["characters"]):
+                if c["id"] in who:
+                    it = _get(_pv(pid, f"items/char_{i}.json"), {})
+                    if it.get("key"):
+                        refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
+            png = draw_one(prompt, st["style"], refs[:4])
+        key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
+        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
+        _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0)})
+    except Exception as e:
+        print("ERROR preview", item, str(e)[:300])
+        _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0)})
+
+
+def preview_get(pid, user):
+    """GET /studio/preview/<id>: where the pictures are; also starts the next round (scenes after the characters)."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    out = {"id": pid, "stage": st["stage"], "error": st.get("error")}
+    if st["stage"] != "drawing":
+        return _json(200, out)
+    plan = st["plan"]
+    items = {}
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=_pv(pid, "items/")).get("Contents", []):
+        name = o["Key"].rsplit("/", 1)[-1][:-5]
+        items[name] = _get(o["Key"], {})
+    chars_ready = all(items.get(f"char_{i}", {}).get("status") in ("done", "failed") for i in range(len(plan["characters"])))
+    if chars_ready:  # 👥 the characters are drawn: now every scene, drawn from them (at the same time)
+        for i in range(len(plan["scenes"])):
+            if not (st.get("skip") or [False] * 999)[i] and plan["scenes"][i]["draw"]:
+                _kick(pid, f"pic_{i}")
+        if st.get("bookends"):
+            for b in ("open", "close"):
+                if plan.get("opening" if b == "open" else "closing"):
+                    _kick(pid, b)
+    link = lambda k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
+
+    def view(name):
+        it = items.get(name) or {}
+        return {"status": it.get("status", "waiting"), "key": it.get("key"), "url": link(it["key"]) if it.get("key") else None,
+                "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
+    out.update({
+        "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
+        "scenes": [{"draw": sc["draw"], **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
+        "lesson": plan.get("lesson"), "moment": plan.get("moment"),
+        "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
+        "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values()) * OPENAI_PICTURE, 2)})
+    return _json(200, out)
+
+
+def preview_redraw(pid, data, user):
+    """POST /studio/preview/<id>/redraw {item: 'pic_3' | 'char_0' | 'open' | 'close', draw: optional new description}."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")) or st.get("stage") != "drawing":
+        return _json(404, {"error": "not found"})
+    item = str(data.get("item") or "")
+    if not re.fullmatch(r"(char|pic)_\d{1,3}|open|close", item):
+        return _json(400, {"error": "bad picture"})
+    it = _get(_pv(pid, f"items/{item}.json"), {})
+    nxt = int(it.get("try", 0)) + 1
+    if nxt > REDRAWS_PER_PICTURE and not user.get("admin"):
+        return _json(429, {"error": "This picture was drawn again 3 times already. Change its words, or upload your own picture."})
+    if data.get("draw") and item.startswith("pic_"):  # the customer fixed the description
+        plan = st["plan"]
+        plan["scenes"][int(item[4:])]["draw"] = re.sub(r"\s+", " ", str(data["draw"])).strip()[:400]
+        _put(_pv(pid, "state.json"), {**st, "plan": plan})
+    _kick(pid, item, nxt)
+    return _json(200, {"ok": True})
+
+
 def handler(event, context=None):
     if event.get("hehu_watch"):  # EventBridge, every 15 minutes
         return watch()
+    if event.get("hehu_preview"):  # 🎨 a background picture run (preview_start / _kick)
+        return preview_task(event["hehu_preview"])
     http = (event.get("requestContext") or {}).get("http") or {}
     method = http.get("method", event.get("httpMethod", "GET"))
     path = event.get("rawPath") or event.get("path") or "/"
@@ -2502,6 +2781,11 @@ def handler(event, context=None):
                 print("ERROR write", str(e)[:300])
                 why = f" (owner only: {str(e)[:200]})" if user.get("admin") else ""  # 👑 the real reason, not just "busy"
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
+        if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
+            return preview_start(body(event), user)
+        m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})(/redraw)?", path)
+        if m:
+            return preview_redraw(m.group(1), body(event), user) if m.group(2) else preview_get(m.group(1), user)
         if path == "/studio/uploads" and method == "POST":
             return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}

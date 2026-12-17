@@ -162,6 +162,10 @@ async function call(path, { method = "GET", body } = {}) {
 
 // ✍️ AI writer (Dec 15): idea → {title, scenes:[{text, draw}]} in the chosen language
 export const writeScript = (data) => call("/studio/write", { method: "POST", body: data });
+// 🎨 Dec 17: picture previews with locked characters (OpenAI) — start, poll, draw one again
+export const startPreview = (data) => call("/studio/preview", { method: "POST", body: data });
+export const getPreview = (id) => call(`/studio/preview/${id}`);
+export const redrawPreview = (id, item, draw) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw } });
 
 // Logged in (or the owner's key)?
 export const signedIn = () => Boolean(currentUser() || getKey());

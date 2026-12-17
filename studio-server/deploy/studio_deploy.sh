@@ -76,7 +76,10 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_secret",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key",
-                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace"]},
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key"]},
+    # 🎨 Dec 17: picture previews — each picture is its own background run of this same Lambda
+    {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": f"arn:aws:lambda:*:{ACC}:function:hehulab-studio-api"},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},
     {"Effect": "Allow", "Action": ["cognito-idp:ListUsers", "cognito-idp:DescribeUserPool"], "Resource": f"arn:aws:cognito-idp:*:{ACC}:userpool/*"},
     {"Effect": "Allow", "Action": ["ses:SendEmail", "ses:SendRawEmail"], "Resource": f"arn:aws:ses:*:{ACC}:identity/*"},
@@ -118,7 +121,7 @@ ENVV="Variables={BUCKET=$B,PREFIX=$P,STUDIO_KEY=$KEY,MAX_JOBS_PER_DAY=30,USER_PO
 if aws lambda get-function --function-name $FN >/dev/null 2>&1; then
   aws lambda update-function-code --function-name $FN --zip-file fileb:///tmp/studio_api.zip >/dev/null
   aws lambda wait function-updated --function-name $FN
-  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 60 >/dev/null
+  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 240 >/dev/null  # 🎨 a high-quality OpenAI picture can take ~1-2 minutes
   aws lambda wait function-updated --function-name $FN
   echo "   ✓ API updated"
 else

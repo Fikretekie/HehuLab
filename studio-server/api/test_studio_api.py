@@ -850,3 +850,46 @@ def test_fast_is_off_until_more_gpus(api):
     _, std = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
     _, fast = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
     assert fast["price_usd"] == std["price_usd"] and fast["delivery"] == "standard"
+
+
+def test_picture_previews_lock_characters(api, monkeypatch):
+    """🎨 Dec 17: describe (with our word list) -> character cards first -> every scene drawn FROM the cards."""
+    import base64 as b64
+    png = b64.b64encode(b"\x89PNG fake").decode()
+    seen = {"edits": [], "chat": None}
+
+    def fake_openai(path, payload=None, files=None, timeout=0):
+        if path == "/v1/models":
+            return {"data": [{"id": "gpt-5.5"}, {"id": "gpt-image-2.6-flare"}]}
+        if path == "/v1/chat/completions":
+            seen["chat"] = payload
+            return {"choices": [{"message": {"content": json.dumps({
+                "characters": [{"id": "c1", "name": "Ruby", "look": "a small brown rabbit"}],
+                "scenes": [{"draw": "Ruby hops", "who": ["c1"]}, {"draw": "A storm", "who": []}],
+                "opening": "A forest", "closing": "A rainbow", "lesson": "ንተሓጋገዝ", "moment": 2})}}]}
+        if path == "/v1/images/edits":
+            seen["edits"].append(len(files))
+        return {"data": [{"b64_json": png}]}
+    monkeypatch.setattr(api, "_openai", fake_openai)
+    monkeypatch.setattr(api, "secret", lambda n: "sk-test")
+
+    class FakeLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            api.preview_task(json.loads(Payload)["hehu_preview"])
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: FakeLambda() if svc == "lambda" else real(svc, **kw))
+
+    code, b = call(api, "POST", "/studio/preview", {"title": "ማንቲለ", "lang": "ti", "kind": "anim", "bookends": True,
+                                                   "scenes": ["ሩቢ ማንቲለ ትዘልል።", "ህቦብላ መጸ።"]})
+    assert code == 200, b
+    assert "ማንቲለ = hare / rabbit" in seen["chat"]["messages"][0]["content"]  # our word list goes with every story
+    pid = b["id"]
+    code, v = call(api, "GET", f"/studio/preview/{pid}")  # characters done -> this poll starts the scenes
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["characters"][0]["status"] == "done" and all(s["status"] == "done" for s in v["scenes"])
+    assert v["opening"]["status"] == "done" and v["moment"] == 1 and v["lesson"] == "ንተሓጋገዝ"
+    assert seen["edits"] and seen["edits"][0] == 1  # scene 1 was drawn FROM Ruby's card
+    assert v["scenes"][0]["key"].startswith("studio/uploads/prev-")  # usable as the video's picture
+    code, r = call(api, "POST", f"/studio/preview/{pid}/redraw", {"item": "pic_1", "draw": "A big storm at night"})
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["scenes"][1]["redraws_left"] == 2 and v["scenes"][1]["draw"] == "A big storm at night"

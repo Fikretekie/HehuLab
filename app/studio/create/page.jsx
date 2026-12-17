@@ -8,7 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript,
+  writeScript, startPreview, getPreview, redrawPreview,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -121,13 +121,13 @@ function SceneAsk({ scene, lang, kind, onChange }) {
 // a folded box (open on click) — keeps screen 2 calm: the storyboard first, the rest one click away
 // 🎬 Dec 17 (Fik): the film's Opening / Closing card on the storyboard — big words, a small line, a picture (upload one,
 // or describe it and our AI draws it), how long, and on/off. Its music is the 🎬 Intro / 🏁 Outro folder song.
-function BookendCard({ part, value, set, title }) {
+function BookendCard({ part, value, set, title, onRedraw }) {
   const open = part === "opening";
   const [busy, setBusy] = useState(false);
   const pick = async (file) => {
     if (!file) return;
     setBusy(true);
-    try { const pic = await fileToDataUrl(file); const key = await uploadPicture(pic); set((v) => ({ ...v, pic, key })); }
+    try { const pic = await fileToDataUrl(file); const key = await uploadPicture(pic); set((v) => ({ ...v, pic, key, fromPv: false })); }
     catch { /* stays without a picture */ } finally { setBusy(false); }
   };
   const big = value.big || (open ? title : "");
@@ -155,7 +155,8 @@ function BookendCard({ part, value, set, title }) {
           <div className="flex flex-wrap items-center gap-2">
             <label className="btn-line cursor-pointer py-1.5 text-sm">{busy ? "Uploading…" : value.key ? "📷 Change picture" : "📷 Upload a picture"}
               <input type="file" accept="image/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} /></label>
-            {value.key && <button className="btn-line py-1.5 text-sm" onClick={() => set((v) => ({ ...v, pic: null, key: null }))}>Remove picture</button>}
+            {value.key && <button className="btn-line py-1.5 text-sm" onClick={() => set((v) => ({ ...v, pic: null, key: null, fromPv: false }))}>Remove picture</button>}
+            {onRedraw && <button className="btn-line py-1.5 text-sm" onClick={onRedraw}>🔄 Draw again</button>}
             <select className="input w-auto py-1.5 text-sm" value={value.seconds} onChange={(e) => set((v) => ({ ...v, seconds: Number(e.target.value) }))}>
               {[4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n} seconds</option>)}
             </select>
@@ -312,6 +313,11 @@ export default function StudioCreate() {
   const BOOKEND_KINDS = ["movie", "docu", "anim"];
   const hasBookends = BOOKEND_KINDS.includes(kind);
   const [opening, setOpening] = useState({ on: true, big: "", small: "", draw: "", pic: null, seconds: 6 });
+  // 🎨 Dec 17: picture previews (OpenAI): characters drawn once, every scene drawn from them, shown before paying
+  const [pv, setPv] = useState(null);       // the preview from the server: {id, stage, characters, scenes, opening, closing…}
+  const [pvFor, setPvFor] = useState("");    // which story text the preview was made for
+  const [pvErr, setPvErr] = useState("");
+  const pvApplied = useRef({ moment: false, lesson: false });
   const [closing, setClosing] = useState({ on: true, big: "መወዳእታ · The End", small: "Made with HehuLab Studio · AI voices", draw: "", pic: null, seconds: 8 });
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
@@ -376,6 +382,9 @@ export default function StudioCreate() {
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
+    if (d.pvId && d.pvTexts) { // 🎨 the pictures drawn before: fresh links, and the characters panel again
+      getPreview(d.pvId).then((v) => { setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n")); if (v.stage === "drawing") applyPreview(v, d.pvTexts); }).catch(() => {});
+    }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
     setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
@@ -496,14 +505,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -529,8 +538,8 @@ export default function StudioCreate() {
         + (hasBookends && !editBase ? (opening.on ? opening.seconds : 0) + (closing.on ? closing.seconds : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
-        const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : null,
-          draw: s.pic !== null && s.pic !== undefined ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "" }));
+        const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
+          draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "" }));
         const changed = editChanges(now, editBase.job.scenes);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
@@ -552,6 +561,126 @@ export default function StudioCreate() {
   // next / back move a whole screen: Idea → Storyboard (the plan is built) → Make
   const next = () => (screen === 0 ? (isVoice ? setStep(2) : goPlan()) : setStep(5));
   const back = () => (screen === 0 ? (setKind(null), setStep(0)) : setStep(screen === 2 ? (isVoice ? 2 : 4) : 1));
+
+  // ---------- 🎨 picture previews (Dec 17) ----------
+  const DEFAULT_CLOSING_SMALL = "Made with HehuLab Studio · AI voices";
+  const storySig = scenes.map((x) => x.text).join("\n");
+  const pvNeeded = !isVoice && !editBase && scenes.some((x) => x.pic === null && !x.pv?.key); // a scene still without a picture
+  const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
+  const pvDone = (v) => v && v.stage === "drawing" && (v.characters || []).every((c) => ["done", "failed"].includes(c.status))
+    && (v.scenes || []).every((x) => !x.draw || ["done", "failed"].includes(x.status))
+    && ["opening", "closing"].every((b) => !v[b]?.draw || !(hasBookends && (b === "opening" ? opening.on : closing.on)) || ["done", "failed"].includes(v[b].status));
+  const pvBusyFor = (i) => {
+    if (!pv || pv.stage === "failed" || pvFor !== storySig) return false;
+    const j = (pv.texts || []).indexOf(scenes[i]?.text);
+    const st = j >= 0 ? pv.scenes?.[j]?.status : null;
+    return pv.stage === "describing" || st === "drawing" || (st === "waiting" && Boolean(pv.scenes?.[j]?.draw));
+  };
+  async function makePreview() {
+    setPvErr("");
+    pvApplied.current = { moment: false, lesson: false };
+    const texts = scenes.map((x) => x.text);
+    try {
+      const r = await startPreview({ title, lang, kind, scenes: texts, skip: scenes.map((x) => x.pic !== null),
+        draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
+        opening: opening.draw || "", closing: closing.draw || "" });
+      setPv({ id: r.id, stage: "describing", texts });
+      setPvFor(texts.join("\n"));
+    } catch (e) { setPvErr(e.message); }
+  }
+  function applyPreview(v, texts) {
+    const at = (t) => texts.indexOf(t);
+    setScenes((cur) => cur.map((x) => {
+      const j = at(x.text);
+      const ps = j >= 0 ? v.scenes?.[j] : null;
+      if (!ps) return x;
+      const keep = { ...x, draw: x.draw || ps.draw || "" };
+      return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left } } : keep;
+    }));
+    if (hasBookends) {
+      const put = (b, setB) => {
+        const pb = v[b];
+        if (pb?.status === "done" && pb.key) setB((o) => (o.key && !o.fromPv ? o : { ...o, pic: pb.url, key: pb.key, fromPv: true, draw: o.draw || pb.draw || "" }));
+      };
+      put("opening", setOpening);
+      put("closing", setClosing);
+      if (!pvApplied.current.moment && v.moment !== null && v.moment !== undefined) { // ⚡ the AI picks the most exciting scene
+        pvApplied.current.moment = true;
+        setScenes((cur) => (cur.some((x) => x.moment) ? cur : cur.map((x) => (at(x.text) === v.moment ? { ...x, moment: true } : x))));
+      }
+      if (!pvApplied.current.lesson && v.lesson) { // 🏁 the story's lesson on the Closing (only if they didn't write their own)
+        pvApplied.current.lesson = true;
+        setClosing((c) => (c.small === DEFAULT_CLOSING_SMALL || !c.small ? { ...c, small: v.lesson } : c));
+      }
+    }
+  }
+  useEffect(() => { // start once when the storyboard opens (signed-in, not an edit, some scene has no picture)
+    if (step === 4 && pvNeeded && signedIn() && !pv && scenes.length) makePreview();
+  }, [step, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // poll every 4 seconds until every picture is drawn
+    if (!pv?.id || pv.stage === "failed" || pvDone(pv)) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        const v = await getPreview(pv.id);
+        setPv((old) => ({ ...v, texts: old?.texts || [] }));
+        if (v.stage === "failed") setPvErr("Our AI could not plan the pictures this time. Press 🎨 Draw the pictures again, or add your own pictures.");
+        if (v.stage === "drawing") applyPreview(v, pv.texts || []);
+      } catch (e) { setPvErr(e.message); }
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function redrawItem(item, draw) {
+    try {
+      await redrawPreview(pv.id, item, draw);
+      setPv((o) => {
+        const n = { ...o, stage: "drawing" };
+        const mark = (x) => ({ ...x, status: "drawing" });
+        if (item.startsWith("pic_")) n.scenes = o.scenes.map((x, k) => (k === Number(item.slice(4)) ? mark(x) : x));
+        else if (item.startsWith("char_")) n.characters = o.characters.map((x, k) => (k === Number(item.slice(5)) ? mark(x) : x));
+        else n[item === "open" ? "opening" : "closing"] = mark(o[item === "open" ? "opening" : "closing"]);
+        return n;
+      });
+    } catch (e) { setPvErr(e.message); }
+  }
+  const redrawScene = (i) => {
+    const j = (pv?.texts || []).indexOf(scenes[i].text);
+    if (j < 0) return;
+    setScene(i, { pv: null });
+    redrawItem(`pic_${j}`, scenes[i].draw);
+  };
+  const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
+  const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
+  const pvPanel = pvShow && signedIn() ? (
+    <div className="card p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-lg font-extrabold">👥 Your characters <span className="text-sm font-bold text-muted">· every picture is drawn from them, so they look the same in every scene</span></p>
+        {pv && pvFor !== storySig && <button className="btn-brand py-2" onClick={makePreview}>🎨 Draw the pictures for my new story</button>}
+        {!pv && <button className="btn-brand py-2" onClick={makePreview}>🎨 Draw my pictures</button>}
+      </div>
+      {pv?.stage === "describing" && <p className="text-muted"><span className="inline-block animate-spin">⏳</span> Our AI is reading your story and meeting your characters…</p>}
+      {pv?.characters?.length > 0 && (
+        <div className="flex flex-wrap gap-4">
+          {pv.characters.map((c, k) => (
+            <div key={c.id} className="w-40 text-center">
+              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-soft">
+                {c.url ? <img src={c.url} alt={c.name} className="h-full w-full object-cover" />
+                  : <span className="text-sm text-muted">{c.status === "failed" ? "could not draw" : <><span className="inline-block animate-spin">⏳</span> drawing…</>}</span>}
+              </div>
+              <p className="mt-1 font-extrabold">{c.name}</p>
+              {c.status === "done" && <button className="text-xs font-extrabold text-brand" onClick={() => redrawItem(`char_${k}`)}>🔄 Draw again</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {pv?.stage === "drawing" && pv.characters?.length === 0 && <p className="text-sm text-muted">No repeating characters in this story — each scene is drawn on its own.</p>}
+      {pv?.stage === "drawing" && (
+        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Draw again under it."
+          : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about a minute)`}
+          {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
+      )}
+      {pvErr && <p className="mt-2 text-sm font-bold text-accent">{pvErr}</p>}
+    </div>
+  ) : null;
 
   function buildPlan() {
     const parts = splitScenes(text);
@@ -626,7 +755,9 @@ export default function StudioCreate() {
                   moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low" }
                 : { mode: "auto", volume: brand.music_volume || "low" })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
-          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, image: s.pic !== null ? keys[s.pic] : null, draw: s.pic !== null ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
+          // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
+          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
+            draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
             moment: hasBookends && Boolean(s.moment) })),
           subs,
@@ -665,7 +796,7 @@ export default function StudioCreate() {
   const canNext =
     (screen === 0 && kind && text.trim().length > 0) ||
     (screen === 1 && (isVoice || (scenes.length > 0 &&
-      scenes.every((s) => !s.motion || s.pic !== null || s.prompt.trim() || (s.draw || "").trim()))));
+      scenes.every((s) => !s.motion || s.pic !== null || s.pv?.key || s.prompt.trim() || (s.draw || "").trim()))));
 
   const result = job?.downloads?.[0];
 
@@ -923,7 +1054,9 @@ export default function StudioCreate() {
               <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
             </div>
             <div className="grid gap-4">
-              {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title} />}
+              {pvPanel}
+              {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
+                onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
                 <div key={i} className="grid gap-4">
                 {i > 0 && kind === "news" && brand.use_sting !== false && (
@@ -933,9 +1066,15 @@ export default function StudioCreate() {
                   <div>
                     <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
+                        : s.pv?.url ? <img src={s.pv.url} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
+                        : pvBusyFor(i) ? <span className="p-2 text-center text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Drawing…</span>
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
                     </div>
+                    {s.pic === null && s.pv?.key && pv?.id && ( // 🔄 not right? draw just this one again
+                      <button className="mt-2 text-sm font-extrabold text-brand disabled:opacity-40" disabled={pvBusyFor(i)}
+                        onClick={() => redrawScene(i)}>🔄 Draw again{s.pv.left !== undefined ? ` (${Math.max(0, s.pv.left)} left)` : ""}</button>
+                    )}
                     {pics.length > 0 && (
                       <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
                         🖼️ Change picture
@@ -957,14 +1096,20 @@ export default function StudioCreate() {
                       <input className="input mt-2 text-sm" maxLength={600} value={s.sub || ""} onChange={(e) => setScene(i, { sub: e.target.value })}
                         placeholder="🔤 English subtitle for this scene" />
                     )}
+                    {s.pv?.key && s.pic === null && !s.showWords ? ( // 🎨 Dec 17: a picture is drawn — its English words stay tucked away
+                      <button className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { showWords: true })}>
+                        ✏️ Picture words (advanced)
+                      </button>
+                    ) : (<>
                     {s.pic === null && (
                       <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
                         placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
                     )}
                     {s.motion && (
                       <input className="input mt-2 text-sm" value={s.prompt} onChange={(e) => setScene(i, { prompt: e.target.value })}
-                        placeholder={s.pic !== null ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
+                        placeholder={s.pic !== null || s.pv?.key ? "Optional: how it should move, in English (e.g. steam rises slowly)" : "Describe the scene in English (e.g. a camel walking at sunset)"} />
                     )}
+                    </>)}
                     {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
                   </div>
                   <div className="flex flex-col gap-2">
@@ -990,7 +1135,8 @@ export default function StudioCreate() {
                 </div>
                 </div>
               ))}
-              {hasBookends && !editBase && <BookendCard part="closing" value={closing} set={setClosing} title={title} />}
+              {hasBookends && !editBase && <BookendCard part="closing" value={closing} set={setClosing} title={title}
+                onRedraw={pv?.id && closing.fromPv ? () => redrawItem("close") : null} />}
             </div>
             <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
             {brand.music === "auto" && tracks.length > 0 && (
