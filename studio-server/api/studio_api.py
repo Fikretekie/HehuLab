@@ -2871,12 +2871,37 @@ def preview_redraw(pid, data, user):
     nxt = int(it.get("try", 0)) + 1
     if nxt > REDRAWS_PER_PICTURE and not user.get("admin"):
         return _json(429, {"error": "This picture was drawn again 3 times already. Change its words, or upload your own picture."})
+    plan = st["plan"]
     if data.get("draw") and item.startswith("pic_"):  # the customer fixed the description
-        plan = st["plan"]
         plan["scenes"][int(item[4:])]["draw"] = re.sub(r"\s+", " ", str(data["draw"])).strip()[:400]
+    fix = re.sub(r"\s+", " ", str(data.get("fix") or "")).strip()[:300]
+    if fix and item.startswith("pic_"):  # 🔄 Dec 18: "what's wrong?" in any language → the AI rewrites the hidden picture words
+        sc = plan["scenes"][int(item[4:])]
+        sc["draw"] = fix_words(sc["draw"], fix, (st.get("story") or {}).get("scenes", [""] * (int(item[4:]) + 1))[int(item[4:])])
+    if data.get("draw") or fix:
         _put(_pv(pid, "state.json"), {**st, "plan": plan})
     _kick(pid, item, nxt)
-    return _json(200, {"ok": True})
+    return _json(200, {"ok": True, "draw": plan["scenes"][int(item[4:])]["draw"] if item.startswith("pic_") else None})
+
+
+def fix_words(draw, fix, text=""):
+    """🔄 Dec 18: the customer says what's wrong with a picture (Tigrinya, English, Amharic…) → new English picture words."""
+    try:
+        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content":
+                                    "You fix the English description an AI image model draws from. Keep everything that is "
+                                    "fine, change only what the customer asks, keep the characters' names and looks. The "
+                                    "customer may write in Tigrinya, Amharic, Somali, Swahili or English. Word list: "
+                                    + json.dumps(glossary(), ensure_ascii=False)[:3000]
+                                    + ' Answer JSON {"draw": "<one English description, under 60 words>"}.'},
+                                   {"role": "user", "content": f"Scene: {text}\nDescription now: {draw}\nWhat's wrong: {fix}"}]},
+                      timeout=25)
+        new = str(json.loads(out["choices"][0]["message"]["content"]).get("draw") or "").strip()
+        if new:
+            return re.sub(r"\s+", " ", new)[:400]
+    except Exception as e:
+        print("ERROR fix_words", str(e)[:200])
+    return (draw + ". Change: " + fix)[:400]  # the AI is busy: the customer's own words go with the picture words
 
 
 def handler(event, context=None):

@@ -172,7 +172,7 @@ export const writeScript = (data) => call("/studio/write", { method: "POST", bod
 export const startPreview = (data) => call("/studio/preview", { method: "POST", body: data });
 export const getPreview = (id) => call(`/studio/preview/${id}`);
 export const findPreview = (title) => call(`/studio/preview/latest?title=${encodeURIComponent(title || "")}`); // 🐞 Dec 18
-export const redrawPreview = (id, item, draw) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw } });
+export const redrawPreview = (id, item, draw, fix) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw, fix } }); // fix = "what's wrong?" (Dec 18)
 
 // Logged in (or the owner's key)?
 export const signedIn = () => Boolean(currentUser() || getKey());

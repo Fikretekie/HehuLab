@@ -97,6 +97,7 @@ function SceneAsk({ scene, lang, kind, onChange }) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [open, setOpen] = useState(false); // 🧁 Dec 18: one box per scene — this one opens only when asked
   async function go() {
     setBusy(true); setErr("");
     try {
@@ -106,13 +107,17 @@ function SceneAsk({ scene, lang, kind, onChange }) {
     } catch (e) { setErr(e.message); }
     setBusy(false);
   }
+  if (!open) {
+    return <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setOpen(true)}>✨ Rewrite with AI</button>;
+  }
   return (
     <div className="mt-2">
       <div className="flex gap-2">
-        <input className="input flex-1 py-2 text-sm" maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)}
+        <input className="input flex-1 py-2 text-sm" autoFocus maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && ask.trim() && !busy && go()}
-          placeholder="✏️ Change it with words: make it funnier · shorter · show a market instead" />
+          placeholder="✨ How should it change? make it funnier · shorter · show a market instead" />
         <button type="button" className="btn-line px-3 py-2 text-sm" disabled={!ask.trim() || busy} onClick={go}>{busy ? "…" : "Change"}</button>
+        <button type="button" className="px-2 text-sm font-bold text-muted" onClick={() => setOpen(false)}>✕</button>
       </div>
       {err && <p className="mt-1 text-xs font-bold text-accent">{err}</p>}
     </div>
@@ -344,7 +349,7 @@ export default function StudioCreate() {
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "" })));
       setPlanFor(body + "|" + urls.length + "||");
-      setSubs(j.subs || "spoken"); setSubText("");
+      setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
       setEditBase({ id: j.id, job: j });
       setPendingDraft(null);
@@ -666,9 +671,10 @@ export default function StudioCreate() {
     }, 4000);
     return () => clearTimeout(t);
   }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function redrawItem(item, draw) {
+  async function redrawItem(item, draw, fix, sceneAt) {
     try {
-      await redrawPreview(pv.id, item, draw);
+      const r = await redrawPreview(pv.id, item, draw, fix);
+      if (fix && r?.draw && sceneAt !== undefined) setScene(sceneAt, { draw: r.draw }); // the AI's new picture words
       setPv((o) => {
         const n = { ...o, stage: "drawing" };
         const mark = (x) => ({ ...x, status: "drawing" });
@@ -679,11 +685,12 @@ export default function StudioCreate() {
       });
     } catch (e) { setPvErr(e.message); }
   }
-  const redrawScene = (i) => {
-    const j = (pv?.texts || []).indexOf(scenes[i].text);
-    if (j < 0) return;
-    setScene(i, { pv: null });
-    redrawItem(`pic_${j}`, scenes[i].draw);
+  const redrawScene = (i, fix) => {
+    const j0 = (pv?.texts || []).indexOf(scenes[i].text);
+    const j = j0 >= 0 ? j0 : (pv?.texts || []).length === scenes.length ? i : -1; // (the scene's words were changed after drawing)
+    if (j < 0) { setPvErr("This scene changed after the pictures were drawn — upload a picture, or draw the pictures again."); return; }
+    setScene(i, { pv: null, fixOpen: false, fixAsk: "" });
+    redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i);
   };
   const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
   const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
@@ -781,7 +788,7 @@ export default function StudioCreate() {
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, quality, subtitles: true, speed: brand.speed || 1, lang,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -798,9 +805,9 @@ export default function StudioCreate() {
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
-            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
+            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || "").trim() : "",
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle) })),
-          subs,
+          subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
           look: lookNow,
           opening: await bookend(opening, title),
@@ -1055,12 +1062,12 @@ export default function StudioCreate() {
               {!isVoice && (
                 <div className="mt-5 border-t border-line pt-4">
                   <p className="mb-2 font-extrabold">🔤 Subtitles</p>
-                  {[["spoken", "In the spoken language"], ["en", "In English"], ["both", "Both (English under it)"]].map(([id, name]) => (
+                  {[["spoken", "In the spoken language"], ["en", "In English"], ["both", "Both (English under it)"], ["none", "No subtitles"]].map(([id, name]) => (
                     <label key={id} className="mb-1.5 flex items-center gap-2">
                       <input type="radio" name="subs" checked={subs === id} onChange={() => setSubs(id)} /> {name}
                     </label>
                   ))}
-                  {subs !== "spoken" && (
+                  {(subs === "en" || subs === "both") && (
                     <>
                       <textarea className="input mt-2 min-h-[120px] text-sm" value={subText} onChange={(e) => setSubText(e.target.value)}
                         placeholder={"Paste the English lines: one per scene, with an empty line between them (the same order as your text)."} />
@@ -1101,9 +1108,20 @@ export default function StudioCreate() {
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
                     </div>
-                    {s.pic === null && s.pv?.key && pv?.id && ( // 🔄 not right? draw just this one again
+                    {s.pic === null && s.pv?.key && pv?.id && !s.fixOpen && ( // 🔄 not right? say what's wrong, the AI draws just this one again
                       <button className="mt-2 text-sm font-extrabold text-brand disabled:opacity-40" disabled={pvBusyFor(i)}
-                        onClick={() => redrawScene(i)}>🔄 Draw again{s.pv.left !== undefined ? ` (${Math.max(0, s.pv.left)} left)` : ""}</button>
+                        onClick={() => setScene(i, { fixOpen: true })}>🔄 Fix the picture{s.pv.left !== undefined ? ` (${Math.max(0, s.pv.left)} left)` : ""}</button>
+                    )}
+                    {s.pic === null && s.pv?.key && pv?.id && s.fixOpen && (
+                      <div className="mt-2 grid gap-2">
+                        <input className="input py-2 text-sm font-geez" autoFocus maxLength={300} value={s.fixAsk || ""} onChange={(e) => setScene(i, { fixAsk: e.target.value })}
+                          onKeyDown={(e) => e.key === "Enter" && (s.fixAsk || "").trim() && redrawScene(i, s.fixAsk.trim())}
+                          placeholder="What's wrong? (any language) e.g. it should be dark" />
+                        <div className="flex gap-2">
+                          <button className="btn-line flex-1 px-2 py-1.5 text-sm" disabled={!(s.fixAsk || "").trim()} onClick={() => redrawScene(i, s.fixAsk.trim())}>🔄 Draw again</button>
+                          <button className="px-2 text-sm font-bold text-muted" onClick={() => setScene(i, { fixOpen: false })}>✕</button>
+                        </div>
+                      </div>
                     )}
                     {pics.length > 0 && (
                       <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
@@ -1122,14 +1140,17 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} onChange={(patch) => setScene(i, patch)} />
-                    {subs !== "spoken" && (
-                      <input className="input mt-2 text-sm" maxLength={600} value={s.sub || ""} onChange={(e) => setScene(i, { sub: e.target.value })}
-                        placeholder="🔤 English subtitle for this scene" title="🔤 Subtitle — viewers read this on the video" />
+                    {(subs === "en" || subs === "both") && !s.subOpen && ( // 🧁 Dec 18: made from the story automatically — a small link to fix it
+                      <button type="button" className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { subOpen: true })}>🔤 Fix subtitle</button>
                     )}
-                    {s.pv?.key && s.pic === null && !s.showWords ? ( // 🎨 Dec 17: a picture is drawn — its English words stay tucked away
-                      <button className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { showWords: true })}>
-                        ✏️ Picture words (advanced)
-                      </button>
+                    {(subs === "en" || subs === "both") && s.subOpen && (
+                      <input className="input mt-2 text-sm" autoFocus maxLength={600} value={s.sub || ""} onChange={(e) => setScene(i, { sub: e.target.value })}
+                        placeholder="🔤 English subtitle — viewers read this on the video" />
+                    )}
+                    {s.pv?.key && s.pic === null && !s.showWords ? ( // 🎨 Dec 17: a picture is drawn — its English words stay tucked away (👑 owner only, Dec 18)
+                      owner ? <button className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { showWords: true })}>
+                        👑 Picture words (advanced)
+                      </button> : null
                     ) : (<>
                     {s.pic === null && s.pv?.key && <p className="mt-2 text-xs font-bold text-muted">🎨 Picture words — only for the AI drawing (viewers never see them). Change them, then 🔄 Draw again.</p>}
                     {s.pic === null && (

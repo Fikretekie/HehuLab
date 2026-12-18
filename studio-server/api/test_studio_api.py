@@ -997,3 +997,24 @@ def test_find_my_latest_pictures(api, monkeypatch):
         assert code == 200 and f["id"] == b["id"] and f["texts"] == ["ሰላም"]
     assert api.preview_latest("ኣቤድሜሌክ", {"sub": st["owner"]})["statusCode"] == 200
     assert api.preview_latest("other", {"sub": st["owner"]})["statusCode"] == 404
+
+
+def test_fix_the_picture_in_any_language(api, monkeypatch):
+    """🔄 Dec 18: "what's wrong?" → the AI rewrites the hidden picture words, then only that picture is drawn again."""
+    class SlowLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            pass
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "movie", "scenes": ["ጸልማት ነበረ።"]})
+    st = api._get(api._pv(b["id"], "state.json"))
+    api._put(api._pv(b["id"], "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "scenes": [{"draw": "a man in a sunny cell", "who": []}]}})
+    monkeypatch.setattr(api, "fix_words", lambda draw, fix, text="": "a man in a dark cell at night")
+    code, r = call(api, "POST", f"/studio/preview/{b['id']}/redraw", {"item": "pic_0", "fix": "ጸልማት ክኸውን ኣለዎ"})
+    assert code == 200 and r["draw"] == "a man in a dark cell at night"
+    assert api._get(api._pv(b["id"], "state.json"))["plan"]["scenes"][0]["draw"] == "a man in a dark cell at night"
+
+
+def test_fix_words_falls_back_to_the_customers_words(api, monkeypatch):
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("busy")))
+    assert api.fix_words("a sunny cell", "make it dark").endswith("Change: make it dark")
