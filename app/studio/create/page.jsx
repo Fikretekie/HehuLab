@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, startPreview, getPreview, findPreview, retryPreview, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -699,6 +699,7 @@ export default function StudioCreate() {
     setScene(i, { pv: null, fixOpen: false, fixAsk: "" });
     redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i);
   };
+  const pvFailed = pv?.stage === "drawing" ? (pv.scenes || []).filter((x) => x.draw && x.status === "failed").length + (pv.characters || []).filter((c) => c.status === "failed").length : 0;
   const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
   const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
   const pvPanel = pvShow && signedIn() ? (
@@ -728,6 +729,10 @@ export default function StudioCreate() {
         <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it."
           : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
+      )}
+      {pv?.stage === "drawing" && pvDone(pv) && pvFailed > 0 && ( // 🔁 Dec 18: some could not be drawn (e.g. the AI credit ran out) — free, once more
+        <p className="mt-3 text-sm font-bold text-accent">⚠️ {pvFailed} picture{pvFailed > 1 ? "s" : ""} could not be drawn (those scenes keep their old picture).{" "}
+          <button className="font-extrabold text-brand underline" onClick={async () => { try { await retryPreview(pv.id); setPv((o) => ({ ...o, scenes: o.scenes.map((x) => (x.status === "failed" ? { ...x, status: "drawing" } : x)), characters: (o.characters || []).map((x) => (x.status === "failed" ? { ...x, status: "drawing" } : x)) })); } catch (e) { setPvErr(e.message); } }}>🔁 Try them again (free)</button></p>
       )}
       {pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig && !drawAllAsk && ( // 🔄 Dec 18: not happy with all of them? draw everything again
         <button className="mt-3 text-sm font-extrabold text-brand" onClick={() => setDrawAllAsk(true)}>🔄 Draw all pictures again (new characters too)</button>

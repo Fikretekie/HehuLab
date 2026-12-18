@@ -2726,12 +2726,38 @@ def _claim(key):
 
 
 def preview_drawn(pid):
-    """How many pictures were drawn in one picture set (each start or redraw = one claim)."""
+    """How many pictures were drawn in one picture set (each start or redraw = one claim; pictures that failed don't count)."""
     try:
         pages = s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "claims/"))
-        return sum(len(pg.get("Contents", [])) for pg in pages)
+        n = sum(len(pg.get("Contents", [])) for pg in pages)
+        items = s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "items/"))
+        failed = sum(1 for pg in items for o in pg.get("Contents", []) if (_get(o["Key"], {}) or {}).get("status") == "failed")
+        return max(0, n - failed)
     except Exception:
         return 0
+
+
+def preview_retry(pid, user):
+    """POST /studio/preview/<id>/retry (Dec 18: OpenAI credit ran out mid-set): draw the failed pictures again, free —
+    no redraw is used up and they are counted only once they are drawn."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")) or st.get("stage") != "drawing":
+        return _json(404, {"error": "not found"})
+    n = 0
+    for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "items/")):
+        for o in pg.get("Contents", []):
+            it = _get(o["Key"], {}) or {}
+            if it.get("status") != "failed" or n >= 200:
+                continue
+            item = o["Key"].rsplit("/", 1)[-1][:-5]
+            k = int(it.get("retries", 0)) + 1
+            if k > 5 or not _claim(_pv(pid, f"retries/{item}-{it.get('try', 0)}-{k}")):
+                continue
+            _put(o["Key"], {"status": "drawing", "try": it.get("try", 0), "retries": k, "started": _now().isoformat()})
+            boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps(
+                {"hehu_preview": {"pid": pid, "item": item, "try": it.get("try", 0), "retries": k}}).encode())
+            n += 1
+    return _json(200, {"ok": True, "again": n})
 
 
 def _kick(pid, item, attempt=0):
@@ -2815,10 +2841,10 @@ def preview_task(task):
             png = _with_retry(lambda: draw_one(prompt, st["style"], refs[:4]))
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
-        _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0)})
+        _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0), "retries": task.get("retries", 0)})
     except Exception as e:
         print("ERROR preview", item, str(e)[:300])
-        _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0)})
+        _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0), "retries": task.get("retries", 0)})
 
 
 def preview_latest(title, user):
@@ -3002,6 +3028,9 @@ def handler(event, context=None):
             return preview_start(body(event), user)
         if path == "/studio/preview/latest" and method == "GET":  # 🐞 Dec 18: find my pictures again (a draft that lost its pvId)
             return preview_latest((event.get("queryStringParameters") or {}).get("title", ""), user)
+        m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/retry", path)
+        if m and method == "POST":  # 🔁 Dec 18: the pictures that could not be drawn, again
+            return preview_retry(m.group(1), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})(/redraw)?", path)
         if m:
             return preview_redraw(m.group(1), body(event), user) if m.group(2) else preview_get(m.group(1), user)

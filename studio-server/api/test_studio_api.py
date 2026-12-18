@@ -1035,3 +1035,26 @@ def test_stories_never_get_news_songs(api, monkeypatch):
     for seed in range(10):
         assert api._choose(tracks, "docu", str(seed))["id"] == "d"
     assert api._choose(tracks, "news", "1")["id"] == "n"
+
+
+def test_failed_pictures_try_again_free(api, monkeypatch):
+    """🔁 Dec 18: OpenAI credit ran out mid-set → failed pictures can be drawn again, free, and aren't counted."""
+    sent = []
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            sent.append(json.loads(Payload))
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "movie", "scenes": ["ሀ", "ለ"]})
+    pid = b["id"]
+    st = api._get(api._pv(pid, "state.json"))
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "scenes": [{"draw": "a", "who": []}, {"draw": "b", "who": []}]}})
+    for it in ("pic_0", "pic_1"):
+        api._claim(api._pv(pid, f"claims/{it}-0"))
+    api._put(api._pv(pid, "items/pic_0.json"), {"status": "done", "key": "k", "try": 0})
+    api._put(api._pv(pid, "items/pic_1.json"), {"status": "failed", "try": 0})
+    assert api.preview_drawn(pid) == 1
+    code, r = call(api, "POST", f"/studio/preview/{pid}/retry", {})
+    assert code == 200 and r["again"] == 1 and sent[-1]["hehu_preview"]["item"] == "pic_1"
+    assert api._get(api._pv(pid, "items/pic_1.json"))["status"] == "drawing"

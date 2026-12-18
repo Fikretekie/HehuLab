@@ -172,6 +172,7 @@ export const writeScript = (data) => call("/studio/write", { method: "POST", bod
 // 🎨 Dec 17: picture previews with locked characters (OpenAI) — start, poll, draw one again
 export const startPreview = (data) => call("/studio/preview", { method: "POST", body: data });
 export const getPreview = (id) => call(`/studio/preview/${id}`);
+export const retryPreview = (id) => call(`/studio/preview/${id}/retry`, { method: "POST", body: {} }); // 🔁 Dec 18
 export const findPreview = (title) => call(`/studio/preview/latest?title=${encodeURIComponent(title || "")}`); // 🐞 Dec 18
 export const redrawPreview = (id, item, draw, fix) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw, fix } }); // fix = "what's wrong?" (Dec 18)
 
