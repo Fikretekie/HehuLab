@@ -1546,6 +1546,16 @@ def process(jobs, jid, root):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def safety_off(minutes):
+    """The machine's own safety switch-off (set to 4 hours at start-up): move it to `minutes` from now."""
+    try:
+        subprocess.run(["shutdown", "-c"], capture_output=True, timeout=20)
+        subprocess.run(["shutdown", "-h", f"+{int(minutes)}"], capture_output=True, timeout=20)
+        log(f"🛡️ safety switch-off in {int(minutes)} min")
+    except Exception as e:
+        log(f"⚠️ safety switch-off: {str(e)[:120]}")
+
+
 def tag_new_music(jobs, root):
     """🎵 Dec 17: songs the owner uploaded since last time get their feel (🌸 soft / 🙂 medium / 🔥 energetic) and
     drums measured once (music_feel.py). Merged into the newest music index so owner edits are never lost."""
@@ -1596,7 +1606,9 @@ def main(bucket, prefix):
         jid = jobs.claim()
         if jid:
             log(f"🎬 job {jid}")
+            safety_off(720)  # 🛡️ Dec 17: a long video (Ebed-Melech, 132 scenes in 4K) must not be cut off by the 4-hour switch-off
             process(jobs, jid, root)
+            safety_off(60)   # back to a short safety limit; the idle timer still switches off sooner
             idle_since = time.time()
             continue
         if time.time() - idle_since > IDLE_MINUTES * 60:
