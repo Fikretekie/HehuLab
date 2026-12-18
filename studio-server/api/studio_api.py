@@ -62,6 +62,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 
 import boto3
 import botocore.config
@@ -2869,14 +2870,17 @@ def preview_get(pid, user):
     st = _get(_pv(pid, "state.json"))
     if not st or (st["owner"] != user["sub"] and not user.get("admin")):
         return _json(404, {"error": "not found"})
-    out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style"), "drawn": preview_drawn(pid)}
+    out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style")}
     if st["stage"] != "drawing":
-        return _json(200, out)
+        return _json(200, {**out, "drawn": preview_drawn(pid)})
     plan = st["plan"]
-    items = {}
-    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=_pv(pid, "items/")).get("Contents", []):
-        name = o["Key"].rsplit("/", 1)[-1][:-5]
-        items[name] = _get(o["Key"], {})
+    # ⚡ Dec 18 (Ebed-Melech stuck at 105): ~140 small files read one by one took too long → read 16 at a time
+    keys = [o["Key"] for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "items/"))
+            for o in pg.get("Contents", [])]
+    with ThreadPoolExecutor(16) as ex:
+        items = dict(zip((k.rsplit("/", 1)[-1][:-5] for k in keys), ex.map(lambda k: _get(k, {}) or {}, keys)))
+    claims = sum(len(pg.get("Contents", [])) for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "claims/")))
+    out["drawn"] = max(0, claims - sum(1 for v in items.values() if v.get("status") == "failed"))
     stale = (_now() - timedelta(minutes=6)).isoformat()
     for name, v in items.items():  # 🔁 Dec 18: a run that died (timeout) is "could not draw", so 🔁 Try again can pick it up
         if v.get("status") == "drawing" and (v.get("started") or "9") < stale:

@@ -671,10 +671,14 @@ export default function StudioCreate() {
     const t = setTimeout(async () => {
       try {
         const v = await getPreview(pv.id);
+        setPvErr((m) => (m.endsWith("still trying…") ? "" : m));
         setPv((old) => ({ ...v, texts: old?.texts || [] }));
         if (v.stage === "failed") setPvErr("Our AI could not plan the pictures this time. Press 🎨 Draw the pictures again, or add your own pictures.");
         if (v.stage === "drawing") applyPreview(v, pv.texts || []);
-      } catch (e) { setPvErr(e.message); }
+      } catch (e) { // 🔁 Dec 18: one failed check stopped the checking forever (stuck at 105) — keep checking
+        setPvErr(`${e.message} — still trying…`);
+        setTimeout(() => setPv((o) => (o ? { ...o } : o)), 6000);
+      }
     }, 4000);
     return () => clearTimeout(t);
   }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
