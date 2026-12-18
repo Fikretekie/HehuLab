@@ -2582,7 +2582,7 @@ def admin_route(path, method, event, user):
 # pictures on the storyboard before paying, can 🔄 draw one again, and the same pictures go into the video.
 # Each picture is its own background run of this Lambda (InvocationType=Event), so they draw at the same time.
 GLOSSARY = {  # HehuLab words AI models get wrong (Fik, Dec 3 + Dec 17 tests). Owner can add more: studio/config/glossary.json
-    "ማንቲለ": "hare / rabbit", "ጎብየ": "tortoise", "ጋብያ": "bird's nest", "ሓረስቶት": "farmers", "ሓርማዝ": "elephant",
+    "ማንቲለ": "hare / rabbit", "ጎብየ": "tortoise", "ጋብያ": "bird's nest", "ሓረስቶት": "farmers", "ሓርማዝ": "elephant", "ትሽቱሽ": "armpit", "ትሽቱሽካ": "your armpit(s)",
     "ምጹጹላይ": "mouse-deer (kancil)", "ምጹጽላይ": "mouse-deer (kancil)", "ጽውጹዋይ": "children's folk tale", "ሓሸማ": "pig",
     "ሓርገጽ": "crocodile", "ሓራግጽ": "crocodiles", "ህበይ": "monkey", "ጉማሬ": "hippo", "ነብሪ": "tiger", "ኩኽ": "persimmon",
     "ጤል": "goat (female)", "ፊንስትራ": "window", "ሓጻቢት": "washerwoman", "ኣፍንጫ ሓርማዝ": "elephant's trunk",
