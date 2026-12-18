@@ -1708,7 +1708,9 @@ def music_pick(mid):
 
 
 MOODS = ("calm", "happy", "sad", "action", "suspense")
-STRONG_MOODS = ("action", "suspense", "sad")  # 🎵 Dec 17: a short scene with one of these gets its own music cue
+STRONG_MOODS = ("action", "suspense", "sad")
+CUE_EVERY = 60   # seconds of video per automatic cue (at most)
+CUE_GAP = 25     # seconds between two cues (at least)  # 🎵 Dec 17: a short scene with one of these gets its own music cue
 
 
 def scene_mood(sc):
@@ -1838,6 +1840,20 @@ def music_cues(style, scenes, sections, given=None, seed=""):
             i = j + 1
         else:
             i += 1
+    # 🎵 Dec 17 (Ebed-Melech, 132 scenes, got ~35 cues = a new song every few seconds): a cue is rare and special —
+    # sad cues only inside happy parts, at least CUE_GAP seconds between cues, and at most one per CUE_EVERY seconds
+    secs = [max(3.0, float(sc.get("seconds") or 5), read_seconds(str(sc.get("text") or ""))) for sc in scenes]
+    start = [sum(secs[:i]) for i in range(len(secs))]
+    runs = [r for r in runs if r[2] != "sad" or part_mood.get(r[0]) == "happy"]
+    runs.sort(key=lambda r: (0 if r[2] == "action" else 1, r[0]))  # action first, then suspense / sad
+    keep, cap = [], max(2, int(sum(secs) // CUE_EVERY))
+    for r in runs:
+        a0, a1 = start[r[0]], start[r[1]] + secs[r[1]]
+        if len(keep) >= cap:
+            break
+        if all(a1 + CUE_GAP <= start[k[0]] or start[k[1]] + secs[k[1]] + CUE_GAP <= a0 for k in keep):
+            keep.append(r)
+    runs = sorted(keep)
     tracks = music_index()["tracks"]
     out = []
     for a, b, m in runs:
