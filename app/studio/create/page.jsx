@@ -1163,9 +1163,11 @@ export default function StudioCreate() {
                     : "We picked a song that fits. Press ▶ to listen, or change it."}
                 </p>
                 {mplan && mplan.n === scenes.length
-                  ? <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
-                      onAgain={() => loadMusicPlan(String(Date.now()))} />
-                    {mbusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Picking the songs…</p>}
+                  ? <>
+                      <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
+                        onAgain={() => loadMusicPlan(String(Date.now()))} />
+                      {mbusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Picking the songs…</p>}
+                    </>
                   : <p className="text-sm text-muted">Choosing the music…</p>}
               </div>
             )}
