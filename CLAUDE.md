@@ -25,6 +25,11 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
     Menu "Daily news" → Create news; `/studio/news/` only redirects there. Movies & series page = plan + price, its
     "Make it" goes to Create. The in-browser StoryBuilder is only for the free Free try. Never build a second maker.
 12. A fix for one video kind is applied to every kind it affects (news, story, ad, documentary, series) at once.
+13. **Mistake guard (Dec 18, after the "look" name clash broke Ebed-Melech's Continue):** before adding ANY new state,
+    draft field, job key or API field, `grep -n "\bNAME\b"` the whole repo first; never reuse a name that exists. Every
+    new saved draft field gets a save → Continue (restore) check. Anything that spends money (drawings, GPU, voices)
+    must never start by itself on an old draft; the server must refuse to redo paid work unless the customer asks.
+    Prefer small batches; after each deploy, test Continue on an old draft BEFORE starting a paid video.
 
 ## This repo (the kids' website)
 - Next.js 14 (App Router), React 18, Tailwind 3. Static export (`output: "export"`, `trailingSlash: true`) so it can
