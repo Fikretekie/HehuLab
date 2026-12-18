@@ -2801,6 +2801,17 @@ def preview_task(task):
         _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0)})
 
 
+def preview_latest(title, user):
+    """GET /studio/preview/latest?title=…: my newest picture set for this story (newest first, last 60 sets looked at)."""
+    pages = s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}previews/", Delimiter="/")
+    ids = sorted((c["Prefix"].rstrip("/").rsplit("/", 1)[-1] for pg in pages for c in pg.get("CommonPrefixes", [])), reverse=True)
+    for pid in ids[:60]:
+        st = _get(_pv(pid, "state.json"))
+        if st and st.get("owner") == user["sub"] and st.get("stage") == "drawing" and (not title or st["story"]["title"] == title):
+            return _json(200, {"id": pid, "texts": st["story"]["scenes"]})
+    return _json(404, {"error": "not found"})
+
+
 def preview_get(pid, user):
     """GET /studio/preview/<id>: where the pictures are; also starts the next round (scenes after the characters)."""
     st = _get(_pv(pid, "state.json"))
@@ -2944,6 +2955,8 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
+        if path == "/studio/preview/latest" and method == "GET":  # 🐞 Dec 18: find my pictures again (a draft that lost its pvId)
+            return preview_latest((event.get("queryStringParameters") or {}).get("title", ""), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})(/redraw)?", path)
         if m:
             return preview_redraw(m.group(1), body(event), user) if m.group(2) else preview_get(m.group(1), user)

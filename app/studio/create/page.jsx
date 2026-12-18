@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, redrawPreview, AI_PICTURE_PRICE,
+  writeScript, startPreview, getPreview, findPreview, redrawPreview, AI_PICTURE_PRICE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -312,7 +312,8 @@ export default function StudioCreate() {
   const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
   // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
   const [picLook, setPicLook] = useState(""); // (draft field "picLook" — "look" in a draft is the brand/Your look)
-  const pvRestoring = useRef(false); // true while a saved draft's pictures are being loaded back (never redraw them)
+  const pvRestoring = useRef(false);
+  const keptPv = useRef(null); // the restored pictures set, so the draft never forgets it while it loads // true while a saved draft's pictures are being loaded back (never redraw them)
   const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
   const lookNow = picLook || (kind === "anim" ? "cartoon" : "photo");
   // 🎬 Dec 17 (Fik): the film's own Opening (big title over a picture, its own opening music) and Closing (the end,
@@ -398,13 +399,22 @@ export default function StudioCreate() {
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
-    if (d.pvId && d.pvTexts) { // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again
+    // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again.
+    // Dec 18: if the draft lost its pvId (saved while the page was broken), find it from a scene picture's name
+    const fromKey = (d.scenes || []).map((x) => /prev-(\d{4}-\d{6}-[0-9a-f]{6})-/.exec(x.pv?.key || "")).find(Boolean);
+    const pvId = d.pvId || (fromKey ? fromKey[1] : null);
+    const pvTexts = d.pvTexts || (pvId ? (d.scenes || []).map((x) => x.text) : null);
+    keptPv.current = pvId ? { id: pvId, texts: pvTexts } : null;
+    if (d.step >= 4 || pvId) { // (no pvId and no picture names: ask the server for my newest set of this story)
       pvRestoring.current = true;
-      getPreview(d.pvId).then((v) => {
+      (pvId ? Promise.resolve({ id: pvId, texts: pvTexts }) : findPreview(d.title)).then((f) => {
+        keptPv.current = { id: f.id, texts: f.texts };
+        return getPreview(f.id).then((v) => ({ v, texts: f.texts }));
+      }).then(({ v, texts: pvTexts }) => {
         const style = savedLook || (typeof v.look === "string" ? v.look : "") || (d.kind === "anim" ? "cartoon" : "photo");
         if (!savedLook && typeof v.look === "string") setPicLook(v.look);
-        setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n") + "|" + style);
-        if (v.stage === "drawing") applyPreview(v, d.pvTexts);
+        setPv({ ...v, texts: pvTexts }); setPvFor(pvTexts.join("\n") + "|" + style);
+        if (v.stage === "drawing") applyPreview(v, pvTexts);
       }).catch(() => {}).finally(() => { pvRestoring.current = false; });
     }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
@@ -527,7 +537,7 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, picLook, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));

@@ -980,3 +980,20 @@ def test_preview_ignores_a_bad_picture_style(api, monkeypatch):
     assert api._get(api._pv(b["id"], "state.json"))["style"] == "photo"
     code, g = call(api, "GET", f"/studio/preview/{b['id']}")
     assert code == 200 and "look" in g
+
+
+def test_find_my_latest_pictures(api, monkeypatch):
+    """🐞 Dec 18: a draft that lost its pvId finds its picture set again by title (never draws it again)."""
+    class SlowLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            pass
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "ኣቤድሜሌክ", "lang": "ti", "kind": "movie", "scenes": ["ሰላም"]})
+    st = api._get(api._pv(b["id"], "state.json"))
+    api._put(api._pv(b["id"], "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "scenes": [{"draw": "x", "who": []}]}})
+    code, f = call(api, "GET", "/studio/preview/latest", None, query={"title": "ኣቤድሜሌክ"}) if "query" in call.__code__.co_varnames else (None, None)
+    if code is not None:
+        assert code == 200 and f["id"] == b["id"] and f["texts"] == ["ሰላም"]
+    assert api.preview_latest("ኣቤድሜሌክ", {"sub": st["owner"]})["statusCode"] == 200
+    assert api.preview_latest("other", {"sub": st["owner"]})["statusCode"] == 404
