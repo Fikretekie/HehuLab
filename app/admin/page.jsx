@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import { MAKES } from "../../components/StudioShowcase";
 import { PRICES, money, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
@@ -507,12 +507,39 @@ function Examples() {
   );
 }
 
+// 🎵 Dec 17 (Fik: "I need a better UI for the folders"): like folders on a computer — the folder list on the left
+// (with how many songs, empty ones in red), the chosen folder's songs on the right. Add a library song to the folder
+// in one click, take it out in one click, upload new songs straight into it. "All songs" keeps every song with all its
+// folders (the old view), delete and the source.
+const FOLDER_GROUPS = [
+  { name: "Openings & endings", ids: ["intro", "outro", "news_intro", "news_outro"] },
+  { name: "By kind of video", ids: ["news", "ad", "docu", "kids"] },
+  { name: "Movie moods", ids: ["movie_happy", "movie_calm", "movie_sad", "movie_action", "movie_suspense"] },
+  { name: "Special", ids: ["moments"] },
+];
+const FOLDER_USE = {
+  intro: "Plays under the 🎬 Opening title of stories, documentaries, cartoons and series.",
+  outro: "Plays under the 🏁 Closing (the end, lesson, credits).",
+  news_intro: "Opens every news bulletin.", news_outro: "Closes every news bulletin.",
+  news: "Plays softly under the news.", ad: "Plays under ads — keep these soft or bright, not rocky.",
+  docu: "Calm music under documentaries.", kids: "Calm and happy parts of cartoons.",
+  movie_happy: "Happy parts of stories.", movie_calm: "Calm parts of stories (the most used).",
+  movie_sad: "Sad scenes (also used as a short 🎵 cue).", movie_action: "Running, chasing, storms (also a short 🎵 cue).",
+  movie_suspense: "Fear, darkness, waiting (also a short 🎵 cue).", moments: "⚡ Special moments the creator marks.",
+};
+
 function Music() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ files: [], title: "", folders: [], source: "" });
   const [done, setDone] = useState("");
+  const [sel, setSel] = useState("all");          // the folder on the right ("all" = every song)
+  const [adding, setAdding] = useState(false);    // "➕ Add songs to this folder" list open
+  const [openFolders, setOpenFolders] = useState(null); // song whose folder ticks are open
+  const [upload, setUpload] = useState(false);
+  const [playing, setPlaying] = useState(null);
+  const player = useRef(null);
   const load = () => adminGet("music").then(setD).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
   // many songs at once: each gets its file name as its name (rename later), the same folders and source
@@ -532,52 +559,131 @@ function Music() {
     setBusy(false);
   };
   const save = async (data) => { try { setD(await adminPost("music", data)); } catch (e) { setErr(e.message); } };
-  const del = (t) => window.confirm(`Remove “${t.title}” from the music library?`) && save({ delete: t.id });
+  const del = (t) => window.confirm(`Delete “${t.title}” from the music library (all folders)?`) && save({ delete: t.id });
+  const putIn = (t, folder) => save({ id: t.id, folders: [...t.folders, folder] });
+  const takeOut = (t, folder) => save({ id: t.id, folders: t.folders.filter((x) => x !== folder) });
+  const play = (t) => {
+    const a = player.current;
+    if (!a) return;
+    if (playing === t.id) { a.pause(); setPlaying(null); return; }
+    a.src = t.url; a.play().catch(() => {}); setPlaying(t.id);
+  };
+  const folderName = (id) => MUSIC_FOLDERS.find((x) => x.id === id)?.name || id;
+  const count = (id) => (d ? d.tracks.filter((t) => t.folders.includes(id)).length : 0);
   const empty = d ? MUSIC_FOLDERS.filter((x) => !d.tracks.some((t) => t.folders.includes(x.id))) : [];
+  const shown = !d ? [] : sel === "all" ? d.tracks : d.tracks.filter((t) => t.folders.includes(sel));
+  const others = !d || sel === "all" ? [] : d.tracks.filter((t) => !t.folders.includes(sel));
+
+  const Row = ({ t, inFolder }) => (
+    <div className="border-b border-line p-3 last:border-0">
+      <div className="flex flex-wrap items-center gap-3">
+        <button className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${playing === t.id ? "bg-brand text-white" : "bg-soft text-ink"}`}
+          onClick={() => play(t)} aria-label={playing === t.id ? "Pause" : "Play"}>{playing === t.id ? "❚❚" : "▶"}</button>
+        <div className="min-w-[12rem] flex-1">
+          <p className="font-bold">{t.title}</p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {t.folders.length === 0 && <span className="text-xs font-bold text-accent">Not in any folder — automatic music will not use it</span>}
+            {t.folders.map((x) => <span key={x} className="rounded-full bg-soft px-2 py-0.5 text-xs font-bold text-ink">{folderName(x)}</span>)}
+          </div>
+        </div>
+        {inFolder
+          ? <button className="btn-line px-3 py-1.5 text-sm" onClick={() => takeOut(t, sel)}>➖ Take out of this folder</button>
+          : <>
+              <button className="btn-line px-3 py-1.5 text-sm" onClick={() => setOpenFolders(openFolders === t.id ? null : t.id)}>📁 Folders</button>
+              <button className="px-2 text-sm font-bold text-accent" onClick={() => del(t)}>🗑 Delete</button>
+            </>}
+      </div>
+      {openFolders === t.id && !inFolder && (
+        <div className="mt-3 rounded-xl bg-soft/40 p-3">
+          <Folders value={t.folders} onChange={(folders) => save({ id: t.id, folders })} />
+          <p className="mt-2 text-xs text-muted">From: {t.source} · added {day(t.created)}</p>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <div>
-        <p className="mb-2 text-muted">Put every song in one or more folders. 🤖 Automatic music picks from them: Intro for the opening and Outro for the
-          ending (News intro / News outro for news), then News, Ads or Documentaries, for movies the happy / sad / action / calm / suspense folder that
-          fits each part of the story, Kids cartoons for animations, and ⚡ Special moments for short build-ups. An empty folder borrows from a nearby one.</p>
-        {empty.length > 0 && d.tracks.length > 0 && <p className="mb-3 text-sm font-bold text-accent">Empty folders: {empty.map((x) => x.name).join(", ")} — a nearby folder is used instead.</p>}
-        {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
-        {!d ? <p className="text-muted">Loading…</p> : d.tracks.length === 0 ? (
-          <div className="card p-8 text-lg text-muted">No music yet. Add your first song on the right.</div>
-        ) : (
+    <div className="grid gap-6 lg:grid-cols-[17rem_1fr]">
+      <audio ref={player} onEnded={() => setPlaying(null)} className="hidden" />
+      {/* 📁 the folders */}
+      <div className="card h-fit p-3">
+        <button className={`mb-2 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left font-extrabold ${sel === "all" ? "bg-brand text-white" : "hover:bg-soft"}`}
+          onClick={() => { setSel("all"); setAdding(false); }}>
+          <span>🎵 All songs</span><span>{d ? d.tracks.length : "…"}</span>
+        </button>
+        {FOLDER_GROUPS.map((g) => (
+          <div key={g.name} className="mb-2">
+            <p className="px-3 pb-1 pt-2 text-xs font-extrabold uppercase tracking-wide text-muted">{g.name}</p>
+            {g.ids.map((id) => {
+              const n = count(id);
+              return (
+                <button key={id} className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-sm font-bold ${sel === id ? "bg-brand text-white" : "hover:bg-soft"}`}
+                  onClick={() => { setSel(id); setAdding(false); }}>
+                  <span>{folderName(id)}</span>
+                  <span className={`rounded-full px-2 text-xs ${n === 0 ? "bg-accent text-white" : sel === id ? "bg-white/20" : "bg-soft text-ink"}`}>{d ? (n === 0 ? "empty" : n) : "…"}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      {/* 🎶 the songs of the chosen folder */}
+      <div className="grid h-fit gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-2xl font-bold">{sel === "all" ? "🎵 All songs" : folderName(sel)}</h3>
+            <p className="text-muted">{sel === "all" ? "Every song in the library. 📁 Folders shows and changes where a song is used." : FOLDER_USE[sel]}</p>
+          </div>
+          <div className="flex gap-2">
+            {sel !== "all" && <button className="btn-line py-2" onClick={() => setAdding(!adding)}>{adding ? "Done adding" : "➕ Add songs from the library"}</button>}
+            <button className="btn-brand py-2" onClick={() => { setUpload(!upload); setF((x) => ({ ...x, folders: sel === "all" ? x.folders : [sel] })); }}>⬆️ Upload new songs</button>
+          </div>
+        </div>
+        {err && <p className="font-bold text-accent">⚠️ {err}</p>}
+        {sel === "all" && empty.length > 0 && d?.tracks.length > 0 && (
+          <p className="text-sm font-bold text-accent">Empty folders: {empty.map((x) => x.name).join(", ")} — a nearby folder is used instead.</p>
+        )}
+
+        {upload && (
+          <div className="card grid gap-3 p-5">
+            <p className="text-lg font-bold">⬆️ Upload new songs{sel !== "all" ? ` into ${folderName(sel)}` : ""}</p>
+            <input type="file" multiple accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav" onChange={(e) => {
+              const files = Array.from(e.target.files || []);
+              setF({ ...f, files, title: files.length === 1 ? nameOf(files[0]) : "" });
+            }} />
+            <p className="text-xs text-muted">Tip: hold Ctrl and click to pick many songs at once.</p>
+            {f.files.length === 1 && <input className="input" maxLength={80} placeholder="Name, e.g. Happy morning" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}
+            {f.files.length > 1 && <p className="text-sm font-bold">{f.files.length} songs picked — each keeps its file name.</p>}
+            <p className="text-sm font-bold">Folders</p>
+            <Folders value={f.folders} onChange={(folders) => setF({ ...f, folders })} />
+            <input className="input" maxLength={200} placeholder="Where it is from, e.g. YouTube Audio Library" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
+            <button className="btn-brand" disabled={busy || !f.files.length || !f.source.trim() || !f.folders.length} onClick={add}>{busy ? "Uploading…" : `Add ${f.files.length > 1 ? f.files.length + " songs" : ""} to the library`}</button>
+            {done && <p className="text-sm font-bold">{done}</p>}
+            <p className="text-xs text-muted">MP3, M4A or WAV, up to 20 MB. Free sources: YouTube Audio Library (“no attribution required”), Pixabay Music.</p>
+          </div>
+        )}
+
+        {adding && (
           <div className="card p-0">
-            {d.tracks.map((t) => (
-              <div key={t.id} className="grid gap-2 border-b border-line p-4 last:border-0">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-[10rem] flex-1">
-                    <p className="font-bold">{t.title}</p>
-                    <p className="text-xs text-muted">From: {t.source} · added {day(t.created)}</p>
-                  </div>
-                  <audio src={t.url} controls preload="none" className="h-9" />
-                  <button className="font-bold text-accent" onClick={() => del(t)}>Remove</button>
-                </div>
-                <Folders value={t.folders} onChange={(folders) => save({ id: t.id, folders })} />
-                {t.folders.length === 0 && <p className="text-xs font-bold text-accent">Not in any folder yet — automatic music will not use it.</p>}
+            <p className="border-b border-line p-3 font-extrabold">➕ Songs from your library not yet in {folderName(sel)} — ▶ listen, then add</p>
+            {others.length === 0 ? <p className="p-4 text-muted">Every song is already in this folder.</p> : others.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center gap-3 border-b border-line p-3 last:border-0">
+                <button className={`flex h-9 w-9 items-center justify-center rounded-full ${playing === t.id ? "bg-brand text-white" : "bg-soft text-ink"}`} onClick={() => play(t)}>{playing === t.id ? "❚❚" : "▶"}</button>
+                <span className="flex-1 font-bold">{t.title}</span>
+                <button className="btn-brand px-3 py-1.5 text-sm" onClick={() => putIn(t, sel)}>➕ Add</button>
               </div>
             ))}
           </div>
         )}
-      </div>
-      <div className="card grid h-fit gap-3 p-5">
-        <p className="text-lg font-bold">➕ Add music</p>
-        <input type="file" multiple accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav" onChange={(e) => {
-          const files = Array.from(e.target.files || []);
-          setF({ ...f, files, title: files.length === 1 ? nameOf(files[0]) : "" });
-        }} />
-        <p className="text-xs text-muted">Tip: hold Ctrl and click to pick many songs at once.</p>
-        {f.files.length === 1 && <input className="input" maxLength={80} placeholder="Name, e.g. Happy morning" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}
-        {f.files.length > 1 && <p className="text-sm font-bold">{f.files.length} songs picked — each keeps its file name (you can change folders for each one after).</p>}
-        <p className="text-sm font-bold">Folders</p>
-        <Folders value={f.folders} onChange={(folders) => setF({ ...f, folders })} />
-        <input className="input" maxLength={200} placeholder="Where it is from, e.g. YouTube Audio Library" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
-        <button className="btn-brand" disabled={busy || !f.files.length || !f.source.trim() || !f.folders.length} onClick={add}>{busy ? "Uploading…" : `Add ${f.files.length > 1 ? f.files.length + " songs" : ""} to the library`}</button>
-        {done && <p className="text-sm font-bold">{done}</p>}
-        <p className="text-xs text-muted">MP3, M4A or WAV, up to 20 MB. Free sources: YouTube Audio Library (“no attribution required”), Pixabay Music.</p>
+
+        {!d ? <p className="text-muted">Loading…</p> : shown.length === 0 ? (
+          <div className="card p-8 text-lg text-muted">{sel === "all" ? "No music yet. Press ⬆️ Upload new songs." : "This folder is empty. Press ➕ Add songs from the library, or ⬆️ Upload new songs."}</div>
+        ) : (
+          <div className="card p-0">
+            {shown.map((t) => <Row key={t.id} t={t} inFolder={sel !== "all"} />)}
+          </div>
+        )}
       </div>
     </div>
   );
