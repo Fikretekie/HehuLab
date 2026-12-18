@@ -1529,6 +1529,40 @@ def process(jobs, jid, root):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def tag_new_music(jobs, root):
+    """🎵 Dec 17: songs the owner uploaded since last time get their feel (🌸 soft / 🙂 medium / 🔥 energetic) and
+    drums measured once (music_feel.py). Merged into the newest music index so owner edits are never lost."""
+    key = f"{jobs.p}music/index.json"
+    idx = jobs.get(key, {"tracks": []}) or {"tracks": []}
+    todo = [t for t in idx.get("tracks", []) if t.get("energy") is None]
+    if not todo:
+        return
+    try:
+        import music_feel
+    except Exception as e:
+        log(f"⚠️ music feel: {e}")
+        return
+    tmp = root / "music_feel"
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    def get(t):
+        out = tmp / (t["id"] + ".audio")
+        s3.download_file(BUCKET, t["key"], str(out))
+        return out
+    n = music_feel.tag_index({"tracks": todo}, get)
+    fresh = jobs.get(key, {"tracks": []}) or {"tracks": []}
+    got = {t["id"]: t for t in todo}
+    for t in fresh.get("tracks", []):
+        if t["id"] in got and t.get("energy") is None:
+            for k in ("feel", "drums", "bpm", "energy"):
+                if k in got[t["id"]] and not (k in ("feel", "drums") and t.get("feel_by") == "owner"):
+                    t[k] = got[t["id"]][k]
+    music_feel.relabel(fresh)
+    jobs.put(key, fresh)
+    shutil.rmtree(tmp, ignore_errors=True)
+    log(f"🎵 listened to {n} new song(s)")
+
+
 def main(bucket, prefix):
     global BUCKET
     BUCKET = bucket
@@ -1537,6 +1571,10 @@ def main(bucket, prefix):
     root.mkdir(parents=True, exist_ok=True)
     log(f"🖥️ Studio worker ready (driver {gpu_driver()}) · switches off after {IDLE_MINUTES:.0f} idle minutes")
     idle_since = time.time()
+    try:
+        tag_new_music(jobs, root)
+    except Exception as e:
+        log(f"⚠️ music feel: {str(e)[:200]}")
     while True:
         jid = jobs.claim()
         if jid:

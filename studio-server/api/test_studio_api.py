@@ -940,3 +940,17 @@ def test_music_follows_the_story_in_short_videos(api, monkeypatch):
     assert all(c["at"] != 3 for c in cues)  # the creator's ⚡ moment keeps its own song
     clean = api.music_clean({"mode": "auto"}, len(sc), "anim", sc, True)
     assert {m["at"] for m in clean["moments"]} == {1, 2, 3}
+
+
+def test_music_picks_by_feel(api, monkeypatch):
+    """🎵 Dec 17: ads get the soft song, action gets the energetic drum song — even when both are in the folder."""
+    tr = [{"id": "rock", "key": "k/r", "title": "Rock", "folders": ["ad", "movie_action"], "feel": "energetic", "drums": True},
+          {"id": "soft", "key": "k/s", "title": "Soft", "folders": ["ad", "movie_action"], "feel": "soft", "drums": False}]
+    for seed in "abcdefgh":
+        assert api._choose(tr, "ad", seed)["id"] == "soft"
+        assert api._choose(tr, "movie_action", seed)["id"] == "rock"
+    monkeypatch.setattr(api, "music_index", lambda: {"tracks": tr})
+    saved = {}
+    monkeypatch.setattr(api, "_put", lambda k, v: saved.update(v))
+    api.music_save({"id": "rock", "feel": "medium", "drums": False})
+    assert [t for t in saved["tracks"] if t["id"] == "rock"][0]["feel_by"] == "owner"

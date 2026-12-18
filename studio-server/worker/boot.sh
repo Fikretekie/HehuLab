@@ -10,8 +10,8 @@ echo "$(date +%H:%M:%S) 🖥️ GPU: $(nvidia-smi --query-gpu=name,memory.total,
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=600 update -qq
 apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg git python3-pip fonts-noto-core fonts-dejavu-core >/dev/null
-pip3 install -q --break-system-packages uv boto3 "huggingface_hub[cli,hf_transfer]" 2>/dev/null \
-  || pip3 install -q uv boto3 "huggingface_hub[cli,hf_transfer]"
+pip3 install -q --break-system-packages uv boto3 numpy "huggingface_hub[cli,hf_transfer]" 2>/dev/null \
+  || pip3 install -q uv boto3 numpy "huggingface_hub[cli,hf_transfer]"
 mkdir -p /opt/studio
 aws s3 cp s3://$B/${P}worker/ /opt/studio/ --recursive --exclude "*" --include "*.py" --only-show-errors
 echo "$(date +%H:%M:%S) ✅ ready, starting the worker"

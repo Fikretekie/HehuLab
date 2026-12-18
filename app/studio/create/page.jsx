@@ -518,12 +518,13 @@ export default function StudioCreate() {
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
   useEffect(() => {
-    if (![3, 4, 5].includes(step) || isVoice || !account?.can_order || (job && job.status !== "failed")) return;
+    // Dec 17: not while the picture previews are still drawing (a long story = ~20 minutes of an idle GPU)
+    if (!(step === 5 || (step === 4 && (!pv || pv.stage === "failed" || pvDone(pv)))) || isVoice || !account?.can_order || (job && job.status !== "failed")) return;
     const ping = () => document.visibilityState === "visible" && warmGpu();
     ping();
     const t = setInterval(ping, 3 * 60 * 1000);
     return () => clearInterval(t);
-  }, [step, account, job, isVoice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, account, job, isVoice, pv?.stage, pv && pvDone(pv)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (step === 4 && (!mplan || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
@@ -568,9 +569,11 @@ export default function StudioCreate() {
   const storySig = scenes.map((x) => x.text).join("\n");
   const pvNeeded = !isVoice && !editBase && scenes.some((x) => x.pic === null && !x.pv?.key); // a scene still without a picture
   const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
-  const pvDone = (v) => v && v.stage === "drawing" && (v.characters || []).every((c) => ["done", "failed"].includes(c.status))
+  function pvDone(v) { // (a function, so the GPU warm-up above can use it)
+    return v && v.stage === "drawing" && (v.characters || []).every((c) => ["done", "failed"].includes(c.status))
     && (v.scenes || []).every((x) => !x.draw || ["done", "failed"].includes(x.status))
     && ["opening", "closing"].every((b) => !v[b]?.draw || !(hasBookends && (b === "opening" ? opening.on : closing.on)) || ["done", "failed"].includes(v[b].status));
+  }
   const pvBusyFor = (i) => {
     if (!pv || pv.stage === "failed" || pvFor !== storySig) return false;
     const j = (pv.texts || []).indexOf(scenes[i]?.text);

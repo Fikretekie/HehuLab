@@ -574,13 +574,26 @@ function Music() {
   const shown = !d ? [] : sel === "all" ? d.tracks : d.tracks.filter((t) => t.folders.includes(sel));
   const others = !d || sel === "all" ? [] : d.tracks.filter((t) => !t.folders.includes(sel));
 
+  // 🎵 what the GPU heard (or the owner set): click to change — 🌸 soft → 🙂 medium → 🔥 energetic; 🥁 drums on/off
+  const FEEL = { soft: "🌸 Soft", medium: "🙂 Medium", energetic: "🔥 Energetic" };
+  const nextFeel = { soft: "medium", medium: "energetic", energetic: "soft" };
+  const Feel = ({ t }) => (
+    <span className="flex items-center gap-1">
+      <button className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${t.feel === "energetic" ? "bg-accent text-white" : t.feel === "soft" ? "bg-good text-white" : t.feel ? "bg-sun text-ink" : "border border-line text-muted"}`}
+        title={t.feel ? `${t.feel_by === "owner" ? "You set this" : `Heard by our GPU${t.bpm ? ` · ${t.bpm} BPM · energy ${t.energy}` : ""}`} — click to change` : "Not measured yet (the GPU listens next time it starts) — click to set it yourself"}
+        onClick={() => save({ id: t.id, feel: nextFeel[t.feel] || "soft" })}>{FEEL[t.feel] || "? feel"}</button>
+      <button className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${t.drums ? "bg-ink text-white" : "border border-line text-muted"}`}
+        title="Strong drums / beat — click to change" onClick={() => save({ id: t.id, drums: !t.drums })}>🥁{t.drums ? " drums" : ""}</button>
+    </span>
+  );
+
   const Row = ({ t, inFolder }) => (
     <div className="border-b border-line p-3 last:border-0">
       <div className="flex flex-wrap items-center gap-3">
         <button className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${playing === t.id ? "bg-brand text-white" : "bg-soft text-ink"}`}
           onClick={() => play(t)} aria-label={playing === t.id ? "Pause" : "Play"}>{playing === t.id ? "❚❚" : "▶"}</button>
         <div className="min-w-[12rem] flex-1">
-          <p className="font-bold">{t.title}</p>
+          <p className="flex flex-wrap items-center gap-2 font-bold">{t.title} <Feel t={t} /></p>
           <div className="mt-1 flex flex-wrap gap-1">
             {t.folders.length === 0 && <span className="text-xs font-bold text-accent">Not in any folder — automatic music will not use it</span>}
             {t.folders.map((x) => <span key={x} className="rounded-full bg-soft px-2 py-0.5 text-xs font-bold text-ink">{folderName(x)}</span>)}
@@ -634,6 +647,7 @@ function Music() {
           <div>
             <h3 className="text-2xl font-bold">{sel === "all" ? "🎵 All songs" : folderName(sel)}</h3>
             <p className="text-muted">{sel === "all" ? "Every song in the library. 📁 Folders shows and changes where a song is used." : FOLDER_USE[sel]}</p>
+            <p className="text-xs text-muted">🌸 / 🙂 / 🔥 and 🥁 = what our GPU heard in each song (click to correct it). Soft folders pick 🌸 first; action and ⚡ moments pick 🔥 with 🥁 first.</p>
           </div>
           <div className="flex gap-2">
             {sel !== "all" && <button className="btn-line py-2" onClick={() => setAdding(!adding)}>{adding ? "Done adding" : "➕ Add songs from the library"}</button>}
@@ -670,7 +684,7 @@ function Music() {
             {others.length === 0 ? <p className="p-4 text-muted">Every song is already in this folder.</p> : others.map((t) => (
               <div key={t.id} className="flex flex-wrap items-center gap-3 border-b border-line p-3 last:border-0">
                 <button className={`flex h-9 w-9 items-center justify-center rounded-full ${playing === t.id ? "bg-brand text-white" : "bg-soft text-ink"}`} onClick={() => play(t)}>{playing === t.id ? "❚❚" : "▶"}</button>
-                <span className="flex-1 font-bold">{t.title}</span>
+                <span className="flex flex-1 flex-wrap items-center gap-2 font-bold">{t.title} <Feel t={t} /></span>
                 <button className="btn-brand px-3 py-1.5 text-sm" onClick={() => putIn(t, sel)}>➕ Add</button>
               </div>
             ))}

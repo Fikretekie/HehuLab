@@ -1625,6 +1625,8 @@ def music_index():
 
 def _track_out(t, admin=False):
     item = {"id": t["id"], "title": t["title"], "folders": t.get("folders", []),
+            "feel": t.get("feel"), "drums": bool(t.get("drums")), "bpm": t.get("bpm"), "energy": t.get("energy"),
+            "feel_by": t.get("feel_by"),
             "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": t["key"]}, ExpiresIn=7200)}
     if admin:
         item.update({"source": t.get("source", ""), "created": t.get("created", "")})
@@ -1655,6 +1657,10 @@ def music_save(data):
             raise ValueError("track not found")
         if "folders" in data:
             t["folders"] = _clean_folders(data["folders"])
+        if data.get("feel") in ("soft", "medium", "energetic"):  # 🎵 the owner corrects what the GPU heard
+            t["feel"], t["feel_by"] = data["feel"], "owner"
+        if "drums" in data:
+            t["drums"], t["feel_by"] = bool(data["drums"]), "owner"
         if str(data.get("title") or "").strip():
             t["title"] = str(data["title"]).strip()[:80]
     else:
@@ -1718,11 +1724,37 @@ FALLBACK = {"movie_calm": ["docu", "movie_happy"], "docu": ["movie_calm"], "movi
             "outro": ["intro", "movie_calm"], "news_intro": ["intro", "news"], "news_outro": ["news_intro", "outro", "intro"]}
 
 
+# 🎵 Dec 17 (Fik: "soft music for soft parts, action = action music or drums"): every song is measured once on the GPU
+# (music_feel.py → feel soft/medium/energetic + drums; the owner can correct it). Each folder prefers a feel.
+WANT_FEEL = {"ad": "soft", "kids": "soft", "docu": "soft", "intro": "soft", "outro": "soft", "movie_calm": "soft",
+             "movie_sad": "soft", "news": "soft", "movie_suspense": "soft", "movie_happy": "medium",
+             "news_intro": "medium", "news_outro": "medium", "movie_action": "energetic", "moments": "energetic"}
+FEEL_RANK = {"soft": {"soft": 0, "medium": 1, "energetic": 3},
+             "medium": {"medium": 0, "soft": 1, "energetic": 1},
+             "energetic": {"energetic": 0, "medium": 2, "soft": 4}}
+
+
+def _feel_score(t, want):
+    """Lower = better fit. Unknown feel = in the middle. Energetic wants drums; soft avoids them."""
+    if not want:
+        return 0
+    sc = FEEL_RANK[want].get(t.get("feel"), 2)
+    if want == "energetic":
+        sc += 0 if t.get("drums") else 1
+    elif want == "soft" and t.get("drums") and t.get("feel") != "soft":
+        sc += 1
+    return sc
+
+
 def _choose(tracks, folder, seed, avoid=None):
+    want = WANT_FEEL.get(folder)
     for f in [folder] + FALLBACK.get(folder, []):
         pool = [t for t in tracks if f in t.get("folders", [])]
         if len(pool) > 1 and avoid:
             pool = [t for t in pool if t["id"] != avoid] or pool
+        if pool and want:  # only the best-fitting songs (by feel) stay in the draw
+            best = min(_feel_score(t, want) for t in pool)
+            pool = [t for t in pool if _feel_score(t, want) == best]
         if pool:
             t = pool[int(hashlib.sha256(f"{seed}{folder}".encode()).hexdigest(), 16) % len(pool)]
             return {"id": t["id"], "key": t["key"], "title": t["title"], "folder": folder}
