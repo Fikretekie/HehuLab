@@ -311,9 +311,10 @@ export default function StudioCreate() {
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
   const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
   // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
-  const [look, setLook] = useState("");
+  const [picLook, setPicLook] = useState(""); // (draft field "picLook" — "look" in a draft is the brand/Your look)
+  const pvRestoring = useRef(false); // true while a saved draft's pictures are being loaded back (never redraw them)
   const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
-  const lookNow = look || (kind === "anim" ? "cartoon" : "photo");
+  const lookNow = picLook || (kind === "anim" ? "cartoon" : "photo");
   // 🎬 Dec 17 (Fik): the film's own Opening (big title over a picture, its own opening music) and Closing (the end,
   // the lesson, credits — over a picture, its own ending music). Stories, series, documentaries, animations; not news / ads.
   const BOOKEND_KINDS = ["movie", "docu", "anim"];
@@ -395,9 +396,16 @@ export default function StudioCreate() {
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
-    if (d.look) setLook(d.look);
-    if (d.pvId && d.pvTexts) { // 🎨 the pictures drawn before: fresh links, and the characters panel again
-      getPreview(d.pvId).then((v) => { setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n") + "|" + (d.look || (d.kind === "anim" ? "cartoon" : "photo"))); if (v.stage === "drawing") applyPreview(v, d.pvTexts); }).catch(() => {});
+    const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
+    if (savedLook) setPicLook(savedLook);
+    if (d.pvId && d.pvTexts) { // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again
+      pvRestoring.current = true;
+      getPreview(d.pvId).then((v) => {
+        const style = savedLook || (typeof v.look === "string" ? v.look : "") || (d.kind === "anim" ? "cartoon" : "photo");
+        if (!savedLook && typeof v.look === "string") setPicLook(v.look);
+        setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n") + "|" + style);
+        if (v.stage === "drawing") applyPreview(v, d.pvTexts);
+      }).catch(() => {}).finally(() => { pvRestoring.current = false; });
     }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
     setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
@@ -519,14 +527,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, look, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, picLook, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, look, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -631,8 +639,10 @@ export default function StudioCreate() {
       }
     }
   }
-  useEffect(() => { // start once when the storyboard opens (signed-in, not an edit, some scene has no picture)
-    if (step === 4 && pvNeeded && signedIn() && !pv && scenes.length) makePreview();
+  useEffect(() => { // start once when the storyboard opens — ONLY for a brand-new story (no pictures drawn yet)
+    // Dec 18: a restored draft that already has pictures is never drawn again by itself (Ebed-Melech: 134 pictures)
+    const hasPics = scenes.some((x) => x.pv?.key || x.pv);
+    if (step === 4 && pvNeeded && signedIn() && !pv && !pvRestoring.current && !hasPics && scenes.length) makePreview();
   }, [step, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // poll every 4 seconds until every picture is drawn
     if (!pv?.id || pv.stage === "failed" || pvDone(pv)) return undefined;
@@ -1027,7 +1037,7 @@ export default function StudioCreate() {
                   <p className="mb-2 font-extrabold">🎨 Picture style</p>
                   <div className="flex flex-wrap gap-2">
                     {LOOKS.map(([id, name]) => (
-                      <button key={id} type="button" className={`chip ${lookNow === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setLook(id)}>{name}</button>
+                      <button key={id} type="button" className={`chip ${lookNow === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setPicLook(id)}>{name}</button>
                     ))}
                   </div>
                 </div>

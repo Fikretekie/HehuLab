@@ -451,7 +451,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
-            "look": job.get("look") if job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
+            "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
             **bookends,
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
@@ -2735,7 +2735,7 @@ def preview_start(data, user):
     kind = data.get("kind") if data.get("kind") in PRICES else "movie"
     pid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     st = {"id": pid, "owner": user["sub"], "stage": "describing", "created": _now().isoformat(),
-          "style": data.get("look") if data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
+          "style": data.get("look") if isinstance(data.get("look"), str) and data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
                     "kind_name": PRICES[kind]["label"]},
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
@@ -2806,7 +2806,7 @@ def preview_get(pid, user):
     st = _get(_pv(pid, "state.json"))
     if not st or (st["owner"] != user["sub"] and not user.get("admin")):
         return _json(404, {"error": "not found"})
-    out = {"id": pid, "stage": st["stage"], "error": st.get("error")}
+    out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style")}
     if st["stage"] != "drawing":
         return _json(200, out)
     plan = st["plan"]

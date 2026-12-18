@@ -966,3 +966,17 @@ def test_long_story_gets_few_cues(api, monkeypatch):
     cues = api.music_cues("movie", sc, plan["sections"])
     assert 1 <= len(cues) <= 132 * 4 // 60
     assert all(c["mood"] != "sad" for c in cues if all(s.get("mood") != "happy" for s in plan["sections"]))
+
+
+def test_preview_ignores_a_bad_picture_style(api, monkeypatch):
+    """🐞 Dec 18 (Ebed-Melech draft): an old draft sent the brand ("Your look" dict) as the picture style → 500. Never crash."""
+    class SlowLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            pass
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "movie", "look": {"voice": "x"}, "scenes": ["ሰላም"]})
+    assert code == 200
+    assert api._get(api._pv(b["id"], "state.json"))["style"] == "photo"
+    code, g = call(api, "GET", f"/studio/preview/{b['id']}")
+    assert code == 200 and "look" in g
