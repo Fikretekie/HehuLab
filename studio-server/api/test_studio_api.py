@@ -925,3 +925,18 @@ def test_previews_draw_a_few_at_a_time(api, monkeypatch):
     call(api, "GET", f"/studio/preview/{pid}")
     call(api, "GET", f"/studio/preview/{pid}")
     assert len([x for x in started if x.startswith("pic_")]) == api.PREVIEW_AT_ONCE
+
+
+def test_music_follows_the_story_in_short_videos(api, monkeypatch):
+    """🎵 Dec 17 (rabbit video had ONE song): short strong scenes get their own cue; cartoons use action/sad folders."""
+    monkeypatch.setattr(api, "music_index", lambda: {"tracks": [
+        {"id": f"{f}{i}", "key": f"k/{f}{i}", "title": f"{f}-{i}", "folders": [f]} for f in api.FOLDERS for i in range(2)]})
+    sc = [{"text": "ሩቢ ብሓጎስ ትዘልል ነበረት።", "seconds": 5}, {"text": "ሩቢ ብቕልጡፍ ጎየየት።", "seconds": 5},
+          {"text": "ዑፍ ትበኪ ነበረት።", "seconds": 5, "mood": "sad"}, {"text": "ሩቢ ብሓጎስ ትዘልል ነበረት።", "seconds": 5, "moment": True}]
+    plan = api.music_auto("anim", sc, True)
+    cues = api.music_cues("anim", sc, plan["sections"])
+    got = {(c["at"], c["mood"]): c["title"] for c in cues}
+    assert got[(1, "action")].startswith("movie_action") and got[(2, "sad")].startswith("movie_sad")
+    assert all(c["at"] != 3 for c in cues)  # the creator's ⚡ moment keeps its own song
+    clean = api.music_clean({"mode": "auto"}, len(sc), "anim", sc, True)
+    assert {m["at"] for m in clean["moments"]} == {1, 2, 3}

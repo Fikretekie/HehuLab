@@ -418,3 +418,11 @@ def test_openai_draws_first_flux_does_the_rest(env, monkeypatch):
     got = worker.draw_pictures(items, tmp, "cartoon")
     assert got == {str(tmp / "a.jpg"), str(tmp / "b.jpg")} and (tmp / "a.jpg").exists()
     assert calls[0] == worker.OPENAI_IMAGE_MODELS[0] and worker.OPENAI_USED[0] == 1
+
+
+def test_music_cue_can_cover_a_few_scenes(env):
+    """🎵 Dec 17: an automatic cue spans scenes 1–2, then the mood music returns."""
+    worker, s3, tmp = env
+    music = {"sections": [{"from": 0, "to": 3, "key": "calm"}], "moments": [{"at": 1, "to": 2, "key": "run"}]}
+    parts = worker.music_times(music, 4, {0: 0.0, 1: 5.0, 2: 10.0, 3: 15.0}, {"intro": 0.0, "body": 20.0, "all": 20.0}, None, None)
+    assert [(t["key"], t["start"], t["end"]) for t in parts] == [("calm", 0.0, 5.0), ("run", 5.0, 15.0), ("calm", 15.0, 20.0)]

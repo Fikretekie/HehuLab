@@ -362,7 +362,8 @@ export default function StudioCreate() {
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
   const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
-  const momentSig = scenes.map((s, i) => (s && s.moment ? i : "")).filter((x) => x !== "").join(","); // ⚡ which scenes
+  const momentSig = scenes.map((s, i) => (s && s.moment ? i : "")).filter((x) => x !== "").join(",")
+    + "|" + scenes.map((s) => (s && s.mood) || "").join(","); // ⚡ moments + the AI's moods change the music plan // ⚡ which scenes
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
     musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig })).catch(() => setMplan(null));
@@ -594,7 +595,7 @@ export default function StudioCreate() {
       const j = at(x.text);
       const ps = j >= 0 ? v.scenes?.[j] : null;
       if (!ps) return x;
-      const keep = { ...x, draw: x.draw || ps.draw || "" };
+      const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null }; // 🎵 the AI's mood → the music
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left } } : keep;
     }));
     if (hasBookends) {
@@ -759,7 +760,7 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
-            moment: hasBookends && Boolean(s.moment) })),
+            moment: hasBookends && Boolean(s.moment), mood: s.mood || null })),
           subs,
           youtube_copy: ytCopy,
           opening: await bookend(opening, title),

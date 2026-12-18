@@ -738,7 +738,8 @@ def music_times(music, n_scenes, starts, ends, intro_i, outro_i):
         if i not in starts or not m.get("key"):
             continue
         a = starts[i]
-        later = [starts[j] for j in starts if j > i]
+        last_scene = int(m.get("to", i))  # 🎵 Dec 17: an automatic cue can cover a few scenes in a row
+        later = [starts[j] for j in starts if j > last_scene]
         b = min(later) if later else ends["body"]
         if b - a < 0.5:
             continue
