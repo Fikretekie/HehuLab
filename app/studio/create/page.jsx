@@ -370,9 +370,15 @@ export default function StudioCreate() {
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
   const momentSig = scenes.map((s, i) => (s && s.moment ? i : "")).filter((x) => x !== "").join(",")
     + "|" + scenes.map((s) => (s && s.mood) || "").join(","); // ⚡ moments + the AI's moods change the music plan // ⚡ which scenes
+  // MUSIC_RULES: bump when the server's music rules change, so a music list saved in an old draft is made again
+  // (Dec 17: Ebed-Melech kept its old 26-cue list after "Continue it")
+  const MUSIC_RULES = 2;
+  const [mbusy, setMbusy] = useState(false);
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
-    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig })).catch(() => setMplan(null));
+    setMbusy(true);
+    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig, v: MUSIC_RULES }))
+      .catch(() => setMplan(null)).finally(() => setMbusy(false));
   };
   // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
@@ -534,7 +540,7 @@ export default function StudioCreate() {
   }, [step, account, job, isVoice, pv?.stage, pv && pvDone(pv)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (step === 4 && (!mplan || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
+    if (step === 4 && (!mplan || mplan.v !== MUSIC_RULES || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
   }, [step, scenes.length, tracks.length, brand.music, hasEnds, momentSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jobForQuote = useMemo(
@@ -1159,6 +1165,7 @@ export default function StudioCreate() {
                 {mplan && mplan.n === scenes.length
                   ? <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
                       onAgain={() => loadMusicPlan(String(Date.now()))} />
+                    {mbusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Picking the songs…</p>}
                   : <p className="text-sm text-muted">Choosing the music…</p>}
               </div>
             )}
