@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PRICES, loadPrices, money, signedIn, studioConfig } from "./studioApi";
+import { PRICES, loadPrices, money, signedIn, studioConfig, costPerMinute } from "./studioApi";
 
 // 🎬 "What would you like to make?" — every service with a small example video (Fik, Dec 9).
 // The examples come from the Studio server (/studio/samples): the owner picks them on the Owner page.
@@ -31,6 +31,10 @@ export const MAKES = [
     give: "Your text", get: "An MP3 voice file", time: "About 10 minutes" },
 ];
 
+// 🎨 Dec 17: the kids-lesson cartoon, shown as its own card inside Create (uses the Animation example video)
+const LESSON = { kind: "anim", sub: "lesson", pic: "🎨", title: "Animation · kids lesson",
+  text: "A cartoon that teaches: letters, numbers, colors, good manners.", time: "About 30 minutes" };
+
 function Placeholder({ m }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#1d4f9e] via-[#16305a] to-[#0b1528]">
@@ -40,7 +44,10 @@ function Placeholder({ m }) {
   );
 }
 
-export default function StudioShowcase() {
+// Dec 17 (Fik: "the same choice shows twice in two designs"): ONE set of cards for the Studio home page AND Create's
+// "What would you like to make?". In Create, `onPick(kind, sub)` starts that kind right there, `owner` adds our cost
+// and the customer price, and `withLesson` adds the kids-lesson cartoon card.
+export default function StudioShowcase({ onPick = null, owner = false, withLesson = false }) {
   const [samples, setSamples] = useState({});
   const [open, setOpen] = useState(null);
   const [member, setMember] = useState(false);
@@ -49,17 +56,18 @@ export default function StudioShowcase() {
   useEffect(() => {
     studioConfig().then(({ api }) => api && fetch(api + "/studio/samples").then((r) => r.json()).then((d) => setSamples(d.samples || {})).catch(() => {}));
   }, []);
+  const cards = withLesson ? MAKES.flatMap((m) => (m.kind === "anim" ? [{ ...m, sub: "story", title: "Animation · cartoon story" }, LESSON] : [m])) : MAKES;
   const sel = open && MAKES.find((m) => m.kind === open);
 
   return (
     <>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {MAKES.map((m) => {
+        {cards.map((m) => {
           const s = samples[m.kind];
           const price = PRICES[m.kind];
           const make = m.href || `/studio/create/?kind=${m.kind}`;
           return (
-            <div key={m.kind} className={`card flex flex-col overflow-hidden p-0 ${m.tag ? "border-brand" : ""}`}>
+            <div key={m.kind + (m.sub || "")} className={`card flex flex-col overflow-hidden p-0 ${m.tag ? "border-brand" : ""}`}>
               <button type="button" onClick={() => setOpen(m.kind)} className="group relative aspect-video w-full bg-ink" aria-label={`Watch the ${m.title} example`}>
                 {s && m.kind !== "voice" ? (
                   <video src={s.url} muted loop autoPlay playsInline preload="metadata" className="h-full w-full object-cover" />
@@ -79,8 +87,13 @@ export default function StudioShowcase() {
                   {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> a min</span>}
                 </div>
                 <p className="mb-4 text-muted">{m.text} <span className="whitespace-nowrap">⏱ {m.time.toLowerCase()}.</span></p>
+                {owner && price && m.kind !== "series" && (
+                  <p className="-mt-2 mb-3 text-sm font-bold text-muted">👑 our cost about {money(costPerMinute(m.kind))} a min · customers pay {money(price.perMin)}</p>
+                )}
                 <div className="mt-auto flex flex-wrap gap-2">
-                  {member
+                  {onPick && !m.href
+                    ? <button type="button" className="btn-brand px-5" onClick={() => onPick(m.kind, m.sub)}>✨ Make it</button>
+                    : member
                     ? <Link href={make} className="btn-brand px-5">✨ Make it</Link>
                     : <Link href="/studio/signup/" className="btn-brand px-5">Sign up</Link>}
                   {!member && FREE_TRY[m.kind] && <Link href={FREE_TRY[m.kind]} className="btn-line px-5">🎁 Free try</Link>}
@@ -107,7 +120,9 @@ export default function StudioShowcase() {
             )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-muted">Made with HehuLab Studio · AI voice and AI video · marked “Made with AI”.</p>
-              <Link href={member ? sel.href || `/studio/create/?kind=${sel.kind}` : "/studio/signup/"} className="btn-brand px-6">{member ? "✨ Make this →" : "Sign up to make this →"}</Link>
+              {onPick && !sel.href
+                ? <button type="button" className="btn-brand px-6" onClick={() => { setOpen(null); onPick(sel.kind); }}>✨ Make this →</button>
+                : <Link href={member ? sel.href || `/studio/create/?kind=${sel.kind}` : "/studio/signup/"} className="btn-brand px-6">{member ? "✨ Make this →" : "Sign up to make this →"}</Link>}
             </div>
           </div>
         </div>

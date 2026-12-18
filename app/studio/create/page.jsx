@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
+import StudioShowcase from "../../../components/StudioShowcase";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
@@ -876,30 +877,9 @@ export default function StudioCreate() {
           <section>
             <h1 className="mb-2 text-4xl font-bold">What would you like to make?</h1>
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
-            <div className="grid gap-4 md:grid-cols-3">
-              {KINDS.map((k) => (
-                <button key={k.id + (k.sub || "")} onClick={() => { setKind(k.id); if (k.sub) setAnimType(k.sub); setStep(1); }}
-                  className={`card flex flex-col p-5 text-left transition hover:-translate-y-1 hover:border-brand ${kind === k.id && (!k.sub || k.sub === animType) ? "border-brand" : ""}`}>
-                  <span className="mb-3 text-4xl" aria-hidden="true">{PRICES[k.id].icon}</span>
-                  <span className="mb-1 text-xl font-bold">{k.title}</span>
-                  <span className="mb-3 text-[15px] text-muted">{k.text}</span>
-                  <span className="mt-auto text-sm"><b>e.g.</b> <span className="text-muted">{k.example}</span></span>
-                  <span className="mt-3 text-sm font-extrabold text-brand">
-                    {owner ? `👑 our cost about ${money(costPerMinute(k.id))} a minute` : `${money(PRICES[k.id].perMin)} a minute`}
-                  </span>
-                  {owner && <span className="text-xs text-muted">customers pay {money(PRICES[k.id].perMin)} a minute</span>}
-                </button>
-              ))}
-              {/* 📺 Series & seasons (Fik, Dec 11): planned on the seasons page, made episode by episode */}
-              <a href="/studio/make/#series"
-                className="card flex flex-col p-5 text-left no-underline transition hover:-translate-y-1 hover:border-brand">
-                <span className="mb-3 text-4xl" aria-hidden="true">📺</span>
-                <span className="mb-1 text-xl font-bold text-ink">Series &amp; seasons</span>
-                <span className="mb-3 text-[15px] text-muted">Many episodes of your own show, with the same characters.</span>
-                <span className="mt-auto text-sm"><b className="text-ink">e.g.</b> <span className="text-muted">A family drama, 15 episodes</span></span>
-                <span className="mt-3 text-sm font-extrabold text-brand">Plan your season and see the price →</span>
-              </a>
-            </div>
+            {/* Dec 17 (Fik): the SAME cards as the Studio home page — example videos, words, prices (+ 👑 our cost) */}
+            <StudioShowcase withLesson owner={owner}
+              onPick={(k, sub) => { setKind(k); if (k === "anim") setAnimType(sub || "story"); setStep(1); }} />
             <p className="mt-6 text-sm text-muted">
               {owner
                 ? `👑 Owner: you are never charged. Our cost is the GPU time, plus about ${money(startupCost())} when the GPU has to start (it was off).`
