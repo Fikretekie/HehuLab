@@ -93,7 +93,7 @@ const SCREENS = ["💡 Idea", "🎬 Storyboard", "✨ Make"];
 const screenOf = (step) => (step <= 1 ? 0 : step <= 4 ? 1 : 2);
 
 // ✏️ change one scene with plain words ("make it funnier", "shorter", "show a market instead")
-function SceneAsk({ scene, lang, kind, onChange }) {
+function SceneAsk({ scene, lang, kind, onChange, subsOn }) {
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -102,20 +102,20 @@ function SceneAsk({ scene, lang, kind, onChange }) {
     setBusy(true); setErr("");
     try {
       const r = await writeScript({ mode: "scene", text: scene.text, draw: scene.draw || "", instruction: ask, lang, kind });
-      onChange({ text: r.text, ...(scene.pic === null ? { draw: r.draw } : {}) });
+      onChange({ text: r.text, ...(scene.pic === null ? { draw: r.draw } : {}), ...(subsOn && r.sub ? { sub: r.sub } : {}) });
       setAsk("");
     } catch (e) { setErr(e.message); }
     setBusy(false);
   }
   if (!open) {
-    return <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setOpen(true)}>✨ Rewrite with AI</button>;
+    return <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setOpen(true)}>🗣️ Change what the voice says</button>;
   }
   return (
     <div className="mt-2">
       <div className="flex gap-2">
         <input className="input flex-1 py-2 text-sm" autoFocus maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && ask.trim() && !busy && go()}
-          placeholder="✨ How should it change? make it funnier · shorter · show a market instead" />
+          placeholder="🗣️ How should the voice say it? e.g. make it shorter · add that he was scared · simpler words" />
         <button type="button" className="btn-line px-3 py-2 text-sm" disabled={!ask.trim() || busy} onClick={go}>{busy ? "…" : "Change"}</button>
         <button type="button" className="px-2 text-sm font-bold text-muted" onClick={() => setOpen(false)}>✕</button>
       </div>
@@ -1139,7 +1139,7 @@ export default function StudioCreate() {
                         placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
-                    <SceneAsk scene={s} lang={lang} kind={kind} onChange={(patch) => setScene(i, patch)} />
+                    <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
                     {(subs === "en" || subs === "both") && !s.subOpen && ( // 🧁 Dec 18: made from the story automatically — a small link to fix it
                       <button type="button" className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { subOpen: true })}>🔤 Fix subtitle</button>
                     )}

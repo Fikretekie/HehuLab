@@ -1145,10 +1145,12 @@ def rewrite_scene(data, user):
         f"Rewrite the scene in {LANG_NAMES[lang]} as asked (1-2 short spoken sentences, natural, family friendly, "
         "numbers as words; Tigrinya in Eritrean spelling, farmers = ሓረስቶት). If the request is about the picture, "
         "change 'draw' (ONE English sentence, no text in the picture) and keep the words. "
-        'Answer ONLY with JSON: {"text": "...", "draw": "..."}')
+        "'sub' = the new words translated into simple English (for the subtitles). "
+        'Answer ONLY with JSON: {"text": "...", "draw": "...", "sub": "..."}')
     if not str(res.get("text", "")).strip():
         raise ValueError("The AI writer could not change this scene. Please try other words.")
-    return {"text": str(res["text"]).strip()[:600], "draw": str(res.get("draw") or data.get("draw") or "").strip()[:300]}
+    return {"text": str(res["text"]).strip()[:600], "draw": str(res.get("draw") or data.get("draw") or "").strip()[:300],
+            "sub": str(res.get("sub") or "").strip()[:600]}  # 🔤 Dec 18: the English subtitle follows the new words
 
 
 def stripe(path, fields):
