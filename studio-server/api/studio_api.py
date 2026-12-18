@@ -2707,8 +2707,14 @@ def _with_retry(fn, tries=4):
         try:
             return fn()
         except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 502, 503) or k == tries - 1:
-                raise
+            why = ""
+            try:
+                why = e.read().decode("utf-8", "ignore")[:500]
+            except Exception:
+                pass
+            # 💳 Dec 18: no credit left is a 429 too — waiting won't help (it made runs hang until the Lambda timeout)
+            if e.code not in (429, 500, 502, 503) or k == tries - 1 or "insufficient_quota" in why or "billing" in why:
+                raise RuntimeError(f"OpenAI {e.code}: {why[:200]}") from e
             time.sleep(15 * (k + 1))
 
 
@@ -2871,6 +2877,11 @@ def preview_get(pid, user):
     for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=_pv(pid, "items/")).get("Contents", []):
         name = o["Key"].rsplit("/", 1)[-1][:-5]
         items[name] = _get(o["Key"], {})
+    stale = (_now() - timedelta(minutes=6)).isoformat()
+    for name, v in items.items():  # 🔁 Dec 18: a run that died (timeout) is "could not draw", so 🔁 Try again can pick it up
+        if v.get("status") == "drawing" and (v.get("started") or "9") < stale:
+            v.update({"status": "failed", "error": "stopped (time out)"})
+            _put(_pv(pid, f"items/{name}.json"), v)
     chars_ready = all(items.get(f"char_{i}", {}).get("status") in ("done", "failed") for i in range(len(plan["characters"])))
     if chars_ready:  # 👥 the characters are drawn: now the scenes, drawn from them — PREVIEW_AT_ONCE at a time
         todo = []
