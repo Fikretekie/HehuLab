@@ -221,7 +221,7 @@ rm -rf $W
 
 echo
 echo "✅ Studio server ready."
-echo "   🔑 Your Studio beta key (keep it private; type it once in the Studio page):"
-echo "      $KEY"
+# 🔒 Dec 18 (Fik): never print the beta key — it ended up in chats every deploy. Only its last 4 letters show.
+echo "   🔑 Studio beta key: saved in AWS (/hehulab/studio_key), ends in …${KEY: -4} (hidden on purpose)"
 echo "   Next: bash ~/deploy_staging.sh   (puts the new Studio pages on staging), then open"
 echo "         https://staging.hehulab.org/studio/create/"
