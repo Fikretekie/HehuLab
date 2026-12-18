@@ -2588,7 +2588,7 @@ PICTURE_STYLE = {
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
     "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
-    "bible": "A classic painted Bible illustration, warm golden light, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "bible": "A classic painted Bible illustration, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 _OPENAI_PICK = {}
@@ -2678,7 +2678,9 @@ def describe_pictures(story):
 def draw_one(prompt, style, refs=()):
     """One OpenAI picture (1536x1024). refs = character card PNG bytes to copy the characters from. -> PNG bytes."""
     look = PICTURE_STYLE.get(style, PICTURE_STYLE["photo"])
-    full = look + prompt.strip() + (" Use the characters EXACTLY as in the reference pictures (same kind, colors and look)." if refs else "") \
+    # 🌙 Dec 18 (Ebed-Melech scene 13 "only darkness" came out sunny): the scene's own light and time of day always win
+    full = look + prompt.strip() + " Follow this scene's own light and time of day exactly: dark or night scenes stay dark." \
+        + (" Use the characters EXACTLY as in the reference pictures (same kind, colors and look)." if refs else "") \
         + " Wide 16:9 scene. No text, no letters, no logo."
     model = _openai_model("image")
     if refs:

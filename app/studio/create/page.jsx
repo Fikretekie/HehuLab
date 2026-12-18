@@ -1124,13 +1124,14 @@ export default function StudioCreate() {
                     <SceneAsk scene={s} lang={lang} kind={kind} onChange={(patch) => setScene(i, patch)} />
                     {subs !== "spoken" && (
                       <input className="input mt-2 text-sm" maxLength={600} value={s.sub || ""} onChange={(e) => setScene(i, { sub: e.target.value })}
-                        placeholder="🔤 English subtitle for this scene" />
+                        placeholder="🔤 English subtitle for this scene" title="🔤 Subtitle — viewers read this on the video" />
                     )}
                     {s.pv?.key && s.pic === null && !s.showWords ? ( // 🎨 Dec 17: a picture is drawn — its English words stay tucked away
                       <button className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { showWords: true })}>
                         ✏️ Picture words (advanced)
                       </button>
                     ) : (<>
+                    {s.pic === null && s.pv?.key && <p className="mt-2 text-xs font-bold text-muted">🎨 Picture words — only for the AI drawing (viewers never see them). Change them, then 🔄 Draw again.</p>}
                     {s.pic === null && (
                       <input className="input mt-2 text-sm" maxLength={400} value={s.draw || ""} onChange={(e) => setScene(i, { draw: e.target.value })}
                         placeholder="🎨 No picture? Describe one in English and our AI draws it (e.g. a grandmother roasting coffee at home)" />
