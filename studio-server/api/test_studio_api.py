@@ -1018,3 +1018,20 @@ def test_fix_the_picture_in_any_language(api, monkeypatch):
 def test_fix_words_falls_back_to_the_customers_words(api, monkeypatch):
     monkeypatch.setattr(api, "_openai", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("busy")))
     assert api.fix_words("a sunny cell", "make it dark").endswith("Change: make it dark")
+
+
+def test_every_drawn_picture_is_paid(api, monkeypatch):
+    """🔄 Dec 18: redraws and "Draw all again" count — the price uses every picture drawn in the video's picture sets."""
+    monkeypatch.setattr(api, "preview_drawn", lambda pid: 7)
+    job = {"kind": "video", "style": "movie", "scenes": [{"text": "ሰላም", "seconds": 5, "draw": "a cat"}],
+           "pv_ids": ["1218-080000-abcdef", "1218-090000-abcdef"]}
+    assert api.quote(job)["pictures"] == 14
+    assert api.quote({**job, "pv_ids": []})["pictures"] == 1
+
+
+def test_stories_never_get_news_songs(api, monkeypatch):
+    tracks = [{"id": "n", "key": "k/n", "title": "News Room", "folders": ["docu", "news"]},
+              {"id": "d", "key": "k/d", "title": "Calm", "folders": ["docu"]}]
+    for seed in range(10):
+        assert api._choose(tracks, "docu", str(seed))["id"] == "d"
+    assert api._choose(tracks, "news", "1")["id"] == "n"

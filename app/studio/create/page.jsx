@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, redrawPreview, AI_PICTURE_PRICE,
+  writeScript, startPreview, getPreview, findPreview, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -318,6 +318,8 @@ export default function StudioCreate() {
   // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
   const [picLook, setPicLook] = useState(""); // (draft field "picLook" — "look" in a draft is the brand/Your look)
   const pvRestoring = useRef(false);
+  const [pvSets, setPvSets] = useState([]); // 🔄 Dec 18: every picture set of this video [{id, drawn}] — every drawn picture is paid
+  const [drawAllAsk, setDrawAllAsk] = useState(false); // "Draw all again" asks first (price)
   const keptPv = useRef(null); // the restored pictures set, so the draft never forgets it while it loads // true while a saved draft's pictures are being loaded back (never redraw them)
   const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
   const lookNow = picLook || (kind === "anim" ? "cartoon" : "photo");
@@ -404,6 +406,7 @@ export default function StudioCreate() {
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
+    setPvSets(Array.isArray(d.pvSets) ? d.pvSets.filter((x) => x && typeof x.id === "string") : []);
     // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again.
     // Dec 18: if the draft lost its pvId (saved while the page was broken), find it from a scene picture's name
     const fromKey = (d.scenes || []).map((x) => /prev-(\d{4}-\d{6}-[0-9a-f]{6})-/.exec(x.pv?.key || "")).find(Boolean);
@@ -419,6 +422,7 @@ export default function StudioCreate() {
         const style = savedLook || (typeof v.look === "string" ? v.look : "") || (d.kind === "anim" ? "cartoon" : "photo");
         if (!savedLook && typeof v.look === "string") setPicLook(v.look);
         setPv({ ...v, texts: pvTexts }); setPvFor(pvTexts.join("\n") + "|" + style);
+        if (v.id) setPvSets((l) => [...l.filter((x) => x.id !== v.id), { id: v.id, drawn: Number(v.drawn) || 0 }]);
         if (v.stage === "drawing") applyPreview(v, pvTexts);
       }).catch(() => {}).finally(() => { pvRestoring.current = false; });
     }
@@ -542,14 +546,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -583,10 +587,10 @@ export default function StudioCreate() {
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
-      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws,
+      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -616,8 +620,9 @@ export default function StudioCreate() {
     const st = j >= 0 ? pv.scenes?.[j]?.status : null;
     return pv.stage === "describing" || st === "drawing" || (st === "waiting" && Boolean(pv.scenes?.[j]?.draw));
   };
-  async function makePreview() {
-    setPvErr("");
+  async function makePreview(again) {
+    setPvErr(""); setDrawAllAsk(false);
+    if (again === true && !drawText.trim()) setScenes((cur) => cur.map((x) => (x.pic === null ? { ...x, draw: "" } : x))); // fresh words from the AI
     pvApplied.current = { moment: false, lesson: false };
     const texts = scenes.map((x) => x.text);
     try {
@@ -625,10 +630,12 @@ export default function StudioCreate() {
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
         opening: opening.draw || "", closing: closing.draw || "" });
       setPv({ id: r.id, stage: "describing", texts });
+      setPvSets((l) => [...l.filter((x) => x.id !== r.id), { id: r.id, drawn: 0 }]);
       setPvFor(texts.join("\n") + "|" + lookNow);
     } catch (e) { setPvErr(e.message); }
   }
   function applyPreview(v, texts) {
+    if (v?.id && v.drawn !== undefined) setPvSets((l) => l.map((x) => (x.id === v.id ? { ...x, drawn: Number(v.drawn) || 0 } : x)));
     const at = (t) => texts.indexOf(t);
     setScenes((cur) => cur.map((x) => {
       const j = at(x.text);
@@ -698,8 +705,8 @@ export default function StudioCreate() {
     <div className="card p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-lg font-extrabold">👥 Your characters <span className="text-sm font-bold text-muted">· every picture is drawn from them, so they look the same in every scene</span></p>
-        {pv && pvFor !== storySig && <button className="btn-brand py-2" onClick={makePreview}>🎨 Draw the pictures for my new story</button>}
-        {!pv && <button className="btn-brand py-2" onClick={makePreview}>🎨 Draw my pictures</button>}
+        {pv && pvFor !== storySig && <button className="btn-brand py-2" onClick={() => makePreview()}>🎨 Draw the pictures for my new story</button>}
+        {!pv && <button className="btn-brand py-2" onClick={() => makePreview()}>🎨 Draw my pictures</button>}
       </div>
       {pv?.stage === "describing" && <p className="text-muted"><span className="inline-block animate-spin">⏳</span> Our AI is reading your story and meeting your characters…</p>}
       {pv?.characters?.length > 0 && (
@@ -718,9 +725,23 @@ export default function StudioCreate() {
       )}
       {pv?.stage === "drawing" && pv.characters?.length === 0 && <p className="text-sm text-muted">No repeating characters in this story — each scene is drawn on its own.</p>}
       {pv?.stage === "drawing" && (
-        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Draw again under it."
+        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it."
           : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
+      )}
+      {pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig && !drawAllAsk && ( // 🔄 Dec 18: not happy with all of them? draw everything again
+        <button className="mt-3 text-sm font-extrabold text-brand" onClick={() => setDrawAllAsk(true)}>🔄 Draw all pictures again (new characters too)</button>
+      )}
+      {drawAllAsk && (
+        <div className="mt-3 rounded-2xl border-2 border-sun p-3">
+          <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * AI_PICTURE_PRICE)} to this video
+            {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * OPENAI_PICTURE)}</span> : null}.
+            Your pictures now stay until each new one is ready.</p>
+          <div className="mt-2 flex gap-2">
+            <button className="btn-brand py-2" onClick={() => makePreview(true)}>Yes, draw them again</button>
+            <button className="btn-line py-2" onClick={() => setDrawAllAsk(false)}>Cancel</button>
+          </div>
+        </div>
       )}
       {pvErr && <p className="mt-2 text-sm font-bold text-accent">{pvErr}</p>}
     </div>
@@ -788,7 +809,7 @@ export default function StudioCreate() {
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, pv_ids: pvSets.map((x) => x.id), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,

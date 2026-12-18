@@ -250,6 +250,9 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
                       or "/uploads/prev-" in str(sc.get("image") or ""))
         ai_pics += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict)
                        and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or "")))
+        # 🔄 Dec 18 (Fik: "customers can redraw again and again"): every picture drawn for this video counts,
+        # redraws and "Draw all again" too — not only the ones used in the end
+        ai_pics = max(ai_pics, sum(preview_drawn(p) for p in (job.get("pv_ids") or [])[:20]))
     pictures_usd = round(ai_pics * AI_PICTURE_PRICE, 2)
     price = round(price + pictures_usd, 2)
     list_price = price
@@ -456,6 +459,7 @@ def validate(job):
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
             if job.get("style") == "anim" else None,
+            "pv_ids": [x for x in (job.get("pv_ids") or []) if re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", str(x))][:20],  # 🎨 Dec 18
             **({"base": job["base"]} if re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", str(job.get("base") or "")) else {}),
             **ends}
 
@@ -1739,7 +1743,7 @@ def _folder_for(style, mood):
 
 FALLBACK = {"movie_calm": ["docu", "movie_happy"], "docu": ["movie_calm"], "movie_happy": ["ad", "movie_calm"],
             "movie_sad": ["movie_calm", "docu"], "movie_action": ["movie_happy"], "ad": ["movie_happy"],
-            "news": ["docu"], "intro": ["news", "ad"],
+            "news": ["docu"], "intro": ["ad", "movie_happy"],
             "movie_suspense": ["movie_sad", "movie_calm"], "kids": ["movie_happy", "ad"], "moments": ["movie_action"],
             "outro": ["intro", "movie_calm"], "news_intro": ["intro", "news"], "news_outro": ["news_intro", "outro", "intro"]}
 
@@ -1768,8 +1772,11 @@ def _feel_score(t, want):
 
 def _choose(tracks, folder, seed, avoid=None):
     want = WANT_FEEL.get(folder)
+    newsy = folder.startswith("news")
     for f in [folder] + FALLBACK.get(folder, []):
         pool = [t for t in tracks if f in t.get("folders", [])]
+        if not newsy:  # 🎵 Dec 18 (Ebed-Melech got "News Room"): a song that is also in a news folder never goes in a story
+            pool = [t for t in pool if not any(x.startswith("news") for x in t.get("folders", []))]
         if len(pool) > 1 and avoid:
             pool = [t for t in pool if t["id"] != avoid] or pool
         if pool and want:  # only the best-fitting songs (by feel) stay in the draw
@@ -2590,7 +2597,7 @@ PICTURE_STYLE = {
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
     "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
-    "bible": "A classic painted Bible illustration, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "bible": "A classic painted Bible illustration in natural, true-to-life daylight colors (not golden, no orange tint), soft oil-painting texture, reverent and gentle, ancient Middle Eastern clothing and places. ",
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 _OPENAI_PICK = {}
@@ -2718,6 +2725,15 @@ def _claim(key):
         return False
 
 
+def preview_drawn(pid):
+    """How many pictures were drawn in one picture set (each start or redraw = one claim)."""
+    try:
+        pages = s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "claims/"))
+        return sum(len(pg.get("Contents", [])) for pg in pages)
+    except Exception:
+        return 0
+
+
 def _kick(pid, item, attempt=0):
     if _claim(_pv(pid, f"claims/{item}-{attempt}")):
         _put(_pv(pid, f"items/{item}.json"), {"status": "drawing", "try": attempt, "started": _now().isoformat()})
@@ -2821,7 +2837,7 @@ def preview_get(pid, user):
     st = _get(_pv(pid, "state.json"))
     if not st or (st["owner"] != user["sub"] and not user.get("admin")):
         return _json(404, {"error": "not found"})
-    out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style")}
+    out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style"), "drawn": preview_drawn(pid)}
     if st["stage"] != "drawing":
         return _json(200, out)
     plan = st["plan"]

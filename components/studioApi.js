@@ -74,8 +74,9 @@ export function quote(job, discountPct = 0, promo = null) {
   price = Math.max(minimum, Math.round(price * 100) / 100);
   const minimumApplied = price === minimum;
   // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
-  const draws = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
+  const used = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
     && (s.pv?.key || (s.draw || "").trim())).length + (Number(job.extraDraws) || 0);
+  const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
   const picturesUsd = Math.round(draws * AI_PICTURE_PRICE * 100) / 100;
   price = Math.round((price + picturesUsd) * 100) / 100;
   // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)

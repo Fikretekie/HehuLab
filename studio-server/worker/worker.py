@@ -313,7 +313,7 @@ OPENAI_STYLE = {
     "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
-    "bible": "A classic painted Bible illustration, warm golden light, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "bible": "A classic painted Bible illustration in natural, true-to-life daylight colors (not golden, no orange tint), soft oil-painting texture, reverent and gentle, ancient Middle Eastern clothing and places. ",
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 OPENAI_USED = [0]  # pictures OpenAI drew in this job (for the owner's cost)
