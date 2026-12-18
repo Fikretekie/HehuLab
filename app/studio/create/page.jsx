@@ -8,7 +8,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, redrawPreview,
+  writeScript, startPreview, getPreview, redrawPreview, AI_PICTURE_PRICE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -229,11 +229,11 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
           {kind && (
             <>
               <span className="font-display text-2xl font-bold">{owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
-              {owner && <span className="text-sm font-bold text-muted">our cost · not charged</span>}
+              {owner && <span className="text-sm font-bold text-muted">our cost · not charged · customers pay {money(q.price)} · your profit {money(Math.max(0, q.price - q.cost))}</span>}
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               <span className="text-sm text-muted">
-                {minutesText(q.seconds)} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
+                {minutesText(q.seconds)}{q.pictures ? ` · 🎨 ${q.pictures} AI picture${q.pictures > 1 ? "s" : ""}` : ""} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
               </span>
             </>
           )}
@@ -308,6 +308,11 @@ export default function StudioCreate() {
   const [subText, setSubText] = useState("");
   const [drawText, setDrawText] = useState(""); // 🎨 Dec 15: picture descriptions pasted once, one per scene
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
+  const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
+  // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
+  const [look, setLook] = useState("");
+  const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
+  const lookNow = look || (kind === "anim" ? "cartoon" : "photo");
   // 🎬 Dec 17 (Fik): the film's own Opening (big title over a picture, its own opening music) and Closing (the end,
   // the lesson, credits — over a picture, its own ending music). Stories, series, documentaries, animations; not news / ads.
   const BOOKEND_KINDS = ["movie", "docu", "anim"];
@@ -383,8 +388,9 @@ export default function StudioCreate() {
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
+    if (d.look) setLook(d.look);
     if (d.pvId && d.pvTexts) { // 🎨 the pictures drawn before: fresh links, and the characters panel again
-      getPreview(d.pvId).then((v) => { setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n")); if (v.stage === "drawing") applyPreview(v, d.pvTexts); }).catch(() => {});
+      getPreview(d.pvId).then((v) => { setPv({ ...v, texts: d.pvTexts }); setPvFor(d.pvTexts.join("\n") + "|" + (d.look || (d.kind === "anim" ? "cartoon" : "photo"))); if (v.stage === "drawing") applyPreview(v, d.pvTexts); }).catch(() => {});
     }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
     setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
@@ -506,14 +512,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || null, pvTexts: pv?.texts || null, look, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, look, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -546,7 +552,7 @@ export default function StudioCreate() {
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
       }
-      const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.key && (b.draw || "").trim()).length : 0;
+      const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws,
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
     },
@@ -566,7 +572,7 @@ export default function StudioCreate() {
 
   // ---------- 🎨 picture previews (Dec 17) ----------
   const DEFAULT_CLOSING_SMALL = "Made with HehuLab Studio · AI voices";
-  const storySig = scenes.map((x) => x.text).join("\n");
+  const storySig = scenes.map((x) => x.text).join("\n") + "|" + lookNow; // the story + the picture style
   const pvNeeded = !isVoice && !editBase && scenes.some((x) => x.pic === null && !x.pv?.key); // a scene still without a picture
   const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
   function pvDone(v) { // (a function, so the GPU warm-up above can use it)
@@ -585,11 +591,11 @@ export default function StudioCreate() {
     pvApplied.current = { moment: false, lesson: false };
     const texts = scenes.map((x) => x.text);
     try {
-      const r = await startPreview({ title, lang, kind, scenes: texts, skip: scenes.map((x) => x.pic !== null),
+      const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null),
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
         opening: opening.draw || "", closing: closing.draw || "" });
       setPv({ id: r.id, stage: "describing", texts });
-      setPvFor(texts.join("\n"));
+      setPvFor(texts.join("\n") + "|" + lookNow);
     } catch (e) { setPvErr(e.message); }
   }
   function applyPreview(v, texts) {
@@ -735,12 +741,15 @@ export default function StudioCreate() {
       setJob({ status: "uploading", progress: 0, message: "Uploading your pictures", started: Date.now() });
       let body;
       let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
+      let keepLogo = logoKey; // the saved logo (kept for next time even when this video has 🚫 no logo)
       if (isVoice) {
         body = { kind: "voice", voice: brand.voice, text, title, speed: brand.speed || 1, lang };
       } else {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
-        if (brand.logo && !logoKey) logoKey = await uploadPicture(brand.logo);
+        if (brand.logo && !logoKey && !noLogo) logoKey = await uploadPicture(brand.logo);
+        keepLogo = logoKey;
+        if (noLogo) logoKey = null; // 🚫 no logo on this video
         const bookend = async (b, fallback) => (!hasBookends || !b.on || !(b.big || fallback || b.small) ? null
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
@@ -763,9 +772,10 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs !== "spoken" ? (s.sub || "").trim() : "",
-            moment: hasBookends && Boolean(s.moment), mood: s.mood || null })),
+            moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle) })),
           subs,
           youtube_copy: ytCopy,
+          look: lookNow,
           opening: await bookend(opening, title),
           closing: await bookend(closing, ""),
         };
@@ -778,7 +788,7 @@ export default function StudioCreate() {
       }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
       if (brand.save && account) {
-        saveMyLook({ name: brand.name, logo: logoKey || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
+        saveMyLook({ name: brand.name, logo: keepLogo || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
           intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting,
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
@@ -1026,6 +1036,16 @@ export default function StudioCreate() {
                   {drawText && <p className="mt-1 text-xs text-muted">{splitScenes(drawText).length} descriptions · {splitScenes(text).length} scenes{splitScenes(drawText).length !== splitScenes(text).length ? " — the numbers must match" : " ✓"}</p>}
                 </details>
               )}
+              {!isVoice && kind !== "news" && (
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="mb-2 font-extrabold">🎨 Picture style</p>
+                  <div className="flex flex-wrap gap-2">
+                    {LOOKS.map(([id, name]) => (
+                      <button key={id} type="button" className={`chip ${lookNow === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setLook(id)}>{name}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {!isVoice && (
                 <div className="mt-5 border-t border-line pt-4">
                   <p className="mb-2 font-extrabold">🔤 Subtitles</p>
@@ -1120,6 +1140,11 @@ export default function StudioCreate() {
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
                       🎥 AI motion {s.motion ? "on" : "off"}
                     </button>
+                    {s.motion && ( // 🌿 Dec 17: small, slow movement so the characters can't change while moving
+                      <button className={`btn py-2 text-sm ${s.gentle ? "bg-good text-white" : "border-2 border-line"}`}
+                        title="Small, slow movement (camera push-in, a little natural movement). Characters stay exactly as drawn."
+                        onClick={() => setScene(i, { gentle: !s.gentle })}>🌿 Gentle {s.gentle ? "on" : "off"}</button>
+                    )}
                     {hasBookends && brand.music && ( // ⚡ Dec 17: this scene gets its own "special moment" music
                       <button className={`btn py-2 ${s.moment ? "bg-sun text-ink" : "border-2 border-line"}`} title="Its own music for just this scene (from your ⚡ Special moments folder), then the mood music comes back"
                         onClick={() => setScene(i, { moment: !s.moment })}>
@@ -1255,6 +1280,12 @@ export default function StudioCreate() {
                         onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setBrandState({ ...brand, logo: await fileToDataUrl(f) }); }} />
                     </label>
                   </div>
+                  {brand.logo && (
+                    <label className="mt-3 flex items-center gap-2 text-sm font-bold">
+                      <input type="checkbox" checked={noLogo} onChange={(e) => setNoLogo(e.target.checked)} />
+                      🚫 No logo on this video <span className="font-semibold text-muted">(your logo stays saved for next time)</span>
+                    </label>
+                  )}
                   <input className="input mt-4" placeholder="Channel or shop name" value={brand.name} onChange={(e) => setBrandState({ ...brand, name: e.target.value })} />
                   <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                     <p className="font-extrabold">🎬 Intro and outro <span className="text-sm font-semibold text-muted">(your logo big + these words, every video)</span></p>
@@ -1477,10 +1508,11 @@ export default function StudioCreate() {
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
                 <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}</li>
-                {!isVoice && <li>🔤 Subtitles{brand.logo ? " · 🏷️ your logo" : ""}</li>}
+                {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
+                {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(AI_PICTURE_PRICE)} = {money(q.picturesUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
-              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged</p>}
+              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · your profit {money(Math.max(0, q.price - q.cost))}</p>}
               <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""}{quality === "4k" && !isVoice ? ` + ${Math.round(UHD_EXTRA * 100)}% 4K` : ""} · minimum {money(MINIMUM)}</p>
             </aside>
           </section>

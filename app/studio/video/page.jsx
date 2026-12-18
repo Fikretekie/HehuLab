@@ -70,6 +70,11 @@ export default function VideoPage() {
                 {job.scenes ? ` · ${job.scenes} scenes${job.motion ? ` (${job.motion} with AI motion)` : ""}` : ""}
                 {job.price_usd ? ` · ${money(job.price_usd)}` : ""} · #{id}
               </p>
+              {job.cost_usd !== undefined && job.cost_usd !== null && ( // 👑 owner only: our cost + the profit
+                <p className="mt-1 text-sm font-bold text-muted">
+                  👑 our cost {money(job.cost_usd)}{job.price_usd ? ` · customer price ${money(job.price_usd)} · profit ${money(Math.max(0, job.price_usd - job.cost_usd))}` : ""}
+                </p>
+              )}
             </div>
           )}
           {paid && <div className="card mb-6 p-5 text-lg font-bold text-good">🎉 Thank you! Your payment went through — your video is being made.</div>}

@@ -49,6 +49,9 @@ export default function AuthForm({ mode, area = "edu" }) {
   const [promoInfo, setPromoInfo] = useState(null);
   const [country, setCountry] = useState(""); // 👤 sign-up: country (guessed, changeable) + what they came for
   const [product, setProduct] = useState("studio");
+  // 🔞 Dec 17: the Studio (and its AI writer) is for adults only — needed by our AI providers' terms
+  const [adult, setAdult] = useState(false);
+  const needAdult = signup && (studio || product === "studio" || product === "both");
   // ⭐ came from a plan button (?product=education|studio|both): that choice is already ticked
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("product");
@@ -109,6 +112,7 @@ export default function AuthForm({ mode, area = "edu" }) {
   }
 
   function social(provider) {
+    if (needAdult && !adult) return setNote("Please tick “I'm 18 or older” first — the Studio is for adults.");
     if (real) {
       return socialReady(provider).then((ok) =>
         ok ? (promo.trim() && rememberPromo(promo), signup && rememberSignupAbout({ country, product }), socialStart(provider)) : setNote(`${provider} login is coming very soon. For now, please use your email below.`));
@@ -119,6 +123,7 @@ export default function AuthForm({ mode, area = "edu" }) {
 
   function submit(e) {
     e.preventDefault();
+    if (needAdult && !adult) return setNote("Please tick “I'm 18 or older” — the Studio is for adults.");
     if (real) {
       if (signup) return run(async () => {
         if (promo.trim()) rememberPromo(promo);
@@ -268,6 +273,12 @@ export default function AuthForm({ mode, area = "edu" }) {
                     className="rounded-2xl border-2 border-line px-4 py-3 font-semibold uppercase outline-none focus:border-brand" />
                   {promoInfo?.valid && <span className="text-sm font-bold text-good">✅ {promoInfo.text}{promoInfo.from ? ` · from ${promoInfo.from}` : ""}</span>}
                   {promoInfo && !promoInfo.valid && promoInfo.error && <span className="text-sm font-bold text-accent">{promoInfo.error}</span>}
+                </label>
+              )}
+              {needAdult && (
+                <label className="flex items-start gap-3 font-bold">
+                  <input type="checkbox" required checked={adult} onChange={(e) => setAdult(e.target.checked)} className="mt-1 h-5 w-5" />
+                  <span>🔞 I'm 18 or older <span className="block text-sm font-semibold text-muted">The Studio and its AI writer are for adults. Children learn in Education with a parent's account.</span></span>
                 </label>
               )}
               <button type="submit" disabled={busy} className="btn-brand w-full text-lg">{busy ? "One moment…" : signup ? "Create account" : "Log in"}</button>

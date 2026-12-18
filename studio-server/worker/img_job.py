@@ -17,7 +17,9 @@ job = json.loads(Path(sys.argv[1]).read_text())
 STYLE = {
     "photo": "Photorealistic cinematic photo, natural light, sharp focus, rich detail, true skin tones. ",
     "cartoon": "Bright 2D cartoon illustration in a children's animated film style, friendly round shapes, clean lines. ",
-}[job.get("style", "photo")]
+    "bible": "A classic painted Bible illustration, warm golden light, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
+}.get(job.get("style", "photo"), "Photorealistic cinematic photo, natural light, sharp focus. ")
 END = " No text, no letters, no words, no watermark, no logo."
 
 t0 = time.time()

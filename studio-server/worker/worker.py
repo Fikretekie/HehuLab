@@ -313,6 +313,8 @@ OPENAI_STYLE = {
     "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
+    "bible": "A classic painted Bible illustration, warm golden light, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 OPENAI_USED = [0]  # pictures OpenAI drew in this job (for the owner's cost)
 
@@ -379,6 +381,14 @@ def openai_draw(items, style="photo"):
     OPENAI_USED[0] += len(done)
     log(f"   🎨 OpenAI ({model}) drew {len(done)} of {len(items)} picture(s)")
     return done
+
+
+LOOKS = ("photo", "cartoon", "bible", "book")
+
+
+def picture_look(job):
+    """🎨 Dec 17: the creator's picture style (Realistic / Cartoon / Bible painting / Kids picture book)."""
+    return job.get("look") if job.get("look") in LOOKS else ("cartoon" if job.get("style") == "anim" else "photo")
 
 
 def draw_pictures(items, work, style="photo"):
@@ -600,6 +610,9 @@ STYLE_TUNE = {
 # 🎨 Animation (Dec 13): every scene's picture moves in a cartoon way
 ANIM_LOOK = ("2D cartoon animation, smooth playful character movement, bright friendly colors, "
              "children's animated film style")
+GENTLE = ("Very gentle, minimal motion: only a slow camera push-in, soft light and a little natural movement "
+          "(leaves, breathing, blinking). Every character and animal keeps exactly the same shape, colors and kind as in "
+          "the picture; nothing transforms.")
 NARRATED = ", the characters do not talk, mouths closed, a narrator tells the story, original characters only"
 STING_SECONDS = 1.5
 
@@ -893,7 +906,7 @@ def do_voice(jobs, jid, job, work):
 
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
-SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small")
+SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle")
 
 
 def scene_print(sc, job):
@@ -1027,7 +1040,7 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, progress=25, message=f"Drawing {len(want)} picture(s) with our AI")
         OPENAI_USED[0] = 0
         drawn = draw_pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i}
-                               for i in want], work, "cartoon" if job.get("style") == "anim" else "photo")
+                               for i in want], work, picture_look(job))
         jobs.status(jid, drawn_openai=OPENAI_USED[0])  # 👑 how many pictures OpenAI drew (a few cents each)
         for i in want:
             src = work / f"pic_{i}_ai.jpg"
@@ -1051,11 +1064,15 @@ def do_video(jobs, jid, job, work):
             # 🐐 Dec 17 (Lost Goat): the motion always gets the scene's own description — with only "cartoon animation"
             # it invented other studios' characters. The narrator tells the story, so characters don't talk.
             what = sc.get("prompt") or sc.get("draw") or ""
-            prompt = (what + ". " if what else "") + "Slow, calm cinematic camera movement over the scene, realistic, natural light."
+            prompt = (what + ". " if what else "") + {"bible": "Slow, calm camera movement over a painted Bible illustration, warm light.",
+                                                      "book": "Slow, gentle camera movement over a watercolor picture-book illustration."}.get(
+                picture_look(job), "Slow, calm cinematic camera movement over the scene, realistic, natural light.")
             if job.get("style") == "anim":
                 prompt = (what + ". " if what else "") + ANIM_LOOK + NARRATED
             if not pics[i] and not what:
                 continue  # nothing to show what this scene is: it keeps its card instead of a made-up clip
+            if sc.get("gentle"):  # 🌿 Dec 17 (rabbit test: the bird turned into a squirrel while moving)
+                prompt = (what + ". " if what else "") + GENTLE
             clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
                           "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4")})
     if clips:

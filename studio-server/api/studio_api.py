@@ -98,7 +98,8 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
-OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
+OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))
+AI_PICTURE_PRICE = float(os.environ.get("AI_PICTURE_PRICE", "0.10"))  # 💲 what the customer pays per AI picture  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
 FAST_READY = os.environ.get("FAST_READY") == "1"  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
@@ -241,6 +242,16 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         if job.get("youtube_copy"):  # 📺 the YouTube copy is sharpened to 4K a second time
             price *= 1 + YT_4K_EXTRA
     price = max(minimum, round(price + 1e-9, 2))
+    # 🎨 Dec 17 (Fik): every AI-drawn picture (preview or drawn on the GPU) costs the customer AI_PICTURE_PRICE
+    # (double our OpenAI cost); their own uploaded photos are free
+    ai_pics = 0
+    if kind != "voice":
+        ai_pics = sum(1 for sc in (job.get("scenes") or []) if (sc.get("draw") and not sc.get("image"))
+                      or "/uploads/prev-" in str(sc.get("image") or ""))
+        ai_pics += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict)
+                       and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or "")))
+    pictures_usd = round(ai_pics * AI_PICTURE_PRICE, 2)
+    price = round(price + pictures_usd, 2)
     list_price = price
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
     if corner:  # 🎤 the presenter in a corner box during every scene: lip sync of the whole video
@@ -272,7 +283,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
             "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
-            "cost_usd": round(work_min / 60.0 * GPU_RATE + (draws * OPENAI_PICTURE if kind != "voice" else 0), 2)}  # our GPU cost (one machine), for the Owner page
+            "pictures": ai_pics, "pictures_usd": pictures_usd,
+            "cost_usd": round(work_min / 60.0 * GPU_RATE + ai_pics * OPENAI_PICTURE, 2)}  # our GPU cost (one machine), for the Owner page
 
 
 # ---------- 🎙️ AI voices: the built-in ones + new blended voice cards (studio/config/voices.json) ----------
@@ -381,7 +393,8 @@ def validate(job):
                       "headline": str(sc.get("headline") or "").strip()[:70],
                       "sub": re.sub(r"\s+", " ", str(sc.get("sub") or "")).strip()[:600],  # 🔤 the English subtitle line
                       "moment": bool(sc.get("moment")),  # ⚡ Dec 17: a special moment — its own music over this scene
-                      "mood": sc.get("mood") if sc.get("mood") in MOODS else None})  # 🤖 the AI's mood for this scene
+                      "mood": sc.get("mood") if sc.get("mood") in MOODS else None,  # 🤖 the AI's mood for this scene
+                      "gentle": bool(sc.get("gentle")) and bool(sc.get("motion"))})  # 🌿 small, safe motion
     if total > MAX_TEXT:
         raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
     logo = job.get("logo")
@@ -438,6 +451,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
+            "look": job.get("look") if job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
             **bookends,
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
@@ -1468,6 +1482,8 @@ def get_job(jid, user):
                "created": job.get("created"), "scenes": len(job.get("scenes") or []),
                "motion": sum(1 for x in job.get("scenes") or [] if x.get("motion")),
                "price_usd": (job.get("quote") or {}).get("price_usd"),
+               # 👑 Dec 17 (Fik's rule 10): the owner also sees our cost (and the profit) on the video page
+               **({"cost_usd": (job.get("quote") or {}).get("cost_usd")} if user["admin"] else {}),
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
                # ✏️ Dec 15: finished videos that kept their scene pieces can be edited scene by scene
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
@@ -1498,7 +1514,7 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
@@ -2556,6 +2572,8 @@ PICTURE_STYLE = {
     "cartoon": "A bright, clean 2D cartoon illustration in the style of a modern children's animated film, friendly "
                "round shapes, original characters only (no existing cartoon characters). ",
     "photo": "A photorealistic cinematic film still, natural light, sharp focus, rich detail. ",
+    "bible": "A classic painted Bible illustration, warm golden light, rich oil-painting colors, reverent and gentle, ancient Middle Eastern clothing and places. ",
+    "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 _OPENAI_PICK = {}
 
@@ -2701,7 +2719,7 @@ def preview_start(data, user):
     kind = data.get("kind") if data.get("kind") in PRICES else "movie"
     pid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     st = {"id": pid, "owner": user["sub"], "stage": "describing", "created": _now().isoformat(),
-          "style": "cartoon" if kind == "anim" else "photo", "kind": kind,
+          "style": data.get("look") if data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
                     "kind_name": PRICES[kind]["label"]},
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],

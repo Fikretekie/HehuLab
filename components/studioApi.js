@@ -51,6 +51,7 @@ export function readSeconds(text, style = "news", speed = 1) {
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
 export const OPENAI_PICTURE = 0.05; // 🎨 our cost per OpenAI drawing (Dec 17)
+export const AI_PICTURE_PRICE = 0.1; // 💲 what the customer pays per AI picture (double our cost)
 
 export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
@@ -72,6 +73,11 @@ export function quote(job, discountPct = 0, promo = null) {
   const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
   price = Math.max(minimum, Math.round(price * 100) / 100);
   const minimumApplied = price === minimum;
+  // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
+  const draws = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
+    && (s.pv?.key || (s.draw || "").trim())).length + (Number(job.extraDraws) || 0);
+  const picturesUsd = Math.round(draws * AI_PICTURE_PRICE * 100) / 100;
+  price = Math.round((price + picturesUsd) * 100) / 100;
   // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
   if (job.presenter?.mode === "corner") price = Math.round((price + PRESENTER_CORNER_PER_MIN * minutes * (fast ? 1 + FAST_EXTRA : 1)) * 100) / 100;
   const listPrice = price;
@@ -82,8 +88,6 @@ export function quote(job, discountPct = 0, promo = null) {
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
   let work = 10 + clips * 5.5 + minutes * 2;
-  const draws = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image && (s.draw || "").trim()).length
-    + (Number(job.extraDraws) || 0);
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) work += 3 + minutes * 3; // 📺 AI sharpening every frame
   return {
@@ -94,6 +98,8 @@ export function quote(job, discountPct = 0, promo = null) {
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     cost: Math.round(((work / 60) * GPU_RATE + draws * OPENAI_PICTURE) * 100) / 100, // our GPU + OpenAI drawing cost
     minimumApplied,
+    pictures: draws,
+    picturesUsd,
     edit: job.minimum !== undefined, // ✏️ an edit of a finished video
     clips,
     readyMinutes: Math.max(10, Math.round(work / (fast ? 4 : 1))),
@@ -321,7 +327,7 @@ export const createJob = (job) => call("/studio/jobs", { method: "POST", body: j
 export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
 export const EDIT_MINIMUM = 1;
-const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline"];
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle"];
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
 export function editChanges(scenes, baseScenes) {
   const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => sc[k] ?? (k === "headline" || k === "draw" || k === "prompt" || k === "text" ? "" : null)));

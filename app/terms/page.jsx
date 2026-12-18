@@ -16,6 +16,8 @@ export default function Terms() {
       <ul>
         <li>Give a real email and keep your password safe. You are responsible for what happens in your account.</li>
         <li>Education accounts for children are made and managed by a parent or guardian.</li>
+        <li>You must be <b>18 or older</b> to use HehuLab Studio, including its AI script writer. Children use HehuLab
+          Education only, through a parent's or guardian's account.</li>
         <li>The Studio is in <b>beta</b>: some features may change, and we may limit who can make videos while we test.</li>
       </ul>
 
