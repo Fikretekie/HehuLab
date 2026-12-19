@@ -784,7 +784,7 @@ export default function StudioCreate() {
   useEffect(() => { // keep asking until every picture is checked
     if (!chk || chk.done) return undefined;
     const t = setTimeout(async () => {
-      try { const g = await getCheck(chk.id); setChk((o) => ({ ...g, fixed: o?.fixed || {} })); } catch (e) { setChk((o) => ({ ...o })); }
+      try { const g = await getCheck(chk.id); setChk((o) => ({ ...g, fixed: o?.fixed || {}, skip: o?.skip || {} })); } catch (e) { setChk((o) => ({ ...o })); }
     }, 4000);
     return () => clearTimeout(t);
   }, [chk]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1300,7 +1300,9 @@ export default function StudioCreate() {
                         <>
                           <div className="mt-2 max-h-72 overflow-y-auto rounded-2xl border-2 border-line">
                             {chk.problems.map((p) => (
-                              <div key={p.n} className="flex items-center gap-3 border-b border-line px-3 py-2 text-sm">
+                              <div key={p.n} className={`flex items-center gap-3 border-b border-line px-3 py-2 text-sm ${chk.skip?.[p.n] ? "opacity-50" : ""}`}>
+                                <input type="checkbox" className="h-4 w-4 shrink-0" title="Untick if the AI is wrong about this one" checked={!chk.skip?.[p.n]}
+                                  disabled={Boolean(chk.fixed?.[p.n])} onChange={(e) => setChk((o) => ({ ...o, skip: { ...(o.skip || {}), [p.n]: !e.target.checked } }))} />
                                 <button className="w-20 shrink-0 text-left font-extrabold text-brand" onClick={() => document.getElementById(`scene-${p.n}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>Scene {p.n}</button>
                                 <span className="flex-1">{p.why}</span>
                                 <span className="shrink-0 font-bold">{{ fixing: "⏳ fixing…", ok: "✅ fixed", failed: "❌ try again" }[chk.fixed?.[p.n]] || (
@@ -1308,10 +1310,11 @@ export default function StudioCreate() {
                               </div>
                             ))}
                           </div>
-                          {chk.done && chk.problems.some((p) => !chk.fixed?.[p.n]) && (
-                            <button className="btn-brand mt-3 py-2" onClick={() => fixProblems(chk.problems.filter((p) => !chk.fixed?.[p.n]))}>
-                              🔄 Fix all {chk.problems.filter((p) => !chk.fixed?.[p.n]).length} (free · in your look picture's style)</button>
+                          {chk.done && chk.problems.some((p) => !chk.fixed?.[p.n] && !chk.skip?.[p.n]) && (
+                            <button className="btn-brand mt-3 py-2" onClick={() => fixProblems(chk.problems.filter((p) => !chk.fixed?.[p.n] && !chk.skip?.[p.n]))}>
+                              🔄 Fix all ticked ({chk.problems.filter((p) => !chk.fixed?.[p.n] && !chk.skip?.[p.n]).length}) · free · in your look picture's style</button>
                           )}
+                          <p className="mt-1 text-xs text-muted">The AI can be wrong: untick a row to leave that picture as it is.</p>
                           <p className="mt-2 text-xs text-muted">Check the fixed pictures yourself too — the AI can be wrong. Then press 🔍 Check again if you want.</p>
                         </>
                       )}
