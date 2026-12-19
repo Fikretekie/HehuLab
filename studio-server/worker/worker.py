@@ -121,7 +121,16 @@ def setup_ltx():
     log("📦 Installing AI video (LTX-2.5), about 10 minutes the first time...")
     LTX.parent.mkdir(parents=True, exist_ok=True)
     if not LTX.exists():
-        sh(["git", "clone", "-q", "--depth", "1", "https://github.com/Lightricks/LTX-2.git", str(LTX)])
+        sh(["git", "clone", "-q", "https://github.com/Lightricks/LTX-2.git", str(LTX)])
+        # 📌 Dec 19: use the LTX version that worked for us (Dec 17) — a newer one on GitHub needs `natten`, which has no
+        # install for our machine ("ltx-core[natten]'s requirements are unsatisfiable")
+        try:
+            good = sh(["git", "rev-list", "-n", "1", "--before=2026-12-16", "HEAD"], cwd=LTX).strip().splitlines()[-1]
+            if good:
+                sh(["git", "checkout", "-q", good], cwd=LTX)
+                log(f"   📌 LTX version {good[:10]}")
+        except Exception as e:
+            log(f"   ⚠️ LTX pin: {str(e)[-150:]}")
     # 🛠️ Dec 19 (Ebed-Melech stopped: "uv failed: No solution found when resolving dependencies"): install exactly
     # what the LTX lock file says (--frozen, no new resolving); only if that fails, let uv resolve
     last = None
@@ -134,6 +143,15 @@ def setup_ltx():
         except RuntimeError as e:
             last = e
             log(f"   ⚠️ {' '.join(cmd)}: {str(e)[-200:]}")
+    if last:  # last try: without the optional `natten` speed-up (AI video still works, a bit slower)
+        try:
+            for f in LTX.rglob("pyproject.toml"):
+                f.write_text(f.read_text().replace("ltx-core[natten]", "ltx-core"))
+            sh(["uv", "sync"], cwd=LTX)
+            last = None
+            log("   ✓ AI video installed without natten")
+        except RuntimeError as e:
+            last = e
     if last:
         raise last
     token = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
