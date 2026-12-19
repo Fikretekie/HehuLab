@@ -123,5 +123,9 @@ session, not here.
   CATCH: 1K is smaller than our 1536 px; 2K price unknown. Plan: test 3 Ebed-Melech scenes at 1K + 2K side by side with
   OpenAI, add as an option (needs a Google AI Studio key in SSM), switch only if it looks as good. Also: Seedream 5.5
   ≈ $0.02 (Elo 1134); free back-up on our GPU = Qwen-Image-2512 (Apache 2.0, better than FLUX schnell).
-- 🖥️ GPU quota check (32 vCPUs request) — Fik can run the CloudShell quota command anytime.
+- 🚀 **Turn on Fast mode:** AWS APPROVED the GPU quota (L-DB2E81BA = 32 vCPUs, CASE_CLOSED, seen Dec 19) → set
+  FAST_READY on, so Fast can run up to 4 GPU machines at once; test it on a short video first.
+- 🐢 **4K step too slow / maybe stuck:** on 1219-171517-2e2db2 the 4K step ran 1 h 40 min+ (started 18:56 UTC) for a
+  4.5-minute video (expected ~30 min) with no log lines. Add 4K progress lines to the log (fits the live-progress item)
+  and a time limit: if 4K stalls, send the Full HD video instead of hanging.
 
