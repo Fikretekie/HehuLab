@@ -2959,6 +2959,20 @@ def picfix_start(data, user):  # (look_ref: optional picture whose colors/light 
     return _json(200, {"id": fid})
 
 
+def picfix_list(user):
+    """The customer's finished picture fixes of today and yesterday, newest first: [{text, key, url, at}]."""
+    out = []
+    for d in (_now(), _now() - timedelta(days=1)):
+        day = d.strftime("%Y%m%d")
+        for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}picfix/{user['sub']}/{day}/").get("Contents", []):
+            fid = o["Key"].rsplit("/", 1)[-1][:-5]
+            st = _get(f"{P}picfix/jobs/{fid}.json") or {}
+            if st.get("status") == "done" and st.get("new"):
+                out.append({"text": st.get("text", ""), "key": st["new"], "at": st.get("started", ""),
+                            "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": st["new"]}, ExpiresIn=6 * 3600)})
+    return _json(200, {"fixes": sorted(out, key=lambda x: x["at"], reverse=True)})
+
+
 def picfix_task(task):
     fid = task["id"]
     st = _get(f"{P}picfix/jobs/{fid}.json")
@@ -3463,6 +3477,8 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
+        if path == "/studio/picture/fixes" and method == "GET":  # ♻️ Dec 19: my picture fixes of the last 2 days (to bring them back)
+            return picfix_list(user)
         if path == "/studio/uploads/links" and method == "POST":  # 💾 Dec 19: fresh links for the pictures of a saved edit
             keys = [str(k) for k in (body(event).get("keys") or [])[:400] if str(k).startswith(f"{P}uploads/") and ".." not in str(k)]
             return _json(200, {"links": {k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600) for k in keys}})

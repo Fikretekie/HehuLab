@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -373,7 +373,8 @@ export default function StudioCreate() {
   // 💾 Dec 19 (Fik: "I have to do all this again"): an edit is saved in this browser while you work, and comes back
   const EDIT_SAVE = (jid) => `hehu-edit-${jid}`;
   const [editRestored, setEditRestored] = useState(null); // when a saved edit came back: its time
-  const editLoading = useRef(false); // true while a saved edit is being brought back (never save over it meanwhile)
+  const editLoading = useRef(false);
+  const alertOk = (m) => setPvErr(`✅ ${m}`); // (shown in the message box at the top) // true while a saved edit is being brought back (never save over it meanwhile)
   const openForEdit = async (jid) => {
     editLoading.current = true;
     try {
@@ -1081,6 +1082,26 @@ export default function StudioCreate() {
           <div className="mb-5 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
             <p className="text-xs font-bold text-muted">💾 Your changes are saved in this browser as you work — a reload or a deploy brings them back.
+              {" "}<button className="underline" onClick={async () => { // ♻️ Dec 19: today's 🔄 fixes back on their scenes (matched by the scene's words)
+                try {
+                  const { fixes } = await myPictureFixes();
+                  let n = 0;
+                  const list = [...picsRef.current];
+                  const keysFor = {};
+                  const next = scenes.map((x) => {
+                    const f = fixes.find((y) => y.text === x.text);
+                    if (!f) return x;
+                    n += 1;
+                    if (!list.includes(f.url)) list.push(f.url);
+                    keysFor[f.url] = f.key;
+                    return { ...x, pic: list.indexOf(f.url) };
+                  });
+                  picsRef.current = list;
+                  setPics(list); setLibKeys((m) => ({ ...m, ...keysFor })); setScenes(next);
+                  setPvErr(n ? "" : "No picture fixes from today or yesterday were found.");
+                  if (n) alertOk(`♻️ ${n} fixed picture(s) are back on their scenes.`);
+                } catch (e) { setPvErr(e.message); }
+              }}>♻️ Bring back my picture fixes from today</button>
               {editRestored !== null && <> Your changes from {editRestored} came back. <button className="underline" onClick={() => { try { localStorage.removeItem(EDIT_SAVE(editBase.id)); } catch (e) { /* fine */ } window.location.reload(); }}>↺ Start again from the video</button></>}</p>
             <p className="text-sm font-semibold text-muted">
               Only the new or changed scenes are made again{jobForQuote.changedCount !== undefined ? ` (now ${jobForQuote.changedCount} of ${scenes.length})` : ""} — and only those are paid.
