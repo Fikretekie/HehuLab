@@ -608,28 +608,31 @@ export default function StudioCreate() {
     if (step === 4 && (!mplan || mplan.v !== MUSIC_RULES || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
   }, [step, scenes.length, tracks.length, brand.music, hasEnds, momentSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const jobForQuote = useMemo(
-    () => {
+  // 🧮 Dec 19: the job the price is worked out for — a function of the scene list, so the 4 motion plans are priced
+  // exactly like the bar at the bottom (they were priced on the wrong scenes in edit mode)
+  const quoteJobFor = (sc) => {
       if (isVoice) return { kind: "voice", text, speed: brand.speed || 1 };
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
-      const body = scenes.length ? scenes : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
+      const body = sc.length ? sc : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = (kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0)
         + (hasBookends && !editBase ? (opening.on ? opening.seconds : 0) + (closing.on ? closing.seconds : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
-        const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
+        const now = sc.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
           draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
           points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "" }));
         const changed = editChanges(now, editBase.job.scenes);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
-          scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
+          scenes: changed.map((i) => sc[i]), changedCount: changed.length };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
-    },
+  };
+  const jobForQuote = useMemo(
+    () => quoteJobFor(scenes),
     [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets],
   );
   const q = quote(jobForQuote,
@@ -637,7 +640,7 @@ export default function StudioCreate() {
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
   const [tierAsk, setTierAsk] = useState(false); // 🎬 the 4 motion plans are open
   const introN = !isVoice && brand.use_intro ? 1 : 0;
-  const tierQuote = (flags) => quote({ ...jobForQuote, scenes: jobForQuote.scenes.map((x, k) => (k >= introN && k - introN < flags.length ? { ...x, motion: flags[k - introN] } : x)) },
+  const tierQuote = (flags) => quote(quoteJobFor(scenes.map((x, k) => ({ ...x, motion: Boolean(flags[k]) }))),
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const applyTier = (pct) => { const f = tierFlags(scenes, pct); setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] }))); };
 
