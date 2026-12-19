@@ -1286,7 +1286,7 @@ export default function StudioCreate() {
               {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
-                <div key={i} id={`scene-${i + 1}`} className="grid gap-4 rounded-3xl">
+                <div key={i} id={`scene-${i + 1}`} className={`grid gap-4 rounded-3xl ${lookPic?.scene === i + 1 ? "ring-4 ring-accent" : ""}`}>
                 {i > 0 && kind === "news" && brand.use_sting !== false && (
                   <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
                 )}
@@ -1336,9 +1336,9 @@ export default function StudioCreate() {
                     )}
                     {(s.pic !== null || s.pv?.key) && !isVoice && (
                       <>
-                        <button className={`mt-2 block rounded-full px-2 py-0.5 text-sm font-extrabold ${lookPic?.scene === i + 1 ? "bg-sun text-ink" : "text-muted hover:text-brand"}`}
+                        <button className={`mt-2 block rounded-full px-2 py-0.5 text-sm font-extrabold ${lookPic?.scene === i + 1 ? "bg-accent text-white" : "text-brand hover:underline"}`}
                           title="Every picture copies this one's colors, light and richness" disabled={s.lookBusy}
-                          onClick={() => useAsLook(i)}>{s.lookBusy ? "⏳ saving…" : lookPic?.scene === i + 1 ? "⭐ This is the look for all ✓" : "⭐ Use as the look for all"}</button>
+                          onClick={() => (lookPic?.scene === i + 1 ? setLookPic(null) : useAsLook(i))}>{s.lookBusy ? "⏳ saving…" : lookPic?.scene === i + 1 ? "⭐ The look for all ✓ — click to remove" : "⭐ Use as the look for all"}</button>
                         {s.lookErr && <p className="text-xs font-bold text-accent">{s.lookErr}</p>}
                       </>
                     )}
