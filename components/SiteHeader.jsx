@@ -15,6 +15,7 @@ const MENUS = {
   // Dec 14 (Fik: "the top bar is misleading"): every service sits under one "Make" menu, so nothing is missing
   // (Animation was) and nothing is shown twice. How it works + Prices are one page.
   studio: [
+    { href: "/studio/my/", label: "🎞️ My videos" }, // Dec 18 (Fik: "where is my videos")
     { href: "/studio/library/", label: "Pictures" },
     // 🎁 Free try = the "Try it free" button on the right (visitors only — members make the real thing)
     { href: "/studio/info/", label: "How it works & prices" },

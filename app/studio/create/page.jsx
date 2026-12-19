@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, retryPreview, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -343,7 +343,10 @@ export default function StudioCreate() {
   const [picLook, setPicLook] = useState(""); // (draft field "picLook" — "look" in a draft is the brand/Your look)
   const pvRestoring = useRef(false);
   const [pvSets, setPvSets] = useState([]); // 🔄 Dec 18: every picture set of this video [{id, drawn}] — every drawn picture is paid
-  const [drawAllAsk, setDrawAllAsk] = useState(false); // "Draw all again" asks first (price)
+  const [drawAllAsk, setDrawAllAsk] = useState(false);
+  // 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → previews, fixes, 🎨 color sync, ✨ quality sync
+  const [lookPic, setLookPic] = useState(null); // {key, url, scene}
+  const [lookSync, setLookSync] = useState({ color: true, refine: false }); // "Draw all again" asks first (price)
   const keptPv = useRef(null); // the restored pictures set, so the draft never forgets it while it loads // true while a saved draft's pictures are being loaded back (never redraw them)
   const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
   const lookNow = picLook || (kind === "anim" ? "cartoon" : "photo");
@@ -653,7 +656,7 @@ export default function StudioCreate() {
   const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
   function pvDone(v) { // (a function, so the GPU warm-up above can use it)
     return v && v.stage === "drawing" && (v.characters || []).every((c) => ["done", "failed"].includes(c.status))
-    && (v.scenes || []).every((x) => !x.draw || ["done", "failed"].includes(x.status))
+    && (v.scenes || []).every((x, k) => !x.draw || ["done", "failed"].includes(x.status) || (v.approved === false && !(v.samples || []).includes(k)))
     && ["opening", "closing"].every((b) => !v[b]?.draw || !(hasBookends && (b === "opening" ? opening.on : closing.on)) || ["done", "failed"].includes(v[b].status));
   }
   const pvBusyFor = (i) => {
@@ -670,7 +673,7 @@ export default function StudioCreate() {
     try {
       const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null),
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
-        opening: opening.draw || "", closing: closing.draw || "" });
+        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "" });
       setPv({ id: r.id, stage: "describing", texts });
       setPvSets((l) => [...l.filter((x) => x.id !== r.id), { id: r.id, drawn: 0 }]);
       setPvFor(texts.join("\n") + "|" + lookNow);
@@ -740,6 +743,39 @@ export default function StudioCreate() {
       });
     } catch (e) { setPvErr(e.message); }
   }
+  const sceneKey = async (s) => { // the S3 key of a scene's picture (uploads it first if it is only on this computer)
+    if (s.pic === null) return s.pv?.key || null;
+    const url = pics[s.pic];
+    return libKeys[url] || (await uploadPicture(url));
+  };
+  async function useAsLook(i) {
+    try {
+      const s = scenes[i];
+      const key = await sceneKey(s);
+      if (key) setLookPic({ key, url: s.pic === null ? s.pv?.url : pics[s.pic], scene: i + 1 });
+    } catch (e) { setPvErr(e.message); }
+  }
+  async function fixOwnPicture(i, ask) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads): drawn from the picture itself
+    const s = scenes[i];
+    setScene(i, { pfBusy: true, fixOpen: false, fixAsk: "" });
+    try {
+      const key = await sceneKey(s);
+      const r = await startPicFix({ key, fix: ask, text: s.text, style: lookNow, look_ref: lookPic?.key || "" });
+      for (let k = 0; k < 60; k++) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        const g = await getPicFix(r.id);
+        if (g.status === "done") {
+          const at = pics.length;
+          setPics((p) => [...p, g.url]);
+          setLibKeys((m) => ({ ...m, [g.url]: g.key }));
+          setScene(i, { pic: at, pfBusy: false });
+          return;
+        }
+        if (g.status === "failed") throw new Error(g.error);
+      }
+      throw new Error("It took too long. Please try again.");
+    } catch (e) { setScene(i, { pfBusy: false }); setPvErr(`Scene ${i + 1}: ${e.message}`); }
+  }
   const redrawScene = (i, fix) => {
     const j0 = (pv?.texts || []).indexOf(scenes[i].text);
     const j = j0 >= 0 ? j0 : (pv?.texts || []).length === scenes.length ? i : -1; // (the scene's words were changed after drawing)
@@ -777,6 +813,14 @@ export default function StudioCreate() {
         <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it."
           : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
+      )}
+      {pv?.stage === "drawing" && pv.approved === false && ( // ✅ Dec 18: approve the look on the sample scenes first
+        <div className="mt-3 rounded-2xl border-2 border-sun p-3">
+          <p className="font-bold">✅ First, {(pv.samples || []).length} sample scenes ({(pv.samples || []).map((x) => x + 1).join(", ")}) — check that the people, places and look are right.</p>
+          <p className="text-sm text-muted">Not right? Fix them with 🔄, or pick another ⭐ look picture and draw again. Only when you say yes are the other {Math.max(0, scenes.length - (pv.samples || []).length)} drawn.</p>
+          <button className="btn-brand mt-2 py-2" onClick={async () => { try { await approvePreview(pv.id); setPv((o) => ({ ...o, approved: true, scenes: [...o.scenes] })); } catch (e) { setPvErr(e.message); } }}>
+            ✅ Yes, this look is right — draw the rest</button>
+        </div>
       )}
       {pv?.stage === "drawing" && pvDone(pv) && pvFailed > 0 && ( // 🔁 Dec 18: some could not be drawn (e.g. the AI credit ran out) — free, once more
         <p className="mt-3 text-sm font-bold text-accent">⚠️ {pvFailed} picture{pvFailed > 1 ? "s" : ""} could not be drawn (those scenes keep their old picture).{" "}
@@ -862,7 +906,8 @@ export default function StudioCreate() {
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, pv_ids: pvSets.map((x) => x.id), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
+          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
+          ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -1171,6 +1216,26 @@ export default function StudioCreate() {
             </div>
             <div className="grid gap-4">
               {pvPanel}
+              {!isVoice && scenes.length > 1 && ( // 🎨 Dec 18: one look for the whole video
+                <div className="card p-5">
+                  <h2 className="text-xl font-bold">🎨 One look for the whole video</h2>
+                  {!lookPic ? (
+                    <p className="text-sm text-muted">Pick your best picture: press <b>⭐ Use as the look for all</b> under it. Every picture then copies its colors, light and richness.</p>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap items-start gap-4">
+                      {lookPic.url && <img src={lookPic.url} alt="look" className="h-24 rounded-xl object-cover" />}
+                      <div className="grid gap-1 text-sm">
+                        <p className="font-bold">⭐ Scene {lookPic.scene} is the look. <button className="ml-2 text-xs font-bold text-muted" onClick={() => setLookPic(null)}>✕ remove</button></p>
+                        <label className="flex items-center gap-2"><input type="checkbox" checked={lookSync.color} onChange={(e) => setLookSync({ ...lookSync, color: e.target.checked })} />
+                          🎨 Color sync — every picture gets its colors and contrast (free; day stays day)</label>
+                        <label className="flex items-center gap-2"><input type="checkbox" checked={lookSync.refine} onChange={(e) => setLookSync({ ...lookSync, refine: e.target.checked })} />
+                          ✨ Quality sync — our GPU repaints every picture lightly, richer light and detail (same people; about {Math.round(scenes.length * 0.15 + 6)} min more{owner ? ` · 👑 our cost about $${(((scenes.length * 0.15 + 6) / 60) * 1.9).toFixed(2)}` : ", free"})</label>
+                        <p className="text-xs text-muted">New pictures and 🔄 fixes also copy this look. Check a few scenes after the video is made.</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {!isVoice && scenes.length > 1 && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1247,6 +1312,25 @@ export default function StudioCreate() {
                       <button className="mt-2 text-sm font-extrabold text-brand" onClick={() => setScene(i, { pic: s.pic === null ? 0 : s.pic + 1 < pics.length ? s.pic + 1 : null })}>
                         🖼️ Change picture
                       </button>
+                    )}
+                    {s.pic !== null && !s.fixOpen && !s.pfBusy && !isVoice && ( // 🔄 Dec 18: fix an uploaded / finished-video picture
+                      <button className="mt-2 block text-sm font-extrabold text-brand" onClick={() => setScene(i, { fixOpen: true })}>🔄 Fix the picture</button>
+                    )}
+                    {s.pfBusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Fixing it… (about 1 minute)</p>}
+                    {s.pic !== null && s.fixOpen && (
+                      <div className="mt-2 grid gap-2">
+                        <input className="input py-2 text-sm font-geez" autoFocus maxLength={300} value={s.fixAsk || ""} onChange={(e) => setScene(i, { fixAsk: e.target.value })}
+                          onKeyDown={(e) => e.key === "Enter" && (s.fixAsk || "").trim() && fixOwnPicture(i, s.fixAsk.trim())}
+                          placeholder="What's wrong? (any language) e.g. he must be deep in the pit" />
+                        <div className="flex gap-2">
+                          <button className="btn-line flex-1 px-2 py-1.5 text-sm" disabled={!(s.fixAsk || "").trim()} onClick={() => fixOwnPicture(i, s.fixAsk.trim())}>🔄 Draw again (free)</button>
+                          <button className="px-2 text-sm font-bold text-muted" onClick={() => setScene(i, { fixOpen: false })}>✕</button>
+                        </div>
+                      </div>
+                    )}
+                    {(s.pic !== null || s.pv?.key) && !isVoice && (
+                      <button className="mt-2 block text-sm font-extrabold text-muted hover:text-brand" title="Every picture copies this one's colors, light and richness"
+                        onClick={() => useAsLook(i)}>{lookPic?.scene === i + 1 ? "⭐ This is the look for all" : "⭐ Use as the look for all"}</button>
                     )}
                     <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
                       title="Not right after the redraws? Use your own picture for this scene">📷 Upload my own picture

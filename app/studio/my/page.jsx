@@ -154,6 +154,9 @@ export default function MyVideos() {
                       {j.downloads.map((d) => (
                         <a key={d.name} href={d.url} download className="btn-brand py-2">⬇️ {d.name}</a>
                       ))}
+                      {j.kind !== "voice" && (j.can_edit || j.can_change_music) && ( // ✏️ Dec 18 (Fik: "where to edit")
+                        <Link href={`/studio/create/?edit=${j.id}`} className="btn-line py-2">✏️ Edit</Link>
+                      )}
                       {j.can_change_music && tracks.length > 0 && (
                         <button className="btn-line py-2" onClick={() => setRemix(remix?.id === j.id ? null : { id: j.id, choice: "auto", volume: "low" })}>🎵 Change music</button>
                       )}

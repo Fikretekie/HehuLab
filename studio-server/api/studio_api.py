@@ -248,7 +248,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     ai_pics = 0
     if kind != "voice":
         ai_pics = sum(1 for sc in (job.get("scenes") or []) if (sc.get("draw") and not sc.get("image"))
-                      or "/uploads/prev-" in str(sc.get("image") or ""))
+                      or "/uploads/prev-" in str(sc.get("image") or ""))  # (🔄 fixed pictures "fix-…" are free: Fik, Dec 18)
         ai_pics += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict)
                        and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or "")))
         # 🔄 Dec 18 (Fik: "customers can redraw again and again"): every picture drawn for this video counts,
@@ -280,6 +280,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         work_min += 6 + draws * 0.2
     if uhd:  # 📺 AI sharpening of every frame + installing it
         work_min += 3 + minutes * 6  # 📺 Dec 18: Full HD in = about 2x the sharpening work
+    if kind != "voice" and (job.get("look_sync") or {}).get("refine"):  # ✨ quality sync: install + ~8 s a picture
+        work_min += 6 + len(job.get("scenes") or []) * 0.15
     ready_min = int(round(work_min / (4 if fast else 1)))
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
@@ -352,6 +354,12 @@ def voices_save(data):
 
 
 # ---------- checks ----------
+def look_sync_clean(v):
+    if not isinstance(v, dict) or not str(v.get("key") or "").startswith(f"{P}uploads/") or ".." in str(v.get("key")):
+        return None
+    return {"key": str(v["key"]), "color": bool(v.get("color", True)), "refine": bool(v.get("refine"))}
+
+
 def validate(job):
     kind = job.get("kind")
     if kind not in ("voice", "video"):
@@ -383,11 +391,11 @@ def validate(job):
     total = 0
     for i, sc in enumerate(scenes):
         text = str(sc.get("text") or "").strip()
-        prompt = str(sc.get("prompt") or "").strip()[:600]
+        prompt = str(sc.get("prompt") or "").strip()[:700]
         image = sc.get("image")
         if image and not (str(image).startswith(P + "uploads/") or str(image).startswith(P + "library/photos/")):
             raise ValueError(f"scene {i + 1}: picture must be an uploaded file")
-        draw = "" if image else str(sc.get("draw") or "").strip()[:400]  # 🎨 no picture: our AI draws this one
+        draw = "" if image else str(sc.get("draw") or "").strip()[:700]  # 🎨 no picture: our AI draws this one
         motion = bool(sc.get("motion", True))
         if motion and not (prompt or image or draw):
             raise ValueError(f"scene {i + 1}: AI motion needs a picture or a description")
@@ -460,6 +468,7 @@ def validate(job):
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
             "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
+            "look_sync": look_sync_clean(job.get("look_sync")),  # 🎨 Dec 18: one look picture for color + quality sync
             **bookends,
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
@@ -2812,8 +2821,10 @@ def describe_pictures(story):
         "height'. Empty if none repeat.\n"
         "- things: up to 2 OBJECTS that come back and matter (ropes, old rags, a red scarf). look = one short phrase.\n"
         "- In every scene, who = the ids of the characters AND the place AND the things seen in that picture.\n"
-        "- scenes: exactly one per numbered scene, in order. draw = ONE English sentence for a wide picture of that "
-        "moment, naming each character by name AND look. who = the ids of the characters in that picture. "
+        "- scenes: exactly one per numbered scene, in order. draw = a RICH, film-like English description (50 to 90 "
+        "words) of a wide picture of that moment: who is where and doing what (each character by name AND look), their "
+        "faces and feelings, the light (its source, direction and color), the time of day, the camera angle and "
+        "distance, what is in front and behind. who = the ids of the characters in that picture. "
         "mood = the feeling of that scene for the music: calm, happy, sad, action (running, chasing, storms, danger) "
         "or suspense (fear, darkness, waiting).\n"
         "- KEEP THE STORY CONTINUOUS from scene to scene: where each character is, what they hold, day or night. "
@@ -2850,7 +2861,7 @@ def describe_pictures(story):
     sc += [{"draw": "", "who": []}] * (n - len(sc))
     mom = plan.get("moment")
     return {"characters": chars,
-            "scenes": [{"draw": str(x.get("draw") or "")[:400], "who": [w for w in (x.get("who") or []) if w in ids],
+            "scenes": [{"draw": str(x.get("draw") or "")[:700], "who": [w for w in (x.get("who") or []) if w in ids],
                         "mood": x.get("mood") if x.get("mood") in MOODS else None,
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
@@ -2860,14 +2871,19 @@ def describe_pictures(story):
             "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n else None}
 
 
-def draw_one(prompt, style, refs=()):
-    """One OpenAI picture (1536x1024). refs = character card PNG bytes to copy the characters from. -> PNG bytes."""
+def draw_one(prompt, style, refs=(), jobs=None):
+    """One OpenAI picture (1536x1024). refs = PNG bytes of reference pictures; jobs = what each one is for, in the same
+    order (🔢 Dec 18, from the research: give every reference ONE numbered job, e.g. 'look only — colors, light and
+    painting detail, not its people'). -> PNG bytes."""
     look = PICTURE_STYLE.get(style, PICTURE_STYLE["photo"])
     # 👤 Dec 18 (heads cut off in Ebed-Melech): the video is wider than the picture, so keep space above the heads
     look += "Wide shot with empty space above every head; no head or face touches the top or bottom edge. "
     # 🌙 Dec 18 (Ebed-Melech scene 13 "only darkness" came out sunny): the scene's own light and time of day always win
     full = look + prompt.strip() + " Follow this scene's own light and time of day exactly: dark or night scenes stay dark." \
-        + (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "") \
+        + ((" Reference pictures: " + " ".join(f"Image {k + 1} = {j}." for k, j in enumerate(jobs)) +
+            " Keep every character, place and object EXACTLY as in its image (same face, kind, size, clothes and colors).")
+           if refs and jobs else
+           (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "")) \
         + " Wide 16:9 scene. No text, no letters, no logo."
     model = _openai_model("image")
     if refs:
@@ -2907,6 +2923,73 @@ def _claim(key):
         return True
     except Exception:
         return False
+
+
+PICFIX_A_DAY = 40  # 🔄 "Fix the picture" on a finished video's pictures: per customer per day
+
+
+def picfix_start(data, user):  # (look_ref: optional picture whose colors/light to copy)
+    """POST /studio/picture/fix {key, fix, text, style}: draw the scene's picture again FROM itself (same people,
+    clothes and style), changed the way the customer says (any language). Runs in the background → poll GET."""
+    key = str(data.get("key") or "")
+    fix = re.sub(r"\s+", " ", str(data.get("fix") or "")).strip()[:300]
+    if not key.startswith(f"{P}uploads/") or ".." in key or not fix:
+        return _json(400, {"error": "Pick a picture and say what to change."})
+    if not _exists(key):
+        return _json(404, {"error": "That picture is gone. Upload a picture instead."})
+    day = _now().strftime("%Y%m%d")
+    n = len(s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}picfix/{user['sub']}/{day}/").get("Contents", []))
+    if n >= PICFIX_A_DAY and not user.get("admin"):
+        return _json(429, {"error": f"You fixed {PICFIX_A_DAY} pictures today — more tomorrow, or upload your own."})
+    fid = uuid.uuid4().hex[:12]
+    st = {"owner": user["sub"], "key": key, "fix": fix, "text": str(data.get("text") or "")[:600],
+          "style": data.get("style") if isinstance(data.get("style"), str) and data.get("style") in PICTURE_STYLE else "photo",
+          "status": "drawing", "started": _now().isoformat(),
+          "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else ""}
+    _put(f"{P}picfix/{user['sub']}/{day}/{fid}.json", {"id": fid})
+    _put(f"{P}picfix/jobs/{fid}.json", st)
+    boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
+                                                     Payload=json.dumps({"hehu_fix": {"id": fid}}).encode())
+    return _json(200, {"id": fid})
+
+
+def picfix_task(task):
+    fid = task["id"]
+    st = _get(f"{P}picfix/jobs/{fid}.json")
+    if not st or st.get("status") != "drawing":
+        return {"ok": False}
+    try:
+        src = s3.get_object(Bucket=BUCKET, Key=st["key"])["Body"].read()
+        words = fix_words("the picture as it is now", st["fix"], st.get("text", ""))
+        prompt = (f"Change this picture: {words}. Keep everything else exactly the same — the same people, faces, "
+                  "clothes, place and painting style.")
+        look_png = _look_png(st)
+        refs, jobs = [src], ["the picture to change (keep its people, place and composition)"]
+        if look_png:
+            refs.append(look_png)
+            jobs.append("the LOOK only: copy its colors, light and painting richness — not its people or place")
+        png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))
+        key = f"{P}uploads/fix-{fid}.png"
+        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
+        _put(f"{P}picfix/jobs/{fid}.json", {**st, "status": "done", "new": key})
+    except Exception as e:
+        print("ERROR picfix", str(e)[:300])
+        _put(f"{P}picfix/jobs/{fid}.json", {**st, "status": "failed", "error": str(e)[:200]})
+    return {"ok": True}
+
+
+def picfix_get(fid, user):
+    st = _get(f"{P}picfix/jobs/{fid}.json")
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    out = {"id": fid, "status": st["status"]}
+    if st["status"] == "drawing" and st.get("started", "9") < (_now() - timedelta(minutes=6)).isoformat():
+        out["status"] = "failed"
+    if st["status"] == "done":
+        out.update({"key": st["new"], "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": st["new"]}, ExpiresIn=6 * 3600)})
+    if out["status"] == "failed":
+        out["error"] = "The AI could not draw it this time. Try other words, or upload your own picture."
+    return _json(200, out)
 
 
 def preview_drawn(pid):
@@ -2971,11 +3054,46 @@ def preview_start(data, user):
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
           "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
           "own_open": str(data.get("opening") or "")[:300], "own_close": str(data.get("closing") or "")[:300],
-          "bookends": bool(data.get("bookends"))}
+          "bookends": bool(data.get("bookends")),
+          # 🎨 Dec 18: one picture whose colors, light and richness every picture copies (Fik: "like scene 61")
+          "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
+          # ✅ Dec 18: draw the characters + SAMPLE_SCENES scenes first; the rest only after the customer says "yes"
+          "approved": not (bool(data.get("samples", True)) and len(scenes) > SAMPLE_SCENES + 2)}
     _put(_pv(pid, "state.json"), st)
     boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
                                                       Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "describe"}}).encode())
     return _json(200, {"id": pid})
+
+
+SAMPLE_SCENES = 6  # ✅ scenes drawn first so the customer can approve the look before the rest are drawn
+
+
+def sample_scenes(n_scenes, skip):
+    """The sample scenes: spread over the story (beginning, middle, end)."""
+    ok = [i for i in range(n_scenes) if not (i < len(skip) and skip[i])]
+    if len(ok) <= SAMPLE_SCENES:
+        return ok
+    return sorted({ok[round(k * (len(ok) - 1) / (SAMPLE_SCENES - 1))] for k in range(SAMPLE_SCENES)})
+
+
+def check_picture(png, scene_text, draw):
+    """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
+    -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
+    try:
+        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
+                                    "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
+                                    "pit/prison they are still in, day instead of night (or the opposite), a cut-off head. Style "
+                                    "does not count. Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
+                                   {"role": "user", "content": [
+                                       {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},
+                                       {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}]}]},
+                      timeout=40)
+        res = json.loads(out["choices"][0]["message"]["content"])
+        return bool(res.get("ok", True)), str(res.get("why") or "")[:200]
+    except Exception as e:
+        print("ERROR check_picture", str(e)[:200])
+        return True, ""
 
 
 def preview_task(task):
@@ -3012,7 +3130,9 @@ def preview_task(task):
             else:
                 prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
                           "plain soft light background, nothing else in the picture.")
-            png = _with_retry(lambda: draw_one(prompt, st["style"]))
+            look_png = _look_png(st)
+            png = _with_retry(lambda: draw_one(prompt, st["style"], [look_png] if look_png else (),
+                                               ["the LOOK only: copy its colors, light, painting detail and richness — not its people or place"] if look_png else None))
         else:
             if item == "open":
                 prompt, who = plan["opening"], []
@@ -3021,19 +3141,48 @@ def preview_task(task):
             else:
                 sc = plan["scenes"][int(item[4:])]
                 prompt, who = sc["draw"], sc["who"]
-            refs = []
+            refs, jobs = [], []
+            look_png = _look_png(st)
+            if look_png:
+                refs.append(look_png)
+                jobs.append("the LOOK only: copy its colors, light, painting detail and richness — not its people or place")
             for i, c in enumerate(plan["characters"]):
-                if c["id"] in who:
+                if c["id"] in who and len(refs) < 6:
                     it = _get(_pv(pid, f"items/char_{i}.json"), {})
                     if it.get("key"):
                         refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
-            png = _with_retry(lambda: draw_one(prompt, st["style"], refs[:6]))  # (people + 📍 place + 🧺 things)
+                        jobs.append({"place": f"the place {c['name']}", "thing": f"the object {c['name']}"}.get(c.get("kind"), f"{c['name']} (keep this exact person)"))
+            png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))  # (look + people + 📍 place + 🧺 things)
+            if item.startswith("pic_") and not task.get("checked"):  # 🔍 the AI checks it; one free redraw if it's wrong
+                i = int(item[4:])
+                ok, why = check_picture(png, st["story"]["scenes"][i], prompt)
+                if not ok and why:
+                    print("check", pid, item, why)
+                    png = _with_retry(lambda: draw_one(prompt + " IMPORTANT FIX: " + why, st["style"], refs, jobs))
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
         _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0), "retries": task.get("retries", 0)})
     except Exception as e:
         print("ERROR preview", item, str(e)[:300])
         _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0), "retries": task.get("retries", 0)})
+
+
+def _look_png(st):
+    if not st.get("look_ref"):
+        return None
+    try:
+        return s3.get_object(Bucket=BUCKET, Key=st["look_ref"])["Body"].read()
+    except Exception:
+        return None
+
+
+def preview_approve(pid, user):
+    """POST /studio/preview/<id>/approve: the customer likes the sample pictures → draw all the others."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    _put(_pv(pid, "state.json"), {**st, "approved": True})
+    return _json(200, {"ok": True})
 
 
 def preview_latest(title, user):
@@ -3074,7 +3223,9 @@ def preview_get(pid, user):
         if st.get("bookends"):
             todo += [b for b in ("open", "close") if plan.get("opening" if b == "open" else "closing")]
         skip = st.get("skip") or []
-        todo += [f"pic_{i}" for i in range(len(plan["scenes"])) if not (i < len(skip) and skip[i]) and plan["scenes"][i]["draw"]]
+        allowed = None if st.get("approved", True) else set(sample_scenes(len(plan["scenes"]), skip))
+        todo += [f"pic_{i}" for i in range(len(plan["scenes"])) if not (i < len(skip) and skip[i]) and plan["scenes"][i]["draw"]
+                 and (allowed is None or i in allowed)]
         old = (_now() - timedelta(minutes=6)).isoformat()  # a run that died (timeout) no longer blocks the line
         busy = sum(1 for v in items.values() if v.get("status") == "drawing" and (v.get("started") or "9") > old)
         for name in todo:
@@ -3095,6 +3246,7 @@ def preview_get(pid, user):
         "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
+        "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or []),
         "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
         "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values()) * OPENAI_PICTURE, 2)})
     return _json(200, out)
@@ -3154,6 +3306,8 @@ def handler(event, context=None):
         return watch()
     if event.get("hehu_preview"):  # 🎨 a background picture run (preview_start / _kick)
         return preview_task(event["hehu_preview"])
+    if event.get("hehu_fix"):  # 🔄 a background "fix this picture" run (picfix_start)
+        return picfix_task(event["hehu_fix"])
     http = (event.get("requestContext") or {}).get("http") or {}
     method = http.get("method", event.get("httpMethod", "GET"))
     path = event.get("rawPath") or event.get("path") or "/"
@@ -3227,8 +3381,16 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
+        if path == "/studio/picture/fix" and method == "POST":  # 🔄 Dec 18: fix ANY scene picture (edit mode too)
+            return picfix_start(body(event), user)
+        m = re.fullmatch(r"/studio/picture/fix/([0-9a-f]{12})", path)
+        if m and method == "GET":
+            return picfix_get(m.group(1), user)
         if path == "/studio/preview/latest" and method == "GET":  # 🐞 Dec 18: find my pictures again (a draft that lost its pvId)
             return preview_latest((event.get("queryStringParameters") or {}).get("title", ""), user)
+        m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/approve", path)
+        if m and method == "POST":  # ✅ Dec 18: the sample pictures look right → draw the rest
+            return preview_approve(m.group(1), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/retry", path)
         if m and method == "POST":  # 🔁 Dec 18: the pictures that could not be drawn, again
             return preview_retry(m.group(1), user)

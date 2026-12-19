@@ -1,5 +1,6 @@
 """Local tests for the Studio API with fake AWS (moto). Run:  python3 -m pytest -q studio-server/api"""
 import importlib
+import base64
 import json
 import time
 import os
@@ -1115,3 +1116,57 @@ def test_season_theme_song_is_reused(api, monkeypatch):
     code, b2 = call(api, "POST", "/studio/jobs", {**job, "title": "Ep 2"})
     j2 = api._get(f"studio/jobs/{b2['id']}/job.json")
     assert j2["music"]["ai"] is None and j2["music"]["sections"][0]["key"] == "studio/jobs/x/out/music.mp3"
+
+
+def test_fix_any_picture(api, monkeypatch):
+    """🔄 Dec 18 (Fik): fix a picture of a finished video inside HehuLab — drawn from the picture itself, in the background."""
+    sent = []
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            sent.append(json.loads(Payload))
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    api.s3.put_object(Bucket=api.BUCKET, Key="studio/uploads/a.png", Body=b"png")
+    code, r = call(api, "POST", "/studio/picture/fix", {"key": "studio/uploads/a.png", "fix": "ጸልማት ክኸውን ኣለዎ", "style": "bible"})
+    assert code == 200 and sent[-1] == {"hehu_fix": {"id": r["id"]}}
+    monkeypatch.setattr(api, "fix_words", lambda d, f, t="": "make it night")
+    monkeypatch.setattr(api, "draw_one", lambda p, s, refs=(), jobs=None: b"newpng")
+    api.handler(sent[-1])
+    code, g = call(api, "GET", f"/studio/picture/fix/{r['id']}")
+    assert g["status"] == "done" and g["key"] == f"studio/uploads/fix-{r['id']}.png"
+    assert call(api, "POST", "/studio/picture/fix", {"key": "studio/jobs/x.png", "fix": "x"})[0] == 400
+    q = api.quote({"kind": "video", "style": "movie", "scenes": [{"text": "ሀ", "seconds": 5, "image": g["key"]}]})
+    assert q["pictures"] == 0  # fixes are free for the customer (we pay ~$0.05; 40 a day)
+
+
+def test_samples_first_then_the_rest(api, monkeypatch):
+    """✅ Dec 18 (Fik: "customers shouldn't redo everything"): only the characters + 6 sample scenes are drawn until
+    the customer approves; then the rest."""
+    kicked = []
+    monkeypatch.setattr(api, "_kick", lambda pid, item, attempt=0: kicked.append(item))
+
+    class L:
+        def invoke(self, **k):
+            pass
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "movie", "scenes": [f"ሀ {i}" for i in range(20)]})
+    pid = b["id"]
+    st = api._get(api._pv(pid, "state.json"))
+    assert st["approved"] is False
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "scenes": [{"draw": "a", "who": []}] * 20}})
+    monkeypatch.setattr(api, "PREVIEW_AT_ONCE", 50)
+    code, g = call(api, "GET", f"/studio/preview/{pid}")
+    assert sorted(kicked) == sorted(f"pic_{i}" for i in api.sample_scenes(20, [])) and len(kicked) == 6
+    assert call(api, "POST", f"/studio/preview/{pid}/approve", {})[0] == 200
+    kicked.clear()
+    call(api, "GET", f"/studio/preview/{pid}")
+    assert len(kicked) == 20  # (the test's items were never written, so all are started)
+
+
+def test_reference_pictures_get_numbered_jobs(api, monkeypatch):
+    sent = {}
+    monkeypatch.setattr(api, "_openai", lambda path, body, files=None, **k: sent.update(body=body) or {"data": [{"b64_json": base64.b64encode(b"x").decode()}]})
+    api.draw_one("Jeremiah in the pit", "bible", [b"a", b"b"], ["the LOOK only", "Jeremiah (keep this exact person)"])
+    assert "Image 1 = the LOOK only. Image 2 = Jeremiah (keep this exact person)." in sent["body"]["prompt"]

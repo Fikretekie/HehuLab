@@ -403,6 +403,36 @@ def draw_pictures(items, work, style="photo"):
     return done | flux_draw(rest, work, style)
 
 
+def color_sync(src, ref, out, strength=0.75):
+    """🎨 Dec 18: give a picture the colors and light of the look picture (color transfer in YCbCr: the mean and spread of
+    the light and of the two color channels move toward the look picture's). Faces and details stay. -> True if done."""
+    try:
+        import numpy as np
+        from PIL import Image
+        a = np.asarray(Image.open(src).convert("RGB").convert("YCbCr")).astype(np.float32)
+        b = np.asarray(Image.open(ref).convert("RGB").resize((512, 340)).convert("YCbCr")).astype(np.float32)
+        ma, sa = a.reshape(-1, 3).mean(0), a.reshape(-1, 3).std(0) + 1e-3
+        mb, sb = b.reshape(-1, 3).mean(0), b.reshape(-1, 3).std(0) + 1e-3
+        # a day picture stays day: its own brightness stays; the colors move only 30% toward the look's color cast,
+        # but contrast and color richness (the spread) follow the look picture
+        target = np.array([ma[0], ma[1] + (mb[1] - ma[1]) * 0.3, ma[2] + (mb[2] - ma[2]) * 0.3])
+        moved = (a - ma) * np.clip(sb / sa, 0.6, 1.6) + target  # (never stretch or squash the colors too far)
+        mixed = np.clip(a + (moved - a) * strength, 0, 255).astype(np.uint8)
+        Image.fromarray(mixed, "YCbCr").convert("RGB").save(out, quality=95)
+        return True
+    except Exception as e:
+        log(f"⚠️ color sync: {str(e)[-200:]}")
+        return False
+
+
+def refine_pictures(items, work, style="photo"):
+    """✨ Dec 18: our own FLUX on the GPU repaints each picture LIGHTLY (strength 0.28): richer light, texture and detail,
+    the same people, place and composition. items: [{"init", "prompt", "out", "seed"}] -> set of outputs made."""
+    for it in items:
+        it["strength"] = 0.28
+    return flux_draw(items, work, style)
+
+
 def flux_draw(items, work, style="photo"):
     """Our own FLUX.1-schnell on the GPU (free). The model loads once for all of them."""
     try:
@@ -1003,7 +1033,7 @@ def scene_print(sc, job):
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2})
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2, "sync": job.get("look_sync")})
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
@@ -1112,15 +1142,17 @@ def do_video(jobs, jid, job, work):
         if lip_items and len(talk) < len(lip_items):
             pres["note"] = f"{len(lip_items) - len(talk)} presenter part(s) could not be made; those show without her."
     # 2) pictures
-    pics = []
+    pics = []   # pictures fitted to the AI-video size (LW x LH) — for AI motion clips
+    full = {}   # 📺 Dec 18: the ORIGINAL full-size picture for still scenes (was the shrunk 1344x768, cut in the middle)
     for i, sc in enumerate(scenes):
         if sc.get("image") and i not in reuse:
             local = work / f"pic_{i}{Path(sc['image']).suffix}"
             s3.download_file(jobs.b, sc["image"], str(local))
             fitted = work / f"pic_{i}_fit.jpg"
             sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(local), "-vf",
-                f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}", "-q:v", "2", str(fitted)])
+                f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(fitted)])
             pics.append(fitted)
+            full[i] = local
         else:
             pics.append(None)
     # 2b) 🎨 scenes with no picture but a description: our AI draws them (cartoon look for animations)
@@ -1136,8 +1168,9 @@ def do_video(jobs, jid, job, work):
             if str(src) in drawn:
                 fitted = work / f"pic_{i}_fit.jpg"
                 sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vf",
-                    f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}", "-q:v", "2", str(fitted)])
+                    f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(fitted)])
                 pics[i] = fitted
+                full[i] = src
         missing = [i for i in want if not pics[i]]
         if missing:  # 🛑 Dec 17 (Lost Goat): no drawing = no video, instead of random cartoons (and before the costly motion)
             raise CustomerError(f"Our AI could not draw the picture for {scene_names(scenes, missing)}. You were not charged. "
@@ -1146,6 +1179,31 @@ def do_video(jobs, jid, job, work):
         if len(drawn) < len(want):
             status_note_draw = f"{len(want) - len(drawn)} picture(s) could not be drawn; those scenes show the words instead."
             jobs.status(jid, draw_note=status_note_draw)
+    # 2c) 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → ✨ quality sync (GPU, light repaint)
+    #     and 🎨 color sync (free) for every picture, so the whole movie has one look
+    sync = job.get("look_sync") or {}
+    if sync.get("key") and full:
+        ref = work / f"look{Path(sync['key']).suffix}"
+        try:
+            s3.download_file(jobs.b, sync["key"], str(ref))
+            if sync.get("refine"):
+                jobs.status(jid, progress=27, message="Making every picture as rich as your look picture")
+                done = refine_pictures([{"init": str(full[i]), "prompt": str(scenes[i].get("draw") or scenes[i].get("prompt") or ""),
+                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in sorted(full)], work, picture_look(job))
+                for i in sorted(full):
+                    if str(work / f"pic_{i}_rich.jpg") in done:
+                        full[i] = work / f"pic_{i}_rich.jpg"
+            if sync.get("color", True):
+                for i in sorted(full):
+                    out = work / f"pic_{i}_col.jpg"
+                    if color_sync(full[i], ref, out):
+                        full[i] = out
+                for i in sorted(full):  # the AI-video pictures get the same look
+                    if pics[i]:
+                        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(full[i]), "-vf",
+                            f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(pics[i])])
+        except Exception as e:
+            log(f"⚠️ look sync: {str(e)[-300:]}")
     # 3) AI clips
     clips = []
     for i, sc in enumerate(scenes):
@@ -1202,7 +1260,7 @@ def do_video(jobs, jid, job, work):
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
         elif pics[i]:
-            segment_from_picture(pics[i], narr[i], dur[i], seg, sc.get("move") or "zoom_in")
+            segment_from_picture(full.get(i) or pics[i], narr[i], dur[i], seg, sc.get("move") or "zoom_in")
         else:
             segment_card(narr[i], dur[i], seg)
         if not sc.get("card") and (sc.get("points") or sc.get("date")):  # 📝 points / date on the screen
