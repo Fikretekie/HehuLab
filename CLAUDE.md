@@ -131,3 +131,14 @@ session, not here.
   x2 makes 3840x2160 frames (4x the work of 720p), one frame at a time + libx264 'medium' at 4K → ~1–2 s/frame. Fix: batch
   frames, faster encoder preset (or NVENC), and price/ETA by the new size.
 
+- 🏗️ **SCALE-UP (TOP PRIORITY, Dec 19, Fik approved — before opening Studio to real customers):** today only ONE GPU
+  machine runs (`ensure_worker` starts 1) → customers wait in line (20 customers ≈ 3–4 days). Plan, in order:
+  1. 📀 **Ready-made machine (AMI):** set up one GPU machine with every program (LTX, FLUX, 4K/cutout, music tools), save a
+     snapshot (~80 GB ≈ $4/month, pay as you go), store its ID in SSM `/hehulab/worker_ami` (NO database table) + a small
+     history note in S3 (date + versions, to roll back). `latest_ami()` uses it; boot.sh still copies our *.py from S3.
+     New snapshot only when a program changes (one script). First boot reads big files slowly (a few extra minutes).
+  2. ⚡ **Faster 4K** (frames in batches + NVENC) — see the 4K item above.
+  3. 👥 **One machine per customer, up to the limit (4 now = 32 vCPUs):** start N = waiting videos; a lock so two machines
+     never take the same video; customer sees "your video starts in about X minutes". Test on a SHORT video first.
+  4. 💰 **Spot machines** (~60–70% cheaper) only for steps that can restart (4K pieces); ask AWS for a bigger limit as
+     customers grow. Fast (4 machines on one video) ≈ 3× quicker but ≈ 2× cost → paid extra.
