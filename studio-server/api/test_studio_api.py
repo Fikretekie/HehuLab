@@ -1170,3 +1170,25 @@ def test_reference_pictures_get_numbered_jobs(api, monkeypatch):
     monkeypatch.setattr(api, "_openai", lambda path, body, files=None, **k: sent.update(body=body) or {"data": [{"b64_json": base64.b64encode(b"x").decode()}]})
     api.draw_one("Jeremiah in the pit", "bible", [b"a", b"b"], ["the LOOK only", "Jeremiah (keep this exact person)"])
     assert "Image 1 = the LOOK only. Image 2 = Jeremiah (keep this exact person)." in sent["body"]["prompt"]
+
+
+def test_check_all_pictures(api, monkeypatch):
+    """🔍 Dec 19 (Fik): one button checks every picture against its scene and lists the ones that don't fit."""
+    sent = []
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            sent.append(json.loads(Payload))
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    for k in range(3):
+        api.s3.put_object(Bucket=api.BUCKET, Key=f"studio/uploads/s{k}.png", Body=b"png")
+    monkeypatch.setattr(api, "check_picture", lambda png, text, draw: (False, "Jeremiah must be inside the pit") if "pit" in text else (True, ""))
+    items = [{"n": 60, "key": "studio/uploads/s0.png", "text": "calm"}, {"n": 61, "key": "studio/uploads/s1.png", "text": "in the pit"},
+             {"n": 62, "key": "studio/uploads/s2.png", "text": "calm"}]
+    code, r = call(api, "POST", "/studio/picture/check", {"items": items})
+    assert code == 200 and r["total"] == 3 and len(sent) == 3
+    for e in sent:
+        api.handler(e)
+    code, g = call(api, "GET", f"/studio/picture/check/{r['id']}")
+    assert g["done"] and g["problems"] == [{"n": 61, "why": "Jeremiah must be inside the pit"}]

@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -346,7 +346,12 @@ export default function StudioCreate() {
   const [drawAllAsk, setDrawAllAsk] = useState(false);
   // 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → previews, fixes, 🎨 color sync, ✨ quality sync
   const [lookPic, setLookPic] = useState(null); // {key, url, scene}
-  const [lookSync, setLookSync] = useState({ color: true, refine: false }); // "Draw all again" asks first (price)
+  const [lookSync, setLookSync] = useState({ color: true, refine: false });
+  // 🔍 Dec 19 (Fik: "do we have to fix all one by one?"): the AI checks every picture, lists the wrong ones, fixes them
+  const [chk, setChk] = useState(null); // {id, total, checked, problems, done, fixed: {n: "fixing" | "ok" | "failed"}}
+  const [chkBusy, setChkBusy] = useState("");
+  const picsRef = useRef([]); // the picture list right now (several fixes can finish at once — each gets its own place)
+  picsRef.current = pics; // "Draw all again" asks first (price)
   const keptPv = useRef(null); // the restored pictures set, so the draft never forgets it while it loads // true while a saved draft's pictures are being loaded back (never redraw them)
   const LOOKS = [["photo", "📷 Realistic"], ["cartoon", "🎨 Cartoon"], ["bible", "📜 Bible painting"], ["book", "📖 Kids picture book"]];
   const lookNow = picLook || (kind === "anim" ? "cartoon" : "photo");
@@ -761,6 +766,41 @@ export default function StudioCreate() {
       setScene(i, { lookBusy: false });
     } catch (e) { setScene(i, { lookBusy: false, lookErr: e.message || "Could not save it — try again." }); }
   }
+  async function checkAll() {
+    setChkBusy("Getting the pictures ready…");
+    try {
+      const items = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const s = scenes[i];
+        if (s.pic === null && !s.pv?.key) continue;
+        const key = await sceneKey(s);
+        const near = [i - 1, i + 1].filter((k) => k >= 0 && k < scenes.length).map((k) => `scene ${k + 1}: ${scenes[k].text}`).join(" | ");
+        if (key) items.push({ n: i + 1, key, text: s.text, near });
+      }
+      setChkBusy("");
+      setChk({ ...(await startCheck(items)), fixed: {} });
+    } catch (e) { setChkBusy(""); setPvErr(e.message); }
+  }
+  useEffect(() => { // keep asking until every picture is checked
+    if (!chk || chk.done) return undefined;
+    const t = setTimeout(async () => {
+      try { const g = await getCheck(chk.id); setChk((o) => ({ ...g, fixed: o?.fixed || {} })); } catch (e) { setChk((o) => ({ ...o })); }
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [chk]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function fixProblems(list) { // 🔄 3 at a time
+    const queue = [...list];
+    const one = async () => {
+      while (queue.length) {
+        const p = queue.shift();
+        const i = p.n - 1;
+        setChk((o) => ({ ...o, fixed: { ...o.fixed, [p.n]: "fixing" } }));
+        const ok = scenes[i].pic !== null ? await fixOwnPicture(i, p.why) : (redrawScene(i, p.why), true);
+        setChk((o) => ({ ...o, fixed: { ...o.fixed, [p.n]: ok === false ? "failed" : "ok" } }));
+      }
+    };
+    await Promise.all([one(), one(), one()]);
+  }
   async function fixOwnPicture(i, ask) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads): drawn from the picture itself
     const s = scenes[i];
     setScene(i, { pfBusy: true, fixOpen: false, fixAsk: "" });
@@ -771,16 +811,17 @@ export default function StudioCreate() {
         await new Promise((ok) => setTimeout(ok, 4000));
         const g = await getPicFix(r.id);
         if (g.status === "done") {
-          const at = pics.length;
+          const at = picsRef.current.length;
+          picsRef.current = [...picsRef.current, g.url];
           setPics((p) => [...p, g.url]);
           setLibKeys((m) => ({ ...m, [g.url]: g.key }));
           setScene(i, { pic: at, pfBusy: false });
-          return;
+          return true;
         }
         if (g.status === "failed") throw new Error(g.error);
       }
       throw new Error("It took too long. Please try again.");
-    } catch (e) { setScene(i, { pfBusy: false }); setPvErr(`Scene ${i + 1}: ${e.message}`); }
+    } catch (e) { setScene(i, { pfBusy: false }); setPvErr(`Scene ${i + 1}: ${e.message}`); return false; }
   }
   const redrawScene = (i, fix) => {
     const j0 = (pv?.texts || []).indexOf(scenes[i].text);
@@ -1238,6 +1279,42 @@ export default function StudioCreate() {
                           ✨ Quality sync — our GPU repaints every picture lightly, richer light and detail (same people; about {Math.round(scenes.length * 0.15 + 6)} min more{owner ? ` · 👑 our cost about $${(((scenes.length * 0.15 + 6) / 60) * 1.9).toFixed(2)}` : ", free"})</label>
                         <p className="text-xs text-muted">New pictures and 🔄 fixes also copy this look. Check a few scenes after the video is made.</p>
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              {!isVoice && scenes.length > 1 && ( // 🔍 Dec 19: check all pictures against their scenes
+                <div className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-bold">🔍 Check all pictures</h2>
+                      <p className="text-sm text-muted">Our AI looks at every picture and compares it with its scene: the right people, the right place (still in the pit?), day or night, cut-off heads. Free.</p>
+                    </div>
+                    <button className="btn-line py-2 text-sm" disabled={Boolean(chkBusy) || (chk && !chk.done)} onClick={checkAll}>
+                      {chkBusy ? `⏳ ${chkBusy}` : chk && !chk.done ? `⏳ Checked ${chk.checked} of ${chk.total}…` : chk ? "🔍 Check again" : "🔍 Check all pictures"}</button>
+                  </div>
+                  {chk && (
+                    <div className="mt-3">
+                      <p className="font-bold">{chk.done ? (chk.problems.length ? `⚠️ ${chk.problems.length} picture(s) don't fit their scene:` : "✅ Every picture fits its scene.") : `Found so far: ${chk.problems.length}`}{owner ? <span className="ml-2 text-xs text-muted">👑 our cost about ${(chk.total * 0.01).toFixed(2)}</span> : null}</p>
+                      {chk.problems.length > 0 && (
+                        <>
+                          <div className="mt-2 max-h-72 overflow-y-auto rounded-2xl border-2 border-line">
+                            {chk.problems.map((p) => (
+                              <div key={p.n} className="flex items-center gap-3 border-b border-line px-3 py-2 text-sm">
+                                <button className="w-20 shrink-0 text-left font-extrabold text-brand" onClick={() => document.getElementById(`scene-${p.n}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>Scene {p.n}</button>
+                                <span className="flex-1">{p.why}</span>
+                                <span className="shrink-0 font-bold">{{ fixing: "⏳ fixing…", ok: "✅ fixed", failed: "❌ try again" }[chk.fixed?.[p.n]] || (
+                                  <button className="font-extrabold text-brand" onClick={() => fixProblems([p])}>🔄 Fix</button>)}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {chk.done && chk.problems.some((p) => !chk.fixed?.[p.n]) && (
+                            <button className="btn-brand mt-3 py-2" onClick={() => fixProblems(chk.problems.filter((p) => !chk.fixed?.[p.n]))}>
+                              🔄 Fix all {chk.problems.filter((p) => !chk.fixed?.[p.n]).length} (free · in your look picture's style)</button>
+                          )}
+                          <p className="mt-2 text-xs text-muted">Check the fixed pictures yourself too — the AI can be wrong. Then press 🔍 Check again if you want.</p>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

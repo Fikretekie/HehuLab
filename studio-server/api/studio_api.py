@@ -3096,6 +3096,68 @@ def check_picture(png, scene_text, draw):
         return True, ""
 
 
+CHECK_AT_ONCE = 8  # 🔍 pictures checked at the same time
+
+
+def check_start(data, user):
+    """POST /studio/picture/check {items: [{n, key, text, near}]}: the AI looks at every picture of a story and says
+    which ones don't fit their scene (Fik, Dec 19: "make it simpler"). Runs in the background; poll GET."""
+    items = []
+    for x in (data.get("items") or [])[:200]:
+        key = str(x.get("key") or "")
+        if key.startswith(f"{P}uploads/") and ".." not in key:
+            items.append({"n": int(x.get("n") or 0), "key": key, "text": str(x.get("text") or "")[:600],
+                          "near": str(x.get("near") or "")[:1200]})
+    if not items:
+        return _json(400, {"error": "No pictures to check."})
+    cid = uuid.uuid4().hex[:12]
+    _put(f"{P}picchk/{cid}/state.json", {"owner": user["sub"], "items": items, "created": _now().isoformat()})
+    return check_get(cid, user)
+
+
+def check_task(task):
+    cid, k = task["id"], int(task["k"])
+    st = _get(f"{P}picchk/{cid}/state.json")
+    if not st:
+        return {"ok": False}
+    it = st["items"][k]
+    try:
+        png = s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read()
+        ok, why = check_picture(png, it["text"] + (f"\n(The story around it: {it['near']})" if it.get("near") else ""), "")
+        _put(f"{P}picchk/{cid}/r/{k}.json", {"status": "done", "ok": ok, "why": why})
+    except Exception as e:
+        _put(f"{P}picchk/{cid}/r/{k}.json", {"status": "done", "ok": True, "why": "", "error": str(e)[:150]})
+    return {"ok": True}
+
+
+def check_get(cid, user):
+    """GET /studio/picture/check/<id>: results so far; also starts the next pictures (CHECK_AT_ONCE at a time)."""
+    st = _get(f"{P}picchk/{cid}/state.json")
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    keys = [o["Key"] for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}picchk/{cid}/r/")
+            for o in pg.get("Contents", [])]
+    with ThreadPoolExecutor(16) as ex:
+        res = dict(zip((int(k.rsplit("/", 1)[-1][:-5]) for k in keys), ex.map(lambda k: _get(k, {}) or {}, keys)))
+    old = (_now() - timedelta(minutes=4)).isoformat()
+    busy = sum(1 for v in res.values() if v.get("status") == "checking" and v.get("started", "9") > old)
+    lam = None
+    for k in range(len(st["items"])):
+        if busy >= CHECK_AT_ONCE:
+            break
+        v = res.get(k)
+        if v is None or (v.get("status") == "checking" and v.get("started", "9") <= old):
+            res[k] = {"status": "checking", "started": _now().isoformat()}
+            _put(f"{P}picchk/{cid}/r/{k}.json", res[k])
+            lam = lam or boto3.client("lambda", region_name=REGION)
+            lam.invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_check": {"id": cid, "k": k}}).encode())
+            busy += 1
+    done = [k for k, v in res.items() if v.get("status") == "done"]
+    bad = [{"n": st["items"][k]["n"], "why": res[k].get("why") or "does not fit the scene"} for k in sorted(done) if not res[k].get("ok", True)]
+    return _json(200, {"id": cid, "total": len(st["items"]), "checked": len(done), "problems": sorted(bad, key=lambda x: x["n"]),
+                       "done": len(done) == len(st["items"])})
+
+
 def preview_task(task):
     """A background run: 'describe', or one picture ('char_0', 'pic_3', 'open', 'close')."""
     pid, item = task["pid"], task["item"]
@@ -3308,6 +3370,8 @@ def handler(event, context=None):
         return preview_task(event["hehu_preview"])
     if event.get("hehu_fix"):  # 🔄 a background "fix this picture" run (picfix_start)
         return picfix_task(event["hehu_fix"])
+    if event.get("hehu_check"):  # 🔍 a background "does this picture fit its scene?" run (check_get)
+        return check_task(event["hehu_check"])
     http = (event.get("requestContext") or {}).get("http") or {}
     method = http.get("method", event.get("httpMethod", "GET"))
     path = event.get("rawPath") or event.get("path") or "/"
@@ -3381,6 +3445,11 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
+        if path == "/studio/picture/check" and method == "POST":  # 🔍 Dec 19: check all pictures of a story
+            return check_start(body(event), user)
+        m = re.fullmatch(r"/studio/picture/check/([0-9a-f]{12})", path)
+        if m and method == "GET":
+            return check_get(m.group(1), user)
         if path == "/studio/picture/fix" and method == "POST":  # 🔄 Dec 18: fix ANY scene picture (edit mode too)
             return picfix_start(body(event), user)
         m = re.fullmatch(r"/studio/picture/fix/([0-9a-f]{12})", path)
