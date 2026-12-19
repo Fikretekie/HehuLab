@@ -1192,3 +1192,29 @@ def test_check_all_pictures(api, monkeypatch):
         api.handler(e)
     code, g = call(api, "GET", f"/studio/picture/check/{r['id']}")
     assert g["done"] and g["problems"] == [{"n": 61, "why": "Jeremiah must be inside the pit"}]
+
+
+def test_news_named_songs_stay_out_of_stories(api):
+    tracks = [{"id": "n", "key": "k/n", "title": "News Room News", "folders": ["intro", "docu"]},
+              {"id": "i", "key": "k/i", "title": "Calm intro", "folders": ["intro"]}]
+    for seed in range(8):
+        assert api._choose(tracks, "intro", str(seed))["id"] == "i"
+
+
+def test_draw_new_from_the_story(api, monkeypatch):
+    sent = []
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            sent.append(json.loads(Payload))
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    api.s3.put_object(Bucket=api.BUCKET, Key="studio/uploads/k.png", Body=b"png")
+    code, r = call(api, "POST", "/studio/picture/fix", {"key": "studio/uploads/k.png", "fix": "Jeremiah alone with a scroll", "fresh": True})
+    got = {}
+    monkeypatch.setattr(api, "fix_words", lambda d, f, t="": "Jeremiah alone with a scroll")
+    monkeypatch.setattr(api, "draw_one", lambda p, s, refs=(), jobs=None: got.update(refs=list(refs), p=p) or b"new")
+    api.handler(sent[-1])
+    assert got["refs"] == [] and "Jeremiah" in got["p"]
+    code, l = call(api, "POST", "/studio/uploads/links", {"keys": ["studio/uploads/k.png", "studio/jobs/x"]})
+    assert list(l["links"]) == ["studio/uploads/k.png"]

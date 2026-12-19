@@ -178,6 +178,7 @@ export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST
 export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
+export const pictureLinks = (keys) => call("/studio/uploads/links", { method: "POST", body: { keys } }); // 💾 Dec 19: saved edits
 export const findPreview = (title) => call(`/studio/preview/latest?title=${encodeURIComponent(title || "")}`); // 🐞 Dec 18
 export const redrawPreview = (id, item, draw, fix) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw, fix } }); // fix = "what's wrong?" (Dec 18)
 

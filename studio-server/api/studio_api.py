@@ -1839,8 +1839,8 @@ def _choose(tracks, folder, seed, avoid=None):
     newsy = folder.startswith("news")
     for f in [folder] + FALLBACK.get(folder, []):
         pool = [t for t in tracks if f in t.get("folders", [])]
-        if not newsy:  # 🎵 Dec 18 (Ebed-Melech got "News Room"): a song that is also in a news folder never goes in a story
-            pool = [t for t in pool if not any(x.startswith("news") for x in t.get("folders", []))]
+        if not newsy:  # 🎵 Dec 18 (Ebed-Melech got "News Room"): a news song (by folder OR by its name) never goes in a story
+            pool = [t for t in pool if not is_news_song(t)]
         if len(pool) > 1 and avoid:
             pool = [t for t in pool if t["id"] != avoid] or pool
         if pool and want:  # only the best-fitting songs (by feel) stay in the draw
@@ -2022,9 +2022,14 @@ AI_GENRES = {"jazz": "Jazz", "country": "Country", "slowrock": "Slow rock", "pop
              "biblical": "Biblical / Middle Eastern", "ethiopian": "Ethiopian", "waltz": "Waltz", "piano": "Calm piano"}
 
 
+def is_news_song(t):
+    """A song for news only: in a news folder, or "news" in its name (Dec 19: "News Room" sat in Intro + Documentaries)."""
+    return any(x.startswith("news") for x in t.get("folders", [])) or "news" in str(t.get("title") or "").lower()
+
+
 def no_news_songs(plan, style, scenes, with_ends, seed):
     """Swap every song that is in a news folder for one the automatic plan would pick (stories, ads, documentaries…)."""
-    news = {x["id"] for x in music_index()["tracks"] if any(f.startswith("news") for f in x.get("folders", []))}
+    news = {x["id"] for x in music_index()["tracks"] if is_news_song(x)}
     bad = lambda s: bool(s) and s.get("id") in news
     if not (bad(plan.get("intro")) or bad(plan.get("outro")) or any(bad(s) for s in plan.get("sections") or [])):
         return plan
@@ -2945,7 +2950,8 @@ def picfix_start(data, user):  # (look_ref: optional picture whose colors/light 
     st = {"owner": user["sub"], "key": key, "fix": fix, "text": str(data.get("text") or "")[:600],
           "style": data.get("style") if isinstance(data.get("style"), str) and data.get("style") in PICTURE_STYLE else "photo",
           "status": "drawing", "started": _now().isoformat(),
-          "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else ""}
+          "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
+          "fresh": bool(data.get("fresh"))}  # 🆕 Dec 19: draw it NEW from the story (the old picture is completely wrong)
     _put(f"{P}picfix/{user['sub']}/{day}/{fid}.json", {"id": fid})
     _put(f"{P}picfix/jobs/{fid}.json", st)
     boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
@@ -2959,16 +2965,21 @@ def picfix_task(task):
     if not st or st.get("status") != "drawing":
         return {"ok": False}
     try:
-        src = s3.get_object(Bucket=BUCKET, Key=st["key"])["Body"].read()
-        words = fix_words("the picture as it is now", st["fix"], st.get("text", ""))
-        prompt = (f"Change this picture: {words}. Keep everything else exactly the same — the same people, faces, "
-                  "clothes, place and painting style.")
         look_png = _look_png(st)
-        refs, jobs = [src], ["the picture to change (keep its people, place and composition)"]
+        if st.get("fresh"):  # 🆕 a new picture from the scene's story + what the customer wants (not from the old picture)
+            words = fix_words("(nothing yet: draw this scene new)", st["fix"], st.get("text", ""))
+            prompt = f"A wide picture of this scene: {words}"
+            refs, jobs = [], []
+        else:
+            src = s3.get_object(Bucket=BUCKET, Key=st["key"])["Body"].read()
+            words = fix_words("the picture as it is now", st["fix"], st.get("text", ""))
+            prompt = (f"Change this picture: {words}. Keep everything else exactly the same — the same people, faces, "
+                      "clothes, place and painting style.")
+            refs, jobs = [src], ["the picture to change (keep its people, place and composition)"]
         if look_png:
             refs.append(look_png)
             jobs.append("the LOOK only: copy its colors, light and painting richness — not its people or place")
-        png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))
+        png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs or None))
         key = f"{P}uploads/fix-{fid}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
         _put(f"{P}picfix/jobs/{fid}.json", {**st, "status": "done", "new": key})
@@ -3452,6 +3463,9 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
+        if path == "/studio/uploads/links" and method == "POST":  # 💾 Dec 19: fresh links for the pictures of a saved edit
+            keys = [str(k) for k in (body(event).get("keys") or [])[:400] if str(k).startswith(f"{P}uploads/") and ".." not in str(k)]
+            return _json(200, {"links": {k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600) for k in keys}})
         if path == "/studio/picture/check" and method == "POST":  # 🔍 Dec 19: check all pictures of a story
             return check_start(body(event), user)
         m = re.fullmatch(r"/studio/picture/check/([0-9a-f]{12})", path)

@@ -9,7 +9,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -370,7 +370,12 @@ export default function StudioCreate() {
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
   const [editErr, setEditErr] = useState("");
+  // 💾 Dec 19 (Fik: "I have to do all this again"): an edit is saved in this browser while you work, and comes back
+  const EDIT_SAVE = (jid) => `hehu-edit-${jid}`;
+  const [editRestored, setEditRestored] = useState(null); // when a saved edit came back: its time
+  const editLoading = useRef(false); // true while a saved edit is being brought back (never save over it meanwhile)
   const openForEdit = async (jid) => {
+    editLoading.current = true;
     try {
       const j = await getJobForEdit(jid);
       const urls = j.pics.map((x) => x.url);
@@ -390,10 +395,48 @@ export default function StudioCreate() {
       setEditBase({ id: j.id, job: j });
       setPendingDraft(null);
       setStep(4);
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(EDIT_SAVE(j.id)) || "null"); } catch (e) { saved = null; }
+      if (saved && Array.isArray(saved.scenes) && saved.scenes.length) {
+        const keys = [...new Set(saved.scenes.map((x) => x.picKey).filter(Boolean).concat(saved.look?.key ? [saved.look.key] : []))];
+        const known = Object.fromEntries(j.pics.map((x) => [x.key, x.url]));
+        let links = {};
+        try { links = (await pictureLinks(keys.filter((k) => !known[k]))).links || {}; } catch (e) { links = {}; }
+        const all = { ...known, ...links };
+        const list = [...urls];
+        const at = {};
+        for (const k of keys) {
+          if (!all[k]) continue;
+          const u = all[k];
+          if (!list.includes(u)) list.push(u);
+          at[k] = list.indexOf(u);
+        }
+        setPics(list);
+        setLibKeys((m) => ({ ...m, ...Object.fromEntries(Object.entries(all).map(([k, u]) => [u, k])) }));
+        setScenes(saved.scenes.map(({ picKey, ...x }) => ({ ...x, pic: picKey && at[picKey] !== undefined ? at[picKey] : null, pfBusy: false, fixOpen: false, lookBusy: false })));
+        if (saved.look?.key && all[saved.look.key]) setLookPic({ ...saved.look, url: all[saved.look.key] });
+        if (saved.sync) setLookSync(saved.sync);
+        if (saved.chk) setChk({ ...saved.chk, done: true });
+        setEditRestored(saved.at || "");
+      }
+      setTimeout(() => { editLoading.current = false; }, 1500);
     } catch (e) {
+      editLoading.current = false;
       setEditErr(e.message);
     }
   };
+  useEffect(() => { // 💾 save the edit (pictures as server keys — every picture of an edit is on our server)
+    if (!editBase || !scenes.length || editLoading.current) return undefined;
+    const t = setTimeout(() => {
+      if (editLoading.current) return;
+      try {
+        const out = scenes.map((x) => ({ ...x, picKey: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : null, pic: undefined, pfBusy: undefined }));
+        localStorage.setItem(EDIT_SAVE(editBase.id), JSON.stringify({ at: new Date().toLocaleString(), scenes: out, look: lookPic ? { key: lookPic.key, scene: lookPic.scene } : null,
+          sync: lookSync, chk: chk ? { id: chk.id, total: chk.total, checked: chk.checked, problems: chk.problems, fixed: chk.fixed, skip: chk.skip } : null }));
+      } catch (e) { /* the browser's storage is full or off: the edit just isn't saved */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
@@ -801,12 +844,12 @@ export default function StudioCreate() {
     };
     await Promise.all([one(), one(), one()]);
   }
-  async function fixOwnPicture(i, ask) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads): drawn from the picture itself
+  async function fixOwnPicture(i, ask, fresh = false) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads); 🆕 fresh = new from the story
     const s = scenes[i];
     setScene(i, { pfBusy: true, pfErr: "", fixOpen: false, fixAsk: "" });
     try {
       const key = await sceneKey(s);
-      const r = await startPicFix({ key, fix: ask, text: s.text, style: lookNow, look_ref: lookPic?.key || "" });
+      const r = await startPicFix({ key, fix: ask, text: s.text, style: lookNow, look_ref: lookPic?.key || "", fresh });
       for (let k = 0; k < 60; k++) {
         await new Promise((ok) => setTimeout(ok, 4000));
         const g = await getPicFix(r.id);
@@ -988,7 +1031,7 @@ export default function StudioCreate() {
           const b0 = editBase.job;
           body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: b0.logo,
             intro: b0.intro, outro: b0.outro, opening: b0.opening || null, closing: b0.closing || null, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
-            music: b0.music, transitions: b0.transitions, anim_type: b0.anim_type || undefined };
+            transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
       }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
@@ -998,6 +1041,7 @@ export default function StudioCreate() {
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
       const r = await createJob(body);
+      if (editBase) { try { localStorage.removeItem(EDIT_SAVE(editBase.id)); } catch (e) { /* fine */ } } // 💾 the edit is made: no saved copy needed
       clearDraft(false); // ordered: the draft is done
       if (r.checkout_url) {
         // pay first (Stripe); after paying, "My videos" shows the job being made
@@ -1036,6 +1080,8 @@ export default function StudioCreate() {
         {editBase && (
           <div className="mb-5 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
+            <p className="text-xs font-bold text-muted">💾 Your changes are saved in this browser as you work — a reload or a deploy brings them back.
+              {editRestored !== null && <> Your changes from {editRestored} came back. <button className="underline" onClick={() => { try { localStorage.removeItem(EDIT_SAVE(editBase.id)); } catch (e) { /* fine */ } window.location.reload(); }}>↺ Start again from the video</button></>}</p>
             <p className="text-sm font-semibold text-muted">
               Only the new or changed scenes are made again{jobForQuote.changedCount !== undefined ? ` (now ${jobForQuote.changedCount} of ${scenes.length})` : ""} — and only those are paid.
               The voice, music and look stay as in your video. The video you have now is kept.
@@ -1414,10 +1460,14 @@ export default function StudioCreate() {
                         <input className="input py-2 text-sm font-geez" autoFocus maxLength={300} value={s.fixAsk || ""} onChange={(e) => setScene(i, { fixAsk: e.target.value })}
                           onKeyDown={(e) => e.key === "Enter" && (s.fixAsk || "").trim() && fixOwnPicture(i, s.fixAsk.trim())}
                           placeholder="What's wrong? (any language) e.g. he must be deep in the pit" />
-                        <div className="flex gap-2">
-                          <button className="btn-line flex-1 px-2 py-1.5 text-sm" disabled={!(s.fixAsk || "").trim()} onClick={() => fixOwnPicture(i, s.fixAsk.trim())}>🔄 Draw again (free)</button>
+                        <div className="flex flex-wrap gap-2">
+                          <button className="btn-line flex-1 px-2 py-1.5 text-sm" disabled={!(s.fixAsk || "").trim()} title="Small change: keeps the people and the picture, changes what you say"
+                            onClick={() => fixOwnPicture(i, s.fixAsk.trim())}>🔄 Change this picture</button>
+                          <button className="btn-line flex-1 px-2 py-1.5 text-sm" disabled={!(s.fixAsk || "").trim()} title="The picture is completely wrong: draw a new one from the story and your words"
+                            onClick={() => fixOwnPicture(i, s.fixAsk.trim(), true)}>🆕 Draw new</button>
                           <button className="px-2 text-sm font-bold text-muted" onClick={() => setScene(i, { fixOpen: false })}>✕</button>
                         </div>
+                        <p className="text-xs text-muted">{owner ? "👑 our cost about $0.05 each (free for customers)" : "Free"} · 🔄 small changes · 🆕 when the picture is completely wrong</p>
                       </div>
                     )}
                     {(s.pic !== null || s.pv?.key) && !isVoice && (
@@ -1434,9 +1484,13 @@ export default function StudioCreate() {
                         const f = e.target.files[0]; e.target.value = "";
                         if (!f || !f.type.startsWith("image/")) return;
                         const url = await fileToDataUrl(f);
-                        const at = pics.length;
+                        const at = picsRef.current.length;
+                        picsRef.current = [...picsRef.current, url];
                         setPics((p) => [...p, url]);
                         setScene(i, { pic: at, fixOpen: false });
+                        if (editBase) { // 💾 Dec 19: in an edit the picture goes to our server right away, so the edit can be saved
+                          try { const key = await uploadPicture(url); setLibKeys((m) => ({ ...m, [url]: key })); } catch (e2) { setPvErr(e2.message); }
+                        }
                       }} /></label>
                   </div>
                   <div>
