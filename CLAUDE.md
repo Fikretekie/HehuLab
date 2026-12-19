@@ -117,4 +117,11 @@ session, not here.
   process realtime".
 - 💲 Decide with Fik: higher customer price for ⭐ Extra / 🏆 Best (AI video in edits only left $0.95 profit).
 - Deploy 821296f (LTX pinned) is still waiting for Fik's next deploy.
+- 🖼️ **Cheaper pictures test (Dec 19 research):** Nano Banana 2.1 (Google Gemini API) ≈ $0.0336 per 1K picture vs our
+  OpenAI GPT Image 2.6 high ≈ $0.04–0.05 → 140-picture movie ≈ $4.70 vs ≈ $7.00 (~33% less). Quality Elo 1176 vs
+  ChatGPT Max 1261 (Max = $0.21/picture, too expensive). Up to 14 reference pictures (good for character cards).
+  CATCH: 1K is smaller than our 1536 px; 2K price unknown. Plan: test 3 Ebed-Melech scenes at 1K + 2K side by side with
+  OpenAI, add as an option (needs a Google AI Studio key in SSM), switch only if it looks as good. Also: Seedream 5.5
+  ≈ $0.02 (Elo 1134); free back-up on our GPU = Qwen-Image-2512 (Apache 2.0, better than FLUX schnell).
+- 🖥️ GPU quota check (32 vCPUs request) — Fik can run the CloudShell quota command anytime.
 
