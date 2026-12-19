@@ -127,5 +127,7 @@ session, not here.
   FAST_READY on, so Fast can run up to 4 GPU machines at once; test it on a short video first.
 - 🐢 **4K step too slow / maybe stuck:** on 1219-171517-2e2db2 the 4K step ran 1 h 40 min+ (started 18:56 UTC) for a
   4.5-minute video (expected ~30 min) with no log lines. Add 4K progress lines to the log (fits the live-progress item)
-  and a time limit: if 4K stalls, send the Full HD video instead of hanging.
+  and a time limit: if 4K stalls, send the Full HD video instead of hanging. CAUSE found: since videos became 1080p, Real-ESRGAN
+  x2 makes 3840x2160 frames (4x the work of 720p), one frame at a time + libx264 'medium' at 4K → ~1–2 s/frame. Fix: batch
+  frames, faster encoder preset (or NVENC), and price/ETA by the new size.
 
