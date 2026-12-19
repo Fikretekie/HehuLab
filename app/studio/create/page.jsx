@@ -1030,7 +1030,7 @@ export default function StudioCreate() {
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
-          body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: b0.logo,
+          body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: noLogo ? null : b0.logo, // 🚫 Dec 19: No logo works in edits too
             intro: b0.intro, outro: b0.outro, opening: b0.opening || null, closing: b0.closing || null, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
             transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
