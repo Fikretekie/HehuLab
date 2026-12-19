@@ -552,6 +552,36 @@ def segment_from_clip(clip, narration, seconds, out):
 MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 Dec 18: camera moves on a picture (free)
 
 
+def face_focus(picture):
+    """👤 Dec 19 (Fik: "I don't want heads cut ever"): where the faces are in a picture, as parts of its size:
+    {"top", "bottom", "left", "right"} around ALL faces found (front and side faces), or None. Free (OpenCV, a second)."""
+    try:
+        import cv2
+        img = cv2.imread(str(picture))
+        if img is None:
+            return None
+        h, w = img.shape[:2]
+        k = 800 / max(w, h)
+        g = cv2.equalizeHist(cv2.cvtColor(cv2.resize(img, (int(w * k), int(h * k))), cv2.COLOR_BGR2GRAY))
+        found = []
+        for name in ("haarcascade_frontalface_default.xml", "haarcascade_profileface.xml"):
+            cas = cv2.CascadeClassifier(cv2.data.haarcascades + name)
+            for flip in (False, True) if "profile" in name else (False,):
+                im = cv2.flip(g, 1) if flip else g
+                for (x, y, fw, fh) in cas.detectMultiScale(im, 1.1, 6, minSize=(int(g.shape[0] * 0.05),) * 2):
+                    x = g.shape[1] - x - fw if flip else x
+                    found.append((x, y, fw, fh))
+        if not found:
+            return None
+        gh, gw = g.shape[:2]
+        top = min(y for _, y, _, fh in found) - 0.35 * max(fh for *_, fh in found)  # + the hair / head above the face
+        return {"top": max(0.0, top / gh), "bottom": max(y + fh for _, y, _, fh in found) / gh,
+                "left": min(x for x, *_ in found) / gw, "right": max(x + fw for x, _, fw, _ in found) / gw}
+    except Exception as e:
+        log(f"⚠️ face focus: {str(e)[-150:]}")
+        return None
+
+
 def segment_from_picture(picture, narration, seconds, out, move="zoom_in"):
     """A still picture with a slow camera move (the cheap scene: no AI video).
     🎥 Dec 18 (Fik): zoom in / zoom out / pan left / pan right / 🦅 bird's-eye (a slow rise: starts close, pulls back
@@ -561,17 +591,42 @@ def segment_from_picture(picture, narration, seconds, out, move="zoom_in"):
     n = max(frames, 1)
     # 🎞️ Dec 12 (Fik: "the zoom is shaking a bit"): zoompan moves in whole pixels of its input — on a 3x picture the
     # steps are 1/3 pixel (invisible), and the move follows the frame number (on), so it is even from start to end.
+    K = 3
+    # 👤 Dec 19: find the faces; cut the picture to the screen so they are inside, and keep every camera move above them
+    cy0, cx0, top_c, left_c, right_c = 0.15, 0.5, None, None, None
+    f = face_focus(picture)
+    if f:
+        try:
+            from PIL import Image
+            iw0, ih0 = Image.open(picture).size
+            sc_ = max(W * K / iw0, H * K / ih0)
+            ex, ey = iw0 * sc_ - W * K, ih0 * sc_ - H * K
+            fy0 = f["top"] * ih0 * sc_ - 0.06 * H * K  # a little room above the highest head
+            cy0 = min(1.0, max(0.0, fy0 / ey)) if ey > 1 else 0.0
+            mid = (f["left"] + f["right"]) / 2 * iw0 * sc_
+            cx0 = min(1.0, max(0.0, (mid - W * K / 2) / ex)) if ex > 1 else 0.5
+            y_off, x_off = cy0 * max(ey, 0), cx0 * max(ex, 0)
+            top_c = max(0.0, (f["top"] * ih0 * sc_ - y_off) / (H * K))
+            left_c = max(0.0, (f["left"] * iw0 * sc_ - x_off) / (W * K))
+            right_c = min(1.0, (f["right"] * iw0 * sc_ - x_off) / (W * K))
+            if top_c < 0.04 and move in ("zoom_in", "birdseye"):
+                move = "zoom_out"  # a head at the very top: never zoom closer (it would be cut), pull back instead
+        except Exception as e:
+            log(f"⚠️ face framing: {str(e)[-150:]}")
+            top_c = None
+    yk = "(ih-ih/zoom)*0.30" if top_c is None else f"min((ih-ih/zoom)*0.30,max(0,ih*{top_c:.3f}-ih*0.05))"
+    xk = "iw/2-(iw/zoom/2)" if left_c is None else \
+        f"max(0,min(iw-iw/zoom,iw*{(left_c + right_c) / 2:.3f}-iw/zoom/2))"
     z, x, y = {
-        "zoom_in": (f"1+0.10*on/{n}", "iw/2-(iw/zoom/2)", "(ih-ih/zoom)*0.30"),
-        "zoom_out": (f"1.12-0.12*on/{n}", "iw/2-(iw/zoom/2)", "(ih-ih/zoom)*0.30"),
-        "pan_left": ("1.12", f"(iw-iw/zoom)*(1-on/{n})", "(ih-ih/zoom)*0.30"),
-        "pan_right": ("1.12", f"(iw-iw/zoom)*on/{n}", "(ih-ih/zoom)*0.30"),
-        "birdseye": (f"1.28-0.26*on/{n}", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*(0.55-0.35*on/{n})"),
+        "zoom_in": (f"1+0.10*on/{n}", xk, yk),
+        "zoom_out": (f"1.12-0.12*on/{n}", xk, yk),
+        "pan_left": ("1.12", f"(iw-iw/zoom)*(1-on/{n})", yk),
+        "pan_right": ("1.12", f"(iw-iw/zoom)*on/{n}", yk),
+        "birdseye": (f"1.28-0.26*on/{n}", xk, yk if top_c is not None else f"(ih-ih/zoom)*(0.55-0.35*on/{n})"),
         "still": ("1", "0", "0"),
     }.get(move if move in MOVES else "zoom_in")
-    K = 3
     vf = (f"[0:v]scale={W * K}:{H * K}:force_original_aspect_ratio=increase:flags=lanczos,"
-          f"crop={W * K}:{H * K}:(iw-{W * K})/2:(ih-{H * K})*0.15,"  # keep the top (heads) when the picture is taller
+          f"crop={W * K}:{H * K}:(iw-{W * K})*{cx0:.3f}:(ih-{H * K})*{cy0:.3f},"  # 👤 the faces inside (or the top kept)
           f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
           f"setsar=1,trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(picture), *ain, "-filter_complex", f"{vf};{af}",
@@ -585,19 +640,26 @@ def add_points(seg, points, date, seconds, out):
     esc = lambda t: str(t).replace("{", "(").replace("}", ")").replace("\n", " ").strip()
     end = max(1.0, seconds - 0.1)
     rows = []
+    date_size, pt_size = int(H * 0.05), int(H * 0.042)
     if date:
-        rows.append("Dialogue: 0,0:00:00.30,0:00:%05.2f,Date,{\\fad(300,300)}%s" % (end, esc(date)))
+        date_size, dtxt = fit_text(esc(date), date_size, W * 0.55, 1)
+        rows.append("Dialogue: 0,0:00:00.30,0:00:%05.2f,Date,{\\fs%d\\fad(300,300)}%s" % (end, date_size, dtxt))
     pts = [esc(p) for p in (points or []) if esc(p)][:5]
+    y = H * 0.16
     for k, p in enumerate(pts):
         t0 = 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(pts)))
         if t0 >= end - 0.5:
             break
-        rows.append("Dialogue: 0,0:00:%05.2f,0:00:%05.2f,Pt,{\\fad(350,300)\\pos(%d,%d)}• %s"
-                    % (t0, end, int(W * 0.62), int(H * 0.16 + k * H * 0.12), p))
+        size_k, ptxt = fit_text("• " + p, pt_size, W * 0.34, 2)  # 📏 each point: 2 lines at most, inside the safe frame
+        if y + size_k * 1.3 * (ptxt.count("\\N") + 1) > H * 0.86:
+            break
+        rows.append("Dialogue: 0,0:00:%05.2f,0:00:%05.2f,Pt,{\\fs%d\\fad(350,300)\\pos(%d,%d)}%s"
+                    % (t0, end, size_k, int(W * 0.62), int(y), ptxt))
+        y += size_k * 1.3 * (ptxt.count("\\N") + 1) + H * 0.025
     if not rows:
         return seg
     ass.write_text(
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\n\n[V4+ Styles]\n"
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\n\n[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
         "Style: Date,%s,%d,&H0040C9FF,&H00000000,&H80140A05,1,3,12,0,7,%d,%d,%d\n"
         "Style: Pt,%s,%d,&H00FFFFFF,&H00000000,&H90140A05,1,3,10,0,7,0,%d,0\n\n[Events]\n"
@@ -628,17 +690,22 @@ def segment_bookend(picture, big, small, seconds, out, work):
     ass = Path(str(out) + ".ass")
     esc = lambda t: str(t).replace("{", "(").replace("}", ")")
     lines = []
-    if big:
-        lines.append("Dialogue: 0,0:00:00.40,0:00:%05.2f,Big,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), esc(big).replace("\n", " ")))
+    big_size, small_size = int(H * 0.15), int(H * 0.05)
+    if big:  # 📏 Dec 18: the title fits in 2 lines, the verse in 6 — smaller letters instead of running off the screen
+        big_size, big_txt = fit_text(esc(big).replace("\n", " "), big_size, W - 260, 2)
+        lines.append("Dialogue: 0,0:00:00.40,0:00:%05.2f,Big,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), big_txt))
     if small:
-        lines.append("Dialogue: 0,0:00:01.00,0:00:%05.2f,Small,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), esc(small).replace("\n", "\\N")))
+        small_size, small_txt = fit_text(esc(small).replace("\n", " "), small_size, W - 260, 5)
+        lines.append("Dialogue: 0,0:00:01.00,0:00:%05.2f,Small,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), small_txt))
     ass.write_text(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\n\n[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
-        "Style: Big,%s,%d,&H00FFFFFF,&HA0000000,&H00000000,1,1,3,2,5,80,80,%d\n"
+        "Style: Big,%s,%d,&H00FFFFFF,&HA0000000,&H00000000,1,1,3,2,%d,80,80,%d\n"
         "Style: Small,%s,%d,&H00E8F1FF,&HA0000000,&H00000000,0,1,2,1,2,80,80,%d\n\n[Events]\n"
         "Format: Layer, Start, End, Style, Text\n%s\n"
-        % (W, H, FONT, int(H * 0.15), 0 if not small else int(H * 0.07), FONT, int(H * 0.05), int(H * 0.15), "\n".join(lines)),
+        # (with a verse under it, the title sits in the upper part, so the two never cover each other)
+        % (W, H, FONT, big_size, 8 if small else 5, int(H * 0.18) if small else 0,
+           FONT, small_size, int(H * 0.08), "\n".join(lines)),
         encoding="utf-8")
     vf = (f"colorchannelmixer=rr=0.72:gg=0.72:bb=0.72,subtitles='{ass}',"
           f"fade=t=in:st=0:d=0.6,fade=t=out:st={max(0.0, seconds - 0.7):.3f}:d=0.7")
@@ -726,10 +793,45 @@ def segment_sting(logo, name, out):
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{d:.3f}", str(out)])
 
 
+def text_width(text, size):
+    """📏 Dec 18: about how wide a line is in pixels (Ge'ez letters are about square, Latin letters narrower)."""
+    w = 0.0
+    for ch in str(text):
+        w += size * (0.95 if "\u1200" <= ch <= "\u139f" or "\u2d80" <= ch <= "\u2ddf" else 0.33 if ch == " " else 0.58)
+    return w
+
+
+def wrap_lines(text, size, width):
+    """Break text into lines that fit `width` pixels (at word spaces)."""
+    lines, cur = [], ""
+    for word in str(text).split():
+        nxt = (cur + " " + word).strip()
+        if cur and text_width(nxt, size) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = nxt
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def fit_text(text, size, width, max_lines):
+    """📏 Dec 18 (Fik: "text cutting out"): the biggest size (at most `size`, at least half) at which the text fits in
+    `max_lines` lines of `width` pixels — and the lines themselves (joined with \\N for the subtitle engine)."""
+    s_ = float(size)
+    while True:
+        lines = wrap_lines(text, s_, width)
+        if (len(lines) <= max_lines and all(text_width(l, s_) <= width for l in lines)) or s_ <= size * 0.5:
+            return int(s_), "\\N".join(lines)
+        s_ *= 0.92
+
+
 def ass_filter(text, near, size=30, align=7, margin=40, start=0.0, end=None, box=True):
     """Text drawn with the subtitle engine (picks a font per letter: Tigrinya + English mix fine)."""
     ass = Path(str(near) + f".{abs(hash(text)) % 10**8}.ass")
     clean = str(text).replace("{", "(").replace("}", ")").replace("\n", " ")
+    size, clean = fit_text(clean, size, W - 2 * margin - 40, 2)  # 📏 never past the edge
     t0 = f"0:00:{start:05.2f}"
     t1 = "9:00:00.00" if end is None else f"0:00:{end:05.2f}"
     fade = "{\\fad(250,300)}" if end is not None else ""
@@ -764,7 +866,15 @@ def make_srt(scenes, durations, mode="spoken"):
         english = (sc.get("sub") or "").split()
         words = english if mode == "en" and english else spoken
         if words:
-            pieces = [" ".join(words[i:i + 6]) for i in range(0, len(words), 6)]  # 🔤 Dec 18: 6 words (8 ran off the screen)
+            # 🔤 Dec 18: at most 6 words AND at most 2 short lines per piece (long Ge'ez words ran off the screen)
+            pieces, cur = [], []
+            for w_ in words:
+                if cur and (len(cur) >= 6 or text_width(" ".join(cur + [w_]), 20) > 2 * 300):
+                    pieces.append(" ".join(cur))
+                    cur = []
+                cur.append(w_)
+            if cur:
+                pieces.append(" ".join(cur))
             if mode == "both" and english and len(spoken) == len(words):
                 per = math.ceil(len(english) / len(pieces))  # the English cut into as many pieces, one under each
                 pieces = [p + "\n" + " ".join(english[k * per:(k + 1) * per]) for k, p in enumerate(pieces)]
@@ -790,9 +900,10 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
     if srt:
         sub = work / "subs.srt"
         sub.write_text(srt, encoding="utf-8")
-        style = f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=28"
+        style = (f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,"
+                 "MarginV=28,MarginL=24,MarginR=24,WrapStyle=0")  # 📏 a safe frame left and right (384-wide grid)
         if shift_subs:  # the presenter's corner box is at the bottom left: keep the subtitles to its right
-            style += ",MarginL=90"  # SRT subtitles use a 384-wide grid: 90 = about 300 pixels of 1280
+            style = style.replace("MarginL=24", "MarginL=90")  # SRT subtitles use a 384-wide grid: 90 = about a quarter
         filters.append(f"{v}subtitles={sub}:force_style='{style}'[vs]")
         v = "[vs]"
     if logo:
@@ -980,8 +1091,10 @@ def fill_song(first, second, length, out):
     """🎵 Dec 18 (Fik: "if the movie is longer than the music"): song → second song from the same folder → song …
     with a soft JOIN-second crossfade at every change, until the part is filled (was: a hard restart of the same song)."""
     d1 = media_seconds(first)
-    if d1 >= length + 1:
+    if d1 >= length + 1 or d1 < 3 * JOIN:  # long enough already — or a tiny clip (a jingle): it just loops
         return first
+    if second and media_seconds(second) < 3 * JOIN:
+        second = None
     seq, total = [first], d1
     while total < length + 2 and len(seq) < 12:
         nxt = second if (second and seq[-1] == first) else first

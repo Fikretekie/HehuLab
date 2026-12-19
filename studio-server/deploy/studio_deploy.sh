@@ -43,12 +43,21 @@ if [ "$NEWTOKEN" = "--new-token" ] || ! aws ssm get-parameter --name /hehulab/hf
 else
   echo "   ✓ token already saved"
 fi
-if aws ssm get-parameter --name /hehulab/studio_key >/dev/null 2>&1; then
+# 🔒 Dec 18 (Fik): the old key was printed in chats → change it once (round 2). Bump KEY_ROUND to change it again.
+KEY_ROUND=2
+ROUND_NOW=$(aws ssm get-parameter --name /hehulab/studio_key_round --query Parameter.Value --output text 2>/dev/null || echo 1)
+if aws ssm get-parameter --name /hehulab/studio_key >/dev/null 2>&1 && [ "$ROUND_NOW" = "$KEY_ROUND" ]; then
   KEY=$(aws ssm get-parameter --name /hehulab/studio_key --with-decryption --query Parameter.Value --output text)
   echo "   ✓ beta key already made"
+elif aws ssm get-parameter --name /hehulab/studio_key >/dev/null 2>&1; then
+  KEY="hehu-$(openssl rand -hex 12)"
+  aws ssm put-parameter --name /hehulab/studio_key --type SecureString --value "$KEY" --overwrite >/dev/null
+  aws ssm put-parameter --name /hehulab/studio_key_round --type String --value "$KEY_ROUND" --overwrite >/dev/null
+  echo "   ✓ beta key CHANGED (the old one stops working now; sign-in is not affected)"
 else
   KEY="hehu-$(openssl rand -hex 12)"
   aws ssm put-parameter --name /hehulab/studio_key --type SecureString --value "$KEY" >/dev/null
+  aws ssm put-parameter --name /hehulab/studio_key_round --type String --value "$KEY_ROUND" --overwrite >/dev/null
   echo "   ✓ new beta key made"
 fi
 
