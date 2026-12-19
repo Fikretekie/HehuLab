@@ -752,11 +752,14 @@ export default function StudioCreate() {
     return libKeys[url] || (await uploadPicture(url));
   };
   async function useAsLook(i) {
+    setScene(i, { lookBusy: true, lookErr: "" });
     try {
       const s = scenes[i];
       const key = await sceneKey(s);
-      if (key) setLookPic({ key, url: s.pic === null ? s.pv?.url : pics[s.pic], scene: i + 1 });
-    } catch (e) { setPvErr(e.message); }
+      if (!key) throw new Error("This scene has no picture yet.");
+      setLookPic({ key, url: s.pic === null ? s.pv?.url : pics[s.pic], scene: i + 1 });
+      setScene(i, { lookBusy: false });
+    } catch (e) { setScene(i, { lookBusy: false, lookErr: e.message || "Could not save it — try again." }); }
   }
   async function fixOwnPicture(i, ask) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads): drawn from the picture itself
     const s = scenes[i];
@@ -1332,8 +1335,12 @@ export default function StudioCreate() {
                       </div>
                     )}
                     {(s.pic !== null || s.pv?.key) && !isVoice && (
-                      <button className="mt-2 block text-sm font-extrabold text-muted hover:text-brand" title="Every picture copies this one's colors, light and richness"
-                        onClick={() => useAsLook(i)}>{lookPic?.scene === i + 1 ? "⭐ This is the look for all" : "⭐ Use as the look for all"}</button>
+                      <>
+                        <button className={`mt-2 block rounded-full px-2 py-0.5 text-sm font-extrabold ${lookPic?.scene === i + 1 ? "bg-sun text-ink" : "text-muted hover:text-brand"}`}
+                          title="Every picture copies this one's colors, light and richness" disabled={s.lookBusy}
+                          onClick={() => useAsLook(i)}>{s.lookBusy ? "⏳ saving…" : lookPic?.scene === i + 1 ? "⭐ This is the look for all ✓" : "⭐ Use as the look for all"}</button>
+                        {s.lookErr && <p className="text-xs font-bold text-accent">{s.lookErr}</p>}
+                      </>
                     )}
                     <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
                       title="Not right after the redraws? Use your own picture for this scene">📷 Upload my own picture
