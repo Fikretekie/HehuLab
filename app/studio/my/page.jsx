@@ -35,7 +35,7 @@ export default function MyVideos() {
   const sendRemix = async () => {
     const { id, choice, volume } = remix;
     try {
-      await changeMusic(id, choice === "" ? null : choice === "auto" ? { mode: "auto", volume } : { id: choice, volume });
+      await changeMusic(id, choice === "" ? null : choice === "auto" ? { mode: "auto", volume, songs: remix.songs ?? 3 } : { id: choice, volume });
       setRemix(null);
       setBanner({ good: true, text: "🎵 A new version with the new music is being made (about a minute). It shows at the top." });
       setTimeout(() => window.location.reload(), 1500);
@@ -170,6 +170,14 @@ export default function MyVideos() {
                           <button key={id} className={`chip ${remix.choice === id ? "border-brand text-brand" : ""}`} onClick={() => setRemix({ ...remix, choice: id })}>{name}</button>
                         ))}
                       </div>
+                      {remix.choice === "auto" && ( // 🎵 Dec 19 (Fik): how many songs, like on Create
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold">How many songs:</span>
+                          {[[3, "3"], [5, "5"], [0, "Any (with action cues)"]].map(([n, label]) => (
+                            <button key={n} className={`chip ${(remix.songs ?? 3) === n ? "border-brand text-brand" : ""}`} onClick={() => setRemix({ ...remix, songs: n })}>{label}</button>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold">or one song:</span>
                         {remix.choice && remix.choice !== "auto" && <PlayButton url={tracks.find((t) => t.id === remix.choice)?.url} />}
