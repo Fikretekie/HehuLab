@@ -1479,6 +1479,41 @@ def change_music(jid, data, user):
     return _json(200, {"id": nid, "status": "queued", "worker": w})
 
 
+def scene_list(jid, job):
+    """🎞️ Every scene of a finished video with the second it starts at (from its scene pieces), for the video page:
+    [{"n": story scene number (None for cards), "at": seconds, "text": first words, "card": "title"/"end"/...}]."""
+    pieces = (_get(f"{P}jobs/{jid}/segs/index.json") or {}).get("pieces") or []
+    scenes = [dict(x) for x in job.get("scenes") or []]
+    # the worker adds cards around the story (same order as worker.do_video): intro · opening · story (· stings) · closing · outro
+    if job.get("intro"):
+        scenes.insert(0, {"card": "logo"})
+    if job.get("outro"):
+        scenes.append({"card": "logo"})
+    if job.get("opening"):
+        scenes.insert(1 if job.get("intro") else 0, {"card": "title", "big": (job["opening"] or {}).get("big", "")})
+    if job.get("closing"):
+        scenes.insert(len(scenes) - 1 if job.get("outro") else len(scenes), {"card": "end", "big": (job["closing"] or {}).get("big", "")})
+    body = [x for x in scenes if not x.get("card")]
+    if job.get("transitions") and job.get("style") == "news" and len(body) > 1:
+        st_ = []
+        for x in scenes:
+            if not x.get("card") and x is not body[0]:
+                st_.append({"card": "sting"})
+            st_.append(x)
+        scenes = st_
+    if not pieces or len(pieces) != len(scenes):
+        return []
+    out, at, n = [], 0.0, 0
+    for sc, pc in zip(scenes, pieces):
+        card = sc.get("card")
+        if not card:
+            n += 1
+        words = " ".join(str(sc.get("text") or sc.get("big") or "").split()[:7])
+        out.append({"n": None if card else n, "at": round(at, 1), "text": words[:80], "card": card or None})
+        at += float(pc.get("dur") or 0)
+    return out
+
+
 def get_job(jid, user):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         return _json(400, {"error": "bad job id"})
@@ -1500,6 +1535,8 @@ def get_job(jid, user):
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
     if not user["admin"]:
         st.pop("owner_error", None)  # 🛑 the technical reason is for the owner only; customers get the plain message
+    if st.get("status") == "done" and job.get("kind") == "video":
+        st["scene_list"] = scene_list(jid, job)  # 🎞️ Dec 18 (Fik): which scene is playing, and jump / fix a scene
     links = []
     for key in st.get("outputs", []):
         name = key.rsplit("/", 1)[-1]

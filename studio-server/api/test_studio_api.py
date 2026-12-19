@@ -1080,3 +1080,14 @@ def test_old_music_lists_lose_news_songs(api, monkeypatch):
                               "sections": [{"from": 0, "to": 0, "mood": "", "id": "c", "key": "k/c", "title": "Calm"}]},
                              "movie", [{"text": "ሀ", "seconds": 5}], True, "s")
     assert plan["intro"]["id"] == "i" and plan["sections"][0]["id"] == "c"
+
+
+def test_scene_list_with_times(api):
+    """🎞️ Dec 18: the video page shows which scene is playing — opening card, story scenes, ending card, with start times."""
+    jid = "1218-175828-6e7fc5"
+    job = {"kind": "video", "style": "movie", "opening": {"big": "ኣቤድሜሌክ"}, "closing": {"big": "The End"},
+           "scenes": [{"text": "ሓደ ክልተ ሰለስተ"}, {"text": "ኣርባዕተ"}]}
+    api._put(f"studio/jobs/{jid}/segs/index.json", {"pieces": [{"dur": 8}, {"dur": 5.5}, {"dur": 4}, {"dur": 8}]})
+    lst = api.scene_list(jid, job)
+    assert [(x["n"], x["at"], x["card"]) for x in lst] == [(None, 0, "title"), (1, 8, None), (2, 13.5, None), (None, 17.5, "end")]
+    assert lst[1]["text"] == "ሓደ ክልተ ሰለስተ"

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import MakingCard from "../../../components/MakingCard";
 import { PRICES, money, getJob, signedIn } from "../../../components/studioApi";
@@ -19,6 +19,8 @@ export default function VideoPage() {
   const [error, setError] = useState("");
   const [logged, setLogged] = useState(true);
   const [paid, setPaid] = useState(false);
+  const player = useRef(null); // 🎞️ Dec 18: which scene is playing
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     const jid = new URLSearchParams(window.location.search).get("id") || "";
@@ -94,7 +96,34 @@ export default function VideoPage() {
               <p className="mb-4 text-xl font-extrabold text-good">🎉 It's ready!</p>
               {media && (!/\.mp4$/.test(media.name)
                 ? <audio controls src={media.play || media.url} className="w-full" />
-                : <video controls src={media.play || media.url} className="w-full rounded-2xl bg-black" />)}
+                : <video ref={player} controls src={media.play || media.url} className="w-full rounded-2xl bg-black" onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} />)}
+              {media && /\.mp4$/.test(media.name) && (job.scene_list || []).length > 0 && (() => { // 🎞️ Dec 18 (Fik): which scene is this?
+                const list = job.scene_list;
+                const total = list.filter((x) => x.n).length;
+                let cur = list[0];
+                for (const x of list) if (x.at <= now + 0.05) cur = x;
+                const name = (x) => (x.n ? `Scene ${x.n}` : { title: "🎬 Opening", end: "🏁 Ending", logo: "Intro", sting: "Between stories" }[x.card] || "Card");
+                const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+                return (
+                  <div className="mt-3">
+                    <p className="text-lg font-extrabold">▶️ Now: {name(cur)}{cur.n ? ` of ${total}` : ""} <span className="font-geez text-base font-semibold text-muted">· {cur.text}</span>
+                      {cur.n && job.can_edit && <Link href={`/studio/create/?edit=${id}&scene=${cur.n}`} className="ml-3 text-sm font-extrabold text-brand">✏️ Fix this scene</Link>}</p>
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-sm font-extrabold text-muted">🎞️ All scenes with their times (click one to jump there)</summary>
+                      <div className="mt-2 max-h-80 overflow-y-auto rounded-2xl border-2 border-line">
+                        {list.map((x, k) => (
+                          <div key={k} className={`flex items-center gap-3 border-b border-line px-3 py-1.5 text-sm ${x === cur ? "bg-soft font-bold" : ""}`}>
+                            <button className="w-14 shrink-0 text-left font-mono text-brand" onClick={() => { if (player.current) { player.current.currentTime = x.at + 0.05; player.current.play(); } }}>{mmss(x.at)}</button>
+                            <span className="w-28 shrink-0 font-extrabold">{name(x)}</span>
+                            <span className="flex-1 truncate font-geez text-muted">{x.text}</span>
+                            {x.n && job.can_edit && <Link href={`/studio/create/?edit=${id}&scene=${x.n}`} className="shrink-0 font-extrabold text-brand">✏️ Fix</Link>}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </div>
+                );
+              })()}
               {sounds.map((d) => (  // 🎼 the AI song of this video, training samples …
                 <div key={d.name} className="mt-3"><p className="text-sm font-bold">🎧 {d.name}</p><audio controls src={d.play || d.url} className="w-full" /></div>
               ))}

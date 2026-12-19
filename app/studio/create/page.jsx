@@ -510,7 +510,15 @@ export default function StudioCreate() {
       setServer({ api: c.api, checked: true });
       setLoggedIn(signedIn());
       setHasUser(Boolean(currentUser()));
-      if (c.api && signedIn() && wantEdit) openForEdit(wantEdit);
+      if (c.api && signedIn() && wantEdit) {
+        openForEdit(wantEdit);
+        const wantScene = Number(new URLSearchParams(window.location.search).get("scene")); // 🎞️ Dec 18: "✏️ Fix this scene"
+        if (wantScene > 0) {
+          let tries = 0;
+          const go = () => { const el = document.getElementById(`scene-${wantScene}`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("ring-4", "ring-sun"); } else if (tries++ < 40) setTimeout(go, 500); };
+          setTimeout(go, 800);
+        }
+      }
       if (c.api && signedIn()) {
         applyRememberedPromo()
           .then(() => getMe())
@@ -1199,7 +1207,7 @@ export default function StudioCreate() {
               {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
-                <div key={i} className="grid gap-4">
+                <div key={i} id={`scene-${i + 1}`} className="grid gap-4 rounded-3xl">
                 {i > 0 && kind === "news" && brand.use_sting !== false && (
                   <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
                 )}
