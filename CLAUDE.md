@@ -109,3 +109,12 @@ session, not here.
 - 💾 **Edit push (Dec 19):** edit mode uses the music chosen on the page (was always the old video's) · `is_news_song` = news folder OR "news" in the title (News Room sat in Intro/Docu) · 🔄 fix box has 🔄 Change this picture + 🆕 Draw new (picfix `fresh`: from the story, no old picture) + 👑 our cost line · edits autosave in the browser (`hehu-edit-<jobid>`: scenes with `picKey`, look, sync, check list; uploads in edit go to S3 at once; `POST /studio/uploads/links` gives fresh links; restored on reopen, cleared after Make; "↺ Start again from the video").
 - 🔁 **Dec 19 afternoon:** Ebed-Melech failed on `uv sync` of LTX ("No solution found") → setup_ltx tries `uv sync --frozen` first, `uv run --no-sync`, and if AI video can't install the video is STILL made (camera moves, LTX_ERROR) · 🔁 Try again on a failed video (`POST /studio/jobs/<id>/again`, same order, no new payment, 3 tries; buttons on My videos + video page; the failure message no longer claims "credits are not used") · the saved edit is kept after Make · No logo works in edits.
 - 📌 LTX (AI video) is pinned to the last GitHub commit before 2026-12-16 (newer LTX requires `natten`, which can't install on our GPU machine); last resort installs without natten.
+
+## ⏭️ NEXT PUSH — Fik's saved list (Dec 19; do all of it in ONE push, then clear this list)
+- ⏱️ **Live progress while a video is made:** the progress card shows what the GPU machine is doing RIGHT NOW (the worker's
+  log lines: install steps, "scene 40 of 132", 4K frames done + minutes left), and warnings at once (e.g. "AI video could not
+  be installed — those scenes use camera moves"), not only the 5 fixed steps. Fik: "we need current update added to the
+  process realtime".
+- 💲 Decide with Fik: higher customer price for ⭐ Extra / 🏆 Best (AI video in edits only left $0.95 profit).
+- Deploy 821296f (LTX pinned) is still waiting for Fik's next deploy.
+
