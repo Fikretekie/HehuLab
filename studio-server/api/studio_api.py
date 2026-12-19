@@ -2988,7 +2988,14 @@ def picfix_get(fid, user):
     if st["status"] == "done":
         out.update({"key": st["new"], "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": st["new"]}, ExpiresIn=6 * 3600)})
     if out["status"] == "failed":
-        out["error"] = "The AI could not draw it this time. Try other words, or upload your own picture."
+        why = str(st.get("error") or "")
+        if "insufficient_quota" in why or "billing" in why:  # 💳 Dec 19: say it plainly (the owner adds credit)
+            out["error"] = ("💳 The OpenAI drawing credit is empty — add credit at platform.openai.com, then fix again."
+                            if user.get("admin") else "Our picture service is busy right now. Please try again in a while.")
+        else:
+            out["error"] = "The AI could not draw it this time. Try other words, or upload your own picture."
+            if user.get("admin") and why:
+                out["error"] += f" 👑 {why[:160]}"
     return _json(200, out)
 
 

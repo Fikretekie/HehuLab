@@ -803,7 +803,7 @@ export default function StudioCreate() {
   }
   async function fixOwnPicture(i, ask) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads): drawn from the picture itself
     const s = scenes[i];
-    setScene(i, { pfBusy: true, fixOpen: false, fixAsk: "" });
+    setScene(i, { pfBusy: true, pfErr: "", fixOpen: false, fixAsk: "" });
     try {
       const key = await sceneKey(s);
       const r = await startPicFix({ key, fix: ask, text: s.text, style: lookNow, look_ref: lookPic?.key || "" });
@@ -821,7 +821,7 @@ export default function StudioCreate() {
         if (g.status === "failed") throw new Error(g.error);
       }
       throw new Error("It took too long. Please try again.");
-    } catch (e) { setScene(i, { pfBusy: false }); setPvErr(`Scene ${i + 1}: ${e.message}`); return false; }
+    } catch (e) { setScene(i, { pfBusy: false, pfErr: e.message }); setPvErr(`Scene ${i + 1}: ${e.message}`); return false; }
   }
   const redrawScene = (i, fix) => {
     const j0 = (pv?.texts || []).indexOf(scenes[i].text);
@@ -1263,6 +1263,11 @@ export default function StudioCreate() {
             </div>
             <div className="grid gap-4">
               {pvPanel}
+              {pvErr && ( // ⚠️ Dec 19: errors are always visible (edit mode hid them)
+                <div className="flex items-start justify-between gap-3 rounded-2xl border-2 border-accent p-3 text-sm font-bold text-accent">
+                  <span>⚠️ {pvErr}</span><button className="text-muted" onClick={() => setPvErr("")}>✕</button>
+                </div>
+              )}
               {!isVoice && scenes.length > 1 && ( // 🎨 Dec 18: one look for the whole video
                 <div className="card p-5">
                   <h2 className="text-xl font-bold">🎨 One look for the whole video</h2>
@@ -1403,6 +1408,7 @@ export default function StudioCreate() {
                       <button className="mt-2 block text-sm font-extrabold text-brand" onClick={() => setScene(i, { fixOpen: true })}>🔄 Fix the picture</button>
                     )}
                     {s.pfBusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Fixing it… (about 1 minute)</p>}
+                    {s.pfErr && !s.pfBusy && <p className="mt-1 text-xs font-bold text-accent">⚠️ {s.pfErr}</p>}
                     {s.pic !== null && s.fixOpen && (
                       <div className="mt-2 grid gap-2">
                         <input className="input py-2 text-sm font-geez" autoFocus maxLength={300} value={s.fixAsk || ""} onChange={(e) => setScene(i, { fixAsk: e.target.value })}
