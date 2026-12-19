@@ -1324,6 +1324,26 @@ def body(event):
     return json.loads(b)
 
 
+def job_again(jid, user):
+    """🔁 Dec 19 (Ebed-Melech stopped on an install problem): make a FAILED video again with exactly the same order —
+    nothing to set up again, no new payment (it was paid or it is the owner's). At most 3 tries."""
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not job or (job.get("owner") != user["sub"] and not user["admin"]):
+        return _json(404, {"error": "video not found"})
+    st = _get(f"{P}jobs/{jid}/status.json") or {}
+    if st.get("status") != "failed":
+        return _json(400, {"error": "Only a video that didn't work can be made again."})
+    tries = int(job.get("tries") or 0)
+    if tries >= 3 and not user["admin"]:
+        return _json(429, {"error": "This video was tried 3 times. Please write to us — we'll fix it for you."})
+    job["tries"] = tries + 1
+    _put(f"{P}jobs/{jid}/job.json", job)
+    _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0, "message": "Starting again",
+                                         "outputs": [], "quote": job.get("quote")})
+    w = start_job(jid, job.get("quote") or {})
+    return _json(200, {"id": jid, "status": "queued", "worker": w})
+
+
 def start_job(jid, q):
     """Put a job in line for the GPU worker and wake the worker up."""
     today = _now().strftime("%Y-%m-%d")
@@ -3509,6 +3529,9 @@ def handler(event, context=None):
         site = hdr.get("origin") if hdr.get("origin") in SITES else SITES[0]
         if path == "/studio/jobs" and method == "POST":
             return create_job(body(event), user, site)
+        m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/again", path)
+        if m and method == "POST":  # 🔁 Dec 19: a failed video is made again — same order, no new payment
+            return job_again(m.group(1), user)
         m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/edit", path)
         if m and method == "GET":  # ✏️ open a finished video in Create to change / add scenes
             return job_for_edit(m.group(1), user)

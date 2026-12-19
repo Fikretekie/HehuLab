@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
-import { PRICES, money, myJobs, getMe, signedIn, payAgain, musicList, changeMusic, MUSIC_FOLDERS } from "../../../components/studioApi";
+import { PRICES, money, myJobs, getMe, signedIn, payAgain, musicList, changeMusic, MUSIC_FOLDERS, jobAgain } from "../../../components/studioApi";
 import { PlayButton } from "../../../components/MusicChooser";
 
 // 🎞️ My videos (Fik, Dec 7): every order on my account, from any computer — status, progress and downloads.
@@ -138,7 +138,13 @@ export default function MyVideos() {
                       <p className="mt-1 text-sm text-muted">{j.message}</p>
                     </div>
                   )}
-                  {j.status === "failed" && <p className="mt-2 text-sm text-muted">{j.message}</p>}
+                  {j.status === "failed" && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <p className="text-sm text-muted">{j.message}</p>
+                      <button className="btn-brand py-2" onClick={async () => { try { await jobAgain(j.id); window.location.reload(); } catch (e) { setError(e.message); } }}>
+                        🔁 Try again · no new payment</button>
+                    </div>
+                  )}
                   {j.status === "awaiting_payment" && (
                     <button className="btn-brand mt-3 py-2" onClick={async () => {
                       try { window.location.href = (await payAgain(j.id)).checkout_url; } catch (e) { setError(e.message); }

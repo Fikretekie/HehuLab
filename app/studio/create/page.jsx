@@ -1042,7 +1042,7 @@ export default function StudioCreate() {
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
       }
       const r = await createJob(body);
-      if (editBase) { try { localStorage.removeItem(EDIT_SAVE(editBase.id)); } catch (e) { /* fine */ } } // 💾 the edit is made: no saved copy needed
+      // 💾 (the saved edit is KEPT after Make — Dec 19: the video failed and the work was gone; "↺ Start again" clears it)
       clearDraft(false); // ordered: the draft is done
       if (r.checkout_url) {
         // pay first (Stripe); after paying, "My videos" shows the job being made

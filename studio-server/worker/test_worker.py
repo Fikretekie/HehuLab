@@ -98,7 +98,7 @@ def test_voice_job_and_failure(env):
     add_job(s3, "1207-080002-cccccc", {"kind": "voice", "voice": "studio_same", "text": "ሰላም"})
     worker.process(jobs, jobs.claim(), tmp / "w")
     st = jobs.get("studio/jobs/1207-080002-cccccc/status.json")
-    assert st["status"] == "failed" and "credits are not used" in st["message"]
+    assert st["status"] == "failed" and "Try again" in st["message"]
 
 
 def test_voice_many_texts(env):

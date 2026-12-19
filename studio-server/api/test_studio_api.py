@@ -1218,3 +1218,19 @@ def test_draw_new_from_the_story(api, monkeypatch):
     assert got["refs"] == [] and "Jeremiah" in got["p"]
     code, l = call(api, "POST", "/studio/uploads/links", {"keys": ["studio/uploads/k.png", "studio/jobs/x"]})
     assert list(l["links"]) == ["studio/uploads/k.png"]
+
+
+def test_failed_video_try_again(api, monkeypatch):
+    """🔁 Dec 19: a failed video starts again with the same order and no new payment (3 tries)."""
+    started = []
+    monkeypatch.setattr(api, "start_job", lambda jid, q: started.append(jid) or "w")
+    code, me = call(api, "GET", "/studio/me")
+    jid = "1219-171517-2e2db2"
+    api._put(f"studio/jobs/{jid}/job.json", {"id": jid, "owner": me.get("sub") or me.get("id") or "test-user", "quote": {"price_usd": 5}})
+    api._put(f"studio/jobs/{jid}/status.json", {"status": "failed"})
+    job = api._get(f"studio/jobs/{jid}/job.json")
+    owner = job["owner"]
+    r = api.job_again(jid, {"sub": owner, "admin": False})
+    assert r["statusCode"] == 200 and started == [jid]
+    assert api._get(f"studio/jobs/{jid}/status.json")["status"] == "queued"
+    assert api.job_again(jid, {"sub": owner, "admin": False})["statusCode"] == 400  # not failed any more

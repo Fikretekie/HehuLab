@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import MakingCard from "../../../components/MakingCard";
-import { PRICES, money, getJob, signedIn } from "../../../components/studioApi";
+import { PRICES, money, getJob, signedIn, jobAgain } from "../../../components/studioApi";
 
 // 🎞️ One video's own page (Fik, Dec 9): /studio/video/?id=<order>. Right after "Make" the creator lands here and
 // watches it being made, live (every 5 seconds). When it's ready: the player, the downloads and what to do next.
@@ -84,7 +84,9 @@ export default function VideoPage() {
           {!job && logged && !error && <p className="mt-6 text-muted">Loading…</p>}
 
           {(making || job?.status === "failed") && (
-            <MakingCard job={job} onRetry={() => { window.location.href = "/studio/create/"; }} />
+            <MakingCard job={job} onRetry={async () => { // 🔁 Dec 19: the same order again (was: start a new video from scratch)
+              try { await jobAgain(id); window.location.reload(); } catch (e) { setError(e.message); }
+            }} />
           )}
 
           {job?.status === "awaiting_payment" && (

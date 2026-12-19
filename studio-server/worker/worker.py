@@ -122,10 +122,20 @@ def setup_ltx():
     LTX.parent.mkdir(parents=True, exist_ok=True)
     if not LTX.exists():
         sh(["git", "clone", "-q", "--depth", "1", "https://github.com/Lightricks/LTX-2.git", str(LTX)])
-    try:
-        sh(["uv", "sync", "--extra", "natten"], cwd=LTX)
-    except RuntimeError:
-        sh(["uv", "sync"], cwd=LTX)
+    # 🛠️ Dec 19 (Ebed-Melech stopped: "uv failed: No solution found when resolving dependencies"): install exactly
+    # what the LTX lock file says (--frozen, no new resolving); only if that fails, let uv resolve
+    last = None
+    for cmd in (["uv", "sync", "--frozen", "--extra", "natten"], ["uv", "sync", "--frozen"],
+                ["uv", "sync", "--extra", "natten"], ["uv", "sync"]):
+        try:
+            sh(cmd, cwd=LTX)
+            last = None
+            break
+        except RuntimeError as e:
+            last = e
+            log(f"   ⚠️ {' '.join(cmd)}: {str(e)[-200:]}")
+    if last:
+        raise last
     token = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
                 "--query", "Parameter.Value", "--output", "text"]).strip()
     env = dict(os.environ, HF_TOKEN=token, HF_HUB_ENABLE_HF_TRANSFER="1")
@@ -170,6 +180,7 @@ def run_voice(items, work):
 
 
 VOICE_ERROR = [""]
+LTX_ERROR = [""]  # 👑 why AI video was skipped (shown to the owner)
 
 
 def run_ltx(clips, work):
@@ -177,7 +188,12 @@ def run_ltx(clips, work):
     if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
     if not clips:
         return set()
-    setup_ltx()
+    try:
+        setup_ltx()
+    except Exception as e:  # 🛟 Dec 19: AI video can't be installed → those scenes get camera moves, the video is still made
+        log(f"⚠️ AI video could not be installed — those scenes use camera moves instead: {str(e)[-300:]}")
+        LTX_ERROR[0] = str(e)[-300:]
+        return set()
     spec = {"base": LTX_BASE, "clips": []}
     for c in clips:
         frames = 8 * max(1, round(c["seconds"] * 24 / 8)) + 1
@@ -191,7 +207,7 @@ def run_ltx(clips, work):
     made = set()
     try:
         shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
-        out = sh(["uv", "run", "python", "ltx_batch.py", str(f)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
+        out = sh(["uv", "run", "--no-sync", "python", "ltx_batch.py", str(f)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
         made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
         for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
             if ln.startswith("CLIP_FAIL "):
@@ -200,7 +216,7 @@ def run_ltx(clips, work):
         log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
         for c in spec["clips"]:
             try:
-                sh(["uv", "run", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX,
+                sh(["uv", "run", "--no-sync", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX,
                    env=dict(os.environ, **LTX_ENV))
                 made.add(c["out"])
             except RuntimeError as e2:
@@ -1805,8 +1821,8 @@ def process(jobs, jid, root):
         jobs.status(jid, status="failed", message=str(e), owner_error=e.owner[-300:])
     except Exception as e:
         log(f"❌ {jid}: {e}")
-        jobs.status(jid, status="failed", message="Something went wrong while making it. Your credits are not used. "
-                    + str(e)[:160])
+        jobs.status(jid, status="failed", message="Something went wrong while making it. Press 🔁 Try again — no new payment, "
+                    "nothing to set up again.", owner_error=str(e)[-300:])  # (the technical reason: owner only)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

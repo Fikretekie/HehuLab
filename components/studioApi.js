@@ -336,6 +336,7 @@ export async function uploadPicture(src) {
 export const createJob = (job) => call("/studio/jobs", { method: "POST", body: job });
 export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
+export const jobAgain = (id) => call(`/studio/jobs/${id}/again`, { method: "POST", body: {} }); // 🔁 Dec 19: a failed video again, no new payment
 export const EDIT_MINIMUM = 1;
 const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date"]; // + Dec 18 camera move, on-screen points/date
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
