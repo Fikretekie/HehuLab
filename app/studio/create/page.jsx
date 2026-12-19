@@ -220,6 +220,27 @@ function autoHeadline(text) {
   return first.split(/\s+/).slice(0, 5).join(" ") + "…";
 }
 
+// 🎥 Dec 18 (Fik): camera moves on a still picture — free, no AI video
+const MOVE_LABELS = { zoom_in: "🔍 Zoom in", zoom_out: "🔭 Zoom out", pan_left: "⬅️ Pan left", pan_right: "➡️ Pan right", birdseye: "🦅 Bird's-eye", still: "⏸️ Still" };
+const MOVE_ORDER = Object.keys(MOVE_LABELS);
+// 🎬 Dec 18 (Fik): 4 motion plans — which scenes get real AI video (the ones that gain most), the rest a camera move
+const MOTION_TIERS = [
+  { id: "cheap", icon: "💚", label: "Cheapest", pct: 0, note: "No AI video — every picture gets a slow camera move" },
+  { id: "more", icon: "🙂", label: "More", pct: 10, note: "AI video on the 10% of scenes with the most action" },
+  { id: "extra", icon: "⭐", label: "Extra", pct: 25, note: "AI video on a quarter of the scenes" },
+  { id: "best", icon: "🏆", label: "Best", pct: 50, note: "AI video on half the scenes, the rest camera moves" },
+];
+function sceneValue(s) { // how much a scene gains from AI video (the AI's 1–5, or a guess from its mood)
+  if (s.value) return s.value + (s.moment ? 1 : 0);
+  return (s.moment ? 5 : 0) || { action: 4, suspense: 3, sad: 2, happy: 2 }[s.mood] || 1;
+}
+function tierFlags(list, pct) { // the pct% of scenes (with a picture or a description) that gain most → AI video
+  const ok = list.map((s, i) => ({ i, v: sceneValue(s), can: Boolean(s.pic !== null || s.pv?.key || (s.draw || "").trim() || (s.prompt || "").trim()) }));
+  const want = Math.round((list.length * pct) / 100);
+  const pick = new Set(ok.filter((x) => x.can).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, want).map((x) => x.i));
+  return list.map((_, i) => pick.has(i));
+}
+
 function motionPlan(n, kind) {
   const share = PRICES[kind]?.videoShare ?? 0;
   const want = Math.max(share > 0 ? 1 : 0, Math.round(n * share));
@@ -349,7 +370,9 @@ export default function StudioCreate() {
       setText(body); setPics(urls); setDraws([]);
       setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
-        prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "" })));
+        prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
+        gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), // ✏️ Dec 18: keep everything the video had
+        move: sc.move || null, points: sc.points || [], date: sc.date || "" })));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
@@ -381,7 +404,7 @@ export default function StudioCreate() {
     + "|" + scenes.map((s) => (s && s.mood) || "").join(","); // ⚡ moments + the AI's moods change the music plan // ⚡ which scenes
   // MUSIC_RULES: bump when the server's music rules change, so a music list saved in an old draft is made again
   // (Dec 17: Ebed-Melech kept its old 26-cue list after "Continue it")
-  const MUSIC_RULES = 2;
+  const MUSIC_RULES = 3; // Dec 18: 3 = never news songs in stories (old saved lists get new songs)
   const [mbusy, setMbusy] = useState(false);
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
@@ -581,7 +604,9 @@ export default function StudioCreate() {
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
         const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
-          draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "" }));
+          draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
+          gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
+          points: kind === "docu" ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: kind === "docu" ? (s.date || "").trim() : "" }));
         const changed = editChanges(now, editBase.job.scenes);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
@@ -595,6 +620,11 @@ export default function StudioCreate() {
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
+  const [tierAsk, setTierAsk] = useState(false); // 🎬 the 4 motion plans are open
+  const introN = !isVoice && brand.use_intro ? 1 : 0;
+  const tierQuote = (flags) => quote({ ...jobForQuote, scenes: jobForQuote.scenes.map((x, k) => (k >= introN && k - introN < flags.length ? { ...x, motion: flags[k - introN] } : x)) },
+    account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
+  const applyTier = (pct) => { const f = tierFlags(scenes, pct); setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] }))); };
 
   // the steps a voice-only job skips
   const order = isVoice ? [0, 1, 2, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
@@ -641,7 +671,8 @@ export default function StudioCreate() {
       const j = at(x.text);
       const ps = j >= 0 ? v.scenes?.[j] : null;
       if (!ps) return x;
-      const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null }; // 🎵 the AI's mood → the music
+      const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
+        move: x.move || ps.move || null, value: x.value || ps.value || null }; // 🎥 the AI's camera move + how much AI video helps
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left } } : keep;
     }));
     if (hasBookends) {
@@ -836,7 +867,9 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || "").trim() : "",
-            moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle) })),
+            moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle),
+            move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
+            ...(kind === "docu" ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5), date: (s.date || "").trim() } : {}) })),
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
           look: lookNow,
@@ -1122,6 +1155,47 @@ export default function StudioCreate() {
             </div>
             <div className="grid gap-4">
               {pvPanel}
+              {!isVoice && scenes.length > 1 && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
+                <div className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-bold">🎬 Motion plan</h2>
+                      <p className="text-sm text-muted">Now: {scenes.filter((x) => x.motion).length} of {scenes.length} scenes with AI video · the others get a free camera move (🔍 🔭 ⬅️ ➡️ 🦅). Our AI picks the scenes with the most action.</p>
+                    </div>
+                    <button className="btn-line py-2 text-sm" onClick={() => setTierAsk((v) => !v)}>{tierAsk ? "Close" : "🎬 Show the 4 plans"}</button>
+                  </div>
+                  {tierAsk && (
+                    <>
+                      <div className="mt-4 grid gap-3 md:grid-cols-4">
+                        {MOTION_TIERS.map((t) => {
+                          const f = tierFlags(scenes, t.pct);
+                          const tq = tierQuote(f);
+                          const on = f.every((x, k) => x === Boolean(scenes[k].motion));
+                          return (
+                            <button key={t.id} className={`rounded-2xl border-2 p-4 text-left ${on ? "border-brand bg-soft" : "border-line hover:border-brand"}`} onClick={() => applyTier(t.pct)}>
+                              <p className="text-lg font-extrabold">{t.icon} {t.label}{t.id === "extra" ? " · recommended" : ""}</p>
+                              <p className="text-sm text-muted">{t.note}</p>
+                              <p className="mt-2 text-sm font-bold">{f.filter(Boolean).length} AI video · {f.length - f.filter(Boolean).length} camera moves</p>
+                              <p className="font-display text-2xl font-bold">{owner ? `👑 ${money(tq.cost)}` : money(tq.price)}</p>
+                              {owner && <p className="text-xs font-bold text-muted">our cost · customers pay {money(tq.price)} · your profit {money(Math.max(0, tq.price - tq.cost))}</p>}
+                              <p className="text-xs text-muted">about {tq.readyMinutes} min to make</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <span className="text-sm font-bold">Your own:</span>
+                        <input type="range" min={0} max={100} step={5} className="w-60"
+                          value={Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}
+                          onChange={(e) => applyTier(Number(e.target.value))} />
+                        <span className="text-sm font-bold">{Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}% AI video · {owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
+                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(100)}>🎥 All AI video</button>
+                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(0)}>🖼️ No AI video</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
               {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
@@ -1158,6 +1232,16 @@ export default function StudioCreate() {
                         🖼️ Change picture
                       </button>
                     )}
+                    <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
+                      title="Not right after the redraws? Use your own picture for this scene">📷 Upload my own picture
+                      <input type="file" accept="image/*" className="hidden" onChange={async (e) => { // 📷 Dec 18 (Fik)
+                        const f = e.target.files[0]; e.target.value = "";
+                        if (!f || !f.type.startsWith("image/")) return;
+                        const url = await fileToDataUrl(f);
+                        const at = pics.length;
+                        setPics((p) => [...p, url]);
+                        setScene(i, { pic: at, fixOpen: false });
+                      }} /></label>
                   </div>
                   <div>
                     <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
@@ -1170,6 +1254,17 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
+                    {kind === "docu" && !s.pointsOpen && !(s.points || []).length && !s.date && ( // 📝 Dec 18 (Fik): words that pop up on the screen
+                      <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { pointsOpen: true })}>📝 Points & date on screen</button>
+                    )}
+                    {kind === "docu" && (s.pointsOpen || (s.points || []).length > 0 || s.date) && (
+                      <div className="mt-2 grid gap-2 rounded-2xl border-2 border-line p-3">
+                        <p className="text-xs font-extrabold text-muted">📅 Date at the top left · 📝 up to 5 points that pop up one at a time at the side</p>
+                        <input className="input py-2 text-sm font-geez" maxLength={40} value={s.date || ""} onChange={(e) => setScene(i, { date: e.target.value })} placeholder="📅 e.g. May 23, 1998 (optional)" />
+                        <textarea className="input min-h-[70px] text-sm font-geez" value={(s.points || []).join("\n")}
+                          onChange={(e) => setScene(i, { points: e.target.value.split("\n").slice(0, 5) })} placeholder={"📝 One point per line (up to 5), e.g.\nBorn in Asmara\nStarted school at 7"} />
+                      </div>
+                    )}
                     {(subs === "en" || subs === "both") && !s.subOpen && ( // 🧁 Dec 18: made from the story automatically — a small link to fix it
                       <button type="button" className="mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { subOpen: true })}>🔤 Fix subtitle</button>
                     )}
@@ -1198,6 +1293,12 @@ export default function StudioCreate() {
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
                       🎥 AI motion {s.motion ? "on" : "off"}
                     </button>
+                    {!s.motion && !isVoice && ( // 🎥 Dec 18: the camera move on the still picture (free)
+                      <button className="btn border-2 border-line py-2 text-sm" title="How the camera moves over this picture (free, no AI video). Click to change."
+                        onClick={() => setScene(i, { move: MOVE_ORDER[(MOVE_ORDER.indexOf(s.move || "zoom_in") + 1) % MOVE_ORDER.length] })}>
+                        {MOVE_LABELS[s.move || "zoom_in"]}
+                      </button>
+                    )}
                     {s.motion && ( // 🌿 Dec 17: small, slow movement so the characters can't change while moving
                       <button className={`btn py-2 text-sm ${s.gentle ? "bg-good text-white" : "border-2 border-line"}`}
                         title="Small, slow movement (camera push-in, a little natural movement). Characters stay exactly as drawn."

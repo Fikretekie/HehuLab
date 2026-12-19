@@ -90,7 +90,7 @@ export function quote(job, discountPct = 0, promo = null) {
   // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
   let work = 10 + clips * 5.5 + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
-  if (uhd) work += 3 + minutes * 3; // 📺 AI sharpening every frame
+  if (uhd) work += 3 + minutes * 6; // 📺 AI sharpening every frame (Dec 18: from Full HD = about 2x the work)
   return {
     seconds: Math.round(seconds),
     price,
@@ -330,10 +330,17 @@ export const createJob = (job) => call("/studio/jobs", { method: "POST", body: j
 export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
 export const EDIT_MINIMUM = 1;
-const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle"];
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date"]; // + Dec 18 camera move, on-screen points/date
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
 export function editChanges(scenes, baseScenes) {
-  const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => sc[k] ?? (k === "headline" || k === "draw" || k === "prompt" || k === "text" ? "" : null)));
+  const TEXTY = ["headline", "draw", "prompt", "text"];
+  const norm = (k, v) => { // 🧮 Dec 18: older videos have no move / points / date / gentle — "missing" = "empty" = "off"
+    if (Array.isArray(v) && !v.length) return null;
+    if (v === undefined || v === null || v === "") return TEXTY.includes(k) ? "" : null;
+    if (k === "gentle" && v === false) return null;
+    return v;
+  };
+  const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => norm(k, sc[k])));
   const old = {};
   for (const sc of baseScenes || []) old[sig(sc)] = (old[sig(sc)] || 0) + 1;
   return scenes.map((sc, i) => [i, sig(sc)]).filter(([, g]) => (old[g] ? (old[g]--, false) : true)).map(([i]) => i);

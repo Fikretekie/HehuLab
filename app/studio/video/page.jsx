@@ -127,6 +127,14 @@ export default function VideoPage() {
                   </div>
                 </div>
               )}
+              {job.can_edit && ( // ✏️ Dec 18 (Fik: "if the video is not good it should allow us to edit it"): easy to find, before downloading
+                <div className="mt-5 rounded-2xl border-2 border-sun p-4">
+                  <p className="text-lg font-extrabold">Not happy with a scene? Fix it before you download.</p>
+                  <p className="text-sm text-muted">✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
+                    Only the scenes you change are made again — and paid.</p>
+                  <Link href={`/studio/create/?edit=${id}`} className="btn-brand mt-3 inline-block">✏️ Edit my video</Link>
+                </div>
+              )}
               <div className="mt-5 flex flex-wrap gap-3">
                 {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
                 {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-brand">✏️ Edit my video</Link>}

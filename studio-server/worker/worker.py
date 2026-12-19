@@ -22,8 +22,9 @@ import boto3
 
 HERE = Path(__file__).resolve().parent
 IDLE_MINUTES = float(os.environ.get("IDLE_MINUTES", "10"))
-W, H, FPS = 1280, 720, 30              # finished video
-LW, LH = 1344, 768                     # LTX clip size (divisible by 64), scaled to 1280x720 at the end
+W, H, FPS = 1920, 1080, 30             # finished video — 📺 Dec 18 (Fik: "pictures not super clear"): Full HD, was 1280x720
+S = H / 720                             # size factor for things measured on the old 720 screen
+LW, LH = 1344, 768                     # LTX clip size (divisible by 64), scaled to W x H at the end
 MAX_CLIP_SECONDS = 10                  # one AI clip; a longer scene holds the last frame
 FONT = "Noto Sans Ethiopic"
 s3 = boto3.client("s3")
@@ -474,7 +475,7 @@ def upscale_4k(video, work):
 def add_corner(seg, talking, out, mask=None):
     """The presenter at the bottom left during a scene. With her cutout (Dec 14): only HER, standing on the news
     picture like TV, sharpened, with a soft shadow — no second studio background. Without it: the old framed box."""
-    bw, bh = 300, 400
+    bw, bh = int(300 * S), int(400 * S)  # (sizes of the old 720 screen, scaled to Full HD)
     crop = "crop=ih*3/4:ih:(iw-ih*3/4)/2:0"
     if mask:
         secs = media_seconds(talking)
@@ -484,13 +485,13 @@ def add_corner(seg, talking, out, mask=None):
             f"[2:v]{crop},scale={bw}:{bh}:flags=lanczos,format=gray,fps={FPS}[m];"
             f"[pv][m]alphamerge,split[p1][p2];"
             f"[p2]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.5,boxblur=10:2[sh];"
-            f"[0:v][sh]overlay=34:H-h-4:eof_action=pass[b];[b][p1]overlay=24:H-h:eof_action=pass[v]",
+            f"[0:v][sh]overlay={int(34 * S)}:H-h-4:eof_action=pass[b];[b][p1]overlay={int(24 * S)}:H-h:eof_action=pass[v]",
             "-map", "[v]", "-map", "0:a", *ENC, str(out)])
         return
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-i", str(talking), "-filter_complex",
         f"[1:v]{crop},scale={bw}:{bh}:flags=lanczos,unsharp=5:5:0.6,setsar=1,fps={FPS},"
         f"pad={bw + 8}:{bh + 8}:4:4:color=white@0.9[p];"
-        f"[0:v][p]overlay=24:H-h-24:eof_action=pass[v]", "-map", "[v]", "-map", "0:a", *ENC, str(out)])
+        f"[0:v][p]overlay={int(24 * S)}:H-h-{int(24 * S)}:eof_action=pass[v]", "-map", "[v]", "-map", "0:a", *ENC, str(out)])
 
 
 # ---------- ffmpeg pieces ----------
@@ -498,7 +499,7 @@ def media_seconds(path):
     return float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)]).strip())
 
 
-ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
 FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
 
@@ -518,18 +519,63 @@ def segment_from_clip(clip, narration, seconds, out):
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
 
-def segment_from_picture(picture, narration, seconds, out):
-    """A still picture with a slow zoom (the cheap scene: no AI video)."""
+MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 Dec 18: camera moves on a picture (free)
+
+
+def segment_from_picture(picture, narration, seconds, out, move="zoom_in"):
+    """A still picture with a slow camera move (the cheap scene: no AI video).
+    🎥 Dec 18 (Fik): zoom in / zoom out / pan left / pan right / 🦅 bird's-eye (a slow rise: starts close, pulls back
+    and drifts up) / still. 👤 The picture is cut to the screen keeping its TOP (heads were cut off in Ebed-Melech)."""
     frames = int(math.ceil(seconds * FPS))
     ain, af = audio_input(narration, seconds)
-    # 🎞️ Dec 12 (Fik: "the zoom is shaking a bit"): zoompan moves in whole pixels of its input, so on a 2x picture the
-    # frame jumped by half a pixel now and then. On a 4x picture those steps are 1/4 pixel (invisible), and the zoom
-    # follows the frame number (on) instead of adding up small steps, so it is perfectly even from start to end.
-    vf = (f"[0:v]scale={W * 4}:{H * 4}:force_original_aspect_ratio=increase:flags=lanczos,crop={W * 4}:{H * 4},"
-          f"zoompan=z='1+0.10*on/{max(frames, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
+    n = max(frames, 1)
+    # 🎞️ Dec 12 (Fik: "the zoom is shaking a bit"): zoompan moves in whole pixels of its input — on a 3x picture the
+    # steps are 1/3 pixel (invisible), and the move follows the frame number (on), so it is even from start to end.
+    z, x, y = {
+        "zoom_in": (f"1+0.10*on/{n}", "iw/2-(iw/zoom/2)", "(ih-ih/zoom)*0.30"),
+        "zoom_out": (f"1.12-0.12*on/{n}", "iw/2-(iw/zoom/2)", "(ih-ih/zoom)*0.30"),
+        "pan_left": ("1.12", f"(iw-iw/zoom)*(1-on/{n})", "(ih-ih/zoom)*0.30"),
+        "pan_right": ("1.12", f"(iw-iw/zoom)*on/{n}", "(ih-ih/zoom)*0.30"),
+        "birdseye": (f"1.28-0.26*on/{n}", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*(0.55-0.35*on/{n})"),
+        "still": ("1", "0", "0"),
+    }.get(move if move in MOVES else "zoom_in")
+    K = 3
+    vf = (f"[0:v]scale={W * K}:{H * K}:force_original_aspect_ratio=increase:flags=lanczos,"
+          f"crop={W * K}:{H * K}:(iw-{W * K})/2:(ih-{H * K})*0.15,"  # keep the top (heads) when the picture is taller
+          f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
           f"setsar=1,trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(picture), *ain, "-filter_complex", f"{vf};{af}",
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
+def add_points(seg, points, date, seconds, out):
+    """📝 Dec 18 (Fik, documentaries): a date caption at the top left ("May 23, 1998") and up to 5 short points that pop
+    up at the side one at a time while the narrator speaks (each stays until the scene ends)."""
+    ass = Path(str(out) + ".ass")
+    esc = lambda t: str(t).replace("{", "(").replace("}", ")").replace("\n", " ").strip()
+    end = max(1.0, seconds - 0.1)
+    rows = []
+    if date:
+        rows.append("Dialogue: 0,0:00:00.30,0:00:%05.2f,Date,{\\fad(300,300)}%s" % (end, esc(date)))
+    pts = [esc(p) for p in (points or []) if esc(p)][:5]
+    for k, p in enumerate(pts):
+        t0 = 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(pts)))
+        if t0 >= end - 0.5:
+            break
+        rows.append("Dialogue: 0,0:00:%05.2f,0:00:%05.2f,Pt,{\\fad(350,300)\\pos(%d,%d)}• %s"
+                    % (t0, end, int(W * 0.62), int(H * 0.16 + k * H * 0.12), p))
+    if not rows:
+        return seg
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+        "Style: Date,%s,%d,&H0040C9FF,&H00000000,&H80140A05,1,3,12,0,7,%d,%d,%d\n"
+        "Style: Pt,%s,%d,&H00FFFFFF,&H00000000,&H90140A05,1,3,10,0,7,0,%d,0\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Text\n%s\n"
+        % (W, H, FONT, int(H * 0.05), int(W * 0.03), int(W * 0.03), int(H * 0.05), FONT, int(H * 0.042), int(W * 0.03), "\n".join(rows)),
+        encoding="utf-8")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    return out
 
 
 def segment_card(narration, seconds, out):
@@ -642,7 +688,7 @@ def segment_sting(logo, name, out):
                f"{last}[lg]overlay=(W-w)/2:(H-h)/2:shortest=1[v1]")
         last = "[v1]"
     elif name:
-        vf += f";{last}" + ass_filter(name, out, size=56, align=5, margin=0) + "[v1]"
+        vf += f";{last}" + ass_filter(name, out, size=int(56 * S), align=5, margin=0) + "[v1]"
         last = "[v1]"
     af = (f"[1:a]highpass=f=1200,lowpass=f=7000,afade=t=in:st=0:d=0.45,afade=t=out:st=0.55:d={d - 0.55},"
           f"volume=0.22,aformat=channel_layouts=stereo,atrim=0:{d}[a]")
@@ -669,7 +715,7 @@ def ass_filter(text, near, size=30, align=7, margin=40, start=0.0, end=None, box
 
 def add_headline(seg, label, out):
     """The story's headline at the top left for its first 5 seconds ("2/4 · Weather in Asmara")."""
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", ass_filter(label, out, size=30, align=7, margin=36,
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", ass_filter(label, out, size=int(30 * S), align=7, margin=int(36 * S),
         start=0.3, end=5.0), *ENC, str(out)])
 
 
@@ -688,7 +734,7 @@ def make_srt(scenes, durations, mode="spoken"):
         english = (sc.get("sub") or "").split()
         words = english if mode == "en" and english else spoken
         if words:
-            pieces = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+            pieces = [" ".join(words[i:i + 6]) for i in range(0, len(words), 6)]  # 🔤 Dec 18: 6 words (8 ran off the screen)
             if mode == "both" and english and len(spoken) == len(words):
                 per = math.ceil(len(english) / len(pieces))  # the English cut into as many pieces, one under each
                 pieces = [p + "\n" + " ".join(english[k * per:(k + 1) * per]) for k, p in enumerate(pieces)]
@@ -708,8 +754,8 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
     joined = work / "joined.mp4"
     sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(joined)])
     # every Studio video carries a small "Made with AI" mark (our promise on the website and in the terms)
-    filters, inputs = [f"[0:v]drawtext=font='DejaVu Sans':text='Made with AI · HehuLab':fontsize=18:fontcolor=white@0.85:"
-                       f"box=1:boxcolor=black@0.35:boxborderw=8:x=w-tw-24:y=h-th-20[vm]"], ["-i", str(joined)]
+    filters, inputs = [f"[0:v]drawtext=font='DejaVu Sans':text='Made with AI · HehuLab':fontsize={int(18 * S)}:fontcolor=white@0.85:"
+                       f"box=1:boxcolor=black@0.35:boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(20 * S)}[vm]"], ["-i", str(joined)]
     v = "[vm]"
     if srt:
         sub = work / "subs.srt"
@@ -721,7 +767,7 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
         v = "[vs]"
     if logo:
         inputs += ["-i", str(logo)]
-        filters.append(f"[1:v]scale=180:-1[lg];{v}[lg]overlay=W-w-28:28[vl]")
+        filters.append(f"[1:v]scale={int(180 * S)}:-1[lg];{v}[lg]overlay=W-w-{int(28 * S)}:{int(28 * S)}[vl]")
         v = "[vl]"
     sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, "-map", "0:a",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy",
@@ -729,7 +775,7 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
         "-movflags", "+faststart", str(out)])
 
 
-MUSIC_VOLUME = {"low": 0.12, "medium": 0.22}  # how loud the music is under the voice
+MUSIC_VOLUME = {"low": 0.08, "medium": 0.15}  # 🎵 Dec 18 (Fik: "background too much"): was 0.12 / 0.22  # how loud the music is under the voice
 XFADE = 1.5  # seconds two songs overlap when the music changes
 
 
@@ -784,7 +830,7 @@ def add_music(video, parts, files, volume, out):
     (a soft crossfade); the whole music bed gets quieter while someone speaks (ducking)."""
     d = media_seconds(video)
     inputs, chains, labels = ["-i", str(video)], [], []
-    vol = MUSIC_VOLUME.get(volume, 0.12)
+    vol = MUSIC_VOLUME.get(volume, MUSIC_VOLUME["low"])
     for n, t in enumerate(parts):
         a = max(0.0, t["start"] - (XFADE / 2 if n else 0))
         b = min(d, t["end"] + (XFADE / 2 if n + 1 < len(parts) else 0))
@@ -800,7 +846,7 @@ def add_music(video, parts, files, volume, out):
     bed = "".join(labels) + (f"amix=inputs={len(labels)}:duration=longest:normalize=0[bed]" if len(labels) > 1 else "anull[bed]")
     mix = (";".join(chains) + ";" + bed + ";"
            "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[v][key];"
-           "[bed][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=500[duck];"
+           "[bed][key]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=700[duck];"
            "[v][duck]amix=inputs=2:duration=first:normalize=0[a]")
     sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{d:.2f}", "-movflags", "+faststart", str(out)])
@@ -906,7 +952,8 @@ def do_voice(jobs, jid, job, work):
 
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
-SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle")
+SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle",
+              "move", "points", "date")
 
 
 def scene_print(sc, job):
@@ -917,7 +964,7 @@ def scene_print(sc, job):
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH], "v": 1})
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2})
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
@@ -997,7 +1044,10 @@ def do_video(jobs, jid, job, work):
         if sc.get("card") == "sting":
             dur.append(STING_SECONDS)
             continue
-        dur.append(round(max(sc["seconds"], (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
+        read = 0.0
+        if sc.get("card") in ("title", "end"):  # 📖 Dec 18 (the opening verse was cut off): long enough to read it
+            read = 2.0 + len((str(sc.get("big") or "") + " " + str(sc.get("small") or "")).split()) / 2.2
+        dur.append(round(max(sc["seconds"], min(read, 25.0), (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
     # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
     talk = {}
     pres_mask = None
@@ -1064,7 +1114,7 @@ def do_video(jobs, jid, job, work):
             # 🐐 Dec 17 (Lost Goat): the motion always gets the scene's own description — with only "cartoon animation"
             # it invented other studios' characters. The narrator tells the story, so characters don't talk.
             what = sc.get("prompt") or sc.get("draw") or ""
-            prompt = (what + ". " if what else "") + {"bible": "Slow, calm camera movement over a painted Bible illustration, warm light.",
+            prompt = (what + ". " if what else "") + {"bible": "Slow, calm camera movement over a painted Bible illustration, natural light.",
                                                       "book": "Slow, gentle camera movement over a watercolor picture-book illustration."}.get(
                 picture_look(job), "Slow, calm cinematic camera movement over the scene, realistic, natural light.")
             if job.get("style") == "anim":
@@ -1113,9 +1163,11 @@ def do_video(jobs, jid, job, work):
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
         elif pics[i]:
-            segment_from_picture(pics[i], narr[i], dur[i], seg)
+            segment_from_picture(pics[i], narr[i], dur[i], seg, sc.get("move") or "zoom_in")
         else:
             segment_card(narr[i], dur[i], seg)
+        if not sc.get("card") and (sc.get("points") or sc.get("date")):  # 📝 points / date on the screen
+            seg = add_points(seg, sc.get("points"), sc.get("date"), dur[i], work / f"seg_{i:03d}_p.mp4")
         if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box
             cornered = work / f"seg_{i:03d}_c.mp4"
             add_corner(seg, talk[i], cornered, pres_mask)

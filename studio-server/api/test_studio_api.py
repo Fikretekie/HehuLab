@@ -1058,3 +1058,25 @@ def test_failed_pictures_try_again_free(api, monkeypatch):
     code, r = call(api, "POST", f"/studio/preview/{pid}/retry", {})
     assert code == 200 and r["again"] == 1 and sent[-1]["hehu_preview"]["item"] == "pic_1"
     assert api._get(api._pv(pid, "items/pic_1.json"))["status"] == "drawing"
+
+
+def test_camera_moves_points_and_dates_are_kept(api):
+    """🎥📝 Dec 18: a scene's camera move, on-screen points and date reach the worker; bad values are dropped."""
+    job = api.validate({"kind": "video", "style": "docu", "voice": "studio_same", "scenes": [
+        {"text": "ሀ", "seconds": 5, "motion": False, "draw": "a hill", "move": "birdseye", "points": ["Born 1990", " ", 7, "Moved to Asmara"], "date": "May 23, 1998"},
+        {"text": "ለ", "seconds": 5, "motion": False, "draw": "a hill", "move": "spin"}]})
+    a, b = job["scenes"]
+    assert a["move"] == "birdseye" and a["points"] == ["Born 1990", "Moved to Asmara"] and a["date"] == "May 23, 1998"
+    assert b["move"] is None and b["points"] == [] and b["date"] == ""
+
+
+def test_old_music_lists_lose_news_songs(api, monkeypatch):
+    """🎵 Dec 18 (Ebed-Melech): a saved list with a news song in a story's intro gets another song."""
+    tracks = [{"id": "n", "key": "k/n", "title": "News Room", "folders": ["intro", "news_intro"]},
+              {"id": "i", "key": "k/i", "title": "Soft intro", "folders": ["intro"]},
+              {"id": "c", "key": "k/c", "title": "Calm", "folders": ["movie_calm"]}]
+    monkeypatch.setattr(api, "music_index", lambda: {"tracks": tracks})
+    plan = api.no_news_songs({"intro": {"id": "n", "key": "k/n", "title": "News Room"}, "outro": None,
+                              "sections": [{"from": 0, "to": 0, "mood": "", "id": "c", "key": "k/c", "title": "Calm"}]},
+                             "movie", [{"text": "ሀ", "seconds": 5}], True, "s")
+    assert plan["intro"]["id"] == "i" and plan["sections"][0]["id"] == "c"

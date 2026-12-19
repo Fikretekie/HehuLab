@@ -80,7 +80,7 @@ def test_video_job(env):
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)],
                                      capture_output=True, text=True).stdout)
     v = [s for s in info["streams"] if s["codec_type"] == "video"][0]
-    assert (v["width"], v["height"]) == (1280, 720)
+    assert (v["width"], v["height"]) == (1920, 1080)  # 📺 Dec 18: Full HD
     assert any(s["codec_type"] == "audio" for s in info["streams"])
     srt = s3.get_object(Bucket="bkt", Key=f"studio/jobs/{jid}/out/subtitles.srt")["Body"].read().decode()
     assert "ሰላም" in srt and "00:00:03,000" in srt
@@ -189,7 +189,7 @@ def test_presenter_intro_and_corner(env, monkeypatch):
     s3.download_file("bkt", "studio/jobs/1208-100000-aaaaaa/out/video.mp4", str(out))
     assert 9.6 < worker.media_seconds(out) < 10.4  # intro 4 + 3 + 3
     # inside the scene with words: the presenter's corner box (with its white frame) is at the bottom left
-    px = subprocess.run(["ffmpeg", "-v", "error", "-ss", "5.5", "-i", str(out), "-frames:v", "1", "-vf", "crop=2:2:26:340,scale=1:1",
+    px = subprocess.run(["ffmpeg", "-v", "error", "-ss", "5.5", "-i", str(out), "-frames:v", "1", "-vf", "crop=2:2:39:510,scale=1:1",
                          "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True).stdout
     assert len(px) == 3 and min(px) > 200, px  # white-ish = the frame of the presenter box
 
@@ -229,7 +229,7 @@ def test_background_music_parts_and_change(env):
     times = jobs.get("studio/jobs/1209-090000-cccccc/master/times.json")
     assert times["ends"]["intro"] == 4 and times["starts"]["2"] == 12
     # music is heard in the quiet end of each scene (the fake voice lasts 2.5 s)
-    assert -45 < level(out, 7.0) < -10 and -45 < level(out, 15.0) < -10
+    assert -55 < level(out, 7.0) < -10 and -55 < level(out, 15.0) < -10  # (Dec 18: music quieter)
     parts = worker.music_times(job["music"], 4, {int(a): b for a, b in times["starts"].items()}, times["ends"], 0, None)
     assert [(p["key"][-5:], p["start"], p["end"]) for p in parts] == [("c.mp3", 0, 4), ("a.mp3", 4, 12), ("b.mp3", 12, 20)]
     # 🎵 change music: no music at all -> the quiet ends are silent now
