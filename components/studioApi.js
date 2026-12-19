@@ -288,8 +288,8 @@ export const MUSIC_FOLDERS = [
 ];
 export const MOOD_NAMES = { happy: "😊 happy", sad: "😢 sad", action: "⚡ action", calm: "🌙 calm", suspense: "🌑 suspense" };
 export const musicList = () => call("/studio/music").catch(() => ({ tracks: [] }));
-export const musicPlan = (style, scenes, ends, seed) =>
-  call("/studio/music/plan", { method: "POST", body: { style, ends, seed, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds, moment: Boolean(s.moment), mood: s.mood || null })) } });
+export const musicPlan = (style, scenes, ends, seed, songs) => // songs: 3 / 5 / 0 = any (Dec 18)
+  call("/studio/music/plan", { method: "POST", body: { style, ends, seed, songs: songs || null, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds, moment: Boolean(s.moment), mood: s.mood || null })) } });
 export const changeMusic = (id, music) => call(`/studio/jobs/${id}/music`, { method: "POST", body: { music } });
 export async function musicAdd(file, title, folders, source) {
   const type = file.type || "audio/mpeg";

@@ -790,7 +790,7 @@ def music_times(music, n_scenes, starts, ends, intro_i, outro_i):
     for k, sec in enumerate(secs):
         a = starts[sec["from"]] if k else (ends["intro"] if intro_i is not None else 0.0)
         b = starts[secs[k + 1]["from"]] if k + 1 < len(secs) else ends["body"]
-        out.append({"key": sec["key"], "start": a, "end": b})
+        out.append({"key": sec["key"], "start": a, "end": b, "alt": (sec.get("alt") or {}).get("key")})
     # ⚡ Dec 17: a special moment cuts into the mood music for just its scene, a bit louder, then the mood music returns
     for m in sorted(music.get("moments") or [], key=lambda x: x["at"]):
         i = int(m["at"])
@@ -837,7 +837,12 @@ def add_music(video, parts, files, volume, out):
         length = max(0.5, b - a)
         fin = 1.0 if n == 0 else XFADE
         fout = min(2.5, length / 3) if n + 1 == len(parts) else XFADE
-        inputs += ["-stream_loop", "-1", "-i", str(files[t["key"]])]
+        src = files[t["key"]]
+        try:  # a part longer than its song fades into the folder's second song (no hard restart)
+            src = fill_song(src, files.get(t.get("alt")), length, Path(str(video) + f".part{n}.wav"))
+        except Exception as e:
+            log(f"⚠️ music join: {str(e)[-200:]}")
+        inputs += ["-stream_loop", "-1", "-i", str(src)]
         chains.append(f"[{n + 1}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{length:.2f},asetpts=PTS-STARTPTS,"
                       f"volume={vol * (1.4 if t.get('card') else 1.5 if t.get('moment') else 1):.3f},afade=t=in:d={min(fin, length / 2):.2f},"
                       f"afade=t=out:st={max(0, length - fout):.2f}:d={min(fout, length / 2):.2f},"
@@ -925,10 +930,44 @@ def make_thumbs(video, scenes, dur, title, logo, work):
 def music_files(jobs, parts, work, made=None):
     files = dict(made or {})
     for t in parts:
-        if t["key"] not in files:
-            files[t["key"]] = work / f"music_{len(files)}{Path(t['key']).suffix}"
-            s3.download_file(jobs.b, t["key"], str(files[t["key"]]))
+        for k in (t["key"], t.get("alt")):
+            if k and k not in files:
+                files[k] = work / f"music_{len(files)}{Path(k).suffix}"
+                try:
+                    s3.download_file(jobs.b, k, str(files[k]))
+                except Exception:
+                    if k != t["key"]:  # the second song is only a nice-to-have
+                        files.pop(k, None)
+                        continue
+                    raise
     return files
+
+
+JOIN = 4.0  # seconds two songs (or a song and itself) fade into each other when a part is longer than its song
+
+
+def fill_song(first, second, length, out):
+    """🎵 Dec 18 (Fik: "if the movie is longer than the music"): song → second song from the same folder → song …
+    with a soft JOIN-second crossfade at every change, until the part is filled (was: a hard restart of the same song)."""
+    d1 = media_seconds(first)
+    if d1 >= length + 1:
+        return first
+    seq, total = [first], d1
+    while total < length + 2 and len(seq) < 12:
+        nxt = second if (second and seq[-1] == first) else first
+        seq.append(nxt)
+        total += media_seconds(nxt) - JOIN
+    ins, chain = [], []
+    for k, f in enumerate(seq):
+        ins += ["-i", str(f)]
+        chain.append(f"[{k}:a]aformat=sample_rates=48000:channel_layouts=stereo[s{k}]")
+    last = "s0"
+    for k in range(1, len(seq)):
+        chain.append(f"[{last}][s{k}]acrossfade=d={JOIN}:c1=tri:c2=tri[x{k}]")
+        last = f"x{k}"
+    sh(["ffmpeg", "-y", "-loglevel", "error", *ins, "-filter_complex", ";".join(chain), "-map", f"[{last}]",
+        "-c:a", "pcm_s16le", str(out)])
+    return out
 
 
 # ---------- the two kinds of job ----------
@@ -1228,6 +1267,9 @@ def do_video(jobs, jid, job, work):
                 sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(song), "-b:a", "192k", str(work / "music.mp3")])
                 s3.upload_file(str(work / "music.mp3"), jobs.b, mkey, ExtraArgs={"ContentType": "audio/mpeg"})
                 status_extra["music_key"] = mkey
+                theme_to = (job["music"].get("ai") or {}).get("theme_to")
+                if theme_to:  # 📺 Dec 18: the season's theme song — the next episodes reuse it
+                    jobs.put(theme_to, {"key": mkey, "season": job["music"]["ai"].get("season"), "job": jid})
         parts = music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i)
         if job["music"].get("ai") and "@ai" not in made_music:
             parts = []  # the AI song could not be made: the video stays without music (said in the note)

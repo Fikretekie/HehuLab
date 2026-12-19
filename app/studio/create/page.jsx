@@ -24,7 +24,10 @@ import {
 // 🎼 the AI music styles (same list as the server's AI_GENRES)
 const AI_GENRES = [["calm", "😌 Calm"], ["jazz", "🎷 Jazz"], ["country", "🤠 Country"], ["slowrock", "🎸 Slow rock"], ["pop", "🎤 Pop"],
   ["afrobeat", "🥁 Afrobeat"], ["reggae", "🌴 Reggae"], ["hiphop", "🎧 Hip hop (lo-fi)"], ["classical", "🎻 Classical"],
-  ["cinematic", "🎬 Film score"], ["eritrean", "🪕 Eritrean (krar, kebero)"], ["kids", "🧸 Kids cartoon"]];
+  ["cinematic", "🎬 Film score"], ["eritrean", "🪕 Eritrean (krar, kebero)"], ["kids", "🧸 Kids cartoon"],
+  ["biblical", "📜 Biblical / Middle Eastern"], ["ethiopian", "🇪🇹 Ethiopian"], ["waltz", "💃 Waltz"], ["piano", "🎹 Calm piano"]]; // + Dec 18
+const DATE_KINDS = ["movie", "series", "anim", "docu"]; // 📅 Dec 18: date + place caption at the top left
+const POINT_KINDS = ["docu", "news", "ad"]; // 📝 points that pop up at the side
 
 // ✍️ Dec 14 (Fik: "every service takes me to the same title and box"): the idea step now says which service
 // you are making, with its own help, placeholders and example — same one maker (rule 11), its own words.
@@ -409,7 +412,8 @@ export default function StudioCreate() {
   const loadMusicPlan = (seed = "") => {
     if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
     setMbusy(true);
-    musicPlan(kind || "news", scenes, hasEnds, seed).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig, v: MUSIC_RULES }))
+    const songs = brand.music_songs === undefined ? 3 : brand.music_songs; // 🎵 Dec 18: 3 songs by default (Fik)
+    musicPlan(kind || "news", scenes, hasEnds, seed, songs).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig, v: MUSIC_RULES, songs, no_cue: [] }))
       .catch(() => setMplan(null)).finally(() => setMbusy(false));
   };
   // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
@@ -614,7 +618,7 @@ export default function StudioCreate() {
         const now = scenes.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
           draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
-          points: kind === "docu" ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: kind === "docu" ? (s.date || "").trim() : "" }));
+          points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "" }));
         const changed = editChanges(now, editBase.job.scenes);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => scenes[i]), changedCount: changed.length };
@@ -680,7 +684,8 @@ export default function StudioCreate() {
       const ps = j >= 0 ? v.scenes?.[j] : null;
       if (!ps) return x;
       const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
-        move: x.move || ps.move || null, value: x.value || ps.value || null }; // 🎥 the AI's camera move + how much AI video helps
+        move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
+        date: x.date || (DATE_KINDS.includes(kind) ? ps.caption || "" : "") }; // 📅 the AI's place/time caption
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left } } : keep;
     }));
     if (hasBookends) {
@@ -761,7 +766,7 @@ export default function StudioCreate() {
                 {c.url ? <img src={c.url} alt={c.name} className="h-full w-full object-cover" />
                   : <span className="text-sm text-muted">{c.status === "failed" ? "could not draw" : <><span className="inline-block animate-spin">⏳</span> drawing…</>}</span>}
               </div>
-              <p className="mt-1 font-extrabold">{c.name}</p>
+              <p className="mt-1 font-extrabold">{c.kind === "place" ? "📍 " : c.kind === "thing" ? "🧺 " : ""}{c.name}</p>
               {c.status === "done" && <button className="text-xs font-extrabold text-brand" onClick={() => redrawItem(`char_${k}`)}>🔄 Draw again</button>}
             </div>
           ))}
@@ -863,13 +868,15 @@ export default function StudioCreate() {
           transitions: kind === "news" && brand.use_sting !== false,
           anim_type: kind === "anim" ? animType : undefined,
           presenter: brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
-          music: brand.music === "ai" ? { mode: "ai", genre: brand.ai_genre || "calm", idea: brand.ai_idea || "", volume: brand.music_volume || "low" }
+          music: brand.music === "ai" ? { mode: "ai", genre: brand.ai_genre || "calm", idea: brand.ai_idea || "", volume: brand.music_volume || "low",
+            season: brand.ai_season_on && (brand.ai_season || "").trim() ? brand.ai_season.trim() : "" } // 📺 one theme song for the season
             : !tracks.length || !brand.music ? null
             : brand.music === "auto"
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
                 ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null,
-                  moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low" }
-                : { mode: "auto", volume: brand.music_volume || "low" })
+                  moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low",
+                  songs: mplan.songs || null, no_cue: mplan.no_cue || [] }
+                : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
@@ -877,7 +884,8 @@ export default function StudioCreate() {
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || "").trim() : "",
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle),
             move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
-            ...(kind === "docu" ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5), date: (s.date || "").trim() } : {}) })),
+            ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
+            ...(DATE_KINDS.includes(kind) ? { date: (s.date || "").trim() } : {}) })),
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
           look: lookNow,
@@ -1262,15 +1270,17 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
-                    {kind === "docu" && !s.pointsOpen && !(s.points || []).length && !s.date && ( // 📝 Dec 18 (Fik): words that pop up on the screen
-                      <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { pointsOpen: true })}>📝 Points & date on screen</button>
+                    {(DATE_KINDS.includes(kind) || POINT_KINDS.includes(kind)) && !s.pointsOpen && !(s.points || []).length && !s.date && ( // 📝 Dec 18 (Fik): words that pop up on the screen
+                      <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { pointsOpen: true })}>
+                        {POINT_KINDS.includes(kind) && DATE_KINDS.includes(kind) ? "📝 Points & date on screen" : POINT_KINDS.includes(kind) ? "📝 Points on screen" : "📅 Date & place on screen"}</button>
                     )}
-                    {kind === "docu" && (s.pointsOpen || (s.points || []).length > 0 || s.date) && (
+                    {(DATE_KINDS.includes(kind) || POINT_KINDS.includes(kind)) && (s.pointsOpen || (s.points || []).length > 0 || s.date) && (
                       <div className="mt-2 grid gap-2 rounded-2xl border-2 border-line p-3">
-                        <p className="text-xs font-extrabold text-muted">📅 Date at the top left · 📝 up to 5 points that pop up one at a time at the side</p>
-                        <input className="input py-2 text-sm font-geez" maxLength={40} value={s.date || ""} onChange={(e) => setScene(i, { date: e.target.value })} placeholder="📅 e.g. May 23, 1998 (optional)" />
-                        <textarea className="input min-h-[70px] text-sm font-geez" value={(s.points || []).join("\n")}
-                          onChange={(e) => setScene(i, { points: e.target.value.split("\n").slice(0, 5) })} placeholder={"📝 One point per line (up to 5), e.g.\nBorn in Asmara\nStarted school at 7"} />
+                        <p className="text-xs font-extrabold text-muted">{DATE_KINDS.includes(kind) ? "📅 Date & place at the top left" : ""}{DATE_KINDS.includes(kind) && POINT_KINDS.includes(kind) ? " · " : ""}{POINT_KINDS.includes(kind) ? "📝 up to 5 points that pop up one at a time at the side" : ""}</p>
+                        {DATE_KINDS.includes(kind) && <input className="input py-2 text-sm font-geez" maxLength={40} value={s.date || ""} onChange={(e) => setScene(i, { date: e.target.value })} placeholder="📅 e.g. Jerusalem · about 587 BC (optional)" />}
+                        {POINT_KINDS.includes(kind) && <textarea className="input min-h-[70px] text-sm font-geez" value={(s.points || []).join("\n")}
+                          onChange={(e) => setScene(i, { points: e.target.value.split("\n").slice(0, 5) })} placeholder={"📝 One point per line (up to 5), e.g.\nBorn in Asmara\nStarted school at 7"} />}
+                        <button type="button" className="w-fit text-xs font-bold text-muted" onClick={() => setScene(i, { pointsOpen: false, points: [], date: "" })}>✕ Remove from this scene</button>
                       </div>
                     )}
                     {(subs === "en" || subs === "both") && !s.subOpen && ( // 🧁 Dec 18: made from the story automatically — a small link to fix it
@@ -1345,6 +1355,13 @@ export default function StudioCreate() {
                 </p>
                 {mplan && mplan.n === scenes.length
                   ? <>
+                      <div className="mb-3 flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold">🎵 How many songs in the story:</span>
+                        {[[3, "3"], [5, "5"], [0, "Any (with action cues)"]].map(([n, label]) => (
+                          <button key={n} type="button" className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(mplan.songs ?? 3) === n ? "border-brand bg-soft" : "border-line"}`}
+                            onClick={() => { setBrandState({ ...brand, music_songs: n }); setTimeout(() => loadMusicPlan(String(Date.now())), 0); }}>{label}</button>
+                        ))}
+                      </div>
                       <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
                         onAgain={() => loadMusicPlan(String(Date.now()))} />
                       {mbusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Picking the songs…</p>}
@@ -1534,7 +1551,15 @@ export default function StudioCreate() {
                             ))}
                           </div>
                           <input className="input" maxLength={200} value={brand.ai_idea || ""} onChange={(e) => setBrandState({ ...brand, ai_idea: e.target.value })}
-                            placeholder="Describe it (optional), e.g. happy morning in Asmara, slow and warm, piano" />
+                            placeholder="Optional — leave empty and our AI reads your story and picks the feeling" />
+                          <label className="mt-3 flex items-center gap-2 text-sm font-bold">
+                            <input type="checkbox" checked={Boolean(brand.ai_season_on)} onChange={(e) => setBrandState({ ...brand, ai_season_on: e.target.checked })} />
+                            📺 One theme song for the whole season (every episode uses the same song)
+                          </label>
+                          {brand.ai_season_on && (
+                            <input className="input mt-2" maxLength={60} value={brand.ai_season || ""} onChange={(e) => setBrandState({ ...brand, ai_season: e.target.value })}
+                              placeholder="Season name, e.g. The Prophets · season 1 (same name = same song)" />
+                          )}
                           <p className="mt-2 text-xs text-muted">Made by our own AI on our computer, only for your video — no copyright problems. It also plays under your intro and outro. Instrumental (no singing).</p>
                         </div>
                       )}

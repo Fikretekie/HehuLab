@@ -42,6 +42,19 @@ export function TrackSelect({ tracks, value, onChange }) {
 export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
   const url = (id) => tracks.find((t) => t.id === id)?.url;
   const setPart = (k, t) => onChange({ ...plan, sections: plan.sections.map((s, i) => (i === k ? { ...s, id: t.id, title: t.title } : s)) });
+  // ✕ Dec 18 (Fik): take a song out — the song before it plays on (the first part: the next one starts earlier)
+  const dropPart = (k) => {
+    const sec = plan.sections.map((s) => ({ ...s }));
+    if (sec.length < 2) return;
+    if (k > 0) sec[k - 1].to = sec[k].to; else sec[1].from = sec[0].from;
+    sec.splice(k, 1);
+    const joined = []; // the same song twice in a row = one part
+    for (const s of sec) { if (joined.length && joined[joined.length - 1].id === s.id) joined[joined.length - 1].to = s.to; else joined.push(s); }
+    onChange({ ...plan, sections: joined });
+  };
+  const dropMoment = (m) => onChange({ ...plan, moments: plan.moments.filter((x) => x.at !== m.at),
+    no_cue: m.auto ? [...new Set([...(plan.no_cue || []), m.at])] : plan.no_cue || [] }); // a removed cue never comes back
+  const X = ({ onClick }) => <button type="button" onClick={onClick} title="Take this song out" className="rounded-full px-2 text-lg font-bold text-muted hover:text-accent">✕</button>;
   return (
     <div className="grid gap-2">
       {hasEnds && plan.intro && (
@@ -59,6 +72,7 @@ export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
           </span>
           <PlayButton url={url(s.id)} />
           <TrackSelect tracks={tracks} value={s.id} onChange={(t) => setPart(k, t)} />
+          {plan.sections.length > 1 && <X onClick={() => dropPart(k)} />}
         </div>
       ))}
       {(plan.moments || []).map((m) => ( // ⚡ Dec 17: each special moment's own song (just over that scene)
@@ -67,6 +81,7 @@ export function MusicParts({ tracks, plan, onChange, onAgain, hasEnds }) {
           <PlayButton url={url(m.id)} />
           <TrackSelect tracks={tracks} value={m.id}
             onChange={(t) => onChange({ ...plan, moments: plan.moments.map((x) => (x.at === m.at ? { ...x, id: t.id, title: t.title } : x)) })} />
+          <X onClick={() => dropMoment(m)} />
         </div>
       ))}
       {hasEnds && (plan.outro || plan.intro) && ( // 🏁 Dec 17: the ending has its own song (from the 🏁 Outro folder)

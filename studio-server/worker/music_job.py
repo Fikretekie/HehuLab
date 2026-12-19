@@ -27,6 +27,11 @@ GENRES = {  # what the customer picks -> words the music model understands well
     "eritrean": "East African traditional, krar lyre, kebero drum, 6/8 rhythm, joyful",
     "kids": "playful children's cartoon music, xylophone, ukulele, happy whistling",
     "calm": "calm ambient, soft piano and pads, peaceful",
+    # 🎼 Dec 18
+    "biblical": "ancient Middle Eastern, oud, ney flute, frame drum, soft strings, reverent",
+    "ethiopian": "Ethiopian traditional, masenqo, kirar, kebero, warm, pentatonic",
+    "waltz": "gentle waltz in 3/4, strings and piano, elegant",
+    "piano": "solo calm piano, soft and warm, slow",
 }
 
 job = json.loads(Path(sys.argv[1]).read_text())

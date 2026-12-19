@@ -495,7 +495,7 @@ def test_music_library(acc):
                                              "scenes": [{"text": "ሰላም", "seconds": 5, "motion": False}]})
     job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
     assert job["music"]["volume"] == "medium" and job["music"]["sections"] == [
-        {"from": 0, "to": 0, "mood": "", "id": mid, "key": up["key"], "title": "Morning"}]
+        {"from": 0, "to": 0, "mood": "", "id": mid, "key": up["key"], "title": "Morning", "alt": None}]  # (no 2nd song in its folder)
     assert call(acc, "POST", "/studio/jobs", {"kind": "video", "music": {"id": "nope"},
                                              "scenes": [{"text": "x", "motion": False}]})[0] == 400
     assert call(acc, "POST", "/studio/admin/music", {"delete": mid})[1]["tracks"] == []
@@ -1091,3 +1091,27 @@ def test_scene_list_with_times(api):
     lst = api.scene_list(jid, job)
     assert [(x["n"], x["at"], x["card"]) for x in lst] == [(None, 0, "title"), (1, 8, None), (2, 13.5, None), (None, 17.5, "end")]
     assert lst[1]["text"] == "ሓደ ክልተ ሰለስተ"
+
+
+def test_three_songs_only(api):
+    """🎵 Dec 18 (Fik): "only three songs" — the songs that play longest stay, the others take the song before them."""
+    sec = lambda a, b, i: {"from": a, "to": b, "mood": "", "id": i, "key": "k/" + i, "title": i}
+    out = api.limit_songs([sec(0, 9, "a"), sec(10, 11, "b"), sec(12, 30, "c"), sec(31, 32, "d"), sec(33, 50, "e")], 3)
+    assert [(x["from"], x["to"], x["id"]) for x in out] == [(0, 11, "a"), (12, 32, "c"), (33, 50, "e")]
+
+
+def test_season_theme_song_is_reused(api, monkeypatch):
+    """📺 Dec 18 (Fik): one AI theme song for the whole season — the first episode makes it, the next ones reuse it."""
+    monkeypatch.setattr(api, "story_music_idea", lambda scenes, genre: "slow, hopeful, oud and strings")
+    job = {"kind": "video", "style": "movie", "voice": "studio_same", "title": "Ep 1",
+           "music": {"mode": "ai", "genre": "biblical", "season": "Prophets season 1"},
+           "scenes": [{"text": "ሀ", "seconds": 5, "motion": False, "draw": "a hill"}]}
+    code, b = call(api, "POST", "/studio/jobs", job)
+    assert code == 200, b
+    j1 = api._get(f"studio/jobs/{b['id']}/job.json")
+    assert j1["music"]["ai"]["idea"] == "slow, hopeful, oud and strings" and j1["music"]["ai"]["theme_to"]
+    api._put("studio/jobs/x/out/music.mp3", {"fake": 1})
+    api._put(j1["music"]["ai"]["theme_to"], {"key": "studio/jobs/x/out/music.mp3"})
+    code, b2 = call(api, "POST", "/studio/jobs", {**job, "title": "Ep 2"})
+    j2 = api._get(f"studio/jobs/{b2['id']}/job.json")
+    assert j2["music"]["ai"] is None and j2["music"]["sections"][0]["key"] == "studio/jobs/x/out/music.mp3"

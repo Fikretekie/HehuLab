@@ -1337,6 +1337,17 @@ def create_job(data, user, site=SITES[0]):
         return _json(403, {"error": "You are on the waiting list. We check new accounts by hand, usually within 1 day — we will email you as soon as you can make videos (your work here is saved).",
                            "waiting": True})
     job = validate(data)
+    ai = (job.get("music") or {}).get("ai") or {}
+    if ai.get("season"):  # 📺 Dec 18: this season already has its AI theme song → every episode uses it (no new song)
+        theme = _get(season_theme_key(user["sub"], ai["season"]))
+        if theme and theme.get("key") and _exists(theme["key"]):
+            song = {"id": "theme", "key": theme["key"], "title": f"📺 Season theme · {ai['season']}"}
+            mu = job["music"]
+            mu["ai"] = None
+            mu["intro"] = song if mu.get("intro") else None
+            mu["sections"] = [{**s, **song} for s in mu.get("sections") or []]
+        else:
+            job["music"]["ai"]["theme_to"] = season_theme_key(user["sub"], ai["season"])  # the worker saves the new song here
     if not user["admin"] and not voice_public(job.get("voice", "studio_same")):
         return _json(400, {"error": "This voice is not available yet. Please pick another voice."})
     promo = None if user["admin"] else active_promo(prof, "studio")
@@ -1832,7 +1843,45 @@ def _choose(tracks, folder, seed, avoid=None):
     return None
 
 
-def music_auto(style, scenes, with_ends=False, seed=""):
+SONG_CHOICES = (3, 5)  # 🎵 Dec 18 (Fik: "only three or more"): how many songs the story gets (0 / None = any)
+
+
+def limit_songs(sections, n):
+    """At most n different songs in the story: the songs that play longest stay; a part with another song takes the
+    song of the part before it (or after it), and parts with the same song in a row join (it plays on)."""
+    if not n or not sections:
+        return sections
+    length = {}
+    for s in sections:
+        length[s["id"]] = length.get(s["id"], 0) + (int(s["to"]) - int(s["from"]) + 1)
+    keep = set(sorted(length, key=lambda k: -length[k])[:n])
+    out = []
+    for k, s in enumerate(sections):
+        if s["id"] not in keep:
+            donor = out[-1] if out else next((x for x in sections[k + 1:] if x["id"] in keep), None)
+            if donor:
+                s = {**s, **{f: donor[f] for f in ("id", "key", "title") if f in donor}}
+        if out and out[-1]["id"] == s["id"]:
+            out[-1] = {**out[-1], "to": s["to"]}
+        else:
+            out.append(dict(s))
+    return out
+
+
+def add_alts(sections, seed=""):
+    """🎵 Dec 18: each part also gets a second song from the same folder — when the part is longer than its song, the
+    worker fades softly into it instead of starting the same song again with a hard cut."""
+    tracks = music_index()["tracks"]
+    out = []
+    for k, s in enumerate(sections or []):
+        t = next((x for x in tracks if x["id"] == s.get("id")), None)
+        folder = s.get("folder") or ((t or {}).get("folders") or [None])[0]
+        alt = _choose(tracks, folder, f"{seed}alt{k}", avoid=s.get("id")) if folder else None
+        out.append({**s, "alt": {f: alt[f] for f in ("id", "key", "title")} if alt and alt["id"] != s.get("id") else None})
+    return out
+
+
+def music_auto(style, scenes, with_ends=False, seed="", songs=None):
     """The automatic music: sections of scenes (same mood, at least MIN_SECTION seconds) + one song each."""
     tracks = music_index()["tracks"]
     if not tracks or not scenes:
@@ -1864,6 +1913,7 @@ def music_auto(style, scenes, with_ends=False, seed=""):
         if pick:
             out.append({"from": a, "to": b, "mood": m, **pick})
             last = pick["id"]
+    out = limit_songs(out, songs if songs in SONG_CHOICES else None)
     intro = _choose(tracks, "news_intro" if style == "news" else "intro", seed) if with_ends else None
     outro = _choose(tracks, "news_outro" if style == "news" else "outro", seed) if with_ends else None
     return {"intro": intro, "outro": outro, "sections": out}
@@ -1949,15 +1999,18 @@ def music_moments(scenes, given=None, seed=""):
 def music_plan_public(data):
     style = data.get("style") or "news"
     scenes = (data.get("scenes") or [])[:MAX_SCENES]
-    plan = music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or ""))
+    songs = data.get("songs") if data.get("songs") in SONG_CHOICES else None
+    plan = music_auto(style, scenes, bool(data.get("ends")), seed=str(data.get("seed") or ""), songs=songs)
     plan["moments"] = music_moments(scenes, seed=str(data.get("seed") or "")) \
-        + music_cues(style, scenes, plan.get("sections"), seed=str(data.get("seed") or ""))
+        + ([] if songs else music_cues(style, scenes, plan.get("sections"), seed=str(data.get("seed") or "")))  # 3 / 5 songs = no extra cues
     return _json(200, plan)
 
 
 AI_GENRES = {"jazz": "Jazz", "country": "Country", "slowrock": "Slow rock", "pop": "Pop", "afrobeat": "Afrobeat",
              "reggae": "Reggae", "hiphop": "Hip hop (lo-fi)", "classical": "Classical", "cinematic": "Film score",
-             "eritrean": "Eritrean (krar, kebero)", "kids": "Kids cartoon", "calm": "Calm"}
+             "eritrean": "Eritrean (krar, kebero)", "kids": "Kids cartoon", "calm": "Calm",
+             # 🎼 Dec 18 (Fik): more styles for stories and films
+             "biblical": "Biblical / Middle Eastern", "ethiopian": "Ethiopian", "waltz": "Waltz", "piano": "Calm piano"}
 
 
 def no_news_songs(plan, style, scenes, with_ends, seed):
@@ -1981,6 +2034,27 @@ def no_news_songs(plan, style, scenes, with_ends, seed):
     return out
 
 
+def story_music_idea(scenes, genre):
+    """A short English music idea (feeling, pace, instruments) from the story itself — the customer types nothing."""
+    text = " ".join(str(s.get("text") or "") for s in (scenes or []))[:3000]
+    if not text.strip():
+        return ""
+    try:
+        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content": "You write the idea for instrumental background music for a video. "
+                                    "Read the story (any language) and answer JSON {\"idea\": \"<under 25 English words: the feeling, "
+                                    f"the pace and 2-3 instruments that fit a {AI_GENRES.get(genre, 'calm')} style>\"}}. No names, no words to sing."},
+                                   {"role": "user", "content": text}]}, timeout=20)
+        return re.sub(r"\s+", " ", str(json.loads(out["choices"][0]["message"]["content"]).get("idea") or "")).strip()[:200]
+    except Exception as e:
+        print("ERROR story_music_idea", str(e)[:200])
+        return ""
+
+
+def season_theme_key(owner, season):
+    return f"{P}themes/{owner}/{hashlib.sha1(season.strip().lower().encode()).hexdigest()[:16]}.json"
+
+
 def music_clean(mu, n_scenes, style, scenes, with_ends):
     """The job's music, checked: {"mode": "auto"} · {"id": track} (one song for everything) · {"sections": [...], "intro"}."""
     if not mu:
@@ -1990,13 +2064,18 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
     vol = "medium" if mu.get("volume") == "medium" else "low"
     if mu.get("mode") == "ai":  # 🎼 Dec 13: a NEW instrumental song made on our GPU for this video (+ intro/outro)
         genre = mu.get("genre") if mu.get("genre") in AI_GENRES else "calm"
-        ai = {"genre": genre, "idea": re.sub(r"\s+", " ", str(mu.get("idea") or "")).strip()[:200]}
+        idea = re.sub(r"\s+", " ", str(mu.get("idea") or "")).strip()[:200]
+        if not idea and mu.get("from_story", True):  # 🎼 Dec 18 (Fik: "no need to type"): the AI reads the story for the idea
+            idea = story_music_idea(scenes, genre)
+        season = re.sub(r"\s+", " ", str(mu.get("season") or "")).strip()[:60]
+        ai = {"genre": genre, "idea": idea, **({"season": season} if season else {})}  # 📺 one theme for the whole season
         song = {"id": "ai", "key": "@ai", "title": f"AI music · {AI_GENRES[genre]}"}
         return {"ai": ai, "intro": song if with_ends else None,
                 "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **song}], "volume": vol,
                 "moments": music_moments(scenes, mu.get("moments"))}
+    songs = mu.get("songs") if mu.get("songs") in SONG_CHOICES else None
     if mu.get("mode") == "auto":
-        plan = music_auto(style, scenes, with_ends, seed=uuid.uuid4().hex[:6])
+        plan = music_auto(style, scenes, with_ends, seed=uuid.uuid4().hex[:6], songs=songs)
     elif mu.get("id") and not mu.get("sections"):
         t = music_pick(mu["id"])
         plan = {"intro": t if with_ends else None, "sections": [{"from": 0, "to": n_scenes - 1, "mood": "", **t}]}
@@ -2017,11 +2096,13 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
     if style != "news":  # 🎵 Dec 18 (Ebed-Melech's intro was the News Room song, from an old saved list): never news songs
         plan = no_news_songs(plan, style, scenes, with_ends, seed)
     plan["moments"] = music_moments(scenes, mu.get("moments"), seed=seed)
-    if mu.get("mode") == "auto" or mu.get("sections"):  # 🎵 one song picked for everything = no cues
-        plan["moments"] += music_cues(style, scenes, plan["sections"], mu.get("moments"), seed=seed)
+    if (mu.get("mode") == "auto" or mu.get("sections")) and not songs:  # 🎵 one song for everything / 3 or 5 songs = no cues
+        no_cue = {int(x) for x in (mu.get("no_cue") or []) if str(x).isdigit()}  # ✕ cues the creator removed stay removed
+        plan["moments"] += [c for c in music_cues(style, scenes, plan["sections"], mu.get("moments"), seed=seed) if c["at"] not in no_cue]
+    plan["sections"] = add_alts(plan["sections"], seed)
     if not plan["sections"] and not plan["intro"] and not plan["moments"]:
         return None
-    return {**plan, "volume": vol}
+    return {**plan, "volume": vol, **({"songs": songs} if songs else {})}
 
 
 # ---------- 🎤 AI presenters (studio/config/presenters.json; photos in studio/presenters/) ----------
@@ -2720,11 +2801,17 @@ def describe_pictures(story):
         f"You plan the pictures for a {story.get('kind_name', 'story')} video. The story is in {lang}. "
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"caption\": \"\"}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
         "Animals stay animals. Leave it empty if there are no repeating characters.\n"
+        "- places: up to 3 PLACES that come back in several scenes (a pit, a palace, a village, a ship). look = one "
+        "English phrase fixing its size, shape and look, e.g. 'a very deep, narrow, muddy stone pit, four times a man's "
+        "height'. Empty if none repeat.\n"
+        "- things: up to 2 OBJECTS that come back and matter (ropes, old rags, a red scarf). look = one short phrase.\n"
+        "- In every scene, who = the ids of the characters AND the place AND the things seen in that picture.\n"
         "- scenes: exactly one per numbered scene, in order. draw = ONE English sentence for a wide picture of that "
         "moment, naming each character by name AND look. who = the ids of the characters in that picture. "
         "mood = the feeling of that scene for the music: calm, happy, sad, action (running, chasing, storms, danger) "
@@ -2735,6 +2822,8 @@ def describe_pictures(story):
         "- move = the camera move for a still picture: zoom_in (closer, feelings), zoom_out (show the place), "
         "pan_left / pan_right (a journey, a crowd, a wide view), birdseye (a city, land, army or crowd seen from high "
         "above — then draw that picture as an aerial view from above), still (quiet words).\n"
+        f"- caption = a SHORT on-screen caption in {lang} with the place and/or time, ONLY on a scene where the place "
+        "or the time changes (e.g. 'ኢየሩሳሌም · 587 ቅ.ል.ክ.' / 'Jerusalem · about 587 BC'); empty on every other scene.\n"
         "- value = 1 to 5, how much this scene gains from real AI video movement (5 = big action that needs to move: "
         "running, fighting, pulling someone up, a storm; 1 = people talking or a calm picture).\n"
         "- opening: one English sentence for a title picture of the story's world (no people's faces up close).\n"
@@ -2750,6 +2839,12 @@ def describe_pictures(story):
     n = len(story["scenes"])
     chars = [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200]}
              for i, c in enumerate((plan.get("characters") or [])[:4]) if c.get("look")]
+    # 📍🧺 Dec 18 (Fik: "the pit is smaller in the next picture"): places and things that come back get a card too
+    for kind, key, most in (("place", "places", 3), ("thing", "things", 2)):
+        for i, c in enumerate((plan.get(key) or [])[:most]):
+            if c.get("look"):
+                chars.append({"id": str(c.get("id") or f"{kind[0]}{i + 1}")[:8], "name": str(c.get("name") or "")[:40],
+                              "look": str(c.get("look") or "")[:200], "kind": kind})
     ids = {c["id"] for c in chars}
     sc = (plan.get("scenes") or [])[:n]
     sc += [{"draw": "", "who": []}] * (n - len(sc))
@@ -2758,7 +2853,8 @@ def describe_pictures(story):
             "scenes": [{"draw": str(x.get("draw") or "")[:400], "who": [w for w in (x.get("who") or []) if w in ids],
                         "mood": x.get("mood") if x.get("mood") in MOODS else None,
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
-                        "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None} for x in sc],
+                        "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
+                        "caption": str(x.get("caption") or "").strip()[:40]} for x in sc],
             "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
             "lesson": str(plan.get("lesson") or "")[:160],
             "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n else None}
@@ -2771,7 +2867,7 @@ def draw_one(prompt, style, refs=()):
     look += "Wide shot with empty space above every head; no head or face touches the top or bottom edge. "
     # 🌙 Dec 18 (Ebed-Melech scene 13 "only darkness" came out sunny): the scene's own light and time of day always win
     full = look + prompt.strip() + " Follow this scene's own light and time of day exactly: dark or night scenes stay dark." \
-        + (" Use the characters EXACTLY as in the reference pictures (same kind, colors and look)." if refs else "") \
+        + (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "") \
         + " Wide 16:9 scene. No text, no letters, no logo."
     model = _openai_model("image")
     if refs:
@@ -2909,8 +3005,13 @@ def preview_task(task):
     try:
         if item.startswith("char_"):
             c = plan["characters"][int(item[5:])]
-            prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
-                      "plain soft light background, nothing else in the picture.")
+            if c.get("kind") == "place":  # 📍 a place card: the place itself, no people
+                prompt = f"Reference picture of the place {c['name']}: {c['look']}. Wide view, no people, clear daylight."
+            elif c.get("kind") == "thing":  # 🧺 a thing card
+                prompt = f"Reference picture of {c['name']}: {c['look']}. The object alone, plain soft background."
+            else:
+                prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
+                          "plain soft light background, nothing else in the picture.")
             png = _with_retry(lambda: draw_one(prompt, st["style"]))
         else:
             if item == "open":
@@ -2926,7 +3027,7 @@ def preview_task(task):
                     it = _get(_pv(pid, f"items/char_{i}.json"), {})
                     if it.get("key"):
                         refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
-            png = _with_retry(lambda: draw_one(prompt, st["style"], refs[:4]))
+            png = _with_retry(lambda: draw_one(prompt, st["style"], refs[:6]))  # (people + 📍 place + 🧺 things)
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
         _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0), "retries": task.get("retries", 0)})
@@ -2991,7 +3092,7 @@ def preview_get(pid, user):
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
     out.update({
         "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
