@@ -175,3 +175,10 @@ session, not here.
 8. 📀 Ready-made machine built (ami_build.sh) + Qwen back-up.
 9. Refund / cancel policy page next to Terms + Privacy; "video ready" + receipt emails checked.
 10. New-account approval (waiting list) — decide: open sign-ups or keep approving by hand.
+- 📱 **Apps plan (Fik, Dec 19):** web + store apps for marketing. 1 PWA (installable website) first → 2 Capacitor (same
+  static-export code) for iPhone + Android once the web passes Fik's tests. Watch-outs: Apple rejects "website in a box"
+  (add push "video ready", mic for lessons, offline stories); store payment rules (15–30%, check current US rules before
+  launch); Apple Kids rules (no tracking, parent gate) → maybe 2 apps: HehuLab Kids + HehuLab Studio. No desktop apps.
+- 🗺️ Order (Fik): Studio finished incl. social logins → Education finished → apps.
+- 🔑 One HehuLab account for both Education and Studio (one Cognito pool, same Google/Facebook/Apple/email login); the
+  plan decides what opens. Kids never get their own login — child profiles live inside the parent's account.
