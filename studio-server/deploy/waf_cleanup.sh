@@ -28,11 +28,23 @@ for i, name, acl, origin in picked:
 print("Type yes and press Enter to go on: ", end="", flush=True)
 if open("/dev/tty").readline().strip().lower() != "yes":
     print("Stopped — nothing changed."); sys.exit()
+done = []
 for i, name, acl, origin in picked:
     r = cf.get_distribution_config(Id=i)
-    cfg = r["DistributionConfig"]; cfg["WebACLId"] = ""
-    cf.update_distribution(Id=i, IfMatch=r["ETag"], DistributionConfig=cfg)
-    print(f"1/2 ✓ firewall taken off {name} — CloudFront is updating (about 5–15 minutes)...")
+    cfg = r["DistributionConfig"]
+    if not cfg.get("WebACLId"):
+        print(f"1/2 ✓ {name} already has no firewall"); done.append((i, name, acl, origin)); continue
+    cfg["WebACLId"] = ""
+    try:
+        cf.update_distribution(Id=i, IfMatch=r["ETag"], DistributionConfig=cfg)
+        print(f"1/2 ✓ firewall taken off {name} — CloudFront is updating (about 5–15 minutes)...")
+        done.append((i, name, acl, origin))
+    except Exception as e:
+        if "pricing plan" in str(e):  # 💡 a CloudFront flat-rate plan: its firewall is part of the plan's price
+            print(f"   ⏭️ {name} is on a CloudFront pricing plan — its firewall is included in that plan (kept)")
+        else:
+            print(f"   ⚠️ {name}: {str(e)[:150]}")
+picked = done
 for i, name, acl, origin in picked:
     t = time.time()
     while cf.get_distribution(Id=i)["Distribution"]["Status"] != "Deployed":
