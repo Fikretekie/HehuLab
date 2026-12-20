@@ -187,9 +187,14 @@ def setup_ltx():
             log(f"   ⚠️ {' '.join(cmd)}: {str(e)[-200:]}")
     if last:  # last try: without the optional `natten` speed-up (AI video still works, a bit slower)
         try:
-            for f in LTX.rglob("pyproject.toml"):
-                f.write_text(f.read_text().replace("ltx-core[natten]", "ltx-core"))
-            sh(["uv", "sync"], cwd=LTX)
+            # 🛠️ Dec 19 (ready-made machine build): even the pinned LTX lists natten's own download site
+            # ("Failed to read --find-links URL: https://whl.natten.org/") — take out EVERY natten line (needs,
+            # extras, find-links, sources) and the lock file that names it, then let uv resolve without it
+            for f in list(LTX.rglob("pyproject.toml")) + list(LTX.rglob("uv.toml")):
+                txt = f.read_text().replace("ltx-core[natten]", "ltx-core")
+                f.write_text("\n".join(l for l in txt.splitlines() if "natten" not in l.lower()) + "\n")
+            (LTX / "uv.lock").unlink(missing_ok=True)
+            sh(["uv", "sync"], cwd=LTX, env=dict(os.environ, UV_FIND_LINKS="", UV_NO_CONFIG="1"))
             last = None
             log("   ✓ AI video installed without natten")
         except RuntimeError as e:
