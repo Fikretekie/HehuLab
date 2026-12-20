@@ -162,3 +162,16 @@ session, not here.
 - 🗺️ **Fik's plan (Dec 19 night):** 1 Fik tests every kind himself (1-minute videos) → 2 Education (kids' site) updates →
   3 real people test (3–5, watch them without helping). Nano Banana (Google pictures) NOT needed — OpenAI (+ Qwen later)
   is enough. Before real people: Google sign-in must be in production mode (Google Cloud project "HehuLab").
+
+## ✅ GO-LIVE CHECKLIST — before REAL people test (Fik, Dec 19; remind him, nothing here is done yet)
+1. Google sign-in → production mode (Google Cloud project "HehuLab").
+2. Facebook login → configure (Meta app, Cognito).
+3. Apple login → configure (Apple Developer account already exists).
+4. Stripe → LIVE keys + live webhook (now "payments: test"); PayPal if still wanted.
+5. Beta key → retire it (staging password / /hehulab/studio_key) — real accounts only.
+6. Real address: move from staging.hehulab.org to hehulab.org (S3 + CloudFront + HTTPS).
+7. Money guards: AWS budget alarm, OpenAI spend limit + auto-recharge, Claude (Bedrock / Claude on AWS) limits; Haiku
+   enabled for Hehu.
+8. 📀 Ready-made machine built (ami_build.sh) + Qwen back-up.
+9. Refund / cancel policy page next to Terms + Privacy; "video ready" + receipt emails checked.
+10. New-account approval (waiting list) — decide: open sign-ups or keep approving by hand.
