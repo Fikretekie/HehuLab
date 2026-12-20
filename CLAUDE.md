@@ -137,3 +137,13 @@ session, not here.
 ## 🧪 Test list after the Dec 19 push (each ~1 minute)
 📰 news with presenter · 📝 documentary (graphics: points, counting number, chart) · 📺 series = 2 short episodes ·
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
+
+## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🎨 **OpenAI Sunburst instead of Flare** (same price, ~1.4× slower, better detail + edits from references; API
+  OPENAI_IMAGE_MODELS order + worker) + a 3-scene Ebed-Melech side-by-side test (Flare vs Sunburst; "high" vs stronger
+  levels — "high" is today's MIDDLE level, "max" ≈ $0.21 = 4×). Fik: "not now", decide after the test.
+- 🖼️ **Qwen-Image-2512 (Apache 2.0) on our GPU:** replaces FLUX.1-schnell as the back-up, AND draws the scenes with NO
+  main characters (places, sky, city, empty pit, crowds far away, opening/closing, thumbnail backgrounds) once the GPU is
+  on; OpenAI keeps every scene with repeated main characters (Fik approved this split). Colors: the ⭐ look picture's
+  color sync (color_sync) runs on EVERY picture (Qwen too) + the look's style words in the Qwen prompt; maybe
+  Qwen-Image-Edit with the look picture as reference (test). Honest: ~$1 saved per movie; the big win is the back-up.
