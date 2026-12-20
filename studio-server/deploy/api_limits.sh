@@ -17,7 +17,8 @@ for _, n, st in http + rest:
 no_stage = [a["name"] for a in gw1.get_rest_apis().get("items", []) if not gw1.get_stages(restApiId=a["id"]).get("item")]
 if no_stage:
     print("   (not live — no stage, nothing to limit: " + ", ".join(no_stage) + ")")
-if input("Type yes and press Enter to go on: ").strip().lower() != "yes":
+print("Type yes and press Enter to go on: ", end="", flush=True)
+if open("/dev/tty").readline().strip().lower() != "yes":
     print("Stopped — nothing changed."); sys.exit()
 for i, n, st in http:
     gw2.update_stage(ApiId=i, StageName=st, DefaultRouteSettings={"ThrottlingRateLimit": rate, "ThrottlingBurstLimit": burst})

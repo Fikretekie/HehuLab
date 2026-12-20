@@ -25,7 +25,8 @@ if not picked:
 print("These websites lose their (unneeded) firewall — they only serve files from S3:")
 for i, name, acl, origin in picked:
     print(f"   • {name}   (site files from: {origin})")
-if input("Type yes and press Enter to go on: ").strip().lower() != "yes":
+print("Type yes and press Enter to go on: ", end="", flush=True)
+if open("/dev/tty").readline().strip().lower() != "yes":
     print("Stopped — nothing changed."); sys.exit()
 for i, name, acl, origin in picked:
     r = cf.get_distribution_config(Id=i)
