@@ -502,6 +502,9 @@ export default function StudioCreate() {
   const [server, setServer] = useState({ api: "", checked: false });
   const [account, setAccount] = useState(null); // my account from the server (waiting/approved, payments, my look)
   const [accountLogo, setAccountLogo] = useState(null); // {url, key}: the logo already saved on my account
+  // 🏷️ Dec 20 (Fik: the logo showed as a broken picture): a saved logo link had run out → use the account's fresh
+  // link, or no logo (so Make never tries to send a dead link)
+  const logoBroke = () => setBrandState((b) => ({ ...b, logo: accountLogo?.url && b.logo !== accountLogo.url ? accountLogo.url : null }));
   const [loggedIn, setLoggedIn] = useState(false);
   const [hasUser, setHasUser] = useState(false);
   const [, setPricesTick] = useState(0); // re-draw when the owner's prices arrive
@@ -1297,7 +1300,7 @@ export default function StudioCreate() {
           <HehuChat chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
             ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
             pictures={scenes.map((x, i) => ({ n: i + 1, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i) }))}
-            price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo}
+            price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}
             showMake={hehuReady || hehuSummary.pictures_done} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
@@ -2054,7 +2057,7 @@ export default function StudioCreate() {
                   <p className="mb-3 font-extrabold">Logo and name</p>
                   <div className="flex items-center gap-4">
                     <div className="flex h-24 w-40 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-line bg-soft">
-                      {brand.logo ? <img src={brand.logo} alt="Your logo" className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-muted">No logo yet</span>}
+                      {brand.logo ? <img src={brand.logo} alt="Your logo" className="max-h-full max-w-full object-contain" onError={logoBroke} /> : <span className="text-sm text-muted">No logo yet</span>}
                     </div>
                     <label className="btn-line cursor-pointer py-2">
                       ⬆️ {brand.logo ? "Change logo" : "Upload logo"}

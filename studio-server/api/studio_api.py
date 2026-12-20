@@ -1363,8 +1363,12 @@ def hehu_chat(data, user):
         msgs.pop(0)
     if not msgs:
         msgs = [{"role": "user", "content": "Hello"}]
-    raw = _claude_text("", 900, system=HEHU_RULES.format(chat_lang=chat_lang, state=state), messages=msgs,
-                       model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
+    sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state)
+    try:  # Haiku first (cheap, fast) ...
+        raw = _claude_text("", 900, system=sysp, messages=msgs, model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
+    except Exception as e:  # ... 🛟 Dec 20 (Haiku not switched on in Bedrock): the writer's Sonnet, so the chat never breaks
+        print(f"hehu: Haiku failed, using the writer's model: {str(e)[:200]}")
+        raw = _claude_text("", 900, system=sysp, messages=msgs)
     m = re.search(r"\{.*\}", raw or "", re.S)
     try:
         out = json.loads(m.group(0)) if m else {"say": raw}

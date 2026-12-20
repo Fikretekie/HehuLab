@@ -19,7 +19,7 @@ const HELLO = {
 const START_CHIPS = ["📖 A story", "📣 An ad", "🎞️ A documentary", "📰 News", "🎨 A cartoon"];
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
-  price, owner, cost, logoUrl, onLogo, showMake, onMake, onOpenEditor }) {
+  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -89,7 +89,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
           {err && <p className="rounded-xl border-2 border-accent p-3 text-sm font-bold">⚠️ {err}</p>}
           {(logoAsk || logoUrl) && (
             <div className="flex items-center gap-3 rounded-2xl border border-line p-3 text-sm">
-              {logoUrl ? <img src={logoUrl} alt="logo" className="h-10 w-10 rounded object-contain" /> : <span>🏷️</span>}
+              {logoUrl ? <img src={logoUrl} alt="logo" className="h-10 w-10 rounded object-contain" onError={onLogoError} /> : <span>🏷️</span>}
               <span className="font-bold">{logoUrl ? "Your logo is on the video." : "Add your logo (optional)"}</span>
               <button type="button" className="btn-line ml-auto py-1.5" onClick={() => fileRef.current?.click()}>{logoUrl ? "Change" : "📎 Upload logo"}</button>
             </div>
