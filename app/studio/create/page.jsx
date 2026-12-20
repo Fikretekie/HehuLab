@@ -1235,7 +1235,7 @@ export default function StudioCreate() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="mx-auto max-w-6xl px-6 pb-40 pt-8">
+      <main className={`mx-auto max-w-6xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
         {draftNote && step !== 6 && !job && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">📝 Welcome back! We kept your unfinished video{draftNote.saved ? ` (saved ${new Date(draftNote.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}. Carry on where you stopped.</p>
@@ -1286,7 +1286,7 @@ export default function StudioCreate() {
             </div>
           </div>
         )}
-        {!editBase && step < 5 && kind !== "voice" && ( // ⚡ Easy (chat) · 🎛️ Editor — remembered in this browser
+        {!chatOn && !editBase && step < 5 && kind !== "voice" && ( // ⚡ Easy (chat) · 🎛️ Editor — remembered in this browser (in chat: inside the chat's top bar)
           <div className="mb-4 flex justify-end">
             <div className="flex rounded-full border-2 border-line p-1">
               {[["easy", "💬 Easy (chat)"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
@@ -1297,7 +1297,14 @@ export default function StudioCreate() {
           </div>
         )}
         {chatOn && (
-          <HehuChat chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
+          <HehuChat modeSwitch={(
+              <div className="flex rounded-full border border-line p-0.5">
+                {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                  <button key={id} type="button" onClick={() => setUiMode(id)}
+                    className={`rounded-full px-3 py-1 text-xs font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+                ))}
+              </div>
+            )} chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
             ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
             pictures={scenes.map((x, i) => ({ n: i + 1, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i) }))}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
@@ -1311,10 +1318,10 @@ export default function StudioCreate() {
             <button className="btn-brand py-1.5" onClick={bringBack}>Bring it back</button>
           </div>
         )}
-        {savedAt && !draftNote && step < 5 && <p className="mb-2 text-right text-xs font-bold text-muted">💾 Saved {savedAt} — you can leave and come back</p>}
+        {savedAt && !draftNote && step < 5 && !chatOn && <p className="mb-2 text-right text-xs font-bold text-muted">💾 Saved {savedAt} — you can leave and come back</p>}
         {/* top: the steps + the beta key */}
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <ol className="flex flex-wrap gap-2">
+        <div className={`flex flex-wrap items-center justify-between gap-4 ${chatOn ? "mt-3" : "mb-8"}`}>
+          <ol className={`flex flex-wrap gap-2 ${chatOn ? "hidden" : ""}`}>
             {SCREENS.map((name, k) => (
               <li key={name}>
                 <button
@@ -2341,7 +2348,7 @@ export default function StudioCreate() {
         )}
       </main>
 
-      {step !== 6 && !(step === 5 && job) && (
+      {step !== 6 && !(step === 5 && job) && !chatOn && ( // 💬 the chat has its own Make button (the bar hid the message box)
         <PriceBar
           owner={owner}
           q={q}
@@ -2352,7 +2359,7 @@ export default function StudioCreate() {
           nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : editor ? "See the storyboard →" : "✨ Make my video for me →") : "Make it →"}
         />
       )}
-      {(kind || step > 0) && step < 6 && (
+      {(kind || step > 0) && step < 6 && !chatOn && (
         <button className="fixed bottom-24 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
       )}
     </>
