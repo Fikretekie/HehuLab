@@ -53,6 +53,7 @@ The GPU worker (studio-server/worker/worker.py) picks jobs from studio/queue/ an
 import base64
 import hashlib
 import hmac
+import math
 import json
 import os
 import re
@@ -101,7 +102,9 @@ MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
 OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))
 AI_PICTURE_PRICE = float(os.environ.get("AI_PICTURE_PRICE", "0.10"))  # 💲 what the customer pays per AI picture  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
-FAST_READY = os.environ.get("FAST_READY") == "1"  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
+FAST_READY = os.environ.get("FAST_READY", "1") == "1"  # 🚀 Dec 19: ON — AWS approved 32 vCPUs (4 machines)
+MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU machine per waiting video, up to the AWS limit
+#  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
           "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
@@ -210,6 +213,14 @@ YT_4K_EXTRA = 0.15    # 📺 a YouTube copy (no burned-in subtitles) of a 4K vid
 EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed scenes are paid, at least $1
 
 
+CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
+AI_VIDEO_MARKUP = 0.30  # 💲 Dec 19 (Fik): AI-video scenes = our cost + 30%
+
+
+def ai_clip_price():
+    return round(CLIP_GPU_MIN / 60 * GPU_RATE * (1 + AI_VIDEO_MARKUP), 3)
+
+
 def quote(job, discount_pct=0, promo=None, minimum=None):
     minimum = MINIMUM if minimum is None else minimum
     kind = job.get("kind")
@@ -256,6 +267,11 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         ai_pics = max(ai_pics, sum(preview_drawn(p) for p in (job.get("pv_ids") or [])[:20]))
     pictures_usd = round(ai_pics * AI_PICTURE_PRICE, 2)
     price = round(price + pictures_usd, 2)
+    # 💲 Dec 19 (Fik): every AI-video scene costs the customer our GPU cost for that clip + 30%
+    # (⭐ Extra / 🏆 Best left only ~$0.95 profit before)
+    ai_clips = 0 if kind == "voice" else sum(1 for sc in (job.get("scenes") or []) if sc.get("motion"))
+    ai_video_usd = round(ai_clips * ai_clip_price(), 2)
+    price = round(price + ai_video_usd, 2)
     list_price = price
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
     if corner:  # 🎤 the presenter in a corner box during every scene: lip sync of the whole video
@@ -279,14 +295,15 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     if kind != "voice" and draws:  # 🎨 AI draws the missing pictures (install ~6 min, then seconds per picture)
         work_min += 6 + draws * 0.2
     if uhd:  # 📺 AI sharpening of every frame + installing it
-        work_min += 3 + minutes * 6  # 📺 Dec 18: Full HD in = about 2x the sharpening work
+        work_min += 3 + min(minutes * 6, 15 if fast else 40)  # 📺 Dec 19: the AI 4K sharpening has a time limit
     if kind != "voice" and (job.get("look_sync") or {}).get("refine"):  # ✨ quality sync: install + ~8 s a picture
         work_min += 6 + len(job.get("scenes") or []) * 0.15
-    ready_min = int(round(work_min / (4 if fast else 1)))
+    ready_min = int(round(work_min))  # 🚀 Dec 19: Fast = first in line + its own machine + a shorter 4K step
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
             "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
             "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
+            "ai_video_scenes": ai_clips, "ai_video_usd": ai_video_usd,
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
             "pictures": ai_pics, "pictures_usd": pictures_usd,
@@ -360,6 +377,149 @@ def look_sync_clean(v):
     return {"key": str(v["key"]), "color": bool(v.get("color", True)), "refine": bool(v.get("refine"))}
 
 
+# ---------- 📊 Dec 19 (Fik): ready-made screen graphics ----------
+GFX_TYPES = ("points", "count", "bar", "timeline", "place", "quote")
+GFX_THEMES = ("ocean", "sunset", "forest", "news", "bright", "clean", "custom")
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _gtxt(v, n=90):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def _gnum(v):
+    try:
+        x = float(str(v).replace(",", ""))
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def gfx_clean(g):
+    """One scene graphic, checked (or None)."""
+    if not isinstance(g, dict) or g.get("type") not in GFX_TYPES:
+        return None
+    t = g["type"]
+    if t == "points":
+        items = [{"text": _gtxt(x.get("text") if isinstance(x, dict) else x, 70), "say": _gtxt(x.get("say") if isinstance(x, dict) else "", 60)}
+                 for x in (g.get("items") or [])][:5]
+        items = [x for x in items if x["text"]]
+        return {"type": t, "items": items} if items else None
+    if t == "count":
+        a, b = _gnum(g.get("from")), _gnum(g.get("to"))
+        if b is None:
+            return None
+        return {"type": t, "from": a or 0, "to": b, "label": _gtxt(g.get("label"), 60), "unit": _gtxt(g.get("unit"), 12),
+                "say": _gtxt(g.get("say"), 60)}
+    if t == "bar":
+        bars = [{"label": _gtxt(x.get("label"), 24), "value": _gnum(x.get("value")), "unit": _gtxt(x.get("unit"), 8)}
+                for x in (g.get("bars") or []) if isinstance(x, dict)][:6]
+        bars = [x for x in bars if x["label"] and x["value"] is not None and x["value"] >= 0]
+        return {"type": t, "title": _gtxt(g.get("title"), 60), "bars": bars, "say": _gtxt(g.get("say"), 60)} if len(bars) >= 2 else None
+    if t == "timeline":
+        items = [{"when": _gtxt(x.get("when"), 20), "what": _gtxt(x.get("what"), 40), "say": _gtxt(x.get("say"), 60)}
+                 for x in (g.get("items") or []) if isinstance(x, dict)][:5]
+        items = [x for x in items if x["when"] or x["what"]]
+        return {"type": t, "items": items} if len(items) >= 2 else None
+    if t == "place":
+        name = _gtxt(g.get("name"), 50)
+        return {"type": t, "name": name, "sub": _gtxt(g.get("sub"), 50), "say": _gtxt(g.get("say"), 60)} if name else None
+    q = _gtxt(g.get("text"), 160)
+    return {"type": t, "text": q, "who": _gtxt(g.get("who"), 40), "say": _gtxt(g.get("say"), 60)} if q else None
+
+
+def gfx_look_clean(v):
+    if not isinstance(v, dict):
+        return None
+    theme = v.get("theme") if v.get("theme") in GFX_THEMES else "ocean"
+    cols = [c for c in (v.get("colors") or []) if isinstance(c, str) and _HEX.fullmatch(c)][:2]
+    return {"theme": theme, "colors": cols, "side": "left" if v.get("side") == "left" else "right"}
+
+
+GFX_RULES = """You add ready-made screen graphics to a narrated video, like a TV documentary editor.
+Read the numbered scenes (the narration). Answer JSON {"graphics": [...]}, at most ONE graphic per scene, only where it really
+helps the viewer (about 1 in 3 scenes for documentaries and news, fewer for ads, stories and cartoons; never on every scene).
+WRITE EVERY WORD OF A GRAPHIC IN THE NARRATION'S LANGUAGE (%s) — short, like a TV caption — except numbers and years.
+Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place|quote, ...fields}:
+- points: {"items": [{"text": "≤6 words", "say": "the exact words from the narration where it should appear"}]} (2-5 items)
+- count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls
+- bar: {"title": "...", "bars": [{"label": "...", "value": number}], "say": "..."} (2-6 bars)
+- timeline: {"items": [{"when": "year/date", "what": "≤4 words", "say": "..."}]} (2-5 items)
+- place: {"name": "place name", "sub": "country/region or empty", "say": "..."}
+- quote: {"text": "a short sentence someone says in the narration", "who": "who says it", "say": "..."}
+USE ONLY NUMBERS THAT ARE IN THE NARRATION — never invent a number. If a chart clearly needs a number the narration does
+not give, still add the graphic with that value as null and add "ask": "one short English question for the customer".
+"say" must be copied exactly from that scene's narration (2-5 words)."""
+
+
+def gfx_suggest(scenes, lang, kind):
+    """🤖 The AI reads the narration and proposes graphics (one call per 40 scenes)."""
+    out = []
+    for start in range(0, len(scenes), 40):
+        part = scenes[start:start + 40]
+        body = "\n".join(f"{start + i + 1}. {str(sc.get('text') or '')[:500]}" for i, sc in enumerate(part))
+        res = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content": GFX_RULES % LANG_NAMES.get(lang, "the narration's language")},
+                                   {"role": "user", "content": f"Video kind: {kind}.\n\n{body}"}]}, timeout=150)
+        for g in (json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []):
+            try:
+                n = int(g.get("n") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not 1 <= n <= len(scenes):
+                continue
+            ask = _gtxt(g.get("ask"), 140)
+            if g.get("type") == "bar":  # a missing number: keep the bar (value 0) and ask the customer
+                for b in g.get("bars") or []:
+                    if isinstance(b, dict) and _gnum(b.get("value")) is None:
+                        b["value"], ask = 0, ask or "What number belongs here?"
+            if g.get("type") == "count" and _gnum(g.get("to")) is None:
+                g["to"], ask = 0, ask or "What number should this count up to?"
+            c = gfx_clean(g)
+            if c:
+                out.append({"n": n, "gfx": c, **({"ask": ask} if ask else {})})
+    return out
+
+
+def gfx_start(data, user):
+    """POST /studio/graphics {lang, kind, scenes: [{text}]}: the AI's graphics for the whole story (in the background)."""
+    scenes = [{"text": str((x or {}).get("text") or "")[:600]} for x in (data.get("scenes") or [])[:200]]
+    if not any(x["text"].strip() for x in scenes):
+        return _json(400, {"error": "Write the story first."})
+    lang = data.get("lang") if data.get("lang") in LANG_NAMES else "en"
+    gid = uuid.uuid4().hex[:12]
+    _put(f"{P}gfx/{gid}.json", {"owner": user["sub"], "status": "working", "lang": lang, "kind": str(data.get("kind") or "docu")[:10],
+                                "scenes": scenes, "created": _now().isoformat()})
+    lam.invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_gfx": {"id": gid}}).encode())
+    return _json(200, {"id": gid, "status": "working"})
+
+
+def gfx_task(task):
+    gid = task["id"]
+    st = _get(f"{P}gfx/{gid}.json")
+    if not st:
+        return {"ok": False}
+    try:
+        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"]))
+    except Exception as e:
+        st.update(status="failed", error=str(e)[:200])
+    st.pop("scenes", None)
+    _put(f"{P}gfx/{gid}.json", st)
+    return {"ok": True}
+
+
+def gfx_get(gid, user):
+    st = _get(f"{P}gfx/{gid}.json") if re.fullmatch(r"[0-9a-f]{12}", gid or "") else None
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    if st.get("status") == "working" and st.get("created", "") < (_now() - timedelta(minutes=5)).isoformat():
+        st.update(status="failed", error="took too long")
+    out = {"id": gid, "status": st["status"], "graphics": st.get("graphics") or []}
+    if st.get("status") == "failed":
+        out["error"] = "The AI could not suggest graphics right now — try again." + (f" (👑 {st.get('error')})" if user.get("admin") else "")
+    return _json(200, out)
+
+
 def validate(job):
     kind = job.get("kind")
     if kind not in ("voice", "video"):
@@ -407,6 +567,7 @@ def validate(job):
                       "moment": bool(sc.get("moment")),  # ⚡ Dec 17: a special moment — its own music over this scene
                       "mood": sc.get("mood") if sc.get("mood") in MOODS else None,  # 🤖 the AI's mood for this scene
                       "gentle": bool(sc.get("gentle")) and bool(sc.get("motion")),  # 🌿 small, safe motion
+                      "gfx": gfx_clean(sc.get("gfx")),  # 📊 Dec 19: a ready-made screen graphic
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture
                       "points": [re.sub(r"\s+", " ", str(p)).strip()[:70] for p in (sc.get("points") or [])
                                  if isinstance(p, str) and p.strip()][:5],  # 📝 on-screen points (documentaries)
@@ -468,7 +629,8 @@ def validate(job):
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
             "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
-            "look_sync": look_sync_clean(job.get("look_sync")),  # 🎨 Dec 18: one look picture for color + quality sync
+            "look_sync": look_sync_clean(job.get("look_sync")),
+            "gfx_look": gfx_look_clean(job.get("gfx_look")),  # 📊 Dec 19: the customer's graphics colors + side  # 🎨 Dec 18: one look picture for color + quality sync
             **bookends,
             "lang": lang_of(job),
             "anim_type": (job.get("anim_type") if job.get("anim_type") in ("story", "lesson") else "story")
@@ -514,13 +676,41 @@ def edit_check(job, user):
 
 
 # ---------- GPU worker ----------
-def worker_running():
+def workers_on():
+    """How many GPU machines are starting or working."""
     r = ec2.describe_instances(Filters=[{"Name": "tag:Name", "Values": [WORKER_NAME]},
                                         {"Name": "instance-state-name", "Values": ["pending", "running"]}])
-    return any(i for res in r.get("Reservations", []) for i in res.get("Instances", []))
+    return sum(1 for res in r.get("Reservations", []) for i in res.get("Instances", []))
+
+
+def worker_running():
+    return workers_on() > 0
+
+
+def videos_waiting():
+    """👥 How many videos wait in line (normal + 🚀 Fast)."""
+    n = 0
+    for q in ("queue/", "queue_fast/"):
+        n += s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q).get("KeyCount", 0)
+    return n
+
+
+def put_in_line(jid):
+    """🚀 Fast videos wait in their own line, which every machine checks first."""
+    job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
+    line = "queue_fast/" if FAST_READY and job.get("delivery") == "fast" else "queue/"
+    s3.put_object(Bucket=BUCKET, Key=f"{P}{line}{jid}", Body=b"")
 
 
 def latest_ami():
+    """📀 Dec 19: our ready-made machine (all programs installed, SSM /hehulab/worker_ami, made by ami_build.sh)
+    first; if it is missing or not available, Amazon's plain GPU image (the machine then installs everything)."""
+    try:
+        mine = boto3.client("ssm", region_name=REGION).get_parameter(Name="/hehulab/worker_ami")["Parameter"]["Value"].strip()
+        if mine and ec2.describe_images(ImageIds=[mine])["Images"][0]["State"] == "available":
+            return mine
+    except Exception:
+        pass
     for name in ("Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 24.04)*",
                  "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)*"):
         imgs = ec2.describe_images(Owners=["amazon"], Filters=[{"Name": "name", "Values": [name]},
@@ -558,43 +748,70 @@ def warm(user):
 
 
 def ensure_worker():
-    """Start the GPU worker if it is off. A 3-minute lock stops two requests from starting two machines."""
-    if worker_running():
-        return "running"
-    lock = _get(P + "worker/started.json", {})
-    if time.time() - float(lock.get("at", 0)) < 180:
-        return "starting"
-    _put(P + "worker/started.json", {"at": time.time()})
+    """Start GPU machines for the videos waiting in line: 👥 Dec 19 one machine per waiting video, up to MAX_WORKERS
+    (the AWS limit). A 3-minute note of what was just started stops two requests from starting the same machines."""
+    on = workers_on()
+    want = min(MAX_WORKERS, max(1, videos_waiting()))
+    lock = _get(P + "worker/started.json", {}) or {}
+    recent = int(lock.get("n", 1)) if time.time() - float(lock.get("at", 0)) < 180 else 0
+    need = want - max(on, recent if on == 0 else 0)
+    if need <= 0:
+        return "running" if on else "starting"
+    _put(P + "worker/started.json", {"at": time.time(), "n": on + need})
     ami = latest_ami()
-    ud = USER_DATA.format(bucket=BUCKET, p=P)
-    last = None
+    last, started = None, 0
     # AWS can run out of L40S GPUs in one data center (zone) at busy hours: try every zone, then the next size
     try:
         subnets = [x["SubnetId"] for x in ec2.describe_subnets(
             Filters=[{"Name": "default-for-az", "Values": ["true"]}])["Subnets"]] or [None]
     except Exception:
         subnets = [None]
-    for t in WORKER_TYPES:
-        for sn in subnets:
-            try:
-                ec2.run_instances(
-                    ImageId=ami, InstanceType=t.strip(), MinCount=1, MaxCount=1,
-                    IamInstanceProfile={"Name": WORKER_PROFILE},
-                    InstanceInitiatedShutdownBehavior="terminate",
-                    BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 250, "VolumeType": "gp3",
-                                          "Throughput": 500, "Iops": 6000, "DeleteOnTermination": True}}],
-                    UserData=ud,
-                    TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": WORKER_NAME}]}],
-                    **({"SubnetId": sn} if sn else {}),
-                )
-                return "started"
-            except Exception as e:  # no capacity in this zone -> next zone; over the quota -> no zone helps
-                last = e
-                if "VcpuLimitExceeded" in str(e):
+    for _ in range(need):
+        ok = False
+        for t in WORKER_TYPES:
+            for sn in subnets:
+                try:
+                    ec2.run_instances(
+                        ImageId=ami, InstanceType=t.strip(), MinCount=1, MaxCount=1,
+                        IamInstanceProfile={"Name": WORKER_PROFILE},
+                        InstanceInitiatedShutdownBehavior="terminate",
+                        BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 250, "VolumeType": "gp3",
+                                              "Throughput": 500, "Iops": 6000, "DeleteOnTermination": True}}],
+                        UserData=USER_DATA.format(bucket=BUCKET, p=P),
+                        TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": WORKER_NAME}]}],
+                        **({"SubnetId": sn} if sn else {}),
+                    )
+                    ok = True
                     break
+                except Exception as e:  # no capacity in this zone -> next zone; over the quota -> no zone helps
+                    last = e
+                    if "VcpuLimitExceeded" in str(e):
+                        break
+            if ok:
+                break
+        if not ok:
+            break
+        started += 1
+    if started:
+        _put(P + "worker/started.json", {"at": time.time(), "n": on + started})
+        return "started"
     _put(P + "worker/started.json", {"at": 0, "error": str(last)[:300]})
+    if on:  # the machines already on will take the waiting videos one after another
+        return "running"
     raise RuntimeError(f"GPU worker could not start: {last}")
 
+
+def line_position(jid):
+    """👥 For the progress card: how many videos are before this one, and about when it starts."""
+    keys = []
+    for q in ("queue_fast/", "queue/"):
+        r = s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q)
+        keys += sorted(o["Key"].rsplit("/", 1)[-1] for o in r.get("Contents", []))
+    if jid not in keys:
+        return None
+    before = keys.index(jid)
+    free = max(0, MAX_WORKERS - workers_on())
+    return {"before": before, "starts_in_min": 0 if before < max(1, free) else int(25 * (before - free + 1))}
 
 
 # ---------- 🔐 logins (AWS Cognito ID tokens, checked here with Amazon's public keys) ----------
@@ -1349,7 +1566,7 @@ def start_job(jid, q):
     today = _now().strftime("%Y-%m-%d")
     _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0,
                                          "message": "Waiting for the studio machine", "outputs": [], "quote": q})
-    s3.put_object(Bucket=BUCKET, Key=f"{P}queue/{jid}", Body=b"")
+    put_in_line(jid)
     s3.put_object(Bucket=BUCKET, Key=f"{P}days/{today}/{jid}", Body=b"")
     try:
         return ensure_worker()
@@ -1388,6 +1605,15 @@ def create_job(data, user, site=SITES[0]):
         paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "transitions": False}
         q = quote(paid, 0 if user["admin"] else prof.get("discount_pct", 0), promo, minimum=EDIT_MINIMUM)
         q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
+        if job.get("quality") == "4k":  # 📺 Dec 19: 4K sharpens the WHOLE video again (also the kept scenes) → their 4K part is paid too
+            style = job.get("style", "news")
+            kept_s = sum(max(float(sc.get("seconds") or 0), read_seconds(sc.get("text", ""), style, speed_of(job)) if sc.get("text") else 0, 3.0)
+                         for i, sc in enumerate(job["scenes"]) if i not in set(changed))
+            extra = round(PRICES[style]["per_min"] * kept_s / 60.0 * UHD_EXTRA, 2)
+            if extra > 0:
+                q["price_usd"] = round(q["price_usd"] + extra, 2)
+                q["list_price_usd"] = round(q.get("list_price_usd", q["price_usd"]) + extra, 2)
+                q["uhd_kept_usd"] = extra
     else:
         q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
     if user["admin"]:
@@ -1554,6 +1780,21 @@ def scene_list(jid, job):
     return out
 
 
+LIVE_TECH = re.compile(r"(Traceback|failed|error|uv |pip|sync|natten|torch|cuda|ffmpeg|exit code|\.py|/opt/|stderr)", re.I)
+
+
+def live_plain(x):
+    """⏱️ One live line for a customer: the friendly words before any technical detail, or nothing."""
+    m = str((x or {}).get("m") or "").strip()
+    if not m:
+        return None
+    if " — " in m and ": " in m.split(" — ", 1)[1]:
+        m = m.split(" — ", 1)[0] + " — " + m.split(" — ", 1)[1].split(": ", 1)[0]
+    if LIVE_TECH.search(m) or m.startswith("🎬 job"):
+        return None
+    return {"t": (x or {}).get("t"), "m": m[:160]}
+
+
 def get_job(jid, user):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         return _json(400, {"error": "bad job id"})
@@ -1575,6 +1816,15 @@ def get_job(jid, user):
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
     if not user["admin"]:
         st.pop("owner_error", None)  # 🛑 the technical reason is for the owner only; customers get the plain message
+        # ⏱️ Dec 19: the live lines from the GPU machine — customers get the plain part only (no install details)
+        st["live"] = [x for x in (live_plain(x) for x in st.get("live") or []) if x]
+        st["warnings"] = [m for m in (live_plain({"m": w}) for w in st.get("warnings") or []) if m]
+        st["warnings"] = [w["m"] for w in st["warnings"]]
+    if st.get("status") == "queued":
+        try:
+            st["line"] = line_position(jid)  # 👥 "2 videos before yours · starts in about 25 min"
+        except Exception:
+            pass
     if st.get("status") == "done" and job.get("kind") == "video":
         st["scene_list"] = scene_list(jid, job)  # 🎞️ Dec 18 (Fik): which scene is playing, and jump / fix a scene
     links = []
@@ -1602,7 +1852,7 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look", "gfx_look")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
@@ -2577,7 +2827,7 @@ def run_chains():
             _put(f"{P}jobs/{jid}/job.json", job)
             _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0,
                                                 "message": "Waiting for the studio machine (auto-started)"})
-            s3.put_object(Bucket=BUCKET, Key=f"{P}queue/{jid}", Body=b"")
+            put_in_line(jid)
             done.append(f"chain:{jid}")
         s3.delete_object(Bucket=BUCKET, Key=o["Key"])
         print("watch: chain", o["Key"], "after", ch.get("after"), st, "→ queued", [j["id"] for j in ch.get("jobs", [])])
@@ -2632,7 +2882,8 @@ def watch(send=True):
         print("ERROR watch chains", e)
     # 2. orders waiting but no GPU (it could not start earlier, e.g. no free GPUs): try again
     try:
-        if s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}queue/", MaxKeys=1).get("KeyCount") and not worker_running():
+        waiting = videos_waiting()
+        if waiting and workers_on() < min(MAX_WORKERS, waiting):  # 👥 more videos waiting than machines on
             r = ensure_worker()
             print("watch: queue waiting, GPU", r)
     except Exception as e:
@@ -2833,10 +3084,11 @@ def describe_pictures(story):
     scenes = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(story["scenes"]))
     rules = (
         f"You plan the pictures for a {story.get('kind_name', 'story')} video. The story is in {lang}. "
+        + (f"THE CUSTOMER'S WISH FOR EVERY PICTURE (follow it in every scene description): {story['wish']}\n" if story.get("wish") else "") +
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
         "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"caption\": \"\"}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
@@ -2862,6 +3114,10 @@ def describe_pictures(story):
         "or the time changes (e.g. 'ኢየሩሳሌም · 587 ቅ.ል.ክ.' / 'Jerusalem · about 587 BC'); empty on every other scene.\n"
         "- value = 1 to 5, how much this scene gains from real AI video movement (5 = big action that needs to move: "
         "running, fighting, pulling someone up, a storm; 1 = people talking or a calm picture).\n"
+        "- same_as = 💰 to save drawings: if this scene shows EXACTLY the same place, the same people and nothing new "
+        "happens compared with one of the 3 scenes before it (people only talking, thinking, listening), put that earlier "
+        "scene's number (1-based) — its picture is used again with a DIFFERENT move; otherwise 0. Never on a scene where "
+        "something new is seen, someone comes or goes, or the place, time or action changes.\n"
         "- opening: one English sentence for a title picture of the story's world (no people's faces up close).\n"
         "- closing: one English sentence for a calm happy ending picture.\n"
         f"- lesson: the story's lesson in ONE short sentence in {lang} (empty if there is none).\n"
@@ -2890,7 +3146,10 @@ def describe_pictures(story):
                         "mood": x.get("mood") if x.get("mood") in MOODS else None,
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
-                        "caption": str(x.get("caption") or "").strip()[:40]} for x in sc],
+                        "caption": str(x.get("caption") or "").strip()[:40],
+                        # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
+                        "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= k and k - int(x["same_as"]) < 3 else None}
+                       for k, x in enumerate(sc)],
             "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
             "lesson": str(plan.get("lesson") or "")[:160],
             "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n else None}
@@ -3102,6 +3361,7 @@ def preview_start(data, user):
     st = {"id": pid, "owner": user["sub"], "stage": "describing", "created": _now().isoformat(),
           "style": data.get("look") if isinstance(data.get("look"), str) and data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
+                    "wish": re.sub(r"\s+", " ", str(data.get("wish") or "")).strip()[:300],  # 🗣️ Dec 19: one sentence for ALL pictures
                     "kind_name": PRICES[kind]["label"]},
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
           "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
@@ -3343,6 +3603,17 @@ def preview_get(pid, user):
         old = (_now() - timedelta(minutes=6)).isoformat()  # a run that died (timeout) no longer blocks the line
         busy = sum(1 for v in items.values() if v.get("status") == "drawing" and (v.get("started") or "9") > old)
         for name in todo:
+            if name not in items and name.startswith("pic_"):  # 💰 Dec 19: the same picture as an earlier scene — not drawn again
+                src = plan["scenes"][int(name[4:])].get("same_as")
+                if src is not None and not (src < len(skip) and skip[src]) and plan["scenes"][src].get("draw") \
+                        and (allowed is None or src in allowed):  # (a sample whose picture isn't a sample is drawn itself)
+                    sv = items.get(f"pic_{src}") or {}
+                    if sv.get("status") == "done" and sv.get("key"):
+                        items[name] = {"status": "done", "key": sv["key"], "reused": f"pic_{src}", "try": 0}
+                        _put(_pv(pid, f"items/{name}.json"), items[name])
+                        continue
+                    if sv.get("status") != "failed":
+                        continue  # wait for that picture first (it is drawn soon)
             if busy >= PREVIEW_AT_ONCE:
                 break
             if name not in items:
@@ -3354,6 +3625,7 @@ def preview_get(pid, user):
     def view(name):
         it = items.get(name) or {}
         return {"status": it.get("status", "waiting"), "key": it.get("key"), "url": link(it["key"]) if it.get("key") else None,
+                **({"reused": int(it["reused"][4:]) + 1} if str(it.get("reused") or "").startswith("pic_") else {}),
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
     out.update({
         "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
@@ -3362,7 +3634,8 @@ def preview_get(pid, user):
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or []),
         "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
-        "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values()) * OPENAI_PICTURE, 2)})
+        "reused": sum(1 for v in items.values() if v.get("reused")),
+        "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values() if not v.get("reused") or int(v.get("try", 0))) * OPENAI_PICTURE, 2)})
     return _json(200, out)
 
 
@@ -3422,6 +3695,8 @@ def handler(event, context=None):
         return preview_task(event["hehu_preview"])
     if event.get("hehu_fix"):  # 🔄 a background "fix this picture" run (picfix_start)
         return picfix_task(event["hehu_fix"])
+    if event.get("hehu_gfx"):  # 📊 Dec 19: the AI's screen graphics for a story (gfx_get)
+        return gfx_task(event["hehu_gfx"])
     if event.get("hehu_check"):  # 🔍 a background "does this picture fit its scene?" run (check_get)
         return check_task(event["hehu_check"])
     http = (event.get("requestContext") or {}).get("http") or {}
@@ -3502,6 +3777,11 @@ def handler(event, context=None):
         if path == "/studio/uploads/links" and method == "POST":  # 💾 Dec 19: fresh links for the pictures of a saved edit
             keys = [str(k) for k in (body(event).get("keys") or [])[:400] if str(k).startswith(f"{P}uploads/") and ".." not in str(k)]
             return _json(200, {"links": {k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600) for k in keys}})
+        if path == "/studio/graphics" and method == "POST":  # 📊 Dec 19: the AI's screen graphics for the story
+            return gfx_start(body(event), user)
+        m = re.fullmatch(r"/studio/graphics/([0-9a-f]{12})", path)
+        if m and method == "GET":
+            return gfx_get(m.group(1), user)
         if path == "/studio/picture/check" and method == "POST":  # 🔍 Dec 19: check all pictures of a story
             return check_start(body(event), user)
         m = re.fullmatch(r"/studio/picture/check/([0-9a-f]{12})", path)

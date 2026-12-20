@@ -86,7 +86,8 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/stripe_webhook",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace",
-                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key"]},
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/worker_ami"]},  # 📀 Dec 19
     # 🎨 Dec 17: picture previews — each picture is its own background run of this same Lambda
     {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": f"arn:aws:lambda:*:{ACC}:function:hehulab-studio-api"},
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}},

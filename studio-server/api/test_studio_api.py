@@ -59,9 +59,10 @@ def test_quote_minimum_and_fast(api, monkeypatch):
     assert code == 200 and q["price_usd"] == 5.0 and q["minimum_applied"]
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20  # 10 minutes
     _, q1 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
-    assert q1["price_usd"] == 25.0 and q1["ai_clips"] == 60  # 10 min × $2.50 (Dec 12 prices)
+    vid = round(20 * api.ai_clip_price(), 2)  # 💲 Dec 19: + every AI-video scene at our cost + 30%
+    assert q1["price_usd"] == round(25.0 + vid, 2) and q1["ai_clips"] == 60 and q1["ai_video_scenes"] == 20  # 10 min × $2.50
     _, q2 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
-    assert q2["price_usd"] == 28.75 and q2["ready_in_minutes"] < q1["ready_in_minutes"]
+    assert q2["price_usd"] == round(28.75 + vid, 2) and q2["ready_in_minutes"] <= q1["ready_in_minutes"]
 
 
 def test_voice_job_flow_starts_one_worker(api):
@@ -69,11 +70,11 @@ def test_voice_job_flow_starts_one_worker(api):
     assert code == 200 and b["status"] == "queued" and b["worker"] == "started"
     s3 = boto3.client("s3")
     assert s3.list_objects_v2(Bucket="hehulab-voices-data", Prefix="studio/queue/")["KeyCount"] == 1
-    # a second job does not start a second machine
+    # 👥 Dec 19: a second waiting video gets its own machine (one per video, up to MAX_WORKERS)
     code, b2 = call(api, "POST", "/studio/jobs", {"kind": "voice", "text": "ሓደ ክልተ"})
-    assert b2["worker"] == "running"
+    assert b2["worker"] == "started"
     insts = boto3.client("ec2").describe_instances()["Reservations"]
-    assert len(insts) == 1
+    assert len(insts) == 2
     tags = insts[0]["Instances"][0]["Tags"]
     assert {"Key": "Name", "Value": "hehu-studio-worker"} in tags
     # status
@@ -845,12 +846,12 @@ def test_moment_music_from_its_folder(api, monkeypatch):
     assert [(m["at"], m["id"]) for m in got] == [(1, "z")]
 
 
-def test_fast_is_off_until_more_gpus(api):
-    """🚀 Dec 17: nobody pays +15% for Fast while it still runs on one GPU."""
+def test_fast_is_on_with_more_gpus(api):
+    """🚀 Dec 19: AWS approved 4 machines — Fast is on again (+15%, first in line, its own machine)."""
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20
     _, std = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
     _, fast = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
-    assert fast["price_usd"] == std["price_usd"] and fast["delivery"] == "standard"
+    assert fast["price_usd"] > std["price_usd"] and fast["delivery"] == "fast"
 
 
 def test_picture_previews_lock_characters(api, monkeypatch):
@@ -1234,3 +1235,37 @@ def test_failed_video_try_again(api, monkeypatch):
     assert r["statusCode"] == 200 and started == [jid]
     assert api._get(f"studio/jobs/{jid}/status.json")["status"] == "queued"
     assert api.job_again(jid, {"sub": owner, "admin": False})["statusCode"] == 400  # not failed any more
+
+
+def test_screen_graphics_clean_and_suggest(api, monkeypatch):
+    """📊 Dec 19: graphics are checked, written by the AI in the narration's language, and missing numbers are asked."""
+    assert api.gfx_clean({"type": "count", "from": "1,000,000", "to": 2000000, "label": "ሰባት"})["to"] == 2000000
+    assert api.gfx_clean({"type": "bar", "bars": [{"label": "a", "value": 1}]}) is None  # a chart needs 2 bars
+    assert api.gfx_clean({"type": "nope"}) is None
+    assert api.gfx_look_clean({"theme": "custom", "colors": ["#ff0000", "red"], "side": "left"}) == {"theme": "custom", "colors": ["#ff0000"], "side": "left"}
+    seen = {}
+
+    def fake(path, payload=None, **kw):
+        seen["sys"] = payload["messages"][0]["content"]
+        return {"choices": [{"message": {"content": json.dumps({"graphics": [
+            {"n": 1, "type": "count", "from": 1000000, "to": None, "label": "ሰባት", "say": "ሚልዮን"},
+            {"n": 2, "type": "points", "items": [{"text": "ኣብ ኣስመራ", "say": "ኣስመራ"}]},
+            {"n": 9, "type": "quote", "text": "out of range"}]})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    out = api.gfx_suggest([{"text": "1 ሚልዮን ሰባት"}, {"text": "ኣብ ኣስመራ"}], "ti", "docu")
+    assert "Tigrinya" in seen["sys"] and [g["n"] for g in out] == [1, 2]
+    assert out[0]["ask"] and out[0]["gfx"]["to"] == 0  # the AI never invents a number: the customer is asked
+    job = api.validate({"kind": "video", "style": "docu", "scenes": [{"text": "x", "motion": False, "gfx": out[1]["gfx"]}],
+                        "gfx_look": {"theme": "news"}})
+    assert job["scenes"][0]["gfx"]["type"] == "points" and job["gfx_look"]["theme"] == "news"
+
+
+def test_ai_video_scene_price_and_4k_edit(api):
+    """💲 Dec 19: AI-video scenes cost our GPU cost + 30%; a 4K edit pays the 4K part of the kept scenes too."""
+    one = api.ai_clip_price()
+    assert abs(one - 5.5 / 60 * api.GPU_RATE * 1.3) < 0.001
+    still = [{"text": "ሓደ ግዜ", "prompt": "a camel", "seconds": 30, "motion": False}] * 4
+    moving = [{**s, "motion": True} for s in still]
+    a = api.quote({"kind": "video", "style": "movie", "scenes": still})
+    b = api.quote({"kind": "video", "style": "movie", "scenes": moving})
+    assert round(b["price_usd"] - a["price_usd"], 2) == round(4 * one, 2) and b["ai_video_scenes"] == 4

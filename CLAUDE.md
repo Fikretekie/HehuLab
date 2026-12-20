@@ -110,60 +110,30 @@ session, not here.
 - 🔁 **Dec 19 afternoon:** Ebed-Melech failed on `uv sync` of LTX ("No solution found") → setup_ltx tries `uv sync --frozen` first, `uv run --no-sync`, and if AI video can't install the video is STILL made (camera moves, LTX_ERROR) · 🔁 Try again on a failed video (`POST /studio/jobs/<id>/again`, same order, no new payment, 3 tries; buttons on My videos + video page; the failure message no longer claims "credits are not used") · the saved edit is kept after Make · No logo works in edits.
 - 📌 LTX (AI video) is pinned to the last GitHub commit before 2026-12-16 (newer LTX requires `natten`, which can't install on our GPU machine); last resort installs without natten.
 
-## ⏭️ NEXT PUSH — Fik's saved list (Dec 19; do all of it in ONE push, then clear this list)
-- ⏱️ **Live progress while a video is made:** the progress card shows what the GPU machine is doing RIGHT NOW (the worker's
-  log lines: install steps, "scene 40 of 132", 4K frames done + minutes left), and warnings at once (e.g. "AI video could not
-  be installed — those scenes use camera moves"), not only the 5 fixed steps. Fik: "we need current update added to the
-  process realtime".
-- 💲 DECIDED (Dec 19): customer price for AI video scenes +30% (Extra/Best profit was only ~$0.95 on an edit).
-- 🚫 Nano Banana: NOT in this push (Fik, Dec 19) — keep OpenAI only; research stays below for later.
-- 💰 Spot machines: ONLY for 4K pieces (Fik, Dec 19).
-- 🎨 Graphics colors: DYNAMIC per customer (a few color themes + the customer's own brand colors), not one fixed default.
-- Deploy 821296f (LTX pinned) is still waiting for Fik's next deploy.
-- 🖼️ **Cheaper pictures test (Dec 19 research):** Nano Banana 2.1 (Google Gemini API) ≈ $0.0336 per 1K picture vs our
-  OpenAI GPT Image 2.6 high ≈ $0.04–0.05 → 140-picture movie ≈ $4.70 vs ≈ $7.00 (~33% less). Quality Elo 1176 vs
-  ChatGPT Max 1261 (Max = $0.21/picture, too expensive). Up to 14 reference pictures (good for character cards).
-  CATCH: 1K is smaller than our 1536 px; 2K price unknown. Plan: test 3 Ebed-Melech scenes at 1K + 2K side by side with
-  OpenAI, add as an option (needs a Google AI Studio key in SSM), switch only if it looks as good. Also: Seedream 5.5
-  ≈ $0.02 (Elo 1134); free back-up on our GPU = Qwen-Image-2512 (Apache 2.0, better than FLUX schnell).
-- 🚀 **Turn on Fast mode:** AWS APPROVED the GPU quota (L-DB2E81BA = 32 vCPUs, CASE_CLOSED, seen Dec 19) → set
-  FAST_READY on, so Fast can run up to 4 GPU machines at once; test it on a short video first.
-- 🐢 **4K step too slow / maybe stuck:** on 1219-171517-2e2db2 the 4K step ran 1 h 40 min+ (started 18:56 UTC) for a
-  4.5-minute video (expected ~30 min) with no log lines. Add 4K progress lines to the log (fits the live-progress item)
-  and a time limit: if 4K stalls, send the Full HD video instead of hanging. CAUSE found: since videos became 1080p, Real-ESRGAN
-  x2 makes 3840x2160 frames (4x the work of 720p), one frame at a time + libx264 'medium' at 4K → ~1–2 s/frame. Fix: batch
-  frames, faster encoder preset (or NVENC), and price/ETA by the new size.
+- 🚀 **BIG PUSH Dec 19 night (Fik's whole saved list, one push):** ⏱️ live progress (worker `log()` + every `jobs.status`
+  message → status.json `live` [last 6 lines] + `warnings`; API `live_plain` hides technical words from customers;
+  MakingCard "LIVE from the studio machine" + warnings box + "N videos before yours · starts in about X min" (`line`)) ·
+  📺 4K: up_job batches frames (B=4, channels_last, reader/writer threads), NVENC when it works, PROGRESS lines, time
+  limit UHD_LIMIT_MIN=40 (Fast 15, YouTube copy 8) → rest made the fast way (lanczos+unsharp) + uhd_note · 👥 one GPU
+  machine per waiting video up to MAX_WORKERS=4 (`ensure_worker`, `workers_on`, `videos_waiting`), worker `claim` with S3
+  IfNoneMatch lock `jobs/<id>/claim/<queued time>`, 🚀 Fast ON (FAST_READY default 1) = own line `queue_fast/` checked
+  first + shorter 4K (ready time no longer /4) · 📀 ready-made machine: `deploy/ami_build.sh` (worker `prepare` mode,
+  boot.sh MODE=prepare, log ami_log.txt) → SSM `/hehulab/worker_ami` (+ Lambda may read it), `latest_ami()` uses it,
+  keeps the previous image once · 📊 screen graphics: scene `gfx` (points/count/bar/timeline/place/quote, `gfx_clean`),
+  job `gfx_look` {theme ocean/sunset/forest/news/bright/clean/custom, colors, side}, `POST /studio/graphics` → async
+  `hehu_gfx` → gpt in the narration's language, never invents numbers (`ask`), worker `add_gfx`/`gfx_events` (ASS
+  drawings, timed by `say_time`), sample pictures public/images/gfx/*.jpg, Create card + per-scene line · 🎨 cartoon
+  look → cartoon motion in every kind + "🎨 Animated ad" chips · ⚡ Easy mode (default, `hehu-ui-mode`) / 🎛️ Editor
+  mode: Easy hides the look card, motion plan (one-line summary), graphics colors, per-scene extra buttons ("⚙️ More for
+  this scene"), auto screen graphics for docu/news/ad, "✨ Make my video for me →" · 🗣️ change ALL pictures with one
+  sentence (preview `wish`, priced like Draw all again) · ⚡ Quick start presets (PRESETS + ⭐ my own, `hehu-my-presets`)
+  · ⚠️ Needs attention list · 🎞️ HD draft → "📺 Make the final 4K" (Create `?edit=<id>&uhd=1`; 4K edits also pay the
+  4K part of kept scenes, `uhd_kept_usd`) · 💲 AI-video scene = our GPU cost + 30% (`ai_clip_price`, client
+  AI_CLIP_PRICE) · 💰 one picture for several scenes (planner `same_as`, reused in preview_get without drawing, not paid
+  twice, "💰 Same picture as scene N").
+- Not done on purpose (told Fik): 💰 Spot machines for 4K pieces (4K is now capped at 40 min, splitting it across
+  machines adds risk) · Nano Banana (Fik: not now; research kept in history).
 
-- 🏗️ **SCALE-UP (TOP PRIORITY, Dec 19, Fik approved — before opening Studio to real customers):** today only ONE GPU
-  machine runs (`ensure_worker` starts 1) → customers wait in line (20 customers ≈ 3–4 days). Plan, in order:
-  1. 📀 **Ready-made machine (AMI):** set up one GPU machine with every program (LTX, FLUX, 4K/cutout, music tools), save a
-     snapshot (~80 GB ≈ $4/month, pay as you go), store its ID in SSM `/hehulab/worker_ami` (NO database table) + a small
-     history note in S3 (date + versions, to roll back). `latest_ami()` uses it; boot.sh still copies our *.py from S3.
-     New snapshot only when a program changes (one script). First boot reads big files slowly (a few extra minutes).
-  2. ⚡ **Faster 4K** (frames in batches + NVENC) — see the 4K item above.
-  3. 👥 **One machine per customer, up to the limit (4 now = 32 vCPUs):** start N = waiting videos; a lock so two machines
-     never take the same video; customer sees "your video starts in about X minutes". Test on a SHORT video first.
-  4. 💰 **Spot machines** (~60–70% cheaper) only for steps that can restart (4K pieces); ask AWS for a bigger limit as
-     customers grow. Fast (4 machines on one video) ≈ 3× quicker but ≈ 2× cost → paid extra.
-- 📝 **Screen points, finished (docu/news/ad, Dec 19):** today only hand-typed points + date, even timing, plain white,
-  right side. ADD: AI writes the points from the narration IN THE NARRATION'S LANGUAGE · each point appears when the
-  narrator says it · 🔢 counting number (1M → 2M) · colorful style + left/right side.
-- 📊 **6 ready-made screen graphics (all kinds that fit):** 📝 5 points · 🔢 counting number · 📊 bar chart · 📅 timeline ·
-  📍 place pin · 💬 big quote. AI reads the narration → "I found N places for graphics"; customer picks ONE look from 6
-  previews for the whole video, then only ✅ keep / ✕ remove per graphic; chart numbers from the narration, AI asks ONE
-  question if a number is missing; customer sees every number before Make (wrong numbers look bad, esp. news).
-- 🎨 **Cartoon motion for every kind:** cartoon picture style → cartoon AI-video motion (today only Animation gets
-  ANIM_LOOK; cartoon ads/docu/stories get "realistic cinematic" motion = bug) + a "🎨 Animated ad" choice on the ad card.
-- ⚡ **Easy mode + 🎛️ Editor mode:** default Easy = write/paste story, pick kind + style, "✨ Make my video for me" → AI does
-  pictures, voice, music, moves, graphics → quick draft, fix by words. Editor mode switch = today's full storyboard
-  (nothing removed, only moved behind the switch). Also: 🗣️ one sentence fixes all scenes ("make all pictures
-  daylight"), ⛪ presets/rules (e.g. "Church Bible movie" = style+music+subtitles+4K), ⚠️ one "Needs attention" list,
-  simple scene card (picture + text + ✏️ Fix; rest under "More").
-- 🎞️ **Quick draft first:** Full HD draft in ~10–15 min → customer checks/fixes → "Make final 4K".
-- 💰 **Cheaper pictures ideas:** one picture for several scenes in the same place (different camera moves; ~45% fewer
-  pictures) · "Save money" mode = Gemini Batch (Nano Banana) 50% off, ready later · free Qwen-Image on our GPU for
-  backgrounds. 📺 4K FROM THE PICTURES (sharpen each still once, then the camera move at 4K) instead of 8,000 frames;
-  only AI-video scenes get frame sharpening (compact Real-ESRGAN video model + full GPU pipeline NVDEC/NVENC).
-- 🧪 **Test list after this push (each ~1 minute, cheap):** 📰 news with presenter (never tested end-to-end) ·
-  📝 documentary (date, points, counting number) · 📺 series = 2 short episodes (same characters? theme song back?) ·
-  🎙️ voice only · 📢 ad again (points + cartoon) · 🎨 animation re-test · 🚀 Fast mode.
+## 🧪 Test list after the Dec 19 push (each ~1 minute)
+📰 news with presenter · 📝 documentary (graphics: points, counting number, chart) · 📺 series = 2 short episodes ·
+🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.

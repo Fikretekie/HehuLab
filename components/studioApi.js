@@ -53,6 +53,8 @@ export function readSeconds(text, style = "news", speed = 1) {
 export const OPENAI_PICTURE = 0.05; // 🎨 our cost per OpenAI drawing (Dec 17)
 export const AI_PICTURE_PRICE = 0.1; // 💲 what the customer pays per AI picture (double our cost)
 
+export const AI_CLIP_PRICE = Math.round((5.5 / 60) * 2.24 * 1.3 * 1000) / 1000; // 💲 one AI-video scene (cost + 30%)
+
 export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
   let seconds = 0;
@@ -72,13 +74,21 @@ export function quote(job, discountPct = 0, promo = null) {
     * (uhd && job.youtubeCopy ? 1 + YT_4K_EXTRA : 1); // 📺 a 4K YouTube copy is sharpened a second time
   const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
   price = Math.max(minimum, Math.round(price * 100) / 100);
+  // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K part is paid too (same as the server)
+  if (uhd && job.uhdKeptSeconds) price = Math.round((price + PRICES[style].perMin * (job.uhdKeptSeconds / 60) * UHD_EXTRA) * 100) / 100;
   const minimumApplied = price === minimum;
   // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
-  const used = style === "voice" ? 0 : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
-    && (s.pv?.key || (s.draw || "").trim())).length + (Number(job.extraDraws) || 0);
+  // 💰 Dec 19: a picture used again on another scene (same place, other camera move) is drawn — and paid — once
+  const aiScenes = style === "voice" ? [] : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
+    && (s.pv?.key || (s.draw || "").trim()));
+  const used = new Set(aiScenes.map((s, i) => s.pv?.key || `draw-${i}`)).size + (Number(job.extraDraws) || 0);
   const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
   const picturesUsd = Math.round(draws * AI_PICTURE_PRICE * 100) / 100;
   price = Math.round((price + picturesUsd) * 100) / 100;
+  // 💲 Dec 19 (Fik): every AI-video scene = our GPU cost for that clip + 30% (same rule as the server)
+  const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
+  const aiVideoUsd = Math.round(aiClips * AI_CLIP_PRICE * 100) / 100;
+  price = Math.round((price + aiVideoUsd) * 100) / 100;
   // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
   if (job.presenter?.mode === "corner") price = Math.round((price + PRESENTER_CORNER_PER_MIN * minutes * (fast ? 1 + FAST_EXTRA : 1)) * 100) / 100;
   const listPrice = price;
@@ -90,7 +100,7 @@ export function quote(job, discountPct = 0, promo = null) {
   // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
   let work = 10 + clips * 5.5 + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
-  if (uhd) work += 3 + minutes * 6; // 📺 AI sharpening every frame (Dec 18: from Full HD = about 2x the work)
+  if (uhd) work += 3 + Math.min(minutes * 6, fast ? 15 : 40); // 📺 Dec 19: the AI 4K sharpening has a time limit
   return {
     seconds: Math.round(seconds),
     price,
@@ -101,9 +111,11 @@ export function quote(job, discountPct = 0, promo = null) {
     minimumApplied,
     pictures: draws,
     picturesUsd,
+    aiVideoScenes: aiClips,
+    aiVideoUsd,
     edit: job.minimum !== undefined, // ✏️ an edit of a finished video
     clips,
-    readyMinutes: Math.max(10, Math.round(work / (fast ? 4 : 1))),
+    readyMinutes: Math.max(10, Math.round(work)), // 🚀 Fast = first in line + a shorter 4K step
   };
 }
 
@@ -178,6 +190,36 @@ export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST
 export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
+export const startGraphics = (lang, kind, scenes) => call("/studio/graphics", { method: "POST", body: { lang, kind, scenes } }); // 📊 Dec 19
+export const getGraphics = (id) => call(`/studio/graphics/${id}`);
+// 📊 Dec 19: the 6 ready-made screen graphics and the color themes (the worker draws them the same way)
+export const GFX_KINDS = [
+  { id: "points", icon: "📝", name: "Points", note: "up to 5 short points, one at a time" },
+  { id: "count", icon: "🔢", name: "Counting number", note: "1,000,000 → 2,000,000" },
+  { id: "bar", icon: "📊", name: "Bar chart", note: "compare up to 6 numbers" },
+  { id: "timeline", icon: "📅", name: "Timeline", note: "years along a line" },
+  { id: "place", icon: "📍", name: "Place pin", note: "where it happens" },
+  { id: "quote", icon: "💬", name: "Big quote", note: "words someone said" },
+];
+export const GFX_THEMES = [
+  { id: "ocean", name: "Blue + gold", main: "#FFC93C", box: "#102542" },
+  { id: "sunset", name: "Sunset", main: "#FF8A3D", box: "#2B1438" },
+  { id: "forest", name: "Green", main: "#7BD389", box: "#0F2A1D" },
+  { id: "news", name: "News red", main: "#E63946", box: "#111111" },
+  { id: "bright", name: "Colorful", main: "#FF4FA3", box: "#1B1B3A" },
+  { id: "clean", name: "Clean white", main: "#FFFFFF", box: "#000000" },
+  { id: "custom", name: "My colors", main: "", box: "" },
+];
+export function gfxSummary(g) {
+  if (!g) return "";
+  if (g.type === "points") return (g.items || []).map((x) => x.text).join(" · ");
+  if (g.type === "count") return `${Number(g.from || 0).toLocaleString()} → ${Number(g.to || 0).toLocaleString()} ${g.unit || ""} ${g.label ? "· " + g.label : ""}`.trim();
+  if (g.type === "bar") return `${g.title ? g.title + ": " : ""}${(g.bars || []).map((b) => `${b.label} ${Number(b.value).toLocaleString()}`).join(" · ")}`;
+  if (g.type === "timeline") return (g.items || []).map((x) => `${x.when} ${x.what}`.trim()).join(" → ");
+  if (g.type === "place") return `${g.name}${g.sub ? ", " + g.sub : ""}`;
+  if (g.type === "quote") return `“${g.text}”${g.who ? " — " + g.who : ""}`;
+  return "";
+}
 export const pictureLinks = (keys) => call("/studio/uploads/links", { method: "POST", body: { keys } }); // 💾 Dec 19: saved edits
 export const myPictureFixes = () => call("/studio/picture/fixes"); // ♻️ Dec 19
 export const findPreview = (title) => call(`/studio/preview/latest?title=${encodeURIComponent(title || "")}`); // 🐞 Dec 18
@@ -338,7 +380,7 @@ export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
 export const jobAgain = (id) => call(`/studio/jobs/${id}/again`, { method: "POST", body: {} }); // 🔁 Dec 19: a failed video again, no new payment
 export const EDIT_MINIMUM = 1;
-const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date"]; // + Dec 18 camera move, on-screen points/date
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date", "gfx"]; // + Dec 19 screen graphic // + Dec 18 camera move, on-screen points/date
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
 export function editChanges(scenes, baseScenes) {
   const TEXTY = ["headline", "draw", "prompt", "text"];

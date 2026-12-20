@@ -9,10 +9,10 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, startPreview, getPreview, findPreview, retryPreview, approvePreview, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -181,7 +181,7 @@ function BookendCard({ part, value, set, title, onRedraw }) {
   );
 }
 
-const FAST_READY = false; // 🚀 see "When do you need it?" — on again when Fast uses more GPUs
+const FAST_READY = true; // 🚀 Dec 19: ON — AWS approved 4 GPU machines (Fast = first in line + its own machine + shorter 4K)
 
 function Fold({ title, note, open = false, children }) {
   return (
@@ -224,6 +224,15 @@ function autoHeadline(text) {
 }
 
 // 🎥 Dec 18 (Fik): camera moves on a still picture — free, no AI video
+// ⛪ Dec 19 (Fik): ready-made choices ("rules") — a customer can also save their own on the Make screen
+const PRESETS = [
+  { name: "⛪ Bible movie for church", kinds: ["movie"], look: "bible", subs: "both", quality: "4k", gfx: { theme: "ocean", colors: [], side: "right" } },
+  { name: "🧒 Kids bedtime story", kinds: ["movie", "anim"], look: "book", subs: "spoken", quality: "hd", gfx: { theme: "bright", colors: [], side: "right" } },
+  { name: "🎞️ History documentary", kinds: ["docu"], look: "photo", subs: "both", quality: "4k", gfx: { theme: "ocean", colors: [], side: "left" } },
+  { name: "📰 TV news", kinds: ["news"], look: "photo", subs: "spoken", quality: "hd", gfx: { theme: "news", colors: [], side: "right" } },
+  { name: "🛍️ Shop ad", kinds: ["ad"], look: "photo", subs: "spoken", quality: "hd", gfx: { theme: "bright", colors: [], side: "right" } },
+  { name: "🎨 Cartoon ad", kinds: ["ad"], look: "cartoon", subs: "spoken", quality: "hd", gfx: { theme: "bright", colors: [], side: "right" } },
+];
 const MOVE_LABELS = { zoom_in: "🔍 Zoom in", zoom_out: "🔭 Zoom out", pan_left: "⬅️ Pan left", pan_right: "➡️ Pan right", birdseye: "🦅 Bird's-eye", still: "⏸️ Still" };
 const MOVE_ORDER = Object.keys(MOVE_LABELS);
 // 🎬 Dec 18 (Fik): 4 motion plans — which scenes get real AI video (the ones that gain most), the rest a camera move
@@ -344,10 +353,51 @@ export default function StudioCreate() {
   const pvRestoring = useRef(false);
   const [pvSets, setPvSets] = useState([]); // 🔄 Dec 18: every picture set of this video [{id, drawn}] — every drawn picture is paid
   const [drawAllAsk, setDrawAllAsk] = useState(false);
+  // ⚡ Dec 19 (Fik): Easy mode (default) shows only what most people need; 🎛️ Editor mode shows every button (nothing removed)
+  const [uiMode, setUiModeState] = useState("easy");
+  useEffect(() => { try { const m = localStorage.getItem("hehu-ui-mode"); if (m === "editor" || m === "easy") setUiModeState(m); } catch (e) { /* fine */ } }, []);
+  const setUiMode = (m) => { setUiModeState(m); try { localStorage.setItem("hehu-ui-mode", m); } catch (e) { /* fine */ } };
+  const editor = uiMode === "editor";
+  const [myPresets, setMyPresets] = useState([]); // ⭐ the customer's own saved choices (this browser)
+  const [presetOn, setPresetOn] = useState("");
+  useEffect(() => { try { setMyPresets(JSON.parse(localStorage.getItem("hehu-my-presets") || "[]")); } catch (e) { setMyPresets([]); } }, []);
+  const applyPreset = (x) => {
+    if (x.look) setPicLook(x.look);
+    if (x.subs) setSubs(x.subs);
+    if (x.quality) setQuality(x.quality);
+    if (x.gfx) setGfxLook(x.gfx);
+    setPresetOn(x.name);
+  };
+  const [wishAll, setWishAll] = useState(""); // 🗣️ Dec 19 (Fik): one sentence changes every picture ("make all pictures daylight")
+  const [wishAsk, setWishAsk] = useState(false);
   // 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → previews, fixes, 🎨 color sync, ✨ quality sync
   const [lookPic, setLookPic] = useState(null); // {key, url, scene}
   const [lookSync, setLookSync] = useState({ color: true, refine: false });
   // 🔍 Dec 19 (Fik: "do we have to fix all one by one?"): the AI checks every picture, lists the wrong ones, fixes them
+  // 📊 Dec 19 (Fik): ready-made screen graphics — the AI proposes, the customer keeps or removes (scene field "gfx")
+  const [gfxLook, setGfxLook] = useState({ theme: "ocean", colors: [], side: "right" }); // (draft field "gfxLook")
+  const [gfxRun, setGfxRun] = useState(null); // {busy, error, found, kinds: [...]} while the AI reads the story
+  const runGfx = async () => {
+    const off = gfxRun?.off || [];
+    setGfxRun({ off, busy: true });
+    try {
+      const r = await startGraphics(lang, kind, scenes.map((x) => ({ text: x.text || "" })));
+      let st = r;
+      for (let k = 0; k < 60 && st.status === "working"; k++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        st = await getGraphics(r.id);
+      }
+      if (st.status !== "done") throw new Error(st.error || "The AI could not suggest graphics right now — try again.");
+      const use = (st.graphics || []).filter((g) => !off.includes(g.gfx.type));
+      setScenes((list) => list.map((x, i) => {
+        const g = use.find((y) => y.n === i + 1);
+        return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x;
+      }));
+      setGfxRun({ off, busy: false, found: use.length });
+    } catch (e) {
+      setGfxRun({ off, busy: false, error: e.message });
+    }
+  };
   const [chk, setChk] = useState(null); // {id, total, checked, problems, done, fixed: {n: "fixing" | "ok" | "failed"}}
   const [chkBusy, setChkBusy] = useState("");
   const picsRef = useRef([]); // the picture list right now (several fixes can finish at once — each gets its own place)
@@ -384,12 +434,13 @@ export default function StudioCreate() {
       const body = j.scenes.map((sc) => sc.text).join("\n\n");
       setKind(j.style); setLang(j.lang || "ti"); setTitle(j.title || ""); setQuality(j.quality === "4k" ? "4k" : "hd");
       if (j.anim_type) setAnimType(j.anim_type);
+      if (j.gfx_look) setGfxLook(j.gfx_look); // 📊 Dec 19
       setText(body); setPics(urls); setDraws([]);
       setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
         gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), // ✏️ Dec 18: keep everything the video had
-        move: sc.move || null, points: sc.points || [], date: sc.date || "" })));
+        move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null })));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
@@ -417,6 +468,7 @@ export default function StudioCreate() {
         setScenes(saved.scenes.map(({ picKey, ...x }) => ({ ...x, pic: picKey && at[picKey] !== undefined ? at[picKey] : null, pfBusy: false, fixOpen: false, lookBusy: false })));
         if (saved.look?.key && all[saved.look.key]) setLookPic({ ...saved.look, url: all[saved.look.key] });
         if (saved.sync) setLookSync(saved.sync);
+        if (saved.gfxLook) setGfxLook(saved.gfxLook);
         if (saved.chk) setChk({ ...saved.chk, done: true });
         setEditRestored(saved.at || "");
       }
@@ -433,11 +485,11 @@ export default function StudioCreate() {
       try {
         const out = scenes.map((x) => ({ ...x, picKey: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : null, pic: undefined, pfBusy: undefined }));
         localStorage.setItem(EDIT_SAVE(editBase.id), JSON.stringify({ at: new Date().toLocaleString(), scenes: out, look: lookPic ? { key: lookPic.key, scene: lookPic.scene } : null,
-          sync: lookSync, chk: chk ? { id: chk.id, total: chk.total, checked: chk.checked, problems: chk.problems, fixed: chk.fixed, skip: chk.skip } : null }));
+          sync: lookSync, gfxLook, chk: chk ? { id: chk.id, total: chk.total, checked: chk.checked, problems: chk.problems, fixed: chk.fixed, skip: chk.skip } : null }));
       } catch (e) { /* the browser's storage is full or off: the edit just isn't saved */ }
     }, 800);
     return () => clearTimeout(t);
-  }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [server, setServer] = useState({ api: "", checked: false });
@@ -485,6 +537,7 @@ export default function StudioCreate() {
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
+    if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: d.gfxLook.side === "left" ? "left" : "right" });
     setPvSets(Array.isArray(d.pvSets) ? d.pvSets.filter((x) => x && typeof x.id === "string") : []);
     // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again.
     // Dec 18: if the draft lost its pvId (saved while the page was broken), find it from a scene picture's name
@@ -567,7 +620,8 @@ export default function StudioCreate() {
       setLoggedIn(signedIn());
       setHasUser(Boolean(currentUser()));
       if (c.api && signedIn() && wantEdit) {
-        openForEdit(wantEdit);
+        const wantUhd = new URLSearchParams(window.location.search).get("uhd") === "1"; // 📺 Dec 19: "Make the final 4K"
+        openForEdit(wantEdit).then(() => { if (wantUhd) { setQuality("4k"); setStep(5); } });
         const wantScene = Number(new URLSearchParams(window.location.search).get("scene")); // 🎞️ Dec 18: "✏️ Fix this scene"
         if (wantScene > 0) {
           let tries = 0;
@@ -633,14 +687,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -671,10 +725,12 @@ export default function StudioCreate() {
         const now = sc.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
           draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
-          points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "" }));
+          points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "",
+          gfx: s.gfx || null }));
         const changed = editChanges(now, editBase.job.scenes);
+        const keptSecs = sc.reduce((n, x, i) => (changed.includes(i) ? n : n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", editBase.job.speed || 1) : 0, 3)), 0);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
-          scenes: changed.map((i) => sc[i]), changedCount: changed.length };
+          scenes: changed.map((i) => sc[i]), changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
@@ -717,15 +773,15 @@ export default function StudioCreate() {
     const st = j >= 0 ? pv.scenes?.[j]?.status : null;
     return pv.stage === "describing" || st === "drawing" || (st === "waiting" && Boolean(pv.scenes?.[j]?.draw));
   };
-  async function makePreview(again) {
-    setPvErr(""); setDrawAllAsk(false);
+  async function makePreview(again, wish = "") {
+    setPvErr(""); setDrawAllAsk(false); setWishAsk(false);
     if (again === true && !drawText.trim()) setScenes((cur) => cur.map((x) => (x.pic === null ? { ...x, draw: "" } : x))); // fresh words from the AI
     pvApplied.current = { moment: false, lesson: false };
     const texts = scenes.map((x) => x.text);
     try {
       const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null),
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
-        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "" });
+        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "" });
       setPv({ id: r.id, stage: "describing", texts });
       setPvSets((l) => [...l.filter((x) => x.id !== r.id), { id: r.id, drawn: 0 }]);
       setPvFor(texts.join("\n") + "|" + lookNow);
@@ -741,7 +797,7 @@ export default function StudioCreate() {
       const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
         move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
         date: x.date || (DATE_KINDS.includes(kind) ? ps.caption || "" : "") }; // 📅 the AI's place/time caption
-      return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left } } : keep;
+      return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left, reused: ps.reused || null } } : keep;
     }));
     if (hasBookends) {
       const put = (b, setB) => {
@@ -765,6 +821,14 @@ export default function StudioCreate() {
     const hasPics = scenes.some((x) => x.pv?.key || x.pv);
     if (step === 4 && pvNeeded && signedIn() && !pv && !pvRestoring.current && !hasPics && scenes.length) makePreview();
   }, [step, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const autoGfx = useRef(false); // ⚡ Dec 19: in Easy mode the AI adds screen graphics by itself (text only, about 1 cent) — once
+  useEffect(() => {
+    if (autoGfx.current || editBase || uiMode !== "easy" || step !== 4 || !POINT_KINDS.includes(kind) || !scenes.length) return;
+    if (scenes.some((x) => x.gfx) || gfxRun) return;
+    if (pv && !(pv.stage === "drawing" && pvDone(pv))) return; // after the pictures, so the page stays calm
+    autoGfx.current = true;
+    runGfx();
+  }, [step, pv, scenes.length, uiMode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // poll every 4 seconds until every picture is drawn
     if (!pv?.id || pv.stage === "failed" || pvDone(pv)) return undefined;
     const t = setTimeout(async () => {
@@ -931,6 +995,26 @@ export default function StudioCreate() {
           </div>
         </div>
       )}
+      {pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig && ( // 🗣️ Dec 19: change ALL pictures with one sentence
+        <div className="mt-3 rounded-2xl border border-line p-3">
+          <p className="text-sm font-extrabold">🗣️ Change all pictures with one sentence</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input className="input flex-1 py-2 font-geez" value={wishAll} maxLength={300} onChange={(e) => setWishAll(e.target.value)}
+              placeholder="e.g. make every picture daylight · the king wears a red robe · less golden, more natural" />
+            <button className="btn-brand py-2" disabled={!wishAll.trim()} onClick={() => setWishAsk(true)}>Change them all</button>
+          </div>
+          {wishAsk && (
+            <div className="mt-2 rounded-xl border-2 border-sun p-3 text-sm">
+              <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again with “{wishAll.trim()}”? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * AI_PICTURE_PRICE)} to this video
+                {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * OPENAI_PICTURE)}</span> : null}. Your pictures now stay until each new one is ready.</p>
+              <div className="mt-2 flex gap-2">
+                <button className="btn-brand py-2" onClick={() => makePreview(true, wishAll.trim())}>Yes, change them all</button>
+                <button className="btn-line py-2" onClick={() => setWishAsk(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {pvErr && <p className="mt-2 text-sm font-bold text-accent">{pvErr}</p>}
     </div>
   ) : null;
@@ -998,7 +1082,8 @@ export default function StudioCreate() {
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
           kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
-          ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
+          ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}),
+          ...(scenes.some((s) => s.gfx) ? { gfx_look: gfxLook } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -1021,7 +1106,8 @@ export default function StudioCreate() {
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle),
             move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
             ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
-            ...(DATE_KINDS.includes(kind) ? { date: (s.date || "").trim() } : {}) })),
+            ...(DATE_KINDS.includes(kind) ? { date: (s.date || "").trim() } : {}),
+            ...(s.gfx ? { gfx: s.gfx } : {}) })), // 📊 Dec 19: a screen graphic
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
           look: lookNow,
@@ -1168,6 +1254,23 @@ export default function StudioCreate() {
                 <button type="button" className="text-brand hover:underline" onClick={() => { setKind(null); setStep(0); }}>change</button>
               </p>
               <h1 className="mb-2 text-4xl font-bold">{IDEA[kind]?.head || "Tell us your idea"}</h1>
+              {kind !== "voice" && ( // ⛪ Dec 19 (Fik): ready-made choices (presets) — one click sets the style, subtitles, 4K and graphics colors
+                <div className="mb-4 rounded-2xl border border-line p-3">
+                  <p className="mb-2 text-sm font-extrabold">⚡ Quick start <span className="font-semibold text-muted">— one click sets the picture style, subtitles, quality and graphics colors</span></p>
+                  <div className="flex flex-wrap gap-2">
+                    {[...PRESETS.filter((x) => x.kinds.includes(kind)), ...myPresets.filter((x) => x.kind === kind)].map((x) => (
+                      <button key={x.name} type="button" className={`chip ${presetOn === x.name ? "border-brand bg-soft text-brand" : ""}`} onClick={() => applyPreset(x)}>{x.name}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {kind === "ad" && ( // 🎨 Dec 19 (Fik): an animated (cartoon) ad in one click
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {[["photo", "📷 Real-looking ad"], ["cartoon", "🎨 Animated ad (cartoon)"]].map(([id, name]) => (
+                    <button key={id} type="button" className={`chip ${lookNow === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setPicLook(id)}>{name}</button>
+                  ))}
+                </div>
+              )}
               <p className="mb-6 text-lg text-muted">
                 {IDEA[kind]?.help || (isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene.")}
               </p>
@@ -1326,16 +1429,55 @@ export default function StudioCreate() {
                 <h1 className="mb-2 text-4xl font-bold">Your storyboard</h1>
                 <p className="text-lg text-muted">Your video, scene by scene. Change anything — with the buttons or with words. Nothing is paid yet.</p>
               </div>
-              <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-full border-2 border-line p-1" title="Easy shows only what most people need. Editor shows every button.">
+                  {[["easy", "⚡ Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                    <button key={id} type="button" onClick={() => setUiMode(id)}
+                      className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+                  ))}
+                </div>
+                <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
+              </div>
             </div>
             <div className="grid gap-4">
               {pvPanel}
+              {!editor && !editBase && ( // ⚡ Easy mode: the AI prepares everything; the customer only checks
+                <div className="rounded-2xl bg-soft p-4 text-sm">
+                  <p className="font-extrabold">✨ We're making your video for you</p>
+                  <p className="mt-1">{pv && !(pv.stage === "drawing" && pvDone(pv)) ? "⏳ Drawing your pictures…" : "✅ Pictures"}
+                    {POINT_KINDS.includes(kind) ? (gfxRun?.busy ? " · ⏳ adding screen graphics…" : scenes.some((x) => x.gfx) ? " · ✅ Screen graphics" : "") : ""}
+                    {" · "}Look at the pictures, fix anything with ✏️ / 🔄, then press <b>Make it →</b>.</p>
+                </div>
+              )}
+              {(() => { // ⚠️ Dec 19 (Fik): one "Needs attention" list instead of checking every card
+                const list = [];
+                scenes.forEach((x, i) => {
+                  if (!(x.text || "").trim()) list.push([i, "has no words for the voice"]);
+                  if (x.pic === null && !x.pv?.key && !(x.draw || "").trim() && !pvBusyFor(i)) list.push([i, "has no picture yet"]);
+                  if (x.motion && x.pic === null && !(x.prompt || "").trim() && !(x.draw || "").trim() && !x.pv?.key) list.push([i, "AI motion needs a picture or a description"]);
+                  if (x.gfx && x.gfxAsk) list.push([i, `screen graphic: ${x.gfxAsk}`]);
+                  if (x.pfErr) list.push([i, `picture fix: ${x.pfErr}`]);
+                });
+                (chk?.problems || []).forEach((p) => { if (!chk.skip?.[p.n] && chk.fixed?.[p.n] !== "ok") list.push([p.n - 1, `picture may not fit: ${p.why || "check it"}`]); });
+                if (pvFailed > 0) list.push([-1, `${pvFailed} picture(s) could not be drawn — press 🔁 Try them again (free) above`]);
+                if (!list.length) return null;
+                return (
+                  <div className="card border-2 border-sun p-4">
+                    <p className="mb-2 font-extrabold">⚠️ Needs attention ({list.length})</p>
+                    <ul className="grid max-h-56 gap-1 overflow-y-auto text-sm">
+                      {list.slice(0, 60).map(([i, why], k) => (
+                        <li key={k}>{i >= 0 ? <a href={`#scene-${i + 1}`} className="font-extrabold text-brand">Scene {i + 1}</a> : "•"} <span className="font-geez">{why}</span></li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
               {pvErr && ( // ⚠️ Dec 19: errors are always visible (edit mode hid them)
                 <div className="flex items-start justify-between gap-3 rounded-2xl border-2 border-accent p-3 text-sm font-bold text-accent">
                   <span>⚠️ {pvErr}</span><button className="text-muted" onClick={() => setPvErr("")}>✕</button>
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && ( // 🎨 Dec 18: one look for the whole video
+              {!isVoice && scenes.length > 1 && editor && ( // 🎨 Dec 18: one look for the whole video
                 <div className="card p-5">
                   <h2 className="text-xl font-bold">🎨 One look for the whole video</h2>
                   {!lookPic ? (
@@ -1353,6 +1495,85 @@ export default function StudioCreate() {
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+              {!isVoice && scenes.length > 0 && ( // 📊 Dec 19 (Fik): ready-made screen graphics, written by the AI from the narration
+                <div className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-bold">📊 Screen graphics <span className="text-sm font-semibold text-muted">(optional)</span></h2>
+                      <p className="text-sm text-muted">Points, numbers that count up, charts, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>
+                    </div>
+                    <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={runGfx}>
+                      {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>
+                  </div>
+                  {!editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side} side · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
+                  {editor && (<>
+                  <p className="mb-2 mt-4 text-sm font-extrabold">1 · Which kinds do you like?</p>
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                    {GFX_KINDS.map((g) => {
+                      const on = !(gfxRun?.off || []).includes(g.id);
+                      return (
+                        <button key={g.id} type="button" onClick={() => setGfxRun((r) => ({ ...(r || {}), off: on ? [...((r || {}).off || []), g.id] : ((r || {}).off || []).filter((x) => x !== g.id) }))}
+                          className={`rounded-2xl border-2 p-3 text-left ${on ? "border-brand bg-soft" : "border-line opacity-60"}`}>
+                          <img src={`/images/gfx/${g.id}.jpg`} alt="" className="mb-2 aspect-video w-full rounded-lg object-cover" />
+                          <span className="text-xl">{g.icon}</span> <b>{g.name}</b> {on ? "✅" : ""}<br /><span className="text-xs text-muted">{g.note}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mb-2 mt-4 text-sm font-extrabold">2 · Colors and side</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {GFX_THEMES.map((t) => (
+                      <button key={t.id} type="button" onClick={() => setGfxLook((v) => ({ ...v, theme: t.id, colors: t.id === "custom" ? (v.colors.length ? v.colors : ["#FFC93C", "#102542"]) : v.colors }))}
+                        className={`chip ${gfxLook.theme === t.id ? "border-brand bg-soft text-brand" : ""}`}>
+                        {t.main && <span className="mr-1 inline-block h-3 w-3 rounded-full align-middle" style={{ background: t.main, boxShadow: `0 0 0 3px ${t.box}` }} />}{t.name}
+                      </button>
+                    ))}
+                    {gfxLook.theme === "custom" && [0, 1].map((k) => (
+                      <label key={k} className="flex items-center gap-1 text-xs font-bold text-muted">{k ? "box" : "main"}
+                        <input type="color" value={gfxLook.colors[k] || (k ? "#102542" : "#FFC93C")} onChange={(e) => setGfxLook((v) => { const c = [...(v.colors.length ? v.colors : ["#FFC93C", "#102542"])]; c[k] = e.target.value; return { ...v, colors: c }; })} />
+                      </label>
+                    ))}
+                    <span className="mx-2 text-muted">·</span>
+                    {[["left", "⬅️ Left side"], ["right", "Right side ➡️"]].map(([id, name]) => (
+                      <button key={id} type="button" className={`chip ${gfxLook.side === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setGfxLook((v) => ({ ...v, side: id }))}>{name}</button>
+                    ))}
+                  </div>
+                  </>)}
+                  {gfxRun?.error && <p className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold">{gfxRun.error}</p>}
+                  {scenes.some((x) => x.gfx) && (
+                    <div className="mt-4">
+                      <p className="mb-2 text-sm font-extrabold">3 · {scenes.filter((x) => x.gfx).length} graphic{scenes.filter((x) => x.gfx).length > 1 ? "s" : ""} in your video — keep them or ✕ remove. Check every number.</p>
+                      <ul className="grid gap-2">
+                        {scenes.map((x, i) => x.gfx && (
+                          <li key={i} className="rounded-xl border border-line p-3 text-sm">
+                            <div className="flex items-start gap-2">
+                              <a href={`#scene-${i + 1}`} className="font-extrabold text-brand">Scene {i + 1}</a>
+                              <span>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} <b>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.name}</b> · <span className="font-geez">{gfxSummary(x.gfx)}</span></span>
+                              <button type="button" className="ml-auto font-bold text-muted hover:text-accent" onClick={() => setScene(i, { gfx: null, gfxAsk: "" })}>✕ remove</button>
+                            </div>
+                            {x.gfx.type === "count" && (
+                              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
+                                <input className="input w-32 py-1 text-sm" type="number" value={x.gfx.from} onChange={(e) => setScene(i, { gfx: { ...x.gfx, from: Number(e.target.value) || 0 } })} /> →
+                                <input className="input w-36 py-1 text-sm" type="number" value={x.gfx.to} onChange={(e) => setScene(i, { gfx: { ...x.gfx, to: Number(e.target.value) || 0 }, gfxAsk: "" })} />
+                              </label>
+                            )}
+                            {x.gfx.type === "bar" && (
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
+                                {x.gfx.bars.map((b, k) => (
+                                  <label key={k} className="flex items-center gap-1 font-geez">{b.label}
+                                    <input className="input w-24 py-1 text-sm" type="number" value={b.value} onChange={(e) => setScene(i, { gfx: { ...x.gfx, bars: x.gfx.bars.map((y, z) => (z === k ? { ...y, value: Number(e.target.value) || 0 } : y)) }, gfxAsk: "" })} />
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {gfxRun?.found === 0 && <p className="mt-3 text-sm font-bold text-muted">The AI found no good places for graphics in this story.</p>}
                 </div>
               )}
               {!isVoice && scenes.length > 1 && ( // 🔍 Dec 19: check all pictures against their scenes
@@ -1394,7 +1615,14 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
+              {!isVoice && scenes.length > 1 && !editor && ( // ⚡ Easy mode: the motion plan + look in one line
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
+                  <span>🎬 <b>{scenes.filter((x) => x.motion).length}</b> of {scenes.length} scenes move with AI video · the rest get camera moves</span>
+                  {lookPic && <span>· 🎨 look from scene {lookPic.scene}</span>}
+                  <button type="button" className="ml-auto font-extrabold text-brand" onClick={() => setUiMode("editor")}>🎛️ Change in Editor mode</button>
+                </div>
+              )}
+              {!isVoice && scenes.length > 1 && editor && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1451,6 +1679,7 @@ export default function StudioCreate() {
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
                     </div>
+                    {s.pv?.reused && s.pic === null && <p className="mt-2 text-xs font-bold text-good">💰 Same picture as scene {s.pv.reused}, with a different camera move (no extra drawing)</p>}
                     {s.pic === null && s.pv?.key && pv?.id && !s.fixOpen && ( // 🔄 not right? say what's wrong, the AI draws just this one again
                       <button className="mt-2 text-sm font-extrabold text-brand disabled:opacity-40" disabled={pvBusyFor(i)}
                         onClick={() => setScene(i, { fixOpen: true })}>🔄 Fix the picture{s.pv.left !== undefined ? ` (${Math.max(0, s.pv.left)} left)` : ""}</button>
@@ -1525,7 +1754,13 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
-                    {(DATE_KINDS.includes(kind) || POINT_KINDS.includes(kind)) && !s.pointsOpen && !(s.points || []).length && !s.date && ( // 📝 Dec 18 (Fik): words that pop up on the screen
+                    {s.gfx && ( // 📊 Dec 19: this scene's screen graphic (made in the 📊 Screen graphics card)
+                      <p className="mt-2 flex items-center gap-2 rounded-xl bg-soft px-3 py-2 text-sm">
+                        <span>{GFX_KINDS.find((g) => g.id === s.gfx.type)?.icon} <b>{GFX_KINDS.find((g) => g.id === s.gfx.type)?.name}</b> · <span className="font-geez">{gfxSummary(s.gfx)}</span></span>
+                        <button type="button" className="ml-auto font-bold text-muted hover:text-accent" onClick={() => setScene(i, { gfx: null, gfxAsk: "" })}>✕</button>
+                      </p>
+                    )}
+                    {(DATE_KINDS.includes(kind) || POINT_KINDS.includes(kind)) && (editor || s.moreOpen) && !s.pointsOpen && !(s.points || []).length && !s.date && ( // 📝 Dec 18 (Fik): words that pop up on the screen
                       <button type="button" className="mr-4 mt-2 text-sm font-extrabold text-muted hover:text-brand" onClick={() => setScene(i, { pointsOpen: true })}>
                         {POINT_KINDS.includes(kind) && DATE_KINDS.includes(kind) ? "📝 Points & date on screen" : POINT_KINDS.includes(kind) ? "📝 Points on screen" : "📅 Date & place on screen"}</button>
                     )}
@@ -1562,7 +1797,14 @@ export default function StudioCreate() {
                     </>)}
                     {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
                   </div>
-                  <div className="flex flex-col gap-2">
+                  {!editor && !s.moreOpen && ( // ⚡ Easy mode: one small summary instead of every button
+                    <div className="flex flex-col gap-2 text-sm">
+                      <p className="rounded-xl bg-soft px-3 py-2 font-bold">{s.motion ? "🎥 AI video" : MOVE_LABELS[s.move || "zoom_in"] || "🎥 Camera move"}{s.moment ? " · ⚡ moment" : ""}</p>
+                      <button type="button" className="btn-line py-2" onClick={() => setScene(i, { moreOpen: true })}>⚙️ More for this scene</button>
+                    </div>
+                  )}
+                  <div className={`flex flex-col gap-2 ${!editor && !s.moreOpen ? "hidden" : ""}`}>
+                    {!editor && <button type="button" className="text-right text-xs font-bold text-muted" onClick={() => setScene(i, { moreOpen: false })}>✕ less</button>}
                     <button className={`btn py-2 ${s.motion ? "bg-brand text-white" : "border-2 border-line"}`} onClick={() => setScene(i, { motion: !s.motion })}>
                       🎥 AI motion {s.motion ? "on" : "off"}
                     </button>
@@ -1888,7 +2130,7 @@ export default function StudioCreate() {
                   {[["standard", "📦 Standard", `Ready in about ${quote({ ...jobForQuote, delivery: "standard" }).readyMinutes} minutes — we email you`],
                     // 🚀 Dec 17 (Fik): Fast is switched OFF until AWS allows more GPUs (it promised 4× sooner on the same one GPU).
                     // FAST_READY = true turns it back on once Fast really uses 2 GPUs and Fastest 4.
-                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, FAST_READY ? `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes` : "Coming soon — we're adding more GPUs so it's really faster"]].map(([id, name, note]) => (
+                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, FAST_READY ? `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes · first in line, its own studio machine` : "Coming soon — we're adding more GPUs so it's really faster"]].map(([id, name, note]) => (
                     <label key={id} className={`mb-2 flex items-center gap-3 rounded-2xl border-2 p-4 ${delivery === id ? "border-brand bg-soft" : "border-line"} ${isVoice && id === "fast" ? "hidden" : ""} ${id === "fast" && !FAST_READY ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
                       <input type="radio" name="delivery" checked={delivery === id} disabled={id === "fast" && !FAST_READY} onChange={() => setDelivery(id)} />
                       <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
@@ -1898,18 +2140,27 @@ export default function StudioCreate() {
                     <>
                       <p className="mb-3 mt-5 font-extrabold">Picture quality</p>
                       {[["hd", "HD", "Sharp on phones and laptops · smaller file"],
-                        ["4k", `📺 4K (+${Math.round(UHD_EXTRA * 100)}%)`, "Every frame sharpened by AI · YouTube shows it in its best quality · about 4× bigger file"]].map(([id, name, note]) => (
+                        ["4k", `📺 4K (+${Math.round(UHD_EXTRA * 100)}%)`, "Sharpened by AI (never more than 40 minutes of waiting) · YouTube shows it in its best quality · about 4× bigger file"]].map(([id, name, note]) => (
                         <label key={id} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${quality === id ? "border-brand bg-soft" : "border-line"}`}>
                           <input type="radio" name="quality" checked={quality === id} onChange={() => setQuality(id)} />
                           <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
                         </label>
                       ))}
+                      {!editBase && <p className="mb-2 text-sm font-semibold text-muted">💡 Tip: make it in <b>HD first</b> (a quick draft, ready much sooner). Watch it, fix any scene — then press <b>📺 Make the final 4K</b> on the video page. Only the 4K part is paid then.</p>}
                       <label className={`mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 ${ytCopy ? "border-brand bg-soft" : "border-line"}`}>
                         <input type="checkbox" className="mt-1" checked={ytCopy} onChange={(e) => setYtCopy(e.target.checked)} />
                         <span><b>📺 Also give me a YouTube copy</b> <span className="text-sm font-semibold text-muted">(optional{quality === "4k" ? ` · +${Math.round(YT_4K_EXTRA * 100)}% in 4K` : " · free in HD"})</span><br />
                           <span className="text-sm text-muted">The same video without subtitles in the picture, plus subtitle files (.srt) to upload on YouTube — so viewers don't see them twice and can switch them on or off.</span></span>
                       </label>
                     </>
+                  )}
+                  {!isVoice && ( // ⭐ Dec 19: save these choices for next time (Quick start on the idea screen)
+                    <button type="button" className="mt-3 text-sm font-extrabold text-brand" onClick={() => {
+                      const name = `⭐ My ${PRICES[kind]?.label || "video"} ${myPresets.filter((x) => x.kind === kind).length + 1}`;
+                      const list = [...myPresets, { name, kind, look: lookNow, subs, quality, gfx: gfxLook }].slice(-12);
+                      setMyPresets(list); setPresetOn(name);
+                      try { localStorage.setItem("hehu-my-presets", JSON.stringify(list)); } catch (e) { /* fine */ }
+                    }}>⭐ Save these choices as my quick start</button>
                   )}
                   <button className="btn-brand mt-4 w-full text-lg" onClick={make}>
                     ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : money(q.price)}
@@ -1960,6 +2211,7 @@ export default function StudioCreate() {
                 <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}</li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(AI_PICTURE_PRICE)} = {money(q.picturesUsd)}</li>}
+                {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(AI_CLIP_PRICE)} = {money(q.aiVideoUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
               {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · your profit {money(Math.max(0, q.price - q.cost))}</p>}
@@ -1996,7 +2248,7 @@ export default function StudioCreate() {
           step={pos}
           onNext={!kind || screen === 2 ? null : next}
           nextDisabled={!canNext}
-          nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : "See the storyboard →") : "Make it →"}
+          nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : editor ? "See the storyboard →" : "✨ Make my video for me →") : "Make it →"}
         />
       )}
       {(kind || step > 0) && step < 6 && (

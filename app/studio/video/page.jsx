@@ -164,6 +164,9 @@ export default function VideoPage() {
                   <p className="text-sm text-muted">✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
                     Only the scenes you change are made again — and paid.</p>
                   <Link href={`/studio/create/?edit=${id}`} className="btn-brand mt-3 inline-block">✏️ Edit my video</Link>
+                  {job.quote?.quality !== "4k" && ( // 🎞️ Dec 19 (Fik): quick HD draft first — when it's right, make the final 4K
+                    <Link href={`/studio/create/?edit=${id}&uhd=1`} className="btn-line ml-3 mt-3 inline-block">📺 Happy with it? Make the final 4K</Link>
+                  )}
                 </div>
               )}
               <div className="mt-5 flex flex-wrap gap-3">

@@ -17,6 +17,10 @@ function makingStage(job) {
   const p = job.progress || 0;
   return p < 25 ? 2 : p < 60 ? 3 : 4;
 }
+function liveAgo(t) {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
+  return s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`;
+}
 export default function MakingCard({ job, onRetry }) {
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
@@ -50,10 +54,30 @@ export default function MakingCard({ job, onRetry }) {
           <li key={name} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === stage ? "bg-soft" : ""} ${i > stage ? "opacity-50" : ""}`}>
             <span className="w-6 text-center text-lg">{i < stage ? "✅" : i === stage ? <span className="inline-block animate-spin">⏳</span> : icon}</span>
             <span className="flex-1 font-bold">{name}</span>
-            <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message : note}</span>
+            <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message
+              : i === 1 && stage === 1 && job.line?.before > 0 ? `${job.line.before} video${job.line.before > 1 ? "s" : ""} before yours · starts in about ${Math.max(1, job.line.starts_in_min)} min`
+              : note}</span>
           </li>
         ))}
       </ol>
+      {(job.warnings || []).length > 0 && ( // ⚠️ Dec 19: a warning shows at once (e.g. "AI video could not be installed")
+        <div className="mt-4 grid gap-1 rounded-xl border-2 border-sun p-3 text-sm font-bold">
+          {job.warnings.slice(-3).map((w, k) => <p key={k}>{w}</p>)}
+        </div>
+      )}
+      {(job.live || []).length > 0 && job.status === "running" && ( // ⏱️ Dec 19 (Fik): what the studio machine is doing right now
+        <div className="mt-4 rounded-xl bg-soft p-3">
+          <p className="mb-1 flex items-center gap-2 text-xs font-extrabold text-muted">
+            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-good" /> LIVE from the studio machine
+            {job.live_at ? <span className="font-semibold">· updated {liveAgo(job.live_at)}</span> : null}
+          </p>
+          <ul className="grid gap-0.5 text-sm">
+            {job.live.slice(-4).map((x, k, arr) => (
+              <li key={k} className={k === arr.length - 1 ? "font-bold" : "text-muted"}>{x.m}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-soft">
         <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, stage === 1 ? 8 : job.progress || 0)}%` }} />
       </div>

@@ -31,8 +31,31 @@ s3 = boto3.client("s3")
 T0 = time.time()
 
 
+# ⏱️ Dec 19 (Fik: "we need current update added to the process realtime"): every log line of the job being made also
+# goes to its status.json as `live` (the last 6 lines, at most every 8 seconds; warnings at once), so the progress
+# card on the website shows what this machine is doing RIGHT NOW.
+LIVE = {"jobs": None, "jid": None, "lines": [], "at": 0.0}
+WORKER_ID = os.environ.get("WORKER_ID") or __import__("socket").gethostname()
+
+
+def live_for(jobs, jid):
+    LIVE.update(jobs=jobs, jid=jid, lines=[], at=0.0)
+
+
 def log(msg):
     print(time.strftime("%H:%M:%S"), f"[{(time.time() - T0) / 60:5.1f} min]", msg, flush=True)
+    if not LIVE["jid"]:
+        return
+    LIVE["lines"] = (LIVE["lines"] + [{"t": int(time.time()), "m": str(msg)[:220]}])[-6:]
+    urgent = str(msg).startswith("⚠️")
+    if urgent or time.time() - LIVE["at"] > 8:
+        LIVE["at"] = time.time()
+        try:
+            LIVE["jobs"].status(LIVE["jid"], live=LIVE["lines"], live_at=int(time.time()),
+                                **({"warnings": (LIVE["jobs"].get(f"{LIVE['jobs'].p}jobs/{LIVE['jid']}/status.json", {}) or {})
+                                    .get("warnings", [])[-4:] + [str(msg)[:220]]} if urgent else {}))
+        except Exception:
+            pass  # the live card is a nice-to-have: never stop a video for it
 
 
 def sh(cmd, **kw):
@@ -61,19 +84,38 @@ class Jobs:
     def status(self, jid, **kw):
         key = f"{self.p}jobs/{jid}/status.json"
         st = self.get(key, {"id": jid})
+        if kw.get("message") and LIVE.get("jid") == jid and "live" not in kw:  # ⏱️ each step also shows as a live line
+            LIVE["lines"] = (LIVE["lines"] + [{"t": int(time.time()), "m": "▶️ " + str(kw["message"])[:200]}])[-6:]
+            LIVE["at"] = time.time()
+            kw = {**kw, "live": LIVE["lines"], "live_at": int(time.time())}
         st.update(kw)
         self.put(key, st)
         return st
 
     def claim(self):
-        """The oldest waiting job (job ids start with the time), or None."""
-        r = s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}queue/")
-        for o in sorted(r.get("Contents", []), key=lambda x: x["Key"]):
+        """The oldest waiting job (job ids start with the time), or None.
+        👥 Dec 19 (several GPU machines): a job is taken with an S3 write that only ONE machine can win
+        (IfNoneMatch="*" on jobs/<id>/claim/<time the job was queued>, so 🔁 Try again gets a new claim), so two machines never make the same video."""
+        found = []
+        for line in ("queue_fast/", "queue/"):  # 🚀 Fast videos first
+            r = s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}{line}")
+            found += sorted(r.get("Contents", []), key=lambda x: x["Key"])
+        for o in found:
             jid = o["Key"].rsplit("/", 1)[-1]
-            s3.delete_object(Bucket=self.b, Key=o["Key"])
             st = self.get(f"{self.p}jobs/{jid}/status.json", {})
-            if st.get("status") == "queued":
-                return jid
+            if st.get("status") != "queued":
+                s3.delete_object(Bucket=self.b, Key=o["Key"])
+                continue
+            try:
+                s3.put_object(Bucket=self.b, Key=f"{self.p}jobs/{jid}/claim/{int(o['LastModified'].timestamp())}",
+                              Body=json.dumps({"by": WORKER_ID, "at": time.time()}).encode(), IfNoneMatch="*")
+            except Exception as e:
+                if "PreconditionFailed" in str(e) or "412" in str(e) or "ConditionalRequestConflict" in str(e):
+                    continue  # another machine took it first
+                if "IfNoneMatch" not in str(e):  # (an old boto3 without conditional writes: the old way)
+                    raise
+            s3.delete_object(Bucket=self.b, Key=o["Key"])
+            return jid
         return None
 
 
@@ -525,12 +567,49 @@ def presenter_mask(frame, work):
         return None
 
 
-def upscale_4k(video, work):
-    """📺 The finished video in 4K (3840x2160), sharpened by AI. Returns the new file, or None if it failed."""
+def sh_stream(cmd, on_line):
+    """Like sh(), but every output line goes to on_line() while the program runs (for live progress)."""
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    tail = []
+    for line in pr.stdout:
+        tail = (tail + [line])[-30:]
+        try:
+            on_line(line.strip())
+        except Exception:
+            pass
+    if pr.wait() != 0:
+        raise RuntimeError(f"{cmd[0]} failed: {''.join(tail)[-1500:]}")
+
+
+UHD_LIMIT_MIN = float(os.environ.get("UHD_LIMIT_MIN", "40"))  # ⏱️ Dec 19: the AI 4K sharpening never takes longer
+
+
+def upscale_4k(video, work, jobs=None, jid=None, limit=None):
+    """📺 The finished video in 4K (3840x2160), sharpened by AI. Returns the new file, or None if it failed.
+    ⚡ Dec 19: batched on the GPU + GPU encoder + live progress + a time limit (then the fast way, still 4K)."""
     try:
         out = work / "video_4k.mp4"
-        sh([str(setup_up()), str(HERE / "up_job.py"), "upscale", str(video), str(out)])
-        return out if out.exists() else None
+        info = {"fast": False}
+
+        def seen(line):
+            p = line.split()
+            if not p:
+                return
+            if p[0] == "ENCODER":
+                log(f"📺 4K encoder: {'GPU (NVENC)' if 'nvenc' in p[1] else 'processor'}")
+            elif p[0] == "PROGRESS" and len(p) >= 4:
+                done, total, left = int(p[1]), int(p[2]), int(float(p[3]))
+                log(f"📺 4K: {done:,} of {total:,} frames · about {max(1, round(left / 60))} min left")
+                if jobs and jid:
+                    jobs.status(jid, progress=96, message=f"Making it 4K · {round(100 * done / max(1, total))}% · about {max(1, round(left / 60))} min left")
+            elif p[0] == "TOO_SLOW":
+                info["fast"] = True
+                log(f"⚠️ 4K: the AI sharpening would take longer than {UHD_LIMIT_MIN:.0f} min, so the rest is made 4K the fast way")
+            elif p[0] == "UPSCALED" and p[-1] == "fast":
+                info["fast"] = True
+
+        sh_stream([str(setup_up()), str(HERE / "up_job.py"), "upscale", str(video), str(out), str(UHD_LIMIT_MIN if limit is None else limit)], seen)
+        return (out, info["fast"]) if out.exists() else None
     except Exception as e:
         log(f"⚠️ 4K: {str(e)[-300:]}")
         return None
@@ -700,6 +779,214 @@ def add_points(seg, points, date, seconds, out):
         "Format: Layer, Start, End, Style, Text\n%s\n"
         % (W, H, FONT, int(H * 0.05), int(W * 0.03), int(W * 0.03), int(H * 0.05), FONT, int(H * 0.042), int(W * 0.03), "\n".join(rows)),
         encoding="utf-8")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    return out
+
+
+# ---------- 📊 Dec 19 (Fik): ready-made screen graphics — the AI reads the narration and puts them on the screen ----------
+# One graphic per scene (scene "gfx"), drawn by the subtitle engine (Ge'ez + Latin fonts): 📝 points · 🔢 counting number ·
+# 📊 bar chart · 📅 timeline · 📍 place pin · 💬 big quote. Colors come from the customer's choice (job "gfx_look").
+GFX_THEMES = {
+    "ocean": {"main": "#FFC93C", "box": "#102542"},   # HehuLab blue + gold
+    "sunset": {"main": "#FF8A3D", "box": "#2B1438"},
+    "forest": {"main": "#7BD389", "box": "#0F2A1D"},
+    "news": {"main": "#E63946", "box": "#111111"},
+    "bright": {"main": "#FF4FA3", "box": "#1B1B3A"},  # a different color for each point / bar
+    "clean": {"main": "#FFFFFF", "box": "#000000"},
+}
+BRIGHT = ["#FF4FA3", "#FFC93C", "#4FD1FF", "#7BD389", "#FF8A3D", "#B68CFF"]
+
+
+def ass_color(hexc, alpha=0):
+    h = str(hexc or "#FFFFFF").lstrip("#")
+    h = (h + "FFFFFF")[:6] if len(h) != 6 else h
+    return "&H%02X%s%s%s&" % (alpha, h[4:6], h[2:4], h[0:2])
+
+
+def gfx_colors(look):
+    look = look or {}
+    th = dict(GFX_THEMES.get(look.get("theme") or "ocean", GFX_THEMES["ocean"]))
+    cols = [c for c in (look.get("colors") or []) if re.fullmatch(r"#[0-9a-fA-F]{6}", str(c))]
+    if look.get("theme") == "custom" and cols:  # 🎨 the customer's own (brand) colors
+        th = {"main": cols[0], "box": cols[1] if len(cols) > 1 else "#102542"}
+    multi = look.get("theme") == "bright"
+    return th, (lambda k: BRIGHT[k % len(BRIGHT)] if multi else th["main"])
+
+
+def say_time(text, say, seconds, default):
+    """⏱️ When the narrator says `say`: its place in the scene's words × the scene's length (the voice reads evenly)."""
+    t, sy = str(text or ""), str(say or "").strip()
+    pos = -1
+    if sy:
+        pos = t.find(sy)
+        if pos < 0:
+            for w in sorted(sy.split(), key=len, reverse=True):
+                if len(w) >= 3 and t.find(w) >= 0:
+                    pos = t.find(w)
+                    break
+    if pos < 0 or not t:
+        return default
+    return min(max(0.4, seconds * pos / max(1, len(t))), max(0.5, seconds - 1.2))
+
+
+def fmt_number(v, unit=""):
+    v = float(v)
+    s_ = f"{v:,.0f}" if abs(v) >= 100 or v == int(v) else f"{v:,.1f}"
+    return (s_ + (" " + unit if unit else "")).strip()
+
+
+def ts(t):
+    t = max(0.0, t)
+    return "%d:%02d:%05.2f" % (int(t // 3600), int(t % 3600 // 60), t % 60)
+
+
+def gfx_events(g, text, seconds, look):
+    """The subtitle-engine lines for one graphic."""
+    esc = lambda x: str(x).replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
+    th, col = gfx_colors(look)
+    side = (look or {}).get("side") == "left"
+    x0 = int(W * (0.04 if side else 0.60))
+    pw = int(W * 0.36)
+    end = max(1.0, seconds - 0.1)
+    box = ass_color(th["box"], 0x40)
+    ev = []
+    kind = g.get("type")
+    if kind == "points":
+        items = [x for x in (g.get("items") or []) if esc(x.get("text") if isinstance(x, dict) else x)][:5]
+        y = H * 0.16
+        first = None
+        for k, it in enumerate(items):
+            txt = esc(it.get("text") if isinstance(it, dict) else it)
+            t0 = say_time(text, it.get("say") if isinstance(it, dict) else "", seconds, 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(items))))
+            size, lines = fit_text(txt, int(H * 0.04), pw - H * 0.06, 2)
+            hgt = size * 1.3 * (lines.count("\\N") + 1)
+            if y + hgt > H * 0.80:
+                break
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\move({x0 + 50},{int(y)},{x0},{int(y)},0,300)\\fad(250,250)"
+                      f"\\3c{box}\\4c{box}}}{{\\c{ass_color(col(k))}}}● {{\\c&HFFFFFF&}}{lines}")
+            first = t0 if first is None else min(first, t0)
+            y += hgt + H * 0.03
+        if first is not None:  # one soft panel behind all the points
+            ph = int(y - H * 0.16 + H * 0.01)
+            ev.insert(0, f"Dialogue: 0,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 24},{int(H * 0.16) - 22})\\c{ass_color(th['box'], 0x48)}\\fad(250,250)\\p1}}"
+                         f"m 0 0 l {pw + 48} 0 {pw + 48} {ph + 22} 0 {ph + 22}{{\\p0}}")
+    elif kind == "count":
+        a, b = float(g.get("from") or 0), float(g.get("to") or 0)
+        t0 = say_time(text, g.get("say"), seconds, 0.6)
+        label = esc(g.get("label") or "")
+        unit = esc(g.get("unit") or "")
+        cy = int(H * 0.30)
+        if label:
+            size, lines = fit_text(label, int(H * 0.04), pw, 2)
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{cy - int(H * 0.09)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
+        steps, dur = 24, 1.6
+        big = fit_text(fmt_number(b, unit), int(H * 0.11), pw, 1)[0]
+        for k in range(steps + 1):  # the number counts up (or down) in 1.6 seconds, then stays
+            v = a + (b - a) * (k / steps) ** 0.6
+            s0 = t0 + dur * k / steps
+            s1 = end if k == steps else t0 + dur * (k + 1) / steps
+            if s0 >= end:
+                break
+            ev.append(f"Dialogue: 2,{ts(s0)},{ts(s1)},N,,0,0,0,,{{\\an7\\fs{big}\\pos({x0},{cy})\\c{ass_color(th['main'])}\\3c{box}\\4c{box}}}{fmt_number(v, unit)}")
+    elif kind == "bar":
+        bars = [x for x in (g.get("bars") or []) if isinstance(x, dict) and x.get("label") is not None][:6]
+        if bars:
+            t0 = say_time(text, g.get("say"), seconds, 0.6)
+            title = esc(g.get("title") or "")
+            top, bottom = int(H * 0.22), int(H * 0.62)
+            if title:
+                size, lines = fit_text(title, int(H * 0.038), pw, 2)
+                ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{int(H * 0.12)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 20},{top - 50})\\c{ass_color(th['box'], 0x50)}\\fad(250,250)\\p1}}"
+                      f"m 0 0 l {pw + 40} 0 {pw + 40} {bottom - top + 150} 0 {bottom - top + 150}{{\\p0}}")
+            mx = max(float(x.get("value") or 0) for x in bars) or 1.0
+            slot = pw / len(bars)
+            bw = int(slot * 0.62)
+            for k, bx in enumerate(bars):
+                val = float(bx.get("value") or 0)
+                hgt = max(4, int((bottom - top) * val / mx))
+                bx0 = int(x0 + k * slot + (slot - bw) / 2)
+                g0 = t0 + 0.15 * k
+                ev.append(f"Dialogue: 1,{ts(g0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({bx0},{bottom - hgt})\\c{ass_color(col(k))}"
+                          f"\\clip({bx0},{bottom},{bx0 + bw},{bottom})\\t(0,700,\\clip({bx0},{bottom - hgt},{bx0 + bw},{bottom}))\\p1}}"
+                          f"m 0 0 l {bw} 0 {bw} {hgt} 0 {hgt}{{\\p0}}")
+                vs = int(H * 0.03)
+                ev.append(f"Dialogue: 2,{ts(g0 + 0.6)},{ts(end)},G,,0,0,0,,{{\\an2\\fs{vs}\\pos({bx0 + bw // 2},{bottom - hgt - 8})\\fad(200,200)\\bord0\\shad0}}"
+                          f"{fmt_number(val, esc(bx.get('unit') or ''))}")
+                ls, ll = fit_text(esc(bx["label"]), int(H * 0.026), slot - 6, 2)
+                ev.append(f"Dialogue: 2,{ts(g0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{ls}\\pos({bx0 + bw // 2},{bottom + 10})\\fad(200,200)\\bord0\\shad0}}{ll}")
+    elif kind == "timeline":
+        items = [x for x in (g.get("items") or []) if isinstance(x, dict) and (x.get("when") or x.get("what"))][:5]
+        if items:
+            y = int(H * 0.58)
+            xa, xb = int(W * 0.08), int(W * 0.92)
+            t_line = say_time(text, items[0].get("say"), seconds, 0.5)
+            ev.append(f"Dialogue: 0,{ts(t_line)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({xa},{y - 3})\\c{ass_color(th['main'])}"
+                      f"\\clip({xa},{y - 6},{xa},{y + 6})\\t(0,900,\\clip({xa},{y - 6},{xb},{y + 6}))\\p1}}m 0 0 l {xb - xa} 0 {xb - xa} 6 0 6{{\\p0}}")
+            step = (xb - xa) / len(items)
+            for k, it in enumerate(items):
+                cx = int(xa + step * (k + 0.5))
+                t0 = say_time(text, it.get("say"), seconds, t_line + 0.4 + k * max(0.7, (seconds - t_line - 1.5) / len(items)))
+                r = 14
+                ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({cx - r},{y - r + 0})\\c{ass_color(col(k))}\\fad(200,0)\\p1}}"
+                          f"m {r} 0 b {r * 1.55} 0 {r * 2} {r * 0.45} {r * 2} {r} b {r * 2} {r * 1.55} {r * 1.55} {r * 2} {r} {r * 2} "
+                          f"b {r * 0.45} {r * 2} 0 {r * 1.55} 0 {r} b 0 {r * 0.45} {r * 0.45} 0 {r} 0{{\\p0}}")
+                ws, wl = fit_text(esc(it.get("when") or ""), int(H * 0.036), step - 10, 1)
+                ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an2\\fs{ws}\\pos({cx},{y - 26})\\c{ass_color(col(k))}\\fad(200,200)\\3c{box}\\4c{box}}}{wl}")
+                hs, hl = fit_text(esc(it.get("what") or ""), int(H * 0.028), step - 10, 2)
+                ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{hs}\\pos({cx},{y + 26})\\fad(200,200)\\3c{box}\\4c{box}}}{hl}")
+    elif kind == "place":
+        name = esc(g.get("name") or "")
+        if name:
+            t0 = say_time(text, g.get("say"), seconds, 0.5)
+            r, py = int(H * 0.03), int(H * 0.16)
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0},{py})\\c{ass_color(th['main'])}\\move({x0},{py - 40},{x0},{py},0,350)\\fad(200,200)\\p1}}"
+                      f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
+                      f"b {int(r * 0.7)} {-int(r * 0.15)} {int(r * 1.3)} {-int(r * 0.15)} {int(r * 1.75)} {int(r * 0.3)} "
+                      f"b {r * 2} {int(r * 0.6)} {r * 2} {int(r * 1.1)} {int(r * 1.75)} {int(r * 1.45)} l {r} {int(r * 3.2)}{{\\p0}}")
+            size, lines = fit_text(name, int(H * 0.055), pw - r * 3, 2)
+            ev.append(f"Dialogue: 2,{ts(t0 + 0.2)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0 + r * 3},{py})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
+            sub = esc(g.get("sub") or "")
+            if sub:
+                ss, sl = fit_text(sub, int(H * 0.032), pw - r * 3, 2)
+                ev.append(f"Dialogue: 2,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{ss}\\pos({x0 + r * 3},{py + int(size * 1.3 * (lines.count(chr(92) + 'N') + 1)) + 6})"
+                          f"\\c{ass_color(th['main'])}\\fad(250,250)\\3c{box}\\4c{box}}}{sl}")
+    elif kind == "quote":
+        q = esc(g.get("text") or "")
+        if q:
+            t0 = say_time(text, g.get("say"), seconds, 0.5)
+            qw = int(W * 0.66)
+            size, lines = fit_text(q, int(H * 0.05), qw, 3)
+            cx, cy = W // 2, int(H * 0.38)
+            nl0 = lines.count("\\N") + 1
+            qh = int(size * 1.35 * nl0 + (H * 0.07 if g.get("who") else H * 0.03))
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({cx - qw // 2 - 60},{cy - int(size * 0.7 * nl0) - 30})\\c{ass_color(th['box'], 0x40)}\\fad(300,300)\\p1}}"
+                      f"m 0 0 l {qw + 120} 0 {qw + 120} {qh + 40} 0 {qh + 40}{{\\p0}}")
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an5\\fs{size}\\pos({cx},{cy})\\fad(300,300)\\3c{box}\\4c{box}}}"
+                      f"{{\\c{ass_color(th['main'])}\\fs{int(size * 1.5)}}}“ {{\\c&HFFFFFF&\\fs{size}}}{lines}{{\\c{ass_color(th['main'])}\\fs{int(size * 1.5)}}} ”")
+            who = esc(g.get("who") or "")
+            if who:
+                nl = lines.count("\\N") + 1
+                ev.append(f"Dialogue: 1,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{int(H * 0.032)}\\pos({cx},{cy + int(size * 0.75 * nl) + 24})\\c{ass_color(th['main'])}"
+                          f"\\fad(300,300)\\3c{box}\\4c{box}}}— {who}")
+    return ev
+
+
+def add_gfx(seg, g, text, seconds, look, out):
+    """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears)."""
+    ev = gfx_events(g or {}, text, seconds, look)
+    if not ev:
+        return seg
+    ass = Path(str(out) + ".ass")
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+        "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: G,%s,%d,&H00FFFFFF,&H00FFFFFF,&H20102542,&H80000000,1,0,0,0,100,100,0,0,1,3,2,7,0,0,0,1\n"
+        "Style: N,%s,%d,&H00FFFFFF,&H00FFFFFF,&H20102542,&H80000000,1,0,0,0,100,100,0,0,1,4,3,7,0,0,0,1\n"
+        "Style: D,%s,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n%s\n"
+        % (W, H, FONT, int(H * 0.04), FONT, int(H * 0.1), FONT, "\n".join(ev)), encoding="utf-8")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out
 
@@ -1169,7 +1456,7 @@ def do_voice(jobs, jid, job, work):
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
 SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle",
-              "move", "points", "date")
+              "move", "points", "date", "gfx")
 
 
 def scene_print(sc, job):
@@ -1180,7 +1467,8 @@ def scene_print(sc, job):
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2, "sync": job.get("look_sync")})
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2, "sync": job.get("look_sync"),
+                 **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {})})
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
@@ -1361,7 +1649,7 @@ def do_video(jobs, jid, job, work):
             prompt = (what + ". " if what else "") + {"bible": "Slow, calm camera movement over a painted Bible illustration, natural light.",
                                                       "book": "Slow, gentle camera movement over a watercolor picture-book illustration."}.get(
                 picture_look(job), "Slow, calm cinematic camera movement over the scene, realistic, natural light.")
-            if job.get("style") == "anim":
+            if job.get("style") == "anim" or picture_look(job) == "cartoon":  # 🎨 Dec 19: cartoon pictures move like a cartoon in EVERY kind (ads, docu, stories)
                 prompt = (what + ". " if what else "") + ANIM_LOOK + NARRATED
             if not pics[i] and not what:
                 continue  # nothing to show what this scene is: it keeps its card instead of a made-up clip
@@ -1412,6 +1700,11 @@ def do_video(jobs, jid, job, work):
             segment_card(narr[i], dur[i], seg)
         if not sc.get("card") and (sc.get("points") or sc.get("date")):  # 📝 points / date on the screen
             seg = add_points(seg, sc.get("points"), sc.get("date"), dur[i], work / f"seg_{i:03d}_p.mp4")
+        if not sc.get("card") and sc.get("gfx"):  # 📊 Dec 19: a ready-made screen graphic (points, number, chart...)
+            try:
+                seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i], job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4")
+            except Exception as e:
+                log(f"⚠️ screen graphic on scene {i + 1} skipped: {str(e)[-200:]}")
         if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box
             cornered = work / f"seg_{i:03d}_c.mp4"
             add_corner(seg, talk[i], cornered, pres_mask)
@@ -1498,12 +1791,15 @@ def do_video(jobs, jid, job, work):
     hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
     if job.get("quality") == "4k":  # 📺 Dec 14: 4K for every video kind
         jobs.status(jid, progress=96, message="Making it 4K (AI sharpening every frame)")
-        uhd = upscale_4k(final, work)
+        uhd = upscale_4k(final, work, jobs, jid, limit=15 if job.get("delivery") == "fast" else None)  # 🚀 Fast: shorter 4K
         if uhd:
-            final = uhd
+            final, was_fast = uhd
+            if was_fast:
+                status_extra["uhd_note"] = "4K was finished the fast way (to keep your wait short), so some parts are less sharp."
             if clean:  # the YouTube copy is sharpened too (its own pass)
                 (work / "yt").mkdir(exist_ok=True)
-                clean = upscale_4k(clean, work / "yt") or clean
+                c4 = upscale_4k(clean, work / "yt", None, None, limit=8)  # (2nd copy: short limit, so 4K never doubles the wait)
+                clean = c4[0] if c4 else clean
         else:
             status_extra["uhd_note"] = "4K could not be made this time, so you got the HD video — tell us and we refund the 4K extra."
     s3.upload_file(str(final), jobs.b, keys[0], ExtraArgs={"ContentType": "video/mp4"})
@@ -1904,9 +2200,13 @@ def main(bucket, prefix):
     while True:
         jid = jobs.claim()
         if jid:
+            live_for(jobs, jid)
             log(f"🎬 job {jid}")
             safety_off(720)  # 🛡️ Dec 17: a long video (Ebed-Melech, 132 scenes in 4K) must not be cut off by the 4-hour switch-off
-            process(jobs, jid, root)
+            try:
+                process(jobs, jid, root)
+            finally:
+                LIVE["jid"] = None
             safety_off(60)   # back to a short safety limit; the idle timer still switches off sooner
             idle_since = time.time()
             continue
@@ -1920,6 +2220,50 @@ def main(bucket, prefix):
         time.sleep(15)
 
 
+def prepare(bucket, prefix):
+    """📀 Dec 19 (ready-made machine): install EVERY program and download every AI model once, then stop —
+    deploy/ami_build.sh then saves this machine as our image, so new machines start ready in about 2 minutes."""
+    jobs = Jobs(bucket, prefix)
+    report = {"at": time.strftime("%Y-%m-%d %H:%M"), "parts": {}}
+    hf = dict(os.environ, HF_HUB_ENABLE_HF_TRANSFER="1")
+    try:
+        hf["HF_TOKEN"] = sh(["aws", "ssm", "get-parameter", "--name", "/hehulab/hf_token", "--with-decryption",
+                             "--query", "Parameter.Value", "--output", "text"]).strip()
+    except Exception:
+        pass
+    steps = [
+        ("voice", setup_tts),
+        ("ai_video", setup_ltx),
+        ("lip_sync", setup_lipsync),
+        ("music", setup_music),
+        ("drawing", lambda: (setup_img(), sh([str(Path("/opt/img/bin/python")), "-c",
+                                              "from huggingface_hub import snapshot_download as d; d('black-forest-labs/FLUX.1-schnell')"],
+                                             env={**hf, "HF_HOME": "/opt/img/hf"}))),
+        ("4k_cutout", lambda: (setup_up(), sh([str(Path("/opt/up/bin/python")), "-c",
+                                              "import urllib.request as u; u.urlretrieve('https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth','/opt/up/RealESRGAN_x2plus.pth');"
+                                              "from transformers import AutoModelForImageSegmentation as A; A.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True)"]))),
+    ]
+    for name, fn in steps:
+        t = time.time()
+        log(f"📀 preparing {name}...")
+        try:
+            fn()
+            report["parts"][name] = {"ok": True, "min": round((time.time() - t) / 60, 1)}
+            log(f"   ✅ {name} ready ({(time.time() - t) / 60:.1f} min)")
+        except Exception as e:
+            report["parts"][name] = {"ok": False, "error": str(e)[-300:]}
+            log(f"   ⚠️ {name}: {str(e)[-300:]}")
+    try:
+        report["ltx_version"] = sh(["git", "rev-parse", "--short", "HEAD"], cwd=LTX).strip()
+    except Exception:
+        pass
+    jobs.put(f"{prefix}worker/ami_prepare.json", report)
+    log("📀 prepare finished")
+
+
 BUCKET = os.environ.get("BUCKET", "hehulab-voices-data")
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    if len(sys.argv) > 3 and sys.argv[3] == "prepare":
+        prepare(sys.argv[1], sys.argv[2])
+    else:
+        main(sys.argv[1], sys.argv[2])
