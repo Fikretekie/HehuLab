@@ -115,7 +115,10 @@ session, not here.
   log lines: install steps, "scene 40 of 132", 4K frames done + minutes left), and warnings at once (e.g. "AI video could not
   be installed — those scenes use camera moves"), not only the 5 fixed steps. Fik: "we need current update added to the
   process realtime".
-- 💲 Decide with Fik: higher customer price for ⭐ Extra / 🏆 Best (AI video in edits only left $0.95 profit).
+- 💲 DECIDED (Dec 19): customer price for AI video scenes +30% (Extra/Best profit was only ~$0.95 on an edit).
+- 🚫 Nano Banana: NOT in this push (Fik, Dec 19) — keep OpenAI only; research stays below for later.
+- 💰 Spot machines: ONLY for 4K pieces (Fik, Dec 19).
+- 🎨 Graphics colors: DYNAMIC per customer (a few color themes + the customer's own brand colors), not one fixed default.
 - Deploy 821296f (LTX pinned) is still waiting for Fik's next deploy.
 - 🖼️ **Cheaper pictures test (Dec 19 research):** Nano Banana 2.1 (Google Gemini API) ≈ $0.0336 per 1K picture vs our
   OpenAI GPT Image 2.6 high ≈ $0.04–0.05 → 140-picture movie ≈ $4.70 vs ≈ $7.00 (~33% less). Quality Elo 1176 vs
