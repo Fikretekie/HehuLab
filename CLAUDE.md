@@ -142,3 +142,25 @@ session, not here.
      never take the same video; customer sees "your video starts in about X minutes". Test on a SHORT video first.
   4. 💰 **Spot machines** (~60–70% cheaper) only for steps that can restart (4K pieces); ask AWS for a bigger limit as
      customers grow. Fast (4 machines on one video) ≈ 3× quicker but ≈ 2× cost → paid extra.
+- 📝 **Screen points, finished (docu/news/ad, Dec 19):** today only hand-typed points + date, even timing, plain white,
+  right side. ADD: AI writes the points from the narration IN THE NARRATION'S LANGUAGE · each point appears when the
+  narrator says it · 🔢 counting number (1M → 2M) · colorful style + left/right side.
+- 📊 **6 ready-made screen graphics (all kinds that fit):** 📝 5 points · 🔢 counting number · 📊 bar chart · 📅 timeline ·
+  📍 place pin · 💬 big quote. AI reads the narration → "I found N places for graphics"; customer picks ONE look from 6
+  previews for the whole video, then only ✅ keep / ✕ remove per graphic; chart numbers from the narration, AI asks ONE
+  question if a number is missing; customer sees every number before Make (wrong numbers look bad, esp. news).
+- 🎨 **Cartoon motion for every kind:** cartoon picture style → cartoon AI-video motion (today only Animation gets
+  ANIM_LOOK; cartoon ads/docu/stories get "realistic cinematic" motion = bug) + a "🎨 Animated ad" choice on the ad card.
+- ⚡ **Easy mode + 🎛️ Editor mode:** default Easy = write/paste story, pick kind + style, "✨ Make my video for me" → AI does
+  pictures, voice, music, moves, graphics → quick draft, fix by words. Editor mode switch = today's full storyboard
+  (nothing removed, only moved behind the switch). Also: 🗣️ one sentence fixes all scenes ("make all pictures
+  daylight"), ⛪ presets/rules (e.g. "Church Bible movie" = style+music+subtitles+4K), ⚠️ one "Needs attention" list,
+  simple scene card (picture + text + ✏️ Fix; rest under "More").
+- 🎞️ **Quick draft first:** Full HD draft in ~10–15 min → customer checks/fixes → "Make final 4K".
+- 💰 **Cheaper pictures ideas:** one picture for several scenes in the same place (different camera moves; ~45% fewer
+  pictures) · "Save money" mode = Gemini Batch (Nano Banana) 50% off, ready later · free Qwen-Image on our GPU for
+  backgrounds. 📺 4K FROM THE PICTURES (sharpen each still once, then the camera move at 4K) instead of 8,000 frames;
+  only AI-video scenes get frame sharpening (compact Real-ESRGAN video model + full GPU pipeline NVDEC/NVENC).
+- 🧪 **Test list after this push (each ~1 minute, cheap):** 📰 news with presenter (never tested end-to-end) ·
+  📝 documentary (date, points, counting number) · 📺 series = 2 short episodes (same characters? theme song back?) ·
+  🎙️ voice only · 📢 ad again (points + cartoon) · 🎨 animation re-test · 🚀 Fast mode.
