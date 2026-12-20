@@ -193,3 +193,6 @@ session, not here.
   (+30%, today's). Long videos: only "📺 4K standard" (+15%, the fast way — lanczos + light sharpen on NVENC), honestly
   labeled. No surprise downgrades, no refunds. Raise the length limit when 4K gets faster (4K-from-pictures).
   Background: Runway charges even when a result is wrong; HehuLab = "fair": failed video → free Try again.
+- ♻️ **Resume, part 2 (to build next, Fik Dec 20):** Try again already reuses this video's finished scene pieces (3cae1e8);
+  ALSO save the finished HD video (with music + subtitles) to S3 before 4K (`jobs/<id>/stage/`, with a print of job.json
+  minus `tries`), so a crash in 4K jumps straight to 4K. + MakingCard clock still counted from the first order (fix).
