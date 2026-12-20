@@ -1269,3 +1269,17 @@ def test_ai_video_scene_price_and_4k_edit(api):
     a = api.quote({"kind": "video", "style": "movie", "scenes": still})
     b = api.quote({"kind": "video", "style": "movie", "scenes": moving})
     assert round(b["price_usd"] - a["price_usd"], 2) == round(4 * one, 2) and b["ai_video_scenes"] == 4
+
+
+def test_hehu_chat_only_known_actions(api, monkeypatch):
+    """💬 Dec 19: Hehu answers in the chosen language with Haiku, and only actions from the fixed list get through."""
+    seen = {}
+
+    def fake(prompt, max_tokens, system="", messages=None, model=None, bedrock_model=None):
+        seen.update(system=system, model=model, msgs=messages)
+        return 'ok {"say": "ሰላም!", "chips": ["Story", "Ad"], "actions": [{"do": "set_kind", "kind": "movie"}, {"do": "pay_now"}]}'
+    monkeypatch.setattr(api, "_claude_text", fake)
+    code, r = call(api, "POST", "/studio/hehu", {"messages": [{"role": "assistant", "content": "hi"}, {"role": "user", "content": "a story"}],
+                                               "chat_lang": "ti", "state": {"kind": None}})
+    assert code == 200 and r["say"] == "ሰላም!" and [a["do"] for a in r["actions"]] == ["set_kind"]
+    assert "Tigrinya" in seen["system"] and seen["model"] == api.HEHU_MODEL and seen["msgs"][0]["role"] == "user"

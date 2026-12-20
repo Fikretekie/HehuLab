@@ -1243,7 +1243,7 @@ def _claude_workspace():
         return ""
 
 
-def _claude_text(prompt, max_tokens, system="", messages=None):
+def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedrock_model=None):
     """One question to Claude. Dec 15 (Fik): through Amazon Bedrock first — paid on the AWS bill with the server's own
     AWS role, no key and no separate Anthropic credit. The direct Anthropic API (key in SSM) is only the back-up."""
     msgs = messages or [{"role": "user", "content": prompt}]
@@ -1255,7 +1255,7 @@ def _claude_text(prompt, max_tokens, system="", messages=None):
             from botocore.auth import SigV4Auth
             from botocore.awsrequest import AWSRequest
             url = f"https://aws-external-anthropic.{CLAUDE_AWS_REGION}.api.aws/v1/messages"
-            body = json.dumps({"model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra})
+            body = json.dumps({"model": model or WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra})
             rq = AWSRequest(method="POST", url=url, data=body, headers={
                 "content-type": "application/json", "anthropic-version": "2023-06-01", "anthropic-workspace-id": ws})
             SigV4Auth(boto3.Session().get_credentials().get_frozen_credentials(),
@@ -1274,7 +1274,7 @@ def _claude_text(prompt, max_tokens, system="", messages=None):
         try:
             br = boto3.client("bedrock-runtime", region_name=REGION,
                               config=botocore.config.Config(read_timeout=27, retries={"max_attempts": 1}))
-            r = br.invoke_model(modelId=BEDROCK_MODEL, body=json.dumps(
+            r = br.invoke_model(modelId=bedrock_model or BEDROCK_MODEL, body=json.dumps(
                 {"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "messages": msgs, **extra}))
             out = json.loads(r["body"].read())
             return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")
@@ -1284,7 +1284,7 @@ def _claude_text(prompt, max_tokens, system="", messages=None):
                 raise RuntimeError(errors[0])
     try:
         req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
-            "model": WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra}).encode(),
+            "model": model or WRITER_MODEL, "max_tokens": max_tokens, "messages": msgs, **extra}).encode(),
             headers={"x-api-key": secret("anthropic_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=26) as r:
             out = json.load(r)
@@ -1294,6 +1294,77 @@ def _claude_text(prompt, max_tokens, system="", messages=None):
     except Exception as e:
         errors.append("anthropic: " + str(e)[:200])
     raise RuntimeError(" | ".join(errors))
+
+
+# ---------- 💬 Dec 19 (Fik): "Hehu", the Easy-mode chat helper ----------
+# Claude Haiku runs the chat (fast, ~half a cent a chat); new Tigrinya/Amharic text is written by Sonnet (write_script /
+# rewrite_scene, called by the page). Hehu can ONLY ask for actions from a fixed list; the page does them with its own
+# buttons, and nothing that costs money happens without the customer pressing "✨ Make it".
+HEHU_MODEL = os.environ.get("STUDIO_CHAT_MODEL", "claude-haiku-5-5")
+HEHU_BEDROCK = os.environ.get("STUDIO_CHAT_BEDROCK_MODEL", "global.anthropic.claude-haiku-5-5")
+HEHU_PER_DAY = 300
+HEHU_ACTIONS = ("set_kind", "set_lang", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
+                "change_words", "add_graphics", "set_subtitles", "set_quality", "ask_logo", "approve_samples", "ready")
+HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
+NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
+Ask at most ONE question at a time, only when you need it. Family friendly, no politics. Never promise a price —
+the page shows it.
+What the customer has now (from the page): {state}
+Answer ONLY with JSON: {{"say": "your message", "chips": ["up to 4 short tap answers"], "actions": [ ... ]}}
+Actions you may ask the page to do (only these, only when the customer wants it):
+- {{"do": "set_kind", "kind": "movie|ad|docu|news|anim"}} (movie = a story; anim = a cartoon)
+- {{"do": "set_lang", "lang": "en|ti|am|so|sw"}} — the language of the VIDEO's voice
+- {{"do": "use_story", "text": "..."}} — the customer pasted a finished story/script: pass it EXACTLY as written
+- {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
+- {{"do": "set_style", "look": "photo|cartoon|bible|book"}}
+- {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
+- {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
+- {{"do": "change_words", "n": scene number, "how": "how to change the spoken words, in English"}}
+- {{"do": "add_graphics"}} — points / numbers / charts on the screen (good for documentaries, news, ads)
+- {{"do": "set_subtitles", "subs": "spoken|en|both|none"}}
+- {{"do": "set_quality", "quality": "hd|4k"}} (suggest HD first as a quick draft)
+- {{"do": "ask_logo"}} — show the logo upload button
+- {{"do": "approve_samples"}} — ONLY after the customer said the first sample pictures look right (state "samples_waiting")
+- {{"do": "ready"}} — when the pictures are done and the customer is happy: the page shows the price and "Make it"
+Order: 1 what kind of video · 2 language · 3 story (paste or idea) · 4 style · 5 draw pictures · 6 fixes ·
+7 logo (optional) · 8 ready. Skip what is already set. If the customer pastes a long text, that is the story.
+Never invent actions; never put "ready" before the pictures are done."""
+
+
+def hehu_chat(data, user):
+    """POST /studio/hehu {messages: [{role, content}], state: {...}, chat_lang} → {say, chips, actions}."""
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    ck = f"{P}hehu/{user['sub']}/{day}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= HEHU_PER_DAY and not user["admin"]:
+        raise ValueError("Hehu talked a lot today. Please use 🎛️ Editor mode, or come back tomorrow.")
+    _put(ck, {"n": used + 1})
+    chat_lang = LANG_NAMES.get(data.get("chat_lang"), "English")
+    state = json.dumps(data.get("state") or {}, ensure_ascii=False)[:3000]
+    msgs = []
+    for m in (data.get("messages") or [])[-24:]:
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        text = str(m.get("content") or "").strip()[:6000]
+        if not text:
+            continue
+        if msgs and msgs[-1]["role"] == role:
+            msgs[-1]["content"] += "\n" + text
+        else:
+            msgs.append({"role": role, "content": text})
+    while msgs and msgs[0]["role"] != "user":
+        msgs.pop(0)
+    if not msgs:
+        msgs = [{"role": "user", "content": "Hello"}]
+    raw = _claude_text("", 900, system=HEHU_RULES.format(chat_lang=chat_lang, state=state), messages=msgs,
+                       model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
+    m = re.search(r"\{.*\}", raw or "", re.S)
+    try:
+        out = json.loads(m.group(0)) if m else {"say": raw}
+    except ValueError:
+        out = {"say": raw}
+    acts = [a for a in (out.get("actions") or []) if isinstance(a, dict) and a.get("do") in HEHU_ACTIONS][:4]
+    return {"say": str(out.get("say") or "").strip()[:1500] or "…",
+            "chips": [str(c)[:40] for c in (out.get("chips") or []) if str(c).strip()][:4], "actions": acts}
 
 
 def _claude(prompt, max_tokens=1500):
@@ -3761,6 +3832,15 @@ def handler(event, context=None):
         if path == "/studio/plan" and method == "POST":  # ⭐ buy a monthly plan (Stripe subscription)
             hdr0 = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
             return plan_checkout(body(event), user, hdr0.get("origin") if hdr0.get("origin") in SITES else SITES[0])
+        if path == "/studio/hehu" and method == "POST":  # 💬 Dec 19: Hehu, the Easy-mode chat helper
+            try:
+                return _json(200, hehu_chat(body(event), user))
+            except ValueError as e:
+                return _json(400, {"error": str(e)})
+            except Exception as e:
+                print("ERROR hehu", str(e)[:300])
+                why = f" (owner only: {str(e)[:200]})" if user.get("admin") else ""
+                return _json(503, {"error": "Hehu is busy right now. Please try again in a minute, or use 🎛️ Editor mode." + why})
         if path == "/studio/write" and method == "POST":  # ✍️ AI writes the script from an idea
             try:
                 return _json(200, write_script(body(event), user))

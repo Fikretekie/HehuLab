@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
+import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import StudioShowcase from "../../../components/StudioShowcase";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -358,6 +359,12 @@ export default function StudioCreate() {
   useEffect(() => { try { const m = localStorage.getItem("hehu-ui-mode"); if (m === "editor" || m === "easy") setUiModeState(m); } catch (e) { /* fine */ } }, []);
   const setUiMode = (m) => { setUiModeState(m); try { localStorage.setItem("hehu-ui-mode", m); } catch (e) { /* fine */ } };
   const editor = uiMode === "editor";
+  // 💬 Dec 19 (Fik): ⚡ Easy mode = the chat with Hehu (draft fields "hehuChat" + "chatLang"); English first
+  const [chatLang, setChatLang] = useState("en");
+  useEffect(() => { if (uiMode === "easy" && !kind && !text) setLang(chatLang); }, [uiMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [hehuChat, setHehuChat] = useState([]);
+  const [hehuReady, setHehuReady] = useState(false);
+  const actRef = useRef(null);
   const [myPresets, setMyPresets] = useState([]); // ⭐ the customer's own saved choices (this browser)
   const [presetOn, setPresetOn] = useState("");
   useEffect(() => { try { setMyPresets(JSON.parse(localStorage.getItem("hehu-my-presets") || "[]")); } catch (e) { setMyPresets([]); } }, []);
@@ -537,6 +544,8 @@ export default function StudioCreate() {
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
+    if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
+    if (Array.isArray(d.hehuChat)) setHehuChat(d.hehuChat.filter((m) => m && typeof m.content === "string"));
     if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: d.gfxLook.side === "left" ? "left" : "right" });
     setPvSets(Array.isArray(d.pvSets) ? d.pvSets.filter((x) => x && typeof x.id === "string") : []);
     // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again.
@@ -687,14 +696,14 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, delivery, planFor, mplan, logo, brand: look,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, chatLang, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -1036,6 +1045,76 @@ export default function StudioCreate() {
     setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText);
   }
 
+  // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
+  actRef.current = async (a) => {
+    const n = Number(a.n) - 1;
+    try {
+      switch (a.do) {
+        case "set_kind": {
+          if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { setKind(a.kind); if (a.kind === "anim") setAnimType("story"); if (step === 0) setStep(1); }
+          return `Video kind: ${PRICES[a.kind]?.label || a.kind}`;
+        }
+        case "set_lang":
+          if (LANGS.some((x) => x.id === a.lang)) { setLang(a.lang); return `Voice language: ${LANGS.find((x) => x.id === a.lang).name}`; }
+          return "";
+        case "use_story": {
+          const t = String(a.text || "").trim();
+          if (!t) return "";
+          setText(t);
+          if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
+          return `Story saved (${splitScenes(t).length} scenes)`;
+        }
+        case "write_script": {
+          const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
+          setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
+          if (r.title) setTitle(r.title);
+          if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
+          return `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`;
+        }
+        case "set_style":
+          if (["photo", "cartoon", "bible", "book"].includes(a.look)) { setPicLook(a.look); return `Picture style: ${a.look}`; }
+          return "";
+        case "draw_pictures":
+          if (!text.trim()) return "First the story, then the pictures.";
+          if (!signedIn()) return "Please sign in first, so our AI can draw your pictures.";
+          goPlan();
+          return "Drawing your pictures — they appear on the right";
+        case "approve_samples":
+          if (pv?.id && pv.approved === false) { await approvePreview(pv.id); setPv((o) => ({ ...o, approved: true, scenes: [...o.scenes] })); return "Drawing the rest of the pictures"; }
+          return "";
+        case "fix_picture": {
+          const sc = scenes[n];
+          if (!sc || !String(a.what || "").trim()) return "";
+          if (sc.pic === null && sc.pv?.key && pv?.id) redrawScene(n, String(a.what).trim());
+          else await fixOwnPicture(n, String(a.what).trim());
+          return `Fixing the picture of scene ${n + 1}`;
+        }
+        case "change_words": {
+          const sc = scenes[n];
+          if (!sc) return "";
+          const r = await writeScript({ mode: "scene", text: sc.text, draw: sc.draw || "", instruction: String(a.how || "").slice(0, 300), lang, kind });
+          setScene(n, { text: r.text, ...(sc.pic === null ? { draw: r.draw } : {}), ...((subs === "en" || subs === "both") && r.sub ? { sub: r.sub } : {}) });
+          return `New words for scene ${n + 1}`;
+        }
+        case "add_graphics": runGfx(); return "Adding screen graphics (points, numbers, charts)";
+        case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
+        case "set_quality": if (["hd", "4k"].includes(a.quality)) { setQuality(a.quality); return a.quality === "4k" ? "Quality: 4K" : "Quality: HD"; } return "";
+        case "ready": setHehuReady(true); return "";
+        default: return "";
+      }
+    } catch (e) {
+      return `⚠️ ${e.message}`;
+    }
+  };
+  const chatOn = uiMode === "easy" && !editBase && step < 5 && kind !== "voice";
+  const hehuSummary = {
+    kind, kind_name: kind ? PRICES[kind]?.label : "", lang, lang_name: LANGS.find((x) => x.id === lang)?.name || "",
+    title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
+    style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), graphics: scenes.filter((x) => x.gfx).length,
+    signed_in: signedIn(), drawing: Boolean(pv && !(pv.stage === "drawing" && pvDone(pv))), drawn: pvReady, total: pvTotal,
+    pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv)), samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv)),
+    ready: hehuReady,
+  };
   function goPlan() {
     if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan();
     setStep(4);
@@ -1204,6 +1283,25 @@ export default function StudioCreate() {
             </div>
           </div>
         )}
+        {!editBase && step < 5 && kind !== "voice" && ( // ⚡ Easy (chat) · 🎛️ Editor — remembered in this browser
+          <div className="mb-4 flex justify-end">
+            <div className="flex rounded-full border-2 border-line p-1">
+              {[["easy", "💬 Easy (chat)"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                <button key={id} type="button" onClick={() => setUiMode(id)}
+                  className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {chatOn && (
+          <HehuChat chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
+            ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
+            pictures={scenes.map((x, i) => ({ n: i + 1, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i) }))}
+            price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo}
+            onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}
+            showMake={hehuReady || hehuSummary.pictures_done} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
+            onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
+        )}
         {prevDraft && !draftNote && step === 0 && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-line bg-soft px-5 py-3">
             <p className="font-bold">↩️ You set aside “{prevDraft.title}”{prevDraft.saved ? ` (${new Date(prevDraft.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}.</p>
@@ -1230,7 +1328,7 @@ export default function StudioCreate() {
         </div>
 
         {/* 1. What */}
-        {screen === 0 && !kind && (
+        {!chatOn && screen === 0 && !kind && (
           <section>
             <h1 className="mb-2 text-4xl font-bold">What would you like to make?</h1>
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
@@ -1246,7 +1344,7 @@ export default function StudioCreate() {
         )}
 
         {/* 2. Your idea */}
-        {screen === 0 && kind && (
+        {!chatOn && screen === 0 && kind && (
           <section className="grid gap-8 lg:grid-cols-[1fr_280px]">
             <div>
               <p className="mb-2 text-sm font-bold text-muted">
@@ -1422,7 +1520,7 @@ export default function StudioCreate() {
         )}
 
         {/* 5. Check the plan */}
-        {screen === 1 && !isVoice && (
+        {!chatOn && screen === 1 && !isVoice && (
           <section>
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -1873,7 +1971,7 @@ export default function StudioCreate() {
         )}
 
         {/* 4. Pictures */}
-        {screen === 1 && !isVoice && (
+        {!chatOn && screen === 1 && !isVoice && (
           <Fold title="🖼️ Add your own pictures (optional)" note={pics.length ? `${pics.length} added` : "no photos? our AI draws them"}>
           <section>
             <h1 className="mb-2 text-4xl font-bold">Your pictures</h1>
@@ -1943,7 +2041,7 @@ export default function StudioCreate() {
         )}
 
         {/* 3. Your look */}
-        {screen === 1 && (
+        {!chatOn && screen === 1 && (
           <Fold open={isVoice} title={isVoice ? "🎙️ Pick a voice" : (kind === "news" ? "🎨 Your look — voice, speed, music, logo, presenter" : "🎨 Your look — voice, speed, music, logo")} note={isVoice ? "" : savedBrand ? "we kept your look from last time" : "good defaults are already chosen — change anything"}>
           <section>
             <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
@@ -2246,7 +2344,7 @@ export default function StudioCreate() {
           q={q}
           kind={kind}
           step={pos}
-          onNext={!kind || screen === 2 ? null : next}
+          onNext={!kind || screen === 2 || chatOn ? null : next}
           nextDisabled={!canNext}
           nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : editor ? "See the storyboard →" : "✨ Make my video for me →") : "Make it →"}
         />

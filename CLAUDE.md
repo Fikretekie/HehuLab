@@ -147,7 +147,7 @@ session, not here.
   on; OpenAI keeps every scene with repeated main characters (Fik approved this split). Colors: the ⭐ look picture's
   color sync (color_sync) runs on EVERY picture (Qwen too) + the look's style words in the Qwen prompt; maybe
   Qwen-Image-Edit with the look picture as reference (test). Honest: ~$1 saved per movie; the big win is the back-up.
-- 💬 **Easy-mode CHAT BOX (Fik, Dec 19):** customer pastes the story → the AI asks a few questions (tap-buttons: language,
+- 💬 ✅ BUILT Dec 19 night (components/HehuChat.jsx + Create `chatOn`, `actRef`, `hehuSummary`; API `POST /studio/hehu` → Claude Haiku `HEHU_MODEL`, actions `HEHU_ACTIONS` only; draft fields `hehuChat`, `chatLang`; chat English first + ti/am/sw/so; helper name "Hehu"; long paste = the story word for word; Make → normal Make screen). Plan was: **Easy-mode CHAT BOX (Fik, Dec 19):** customer pastes the story → the AI asks a few questions (tap-buttons: language,
   length, style) → pictures appear IN the chat → fixes by words ("scene 5 at night") → logo uploaded in the chat →
   "Ready, $X — Make it?" (customer ALWAYS taps yes; the AI never spends by itself) → the video is made. The chat is only a
   new front for Create (same draft, same actions — rule 11); the AI may only use a fixed list of actions (fix picture,

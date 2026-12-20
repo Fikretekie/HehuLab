@@ -190,6 +190,7 @@ export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST
 export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
+export const askHehu = (messages, state, chatLang) => call("/studio/hehu", { method: "POST", body: { messages, state, chat_lang: chatLang } }); // 💬 Dec 19
 export const startGraphics = (lang, kind, scenes) => call("/studio/graphics", { method: "POST", body: { lang, kind, scenes } }); // 📊 Dec 19
 export const getGraphics = (id) => call(`/studio/graphics/${id}`);
 // 📊 Dec 19: the 6 ready-made screen graphics and the color themes (the worker draws them the same way)
