@@ -609,7 +609,7 @@ def upscale_4k(video, work, jobs=None, jid=None, limit=None):
                     jobs.status(jid, progress=96, message=f"Making it 4K · {round(100 * done / max(1, total))}% · about {max(1, round(left / 60))} min left")
             elif p[0] == "TOO_SLOW":
                 info["fast"] = True
-                log(f"⚠️ 4K: the AI sharpening would take longer than {UHD_LIMIT_MIN:.0f} min, so the rest is made 4K the fast way")
+                log(f"⚠️ 4K: the AI sharpening would take longer than {UHD_LIMIT_MIN:.0f} min, so the whole video is made 4K the fast way")
             elif p[0] == "UPSCALED" and p[-1] == "fast":
                 info["fast"] = True
 
@@ -1472,7 +1472,7 @@ def scene_print(sc, job):
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 2, "sync": job.get("look_sync"),
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 3, "sync": job.get("look_sync"),
                  **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {})})
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
@@ -1528,6 +1528,8 @@ def do_video(jobs, jid, job, work):
     if job.get("base"):
         old = old_pieces(jobs, job["base"])
         for i, fp in enumerate(prints):
+            while old.get(fp) and old[fp][0].get("nomo"):
+                old[fp].pop(0)  # 🎥 Dec 20: a piece whose AI motion failed is never reused
             if old.get(fp):
                 reuse[i] = old[fp].pop(0)
         jobs.status(jid, status="running", progress=3, edit_note=f"✏️ {len(reuse)} of {len(scenes)} scenes kept, "
@@ -1540,7 +1542,8 @@ def do_video(jobs, jid, job, work):
         mine = {}
     own = {}
     for x in mine.get("pieces", []):
-        own.setdefault(x["fp"], []).append(x)
+        if not x.get("nomo"):  # 🎥 Dec 20 (Ebed-Melech): a scene whose AI motion failed is made again, never kept
+            own.setdefault(x["fp"], []).append(x)
     kept = 0
     for i, fp in enumerate(prints):
         if i not in reuse and own.get(fp):
@@ -1650,15 +1653,19 @@ def do_video(jobs, jid, job, work):
                 for i in sorted(full):
                     if str(work / f"pic_{i}_rich.jpg") in done:
                         full[i] = work / f"pic_{i}_rich.jpg"
+            synced = 0
             if sync.get("color", True):
                 for i in sorted(full):
                     out = work / f"pic_{i}_col.jpg"
                     if color_sync(full[i], ref, out):
                         full[i] = out
+                        synced += 1
                 for i in sorted(full):  # the AI-video pictures get the same look
                     if pics[i]:
                         sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(full[i]), "-vf",
                             f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(pics[i])])
+            log(f"🎨 look sync: {synced} of {len(full)} pictures matched to your look picture"
+                + (" (+ ✨ made richer)" if sync.get("refine") else ""))
         except Exception as e:
             log(f"⚠️ look sync: {str(e)[-300:]}")
     # 3) AI clips
@@ -1682,6 +1689,10 @@ def do_video(jobs, jid, job, work):
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
     made = run_ltx(clips, work)
+    # 🎥 Dec 20: scenes that should move but got no AI clip — marked, so a later try makes them again
+    nomo = {i for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse and str(work / f"clip_{i}.mp4") not in made}
+    if nomo:
+        log(f"⚠️ AI motion missing on {len(nomo)} scene(s) ({LTX_ERROR[0][:120] or 'no clip'}) — camera moves instead; Try again makes them again")
     # 4) scenes -> segments
     logo = None
     if job.get("logo"):
@@ -1696,7 +1707,7 @@ def do_video(jobs, jid, job, work):
             if i not in reuse and i not in saved:
                 key = f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4"
                 s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
-                saved[i] = {"fp": prints[i], "key": key, "dur": dur[i]}
+                saved[i] = {"fp": prints[i], "key": key, "dur": dur[i], **({"nomo": True} if i in nomo else {})}
             if last or len(saved) % 10 == 0:
                 done = [reuse[k] | {"fp": prints[k]} if k in reuse else saved[k] for k in sorted(set(reuse) | set(saved))]
                 jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": done, "base": job.get("base"), "partial": not last})
@@ -1760,7 +1771,8 @@ def do_video(jobs, jid, job, work):
             key = reuse[i]["key"] if i in reuse else (saved[i]["key"] if i in saved else f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4")
             if i not in reuse and i not in saved:
                 s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
-            pieces.append({"fp": prints[i], "key": key, "dur": dur[i]})
+            pieces.append({"fp": prints[i], "key": key, "dur": dur[i],
+                           **({"nomo": True} if i in nomo or (i in reuse and reuse[i].get("nomo")) else {})})
         jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": pieces, "base": job.get("base")})
     except Exception as e:
         log(f"⚠️ could not keep the scene pieces: {e}")

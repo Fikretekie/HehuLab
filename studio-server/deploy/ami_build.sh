@@ -23,6 +23,8 @@ IID=$(aws ec2 run-instances --region $R --image-id $BASE --instance-type g6e.2xl
   --user-data "$UD" --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=hehu-ami-builder}]' \
   --query 'Instances[0].InstanceId' --output text)
 say "   builder: $IID — installing everything (about 30–50 minutes). Live log below, every minute:"
+# 🛑 Dec 20: Ctrl+C (or a closed CloudShell tab) switches the builder OFF too — it never keeps running by itself
+trap 'echo; say "🛑 stopped — switching the builder machine off ($IID)"; aws ec2 terminate-instances --instance-ids $IID >/dev/null; exit 1' INT TERM HUP
 START=$(date +%s)
 until aws s3 ls s3://$B/${P}worker/ami_ready.txt >/dev/null 2>&1; do
   sleep 60
