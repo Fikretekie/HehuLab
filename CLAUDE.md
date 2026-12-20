@@ -7,6 +7,8 @@ Amharic "from Ethiopia") and math taught **in the chosen language** (Tigrinya ‚Ü
 The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
 
 ## Fik's rules (follow every time)
+0. üç∞ **Our motto: "A piece of cake."** (Fik, Dec 19) Every HehuLab screen and step must feel like a piece of cake for a
+   first-time user. Check every new feature against it; if it adds a button or a question, say so and simplify.
 1. State these rules at the start of each session/task, then begin.
 2. **Short replies: about 6 sentences max.** No long pages.
 3. **Web (desktop) view first**, not mobile.
