@@ -1,13 +1,14 @@
 #!/bin/bash
-# 🧹 Dec 19 (Fik): remove the CloudFront firewalls (WAF) from the TEST sites; mesobstore.com keeps its firewall.
+# 🧹 Dec 19 (Fik): remove the CloudFront firewalls (WAF) — site_check.sh showed every website is only S3 files,
+# so none needs one (CloudFront's free AWS Shield Standard stays on). The real protection = API speed limits (api_limits.sh).
 #   bash ~/waf_cleanup.sh
 # The websites keep working — only the extra firewall layer is taken off, then the unused firewall is deleted.
 python3 - <<'PY'
 import boto3, time, sys
 cf = boto3.client("cloudfront")
 waf = boto3.client("wafv2", region_name="us-east-1")
-KEEP = {"mesobstore.com"}
-TARGETS = ["staging.meksova.com", "stage.meksova.com", "staging2.meksova.com", "d4ty2wk5g8ufs.cloudfront.net"]
+KEEP = set()
+TARGETS = ["mesobstore.com", "staging.meksova.com", "stage.meksova.com", "staging2.meksova.com", "d4ty2wk5g8ufs.cloudfront.net"]
 items = []
 for page in cf.get_paginator("list_distributions").paginate():
     items += page.get("DistributionList", {}).get("Items", [])
@@ -21,7 +22,7 @@ for d in items:
         picked.append((d["Id"], sorted(names)[0], d["WebACLId"], origin))
 if not picked:
     print("✅ Nothing to remove (the test sites have no firewall any more)."); sys.exit()
-print("These websites lose their firewall (mesobstore.com keeps its own):")
+print("These websites lose their (unneeded) firewall — they only serve files from S3:")
 for i, name, acl, origin in picked:
     print(f"   • {name}   (site files from: {origin})")
 if input("Type yes and press Enter to go on: ").strip().lower() != "yes":
@@ -48,5 +49,5 @@ for i, name, acl, origin in picked:
             print(f"2/2 ✓ {acl_name} was already gone"); break
         except Exception as e:
             print(f"      … waiting for AWS to let go of {acl_name} ({str(e)[:80]})"); time.sleep(30)
-print("✅ Done. mesobstore.com still has its firewall. The saving shows on next month's bill.")
+print("✅ Done. The websites work as before; the saving (~$20–25/month) shows on next month's bill.")
 PY
