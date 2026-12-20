@@ -182,3 +182,9 @@ session, not here.
 - 🗺️ Order (Fik): Studio finished incl. social logins → Education finished → apps.
 - 🔑 One HehuLab account for both Education and Studio (one Cognito pool, same Google/Facebook/Apple/email login); the
   plan decides what opens. Kids never get their own login — child profiles live inside the parent's account.
+- 💳 **Payment plan for the apps (Fik, Dec 19):** sign up + pay on the WEBSITE first (Stripe), then "📱 Get the app"; the
+  app is free to download with free starter content (3 lessons / Free try) + a link out to hehulab.org to subscribe (US
+  link-outs allowed, currently no Apple fee; may change ~2027). Apple may still require its own in-app purchase too
+  (not a "reader app") — check at review; if so, add it as an extra option at a slightly higher price. Kids app needs a
+  parent gate before any purchase link. Two apps (HehuLab Kids + HehuLab Studio), one account; the bundle opens both.
+- 🗺️ Build order (Fik): Studio first (finish + social logins), Education last. Education app = an open question (see chat).
