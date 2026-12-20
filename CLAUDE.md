@@ -188,3 +188,8 @@ session, not here.
   (not a "reader app") — check at review; if so, add it as an extra option at a slightly higher price. Kids app needs a
   parent gate before any purchase link. Two apps (HehuLab Kids + HehuLab Studio), one account; the bundle opens both.
 - 🗺️ Build order (Fik): Studio first (finish + social logins), Education last. Education app = an open question (see chat).
+- 📺 **4K decided BEFORE the order (Fik approved, Dec 19 — instead of refunds):** at the quote we estimate whether the AI
+  sharpening fits the 40-min limit (from the video length; ~3 min or less = fits). Short videos: "📺 4K AI-sharpened"
+  (+30%, today's). Long videos: only "📺 4K standard" (+15%, the fast way — lanczos + light sharpen on NVENC), honestly
+  labeled. No surprise downgrades, no refunds. Raise the length limit when 4K gets faster (4K-from-pictures).
+  Background: Runway charges even when a result is wrong; HehuLab = "fair": failed video → free Try again.
