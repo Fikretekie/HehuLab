@@ -159,3 +159,6 @@ session, not here.
   (never wait forever); color sync with the ⭐ look picture on every picture. Needs Qwen INSIDE the ready-made machine.
 - 📋 **Order (Fik agreed):** 1 deploy + test tonight's push → 2 ready-made machine (ami_build.sh) → 3 chat box + Qwen split
   in one push.
+- 🗺️ **Fik's plan (Dec 19 night):** 1 Fik tests every kind himself (1-minute videos) → 2 Education (kids' site) updates →
+  3 real people test (3–5, watch them without helping). Nano Banana (Google pictures) NOT needed — OpenAI (+ Qwen later)
+  is enough. Before real people: Google sign-in must be in production mode (Google Cloud project "HehuLab").
