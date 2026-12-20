@@ -83,6 +83,14 @@ GPU_RATE = float(os.environ.get("GPU_RATE", "2.24"))  # $ per GPU hour (g6e.2xla
 MAIL_FROM = os.environ.get("MAIL_FROM", "HehuLab <no-reply@hehulab.org>")
 OWNER_EMAILS = [e.strip().lower() for e in os.environ.get("OWNER_EMAILS", "").split(",") if e.strip()]
 FN_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "hehulab-studio-api")
+_LAM = []
+ASYNC_WAKE = os.environ.get("ASYNC_WAKE", "1") == "1"  # ⚡ Dec 19: start GPU machines in the background (the click answers at once)
+
+
+def _lam():
+    if not _LAM:
+        _LAM.append(boto3.client("lambda", region_name=REGION))
+    return _LAM[0]
 SITES = ["https://staging.hehulab.org", "https://hehulab.org", "https://www.hehulab.org", "http://localhost:3000"]
 
 s3 = boto3.client("s3", region_name=REGION)
@@ -490,7 +498,7 @@ def gfx_start(data, user):
     gid = uuid.uuid4().hex[:12]
     _put(f"{P}gfx/{gid}.json", {"owner": user["sub"], "status": "working", "lang": lang, "kind": str(data.get("kind") or "docu")[:10],
                                 "scenes": scenes, "created": _now().isoformat()})
-    lam.invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_gfx": {"id": gid}}).encode())
+    _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_gfx": {"id": gid}}).encode())
     return _json(200, {"id": gid, "status": "working"})
 
 
@@ -1639,6 +1647,12 @@ def start_job(jid, q):
                                          "message": "Waiting for the studio machine", "outputs": [], "quote": q})
     put_in_line(jid)
     s3.put_object(Bucket=BUCKET, Key=f"{P}days/{today}/{jid}", Body=b"")
+    if ASYNC_WAKE:  # ⚡ Dec 19 (Fik got "503" on Try again: starting a machine can take longer than the page waits)
+        try:
+            _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_wake": {"jid": jid}}).encode())
+            return "starting"
+        except Exception as e:
+            print("wake async failed, starting directly:", str(e)[:150])
     try:
         return ensure_worker()
     except Exception as e:
@@ -3766,6 +3780,17 @@ def handler(event, context=None):
         return preview_task(event["hehu_preview"])
     if event.get("hehu_fix"):  # 🔄 a background "fix this picture" run (picfix_start)
         return picfix_task(event["hehu_fix"])
+    if event.get("hehu_wake"):  # ⚡ Dec 19: start the GPU machines for the waiting videos (start_job, in the background)
+        try:
+            return {"worker": ensure_worker()}
+        except Exception as e:
+            jid = (event["hehu_wake"] or {}).get("jid")
+            if jid:
+                st = _get(f"{P}jobs/{jid}/status.json") or {}
+                if st.get("status") == "queued":
+                    st["message"] = "The studio machine could not start yet; the video stays in line. " + str(e)[:160]
+                    _put(f"{P}jobs/{jid}/status.json", st)
+            return {"worker": "error", "error": str(e)[:200]}
     if event.get("hehu_gfx"):  # 📊 Dec 19: the AI's screen graphics for a story (gfx_get)
         return gfx_task(event["hehu_gfx"])
     if event.get("hehu_check"):  # 🔍 a background "does this picture fit its scene?" run (check_get)

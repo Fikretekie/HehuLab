@@ -26,6 +26,7 @@ export default function MyVideos() {
   const [me, setMe] = useState(null);
   const [jobs, setJobs] = useState(null);
   const [error, setError] = useState("");
+  const [againBusy, setAgainBusy] = useState(""); // 🔁 which video is being started again
   const [banner, setBanner] = useState(null);
   const [logged, setLogged] = useState(true);
   const [open, setOpen] = useState(null); // the job whose video is shown
@@ -141,8 +142,10 @@ export default function MyVideos() {
                   {j.status === "failed" && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <p className="text-sm text-muted">{j.message}</p>
-                      <button className="btn-brand py-2" onClick={async () => { try { await jobAgain(j.id); window.location.reload(); } catch (e) { setError(e.message); } }}>
-                        🔁 Try again · no new payment</button>
+                      <button className="btn-brand py-2" disabled={againBusy === j.id} onClick={async () => { // ⏳ Dec 19: show it started at once
+                        setAgainBusy(j.id);
+                        try { await jobAgain(j.id); window.location.reload(); } catch (e) { setError(e.message); setAgainBusy(""); } }}>
+                        {againBusy === j.id ? "⏳ Starting your video…" : "🔁 Try again · no new payment"}</button>
                     </div>
                   )}
                   {j.status === "awaiting_payment" && (

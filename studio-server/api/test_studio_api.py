@@ -21,6 +21,7 @@ def api(monkeypatch):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
     monkeypatch.setenv("STUDIO_KEY", "beta-123")
     monkeypatch.setenv("MAX_JOBS_PER_DAY", "3")
+    monkeypatch.setenv("ASYNC_WAKE", "0")  # (tests start the machine directly)
     with mock_aws():
         boto3.client("s3").create_bucket(Bucket="hehulab-voices-data")
         boto3.client("iam").create_instance_profile(InstanceProfileName="hehu-gpu-profile")
@@ -1283,3 +1284,18 @@ def test_hehu_chat_only_known_actions(api, monkeypatch):
                                                "chat_lang": "ti", "state": {"kind": None}})
     assert code == 200 and r["say"] == "ሰላም!" and [a["do"] for a in r["actions"]] == ["set_kind"]
     assert "Tigrinya" in seen["system"] and seen["model"] == api.HEHU_MODEL and seen["msgs"][0]["role"] == "user"
+
+
+def test_start_job_wakes_in_background(api, monkeypatch):
+    """⚡ Dec 19 (Fik got 503 on Try again): the click only queues the video and asks a background run to start the GPU."""
+    sent = []
+
+    class FakeLam:
+        def invoke(self, **kw):
+            sent.append(json.loads(kw["Payload"]))
+    monkeypatch.setattr(api, "ASYNC_WAKE", True)
+    monkeypatch.setattr(api, "_lam", lambda: FakeLam())
+    code, b = call(api, "POST", "/studio/jobs", {"kind": "voice", "text": "ሰላም።", "voice": "studio_same"})
+    assert code == 200 and b["worker"] == "starting" and sent and "hehu_wake" in sent[0]
+    assert boto3.client("ec2").describe_instances()["Reservations"] == []  # no machine started inside the click
+    assert api.handler(sent[0])["worker"] == "started"  # … the background run starts it

@@ -23,6 +23,7 @@ function liveAgo(t) {
 }
 export default function MakingCard({ job, onRetry }) {
   const [, tick] = useState(0);
+  const [again, setAgain] = useState(false); // ⏳ Dec 19: the Try again button shows that it started
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
   const failed = job.status === "failed";
   const stage = makingStage(job);
@@ -38,7 +39,8 @@ export default function MakingCard({ job, onRetry }) {
         {job.owner_error && ( // 👑 owner only (the API hides it from customers): the technical reason, to fix it
           <p className="mb-4 rounded-xl border border-line p-3 font-mono text-xs text-muted">👑 Technical reason: {job.owner_error}</p>
         )}
-        <button className="btn-brand" onClick={onRetry}>🔁 Try again · no new payment</button>
+        <button className="btn-brand" disabled={again} onClick={async () => { setAgain(true); try { await onRetry(); } finally { setAgain(false); } }}>
+          {again ? "⏳ Starting your video…" : "🔁 Try again · no new payment"}</button>
         {job.id && <p className="mt-3 text-xs text-muted">Order number (for help): {job.id}</p>}
       </div>
     );
