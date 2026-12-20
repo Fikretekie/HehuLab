@@ -147,3 +147,13 @@ session, not here.
   on; OpenAI keeps every scene with repeated main characters (Fik approved this split). Colors: the ⭐ look picture's
   color sync (color_sync) runs on EVERY picture (Qwen too) + the look's style words in the Qwen prompt; maybe
   Qwen-Image-Edit with the look picture as reference (test). Honest: ~$1 saved per movie; the big win is the back-up.
+- 💬 **Easy-mode CHAT BOX (Fik, Dec 19):** customer pastes the story → the AI asks a few questions (tap-buttons: language,
+  length, style) → pictures appear IN the chat → fixes by words ("scene 5 at night") → logo uploaded in the chat →
+  "Ready, $X — Make it?" (customer ALWAYS taps yes; the AI never spends by itself) → the video is made. The chat is only a
+  new front for Create (same draft, same actions — rule 11); the AI may only use a fixed list of actions (fix picture,
+  change words, graphics, music, logo, make). 🎛️ Editor mode keeps every button.
+- 🖼️ **People → OpenAI, everything else → Qwen (Fik approved):** the planner's `who` decides; storyboard warms the GPU
+  early; Qwen draws the no-character scenes on the GPU; if the GPU isn't ready in ~8 min or is busy → OpenAI draws them
+  (never wait forever); color sync with the ⭐ look picture on every picture. Needs Qwen INSIDE the ready-made machine.
+- 📋 **Order (Fik agreed):** 1 deploy + test tonight's push → 2 ready-made machine (ami_build.sh) → 3 chat box + Qwen split
+  in one push.
