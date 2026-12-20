@@ -1468,7 +1468,7 @@ def scene_print(sc, job):
     """A fingerprint of everything that decides how a scene looks and sounds. Same print = the old piece can be reused."""
     import hashlib
     pres = job.get("presenter") or {}
-    look = {k: sc.get(k) for k in SCENE_KEYS}
+    look = {k: sc.get(k) for k in SCENE_KEYS if k != "gfx" or sc.get("gfx")}  # (Dec 19: older pieces keep their print)
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
@@ -1532,6 +1532,23 @@ def do_video(jobs, jid, job, work):
                 reuse[i] = old[fp].pop(0)
         jobs.status(jid, status="running", progress=3, edit_note=f"✏️ {len(reuse)} of {len(scenes)} scenes kept, "
                     f"{len(scenes) - len(reuse)} made new")
+    # ♻️ Dec 19 (Fik: "if it crashed, start right from the crash"): scenes this same video already finished in an
+    # earlier try (🔁 Try again) are used as they are — only the missing ones are made
+    try:
+        mine = json.loads(s3.get_object(Bucket=jobs.b, Key=f"{jobs.p}jobs/{jid}/segs/index.json")["Body"].read())
+    except Exception:
+        mine = {}
+    own = {}
+    for x in mine.get("pieces", []):
+        own.setdefault(x["fp"], []).append(x)
+    kept = 0
+    for i, fp in enumerate(prints):
+        if i not in reuse and own.get(fp):
+            reuse[i] = own[fp].pop(0)
+            kept += 1
+    if kept:
+        log(f"♻️ {kept} of {len(scenes)} scenes were already made in the last try — kept, only the rest is made")
+        jobs.status(jid, status="running", progress=4, message=f"♻️ {kept} of {len(scenes)} scenes already made — continuing from there")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     # 1) voice per scene (at the style's pace)
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
@@ -1671,7 +1688,24 @@ def do_video(jobs, jid, job, work):
         logo = work / f"logo{Path(job['logo']).suffix}"
         s3.download_file(jobs.b, job["logo"], str(logo))
     segs = []
+    saved = {}  # i -> piece already in S3 (made in this try)
+
+    def keep_piece(i, seg, last=False):
+        """💾 Dec 19: every finished scene goes to S3 at once, with the list of pieces every 10 scenes."""
+        try:
+            if i not in reuse and i not in saved:
+                key = f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4"
+                s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+                saved[i] = {"fp": prints[i], "key": key, "dur": dur[i]}
+            if last or len(saved) % 10 == 0:
+                done = [reuse[k] | {"fp": prints[k]} if k in reuse else saved[k] for k in sorted(set(reuse) | set(saved))]
+                jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": done, "base": job.get("base"), "partial": not last})
+        except Exception as e:
+            log(f"⚠️ could not keep scene {i + 1} yet: {str(e)[:150]}")
+
     for i, sc in enumerate(scenes):
+        if segs and i - 1 not in reuse:
+            keep_piece(i - 1, segs[-1])
         jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
         seg = work / f"seg_{i:03d}.mp4"
         clip = str(work / f"clip_{i}.mp4")
@@ -1723,8 +1757,8 @@ def do_video(jobs, jid, job, work):
     try:
         pieces = []
         for i, seg in enumerate(segs):
-            key = reuse[i]["key"] if i in reuse else f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4"
-            if i not in reuse:
+            key = reuse[i]["key"] if i in reuse else (saved[i]["key"] if i in saved else f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4")
+            if i not in reuse and i not in saved:
                 s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
             pieces.append({"fp": prints[i], "key": key, "dur": dur[i]})
         jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": pieces, "base": job.get("base")})

@@ -1635,6 +1635,7 @@ def job_again(jid, user):
     job["tries"] = tries + 1
     _put(f"{P}jobs/{jid}/job.json", job)
     _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0, "message": "Starting again",
+                                         "started": int(time.time() * 1000),  # ⏱️ the clock counts THIS try, not since the first order
                                          "outputs": [], "quote": job.get("quote")})
     w = start_job(jid, job.get("quote") or {})
     return _json(200, {"id": jid, "status": "queued", "worker": w})
