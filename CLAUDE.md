@@ -201,3 +201,8 @@ session, not here.
   ask). Steps: list library speakers → pick per blend → build → Fik listens (family must not recognize anyone).
 - 🔜 Also asked/offered Dec 21: length check (too short / too long) for am/so/sw/en voices (no listening AI there);
   ▶ Listen per scene on the storyboard (hear it, fix it, then make it); edit-mode plan prices = "price of this change".
+- ✅ **APPROVED for the next push (Fik, Dec 21):** ✂️ auto-split — a scene whose voice is longer than ~10 s is split at a
+  sentence into 2–3 scenes on the storyboard (own pictures from the same cards, ~$0.10 each, shown before paying, can be
+  undone), every kind incl. animation · 📊 screen graphics NOT offered for 🎨 animation (other kinds keep them) ·
+  📋 "Paste more story" in edit mode (new scenes at the end, drawn from the same character/place cards + look) — asked,
+  waiting for his yes · RSF documentary (Fik's YouTube plan): Part 1 = 2003–2013 origins, later parts added by Edit.
