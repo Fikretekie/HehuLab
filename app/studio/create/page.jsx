@@ -236,6 +236,23 @@ const PRESETS = [
 ];
 const MOVE_LABELS = { zoom_in: "🔍 Zoom in", zoom_out: "🔭 Zoom out", pan_left: "⬅️ Pan left", pan_right: "➡️ Pan right", birdseye: "🦅 Bird's-eye", still: "⏸️ Still" };
 const MOVE_ORDER = Object.keys(MOVE_LABELS);
+// 🤖 Dec 21 (Fik: "Extra was recommended for a quiet documentary"): the plan our AI recommends, from its action scores
+function recTier(list) {
+  const known = list.filter((s) => s.value);
+  if (!known.length) return null;
+  const action = known.filter((s) => s.value >= 4).length, gentle = known.filter((s) => s.value === 3).length;
+  const share = (action + 0.5 * gentle) / known.length;
+  const id = share < 0.08 ? "cheap" : share < 0.18 ? "more" : share < 0.38 ? "extra" : "best";
+  const why = id === "cheap" ? "your story is calm (places, cities, talking) — slow camera moves are enough"
+    : id === "more" ? `only ${action + gentle} scene${action + gentle > 1 ? "s" : ""} really move${action + gentle > 1 ? "" : "s"}`
+    : id === "extra" ? `${action} scenes with action, ${gentle} with gentle movement` : "lots of action in your story";
+  return { ...MOTION_TIERS.find((t) => t.id === id), why };
+}
+// 📰 Dec 21 (Fik): "How many news today?" — one box per news (behind it, still one text: an empty line = next news)
+const NEWS_MAX = 15;
+const splitNews = (t) => String(t || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+// 🆓 Dec 21 (Fik): no account yet = write and look; drawing, uploading or making asks for a free account first
+const GUEST_KEY = "hehu-guest-draft";
 // 🎬 Dec 18 (Fik): 4 motion plans — which scenes get real AI video (the ones that gain most), the rest a camera move
 const MOTION_TIERS = [
   { id: "cheap", icon: "💚", label: "Cheapest", pct: 0, note: "No AI video — every picture gets a slow camera move" },
@@ -502,6 +519,9 @@ export default function StudioCreate() {
   }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
+  const [signGate, setSignGate] = useState(""); // 🆓 "draw" | "make" | "upload": the free-account window is open
+  const [newsBoxes, setNewsBoxes] = useState([""]); // 📰 one box per news
+  const recApplied = useRef(null); // 🤖 the picture set whose recommended plan was already applied (once)
   const [server, setServer] = useState({ api: "", checked: false });
   const [account, setAccount] = useState(null); // my account from the server (waiting/approved, payments, my look)
   const [accountLogo, setAccountLogo] = useState(null); // {url, key}: the logo already saved on my account
@@ -557,6 +577,49 @@ export default function StudioCreate() {
     try { const r = await bringBackDraft(); setPrevDraft(null); if (r.draft) restoreDraft(r.draft, account); } catch (e) { setError(e.message); }
   };
   const uploading = useRef(new Set());
+  // 🆓 Dec 21: a guest's story is kept in this browser, so after signing up they come back to it
+  const guestDraft = () => ({ at: Date.now(), step, kind, lang, title, text, subs, subText, drawText, draws, delivery,
+    opening: { ...opening, pic: null, key: null }, closing: { ...closing, pic: null, key: null },
+    scenes: scenes.map((sc) => ({ ...sc, pic: null, pv: null, picKey: null })) });
+  useEffect(() => {
+    if (signedIn() || !kind || editBase) return undefined;
+    const t = setTimeout(() => { try { localStorage.setItem(GUEST_KEY, JSON.stringify(guestDraft())); } catch (e) { /* fine */ } }, 800);
+    return () => clearTimeout(t);
+  }, [step, kind, lang, title, text, subs, subText, drawText, draws, scenes, opening, closing]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openGate(why) {
+    try { localStorage.setItem(GUEST_KEY, JSON.stringify({ ...guestDraft(), want: why })); } catch (e) { /* fine */ }
+    setSignGate(why);
+  }
+  // 📰 the news boxes follow the text (example, AI writer, a saved draft) — and the text follows the boxes
+  useEffect(() => {
+    if (kind !== "news") return;
+    if (newsBoxes.map((x) => x.trim()).filter(Boolean).join("\n\n") === text.trim()) return;
+    const parts = splitNews(text);
+    setNewsBoxes(parts.length ? parts : [""]);
+  }, [text, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setNewsBox = (i, v) => {
+    const next = newsBoxes.map((x, k) => (k === i ? v.replace(/\n\s*\n/g, "\n") : x));
+    setNewsBoxes(next);
+    setText(next.map((x) => x.trim()).filter(Boolean).join("\n\n"));
+  };
+  const setNewsCount = (n) => {
+    n = Math.max(1, Math.min(NEWS_MAX, n));
+    if (n < newsBoxes.length && newsBoxes.slice(n).some((x) => x.trim()) && !window.confirm(`Remove news ${n + 1}${newsBoxes.length > n + 1 ? "–" + newsBoxes.length : ""} with its words?`)) return;
+    const next = n > newsBoxes.length ? [...newsBoxes, ...Array(n - newsBoxes.length).fill("")] : newsBoxes.slice(0, n);
+    setNewsBoxes(next);
+    setText(next.map((x) => x.trim()).filter(Boolean).join("\n\n"));
+  };
+  // 🤖 the recommended plan: applied once when our AI has scored a NEW story's scenes (never on a saved draft)
+  const rec = recTier(scenes);
+  const recFlags = rec ? tierFlags(scenes, rec.pct) : null;
+  useEffect(() => {
+    if (!rec || !pv?.id || recApplied.current === pv.id || editBase || isVoice) return;
+    if (!scenes.length || scenes.some((x) => !x.value)) return;
+    recApplied.current = pv.id;
+    applyTier(rec.pct);
+  }, [pv?.id, rec?.id, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const useAllPicks = () => setScenes((cur) => cur.map((x, i) => ({ ...x, move: x.aiMove || x.move, motion: recFlags ? recFlags[i] : x.motion })));
+
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
@@ -574,7 +637,8 @@ export default function StudioCreate() {
     const pvId = d.pvId || (fromKey ? fromKey[1] : null);
     const pvTexts = d.pvTexts || (pvId ? (d.scenes || []).map((x) => x.text) : null);
     keptPv.current = pvId ? { id: pvId, texts: pvTexts } : null;
-    if (d.step >= 4 || pvId) { // (no pvId and no picture names: ask the server for my newest set of this story)
+    if (pvId) recApplied.current = pvId; // 🤖 never change the plan of a saved draft by itself
+    if ((d.step >= 4 && !d.guest) || pvId) { // (no pvId and no picture names: ask the server for my newest set of this story)
       pvRestoring.current = true;
       (pvId ? Promise.resolve({ id: pvId, texts: pvTexts }) : findPreview(d.title)).then((f) => {
         keptPv.current = { id: f.id, texts: f.texts };
@@ -676,6 +740,13 @@ export default function StudioCreate() {
               // Dec 15 (Fik: "Make a video jumped to the make page"): never jump into an old draft by itself —
               // the chooser (or the kind asked for) opens, with a "continue your unfinished video" choice on top
               if (wantEdit) return; // ✏️ editing a finished video: leave the draft alone
+              let g = null;
+              try { g = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); localStorage.removeItem(GUEST_KEY); } catch (e) { g = null; }
+              if (g && g.kind && (g.text || "").trim() && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { // 🆓 Dec 21: back from sign-up
+                const back = () => restoreDraft({ ...g, guest: true, pics: [], pic_urls: [], step: g.want ? Math.max(4, g.step || 0) : Math.min(2, g.step || 0) }, m);
+                if (r.draft && r.draft.kind) return clearDraft(true).then(() => getDraftInfo()).then((x) => { setPrevDraft(x.previous); back(); }).catch(back);
+                return back();
+              }
               if (r.draft && r.draft.kind) setPendingDraft({ draft: r.draft, me: m });
               else if (r.previous) setPrevDraft(r.previous);
             });
@@ -828,6 +899,7 @@ export default function StudioCreate() {
       if (!ps) return x;
       const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
         move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
+        aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
         date: x.date || (DATE_KINDS.includes(kind) ? ps.caption || "" : "") }; // 📅 the AI's place/time caption
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left, reused: ps.reused || null } } : keep;
     }));
@@ -1085,7 +1157,7 @@ export default function StudioCreate() {
             ✅ Yes, this look is right — draw the rest</button>
         </div>
       )}
-      {pv?.stage === "drawing" && pvDone(pv) && pvFailed > 0 && ( // 🔁 Dec 18: some could not be drawn (e.g. the AI credit ran out) — free, once more
+      {pv?.stage === "drawing" && pvDone(pv) && pvFailed > 0 && !pv.free_limit && ( // 🔁 Dec 18: some could not be drawn (e.g. the AI credit ran out) — free, once more
         <p className="mt-3 text-sm font-bold text-accent">⚠️ {pvFailed} picture{pvFailed > 1 ? "s" : ""} could not be drawn (those scenes keep their old picture).{" "}
           <button className="font-extrabold text-brand underline" onClick={async () => { try { await retryPreview(pv.id); setPv((o) => ({ ...o, scenes: o.scenes.map((x) => (x.status === "failed" ? { ...x, status: "drawing" } : x)), characters: (o.characters || []).map((x) => (x.status === "failed" ? { ...x, status: "drawing" } : x)) })); } catch (e) { setPvErr(e.message); } }}>🔁 Try them again (free)</button></p>
       )}
@@ -1175,7 +1247,7 @@ export default function StudioCreate() {
           return "";
         case "draw_pictures":
           if (!text.trim()) return "First the story, then the pictures.";
-          if (!signedIn()) return "Please sign in first, so our AI can draw your pictures.";
+          if (!signedIn()) { openGate("draw"); return "Please make a free account first, so our AI can draw your pictures."; }
           goPlan();
           return "Drawing your pictures — they appear on the right";
         case "approve_samples":
@@ -1229,6 +1301,7 @@ export default function StudioCreate() {
   };
 
   async function addPics(files) {
+    if (!signedIn()) return openGate("upload");
     const urls = await Promise.all([...files].filter((f) => f.type.startsWith("image/")).map(fileToDataUrl));
     setPics((p) => [...p, ...urls].slice(0, 40));
   }
@@ -1236,7 +1309,7 @@ export default function StudioCreate() {
   async function make() {
     setError("");
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
-    if (!signedIn()) return setError("Please log in first (Log in, top right). Making an account is free.");
+    if (!signedIn()) return openGate("make");
     if (account && !account.can_order) return setError("You are on the waiting list. We will email you when your account can make videos.");
     if (brand.save) {
       const { save, ...b } = brand;
@@ -1331,6 +1404,21 @@ export default function StudioCreate() {
   return (
     <MyMusicContext.Provider value={addMySong}>
       <SiteHeader area="studio" />
+          {signGate && ( // 🆓 Dec 21 (Fik): drawing, uploading or making asks for a free account; the story stays
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setSignGate("")}>
+              <div className="w-full max-w-md rounded-2xl bg-[#111c33] p-6 text-white" onClick={(e) => e.stopPropagation()}>
+                <p className="text-2xl font-extrabold">{signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
+                <p className="mt-2 text-white/80">Make a free account to {signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
+                  <b> 12 free AI pictures, no card needed.</b> Your story stays right here.</p>
+                <div className="mt-4 grid gap-2">
+                  <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google or email)</Link>
+                  <Link href="/studio/login/" className="btn-line bg-white py-2 text-center text-ink">I have an account · Log in</Link>
+                  <button className="text-sm font-bold text-white/70" onClick={() => setSignGate("")}>Not now</button>
+                </div>
+              </div>
+            </div>
+          )}
+
       <main className={`mx-auto max-w-6xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
         {draftNote && step !== 6 && !job && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
@@ -1564,7 +1652,26 @@ export default function StudioCreate() {
                 </div>
               )}
               <input className="input mb-3" placeholder={IDEA[kind]?.title || "Title (for you and for YouTube)"} value={title} onChange={(e) => setTitle(e.target.value)} />
+              {kind === "news" ? ( // 📰 Dec 21 (Fik): "How many news today?" + one box per news
+                <div className="grid gap-3">
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft p-4">
+                    <span className="text-lg font-extrabold">📰 How many news today?</span>
+                    <button type="button" className="btn-line px-4 py-1.5 text-xl" onClick={() => setNewsCount(newsBoxes.length - 1)}>−</button>
+                    <span className="w-10 text-center text-2xl font-extrabold">{newsBoxes.length}</span>
+                    <button type="button" className="btn-line px-4 py-1.5 text-xl" onClick={() => setNewsCount(newsBoxes.length + 1)}>+</button>
+                    <span className="text-sm text-muted">Each news gets its own pictures and headline.</span>
+                  </div>
+                  {newsBoxes.map((b, i) => (
+                    <div key={i}>
+                      <p className="mb-1 font-extrabold">📰 News {i + 1}</p>
+                      <textarea className="input min-h-[140px] font-geez text-lg leading-relaxed" value={b} placeholder={i === 0 ? "ሎሚ ኣብ ኣስመራ…" : "ዝቕጽል ዜና…"}
+                        onChange={(e) => setNewsBox(i, e.target.value)} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "ኣብዚ ጽሓፉ…"} value={text} onChange={(e) => setText(e.target.value)} />
+              )}
               <div className="mt-3 flex flex-wrap gap-3">
                 <button className="btn-line py-2" onClick={() => {
                   setDraws([]);
@@ -1656,6 +1763,25 @@ export default function StudioCreate() {
               </div>
             </div>
             <div className="grid gap-4">
+              {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
+                <div className="card border-2 border-sun p-5">
+                  <p className="text-xl font-extrabold">🎨 Your storyboard is ready</p>
+                  <p className="mt-1 text-muted">Our AI can now draw a picture for every scene. Make a free account first: 12 free AI pictures, no card.</p>
+                  <button className="btn-brand mt-3 py-2" onClick={() => openGate("draw")}>🎨 Draw my pictures</button>
+                </div>
+              )}
+              {account?.free_left !== null && account?.free_left !== undefined && !pv?.free_limit && ( // 🆓 a free account
+                <p className="rounded-2xl bg-soft px-4 py-2 text-sm font-bold">🆓 Free account: {pv?.free_left ?? account.free_left} of 12 free AI pictures left.</p>
+              )}
+              {pv?.free_limit && (
+                <div className="rounded-2xl border-2 border-sun bg-soft p-4">
+                  <p className="font-extrabold">🆓 You used your 12 free pictures.</p>
+                  <p className="text-sm text-muted">To draw the rest, make this video (the pictures are part of its price) or choose a plan.</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Link href="/account/?plan=studio" className="btn-brand py-1.5">⭐ See the plans</Link>
+                  </div>
+                </div>
+              )}
               {pvPanel}
               {!editor && !editBase && ( // ⚡ Easy mode: the AI prepares everything; the customer only checks
                 <div className="rounded-2xl bg-soft p-4 text-sm">
@@ -1720,8 +1846,12 @@ export default function StudioCreate() {
                       <h2 className="text-2xl font-bold">🎬 Bring your story to life <span className="text-base font-semibold text-muted">· pick a motion plan</span></h2>
                       <p className="text-sm text-muted">Now: {scenes.filter((x) => x.motion).length} of {scenes.length} scenes with AI video · the others get a free camera move (🔍 🔭 ⬅️ ➡️ 🦅). Our AI picks the scenes with the most action.</p>
                     </div>
-                    <button className="btn-line py-2 text-sm" onClick={() => setTierAsk((v) => !v)}>{tierAsk ? "Close" : "🎬 Show the 4 plans"}</button>
+                    <div className="flex flex-wrap gap-2">
+                      {rec && <button className="btn-brand py-2 text-sm" title="Our AI's camera move for every scene + the recommended plan" onClick={useAllPicks}>✨ Use all our picks</button>}
+                      <button className="btn-line py-2 text-sm" onClick={() => setTierAsk((v) => !v)}>{tierAsk ? "Close" : "🎬 Show the 4 plans"}</button>
+                    </div>
                   </div>
+                  {rec && <p className="mt-2 rounded-xl bg-soft px-3 py-2 text-sm font-bold">🤖 Our AI recommends <b>{rec.icon} {rec.label}</b>: {rec.why}.</p>}
                   {tierAsk && (
                     <>
                       <div className="mt-4 grid gap-3 md:grid-cols-4">
@@ -1730,8 +1860,8 @@ export default function StudioCreate() {
                           const tq = tierQuote(f);
                           const on = f.every((x, k) => x === Boolean(scenes[k].motion));
                           return (
-                            <button key={t.id} className={`relative rounded-2xl p-4 pt-5 text-left ${t.id === "extra" ? "border-4 border-accent shadow-xl md:-translate-y-1" : "border-2"} ${on ? "border-brand bg-soft" : t.id === "extra" ? "" : "border-line hover:border-brand"}`} onClick={() => applyTier(t.pct)}>
-                              {t.id === "extra" && <span className="absolute -top-3 left-4 rounded-full bg-accent px-3 py-0.5 text-xs font-extrabold uppercase tracking-wide text-white">⭐ Recommended</span>}
+                            <button key={t.id} className={`relative rounded-2xl p-4 pt-5 text-left ${t.id === (rec?.id || "extra") ? "border-4 border-accent shadow-xl md:-translate-y-1" : "border-2"} ${on ? "border-brand bg-soft" : t.id === (rec?.id || "extra") ? "" : "border-line hover:border-brand"}`} onClick={() => applyTier(t.pct)}>
+                              {t.id === (rec?.id || "extra") && <span className="absolute -top-3 left-4 rounded-full bg-accent px-3 py-0.5 text-xs font-extrabold uppercase tracking-wide text-white">⭐ Recommended</span>}
                               {on && <span className="absolute -top-3 right-4 rounded-full bg-brand px-3 py-0.5 text-xs font-extrabold text-white">✓ Chosen</span>}
                               <p className="text-lg font-extrabold">{t.icon} {t.label}</p>
                               <p className="text-sm text-muted">{t.note}</p>
@@ -1953,6 +2083,7 @@ export default function StudioCreate() {
                       </>
                     )}
                     <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
+                      onClick={(e) => { if (!signedIn()) { e.preventDefault(); openGate("upload"); } }}
                       title="Not right after the redraws? Use your own picture for this scene">📷 Upload my own picture
                       <input type="file" accept="image/*" className="hidden" onChange={async (e) => { // 📷 Dec 18 (Fik)
                         const f = e.target.files[0]; e.target.value = "";
@@ -2020,6 +2151,15 @@ export default function StudioCreate() {
                     )}
                     </>)}
                     {s.motion && s.pic === null && !s.prompt.trim() && !(s.draw || "").trim() && <p className="mt-1 text-sm text-accent">AI motion needs a picture or a short description.</p>}
+                  {!isVoice && (s.pickWhy || s.aiMove) && (() => { // 🤖 Dec 21 (Fik): our AI's pick for this scene, with its reason
+                    const ai = recFlags?.[i] ? "🎥 AI video" : MOVE_LABELS[s.aiMove || "zoom_in"];
+                    const mine = s.motion ? "🎥 AI video" : MOVE_LABELS[s.move || "zoom_in"];
+                    return (
+                      <p className="mt-2 rounded-xl bg-soft px-3 py-1.5 text-sm">🤖 <b>Our pick: {ai}</b>{s.pickWhy ? ` — ${s.pickWhy}` : ""}
+                        {ai !== mine && <span className="text-muted"> · you chose {mine} <button type="button" className="font-extrabold text-brand underline"
+                          onClick={() => setScene(i, { move: s.aiMove || s.move, motion: Boolean(recFlags?.[i]) })}>use ours</button></span>}</p>
+                    );
+                  })()}
                   </div>
                   {!editor && !s.moreOpen && ( // ⚡ Easy mode: one small summary instead of every button
                     <div className="flex flex-col gap-2 text-sm">

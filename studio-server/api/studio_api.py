@@ -1032,6 +1032,7 @@ def me(user, data=None):
     out["promo"] = {**pr, "text": promo_text(pr), "until": prof["promo"].get("until")} if pr else None
     out["opens"] = ["education", "studio"] if user["admin"] else PLANS.get(prof.get("plan") or "", {}).get("opens", [])
     out["credit_usd"] = round(float(prof.get("credit_usd") or 0), 2)
+    out["free_left"] = max(0, FREE_PICTURES - free_used(user["sub"])) if is_trial(user) else None  # 🆓 Dec 21
     out.pop("history", None)
     return _json(200, out)
 
@@ -1612,6 +1613,7 @@ def stripe_webhook(event):
     job["payment"] = {"session": sess.get("id"), "amount_usd": (sess.get("amount_total") or 0) / 100,
                       "intent": sess.get("payment_intent"), "paid": _now().isoformat()}
     _put(f"{P}jobs/{jid}/job.json", job)
+    mark_paid(job.get("owner", ""))
     start_job(jid, job["quote"])
     return _json(200, {"ok": True, "queued": jid})
 
@@ -1721,6 +1723,7 @@ def create_job(data, user, site=SITES[0]):
     credit = float(prof.get("credit_usd") or 0)
     if not user["admin"] and q["price_usd"] > 0 and credit >= q["price_usd"]:
         prof["credit_usd"] = round(credit - q["price_usd"], 2)
+        prof["paid_once"] = True
         _put(f"{P}users/{user['sub']}/profile.json", prof)
         job["payment"] = {"credit_usd": q["price_usd"], "paid": _now().isoformat()}
         _put(f"{P}jobs/{jid}/job.json", job)
@@ -3347,7 +3350,7 @@ def describe_pictures(story):
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
         "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
@@ -3379,7 +3382,11 @@ def describe_pictures(story):
         f"- caption = a SHORT on-screen caption in {lang} with the place and/or time, ONLY on a scene where the place "
         "or the time changes (e.g. 'ኢየሩሳሌም · 587 ቅ.ል.ክ.' / 'Jerusalem · about 587 BC'); empty on every other scene.\n"
         "- value = 1 to 5, how much this scene gains from real AI video movement (5 = big action that needs to move: "
-        "running, fighting, pulling someone up, a storm; 1 = people talking or a calm picture).\n"
+        "running, fighting, pulling someone up, a storm; 1 = people talking or a calm picture). Be strict: a landscape, "
+        "city, building, map, still sea or quiet place = 1 or 2 (a camera move is enough); 3 = gentle real movement "
+        "(waves, a moving train far away, a crowd walking); 4-5 only for strong action.\n"
+        "- pick_why = ONE short plain English reason (max 8 words) for this scene's choice, e.g. 'a wide view of the land', "
+        "'a close look at the cathedral', 'the waves are moving', 'people running — needs real movement'.\n"
         "- same_as = 💰 to save drawings: if this scene shows EXACTLY the same place, the same people and nothing new "
         "happens compared with one of the 3 scenes before it (people only talking, thinking, listening), put that earlier "
         "scene's number (1-based) — its picture is used again with a DIFFERENT move; otherwise 0. Never on a scene where "
@@ -3412,6 +3419,7 @@ def describe_pictures(story):
                         "mood": x.get("mood") if x.get("mood") in MOODS else None,
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
+                        "pick_why": str(x.get("pick_why") or "").strip()[:60],  # 🤖 Dec 21: "Our pick" reason
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
                         "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= k and k - int(x["same_as"]) < 3 else None}
@@ -3495,6 +3503,8 @@ def picfix_start(data, user):  # (look_ref: optional picture whose colors/light 
         return _json(400, {"error": "Pick a picture and say what to change."})
     if not _exists(key):
         return _json(404, {"error": "That picture is gone. Upload a picture instead."})
+    if is_trial(user) and not free_take(user["sub"]):  # 🆓 Dec 21: a fix is a new picture too
+        return _json(402, {"error": FREE_DONE, "free_done": True})
     day = _now().strftime("%Y%m%d")
     n = len(s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}picfix/{user['sub']}/{day}/").get("Contents", []))
     if n >= PICFIX_A_DAY and not user.get("admin"):
@@ -3612,7 +3622,54 @@ def preview_retry(pid, user):
     return _json(200, {"ok": True, "again": n})
 
 
+FREE_PICTURES = 12  # 🆓 Dec 21 (Fik): a new account (no plan, no credit, never paid) may draw 12 AI pictures, once
+
+
+def is_trial(user):
+    """A free account: not the owner, no plan, no credit, never paid for a video."""
+    if user.get("admin") or user.get("sub") == "admin":
+        return False
+    prof = profile(user)
+    if prof.get("plan") or float(prof.get("credit_usd") or 0) > 0 or prof.get("paid_once"):
+        return False
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}users/{user['sub']}/jobs/", MaxKeys=30).get("Contents", []):
+        if (_get(f"{P}jobs/{o['Key'].rsplit('/', 1)[-1]}/job.json", {}) or {}).get("payment"):  # paid before this rule
+            prof["paid_once"] = True
+            _put(f"{P}users/{user['sub']}/profile.json", prof)
+            return False
+    return True
+
+
+def free_used(sub):
+    return int((_get(f"{P}users/{sub}/free_pics.json", {}) or {}).get("n", 0))
+
+
+def free_take(sub):
+    """Use one of the free pictures; False when they are all used."""
+    n = free_used(sub)
+    if n >= FREE_PICTURES:
+        return False
+    _put(f"{P}users/{sub}/free_pics.json", {"n": n + 1})
+    return True
+
+
+def mark_paid(sub):
+    key = f"{P}users/{sub}/profile.json"
+    prof = _get(key, {}) or {}
+    if prof and not prof.get("paid_once"):
+        prof["paid_once"] = True
+        _put(key, prof)
+
+
+FREE_DONE = ("🆓 You used your 12 free pictures. To draw the rest, make this video (pictures are part of its price) "
+             "or choose a plan.")
+
+
 def _kick(pid, item, attempt=0):
+    st = _get(_pv(pid, "state.json"), {}) or {}
+    if st.get("trial") and not free_take(st.get("owner", "")):  # 🆓 Dec 21: the free pictures are used
+        _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": "free_limit", "try": attempt})
+        return
     if _claim(_pv(pid, f"claims/{item}-{attempt}")):
         _put(_pv(pid, f"items/{item}.json"), {"status": "drawing", "try": attempt, "started": _now().isoformat()})
         boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
@@ -3621,6 +3678,9 @@ def _kick(pid, item, attempt=0):
 
 def preview_start(data, user):
     """POST /studio/preview {title, lang, kind, scenes: [text], draws: [own description or ""], opening, closing}."""
+    trial = is_trial(user)
+    if trial and free_used(user["sub"]) >= FREE_PICTURES:
+        return _json(402, {"error": FREE_DONE, "free_done": True})
     if not user.get("admin"):
         day = f"{P}previews/_count/{user['sub']}/{_now():%Y%m%d}.json"
         c = _get(day, {"n": 0})
@@ -3644,7 +3704,8 @@ def preview_start(data, user):
           # 🎨 Dec 18: one picture whose colors, light and richness every picture copies (Fik: "like scene 61")
           "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
           # ✅ Dec 18: draw the characters + SAMPLE_SCENES scenes first; the rest only after the customer says "yes"
-          "approved": not (bool(data.get("samples", True)) and len(scenes) > SAMPLE_SCENES + 2)}
+          "approved": not (bool(data.get("samples", True)) and len(scenes) > SAMPLE_SCENES + 2),
+          "trial": trial}  # 🆓 counted against the 12 free pictures
     _put(_pv(pid, "state.json"), st)
     boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
                                                       Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "describe"}}).encode())
@@ -3861,6 +3922,9 @@ def preview_get(pid, user):
         items = dict(zip((k.rsplit("/", 1)[-1][:-5] for k in keys), ex.map(lambda k: _get(k, {}) or {}, keys)))
     claims = sum(len(pg.get("Contents", [])) for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "claims/")))
     out["drawn"] = max(0, claims - sum(1 for v in items.values() if v.get("status") == "failed"))
+    if st.get("trial"):  # 🆓 Dec 21
+        out["free_limit"] = any(v.get("error") == "free_limit" for v in items.values())
+        out["free_left"] = max(0, FREE_PICTURES - free_used(st["owner"]))
     stale = (_now() - timedelta(minutes=6)).isoformat()
     for name, v in items.items():  # 🔁 Dec 18: a run that died (timeout) is "could not draw", so 🔁 Try again can pick it up
         if v.get("status") == "drawing" and (v.get("started") or "9") < stale:
@@ -3904,7 +3968,7 @@ def preview_get(pid, user):
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
     out.update({
         "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or []),

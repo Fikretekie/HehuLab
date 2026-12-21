@@ -222,10 +222,16 @@ session, not here.
   (Tigrinya/Amharic spellings) → planner rules + `place_looks()` in draw_one; vehicles stay small in wide views;
   `ONE_PICTURE` (no collage/split/panels) in every painter (API, worker Seedream/OpenAI, FLUX) + self-check catches collages.
   Also Dec 21: ⏳ top loading bar while pictures are drawn + 🪟 samples pop-up opens by itself.
-- ✅ **APPROVED for the next push (Fik, Dec 21 "deal") — build AFTER his news test:** 🆓 Free try = the SAME Create page
+- ✅ **BUILT Dec 21 (push after the real-places one):** 🆓 Free try = the SAME Create page
   (old StoryBuilder page `/studio/try/` goes away, its address opens Create): no account = write + see the storyboard with
   empty picture boxes; pressing 🎨 Draw / Make / Upload opens "Sign up free — 12 free AI pictures, no card" (Google or
   email) → back to the same page, draft kept, drawing starts. Free account = 12 AI pictures ONE time + "Free demo" mark.
   📰 "How many news today?" (1–15, + / −) + separate boxes 📰 News 1, News 2… in Create for everyone (same data behind).
   🤖 System recommendation (smart plan from action scores, "Our pick" + reason per scene, camera rules, "✨ Use all our
   picks") — ✅ YES (Fik, Dec 21) — same push.
+  Built as: Create `signGate` window (draw/make/upload, before sign-up), guest story in localStorage `hehu-guest-draft`
+  (restored after sign-in, `guest` flag skips the old-set lookup); API `is_trial` / `free_take` / `FREE_PICTURES=12`
+  (users/<sub>/free_pics.json, `_kick` refuses with error free_limit, picfix counts, `paid_once` on payment), me
+  `free_left`; `/studio/try/` redirects to Create (StoryBuilder code kept). News: `newsBoxes` + `setNewsCount`. 🤖
+  `recTier` (AI value scores → plan, badge + reason, applied once per NEW set via `recApplied`), planner `pick_why`,
+  scene `aiMove`/`pickWhy`, "Our pick … use ours", "✨ Use all our picks". Test: presenter only in news.

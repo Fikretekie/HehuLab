@@ -1362,3 +1362,39 @@ def test_real_places_and_one_picture(api, monkeypatch):
     monkeypatch.setattr(api, "PAINTER", "seedream")
     api.draw_one("A wide view of Massawa harbor at noon", "photo")
     assert "coral-stone" in sent["p"] and "never a collage" in sent["p"]
+
+
+def test_free_account_draws_12_pictures(api, monkeypatch):
+    """🆓 Dec 21 (Fik): an account that never paid may draw 12 AI pictures, then the rest wait for a video or a plan."""
+    started = []
+
+    class SlowLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            started.append(json.loads(Payload)["hehu_preview"]["item"])
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    monkeypatch.setattr(api, "is_trial", lambda user: True)
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "news", "scenes": [f"ዜና {i}" for i in range(4)]})
+    pid = b["id"]
+    st = api._get(api._pv(pid, "state.json"))
+    assert st["trial"] is True
+    api._put(f"{api.P}users/{st['owner']}/free_pics.json", {"n": 10})  # 2 free pictures left
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "opening": "", "closing": "",
+             "lesson": "", "moment": None, "scenes": [{"draw": f"scene {i}", "who": []} for i in range(4)]}})
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert len([x for x in started if x.startswith("pic_")]) == 2
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["free_limit"] is True and v["free_left"] == 0
+    code, b = call(api, "POST", "/studio/preview", {"title": "y", "lang": "ti", "kind": "news", "scenes": ["ዜና"]})
+    assert code == 402 and b["free_done"] is True
+    monkeypatch.setattr(api, "is_trial", lambda user: False)  # a paying customer is never stopped
+    assert call(api, "POST", "/studio/preview", {"title": "y", "lang": "ti", "kind": "news", "scenes": ["ዜና"]})[0] == 200
+
+
+def test_presenter_only_in_news(api):
+    """🎤 Fik (Dec 12 + Dec 21): Rodas and the other presenters are for NEWS only — never movies, documentaries, ads."""
+    sc = lambda t: {"text": t, "image": None, "draw": "a hill", "motion": False, "seconds": 4}
+    for style in ("movie", "docu", "ad", "anim"):
+        job = api.validate({"kind": "video", "style": style, "voice": "studio_same", "presenter": {"id": "rodas", "mode": "corner"},
+                            "scenes": [sc("ሓደ።"), sc("ክልተ።")]})
+        assert not job.get("presenter"), style
