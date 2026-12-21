@@ -213,3 +213,6 @@ session, not here.
   (env STUDIO_PAINTER, STUDIO_SEEDREAM_MODELS), worker `seedream_draw`; JPEG-safe `_mime`. Tests: seedream_test.sh.
   Still open (discussed, not decided): self-check cost (Easy needs a check; Fik: "find cheaper"), mini planner, fewer
   cards, Flux/Qwen on GPU for no-people scenes, Nano Banana 2 as option.
+- 🎵 **TODO (Fik, Dec 21): customer's OWN music** — upload an MP3/WAV for the 🎬 opening, the 🏁 ending and any middle part
+  (a "📤 Use my own song" choice in each music row: upload → S3 uploads/, plays like a library song; ask "I own the rights
+  to this music" checkbox; owner-only for now?). Not built yet — discuss options first.
