@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { MUSIC_FOLDERS, MOOD_NAMES } from "./studioApi";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { MUSIC_FOLDERS, MOOD_NAMES, uploadMyMusic } from "./studioApi";
+
+// 📤 Dec 21: a page that offers "Upload my own song" wraps the music rows in <MyMusicContext.Provider value={add}>
+// (add(track) puts the new song in the page's list); without it the choice simply isn't shown.
+export const MyMusicContext = createContext(null);
 
 // 🎵 Pieces for picking music: a ▶ preview button, and the list of music parts of a video ("Scenes 1–4 · 😊 happy").
 
@@ -27,14 +31,52 @@ export function PlayButton({ url }) {
 }
 
 export function TrackSelect({ tracks, value, onChange }) {
+  const addMine = useContext(MyMusicContext);
+  const [box, setBox] = useState(false);
+  const mine = tracks.filter((t) => t.mine);
   return (
-    <select className="input min-w-0 flex-1 py-2" value={value} onChange={(e) => onChange(tracks.find((t) => t.id === e.target.value))}>
-      {MUSIC_FOLDERS.map((f) => {
-        const list = tracks.filter((t) => t.folders?.[0] === f.id);
-        return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
-      })}
-      {tracks.filter((t) => !t.folders?.length).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-    </select>
+    <div className="min-w-0 flex-1">
+      <select className="input w-full py-2" value={value}
+        onChange={(e) => (e.target.value === "__upload" ? setBox(true) : onChange(tracks.find((t) => t.id === e.target.value)))}>
+        {mine.length > 0 && <optgroup label="📤 My own music">{mine.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup>}
+        {MUSIC_FOLDERS.map((f) => {
+          const list = tracks.filter((t) => !t.mine && t.folders?.[0] === f.id);
+          return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
+        })}
+        {tracks.filter((t) => !t.mine && !t.folders?.length).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+        {addMine && <option value="__upload">📤 Upload my own song…</option>}
+      </select>
+      {box && addMine && <MyMusicBox onClose={() => setBox(false)} onDone={(t) => { addMine(t); onChange(t); setBox(false); }} />}
+    </div>
+  );
+}
+
+// 📤 Dec 21 (Fik): upload one song (MP3 / M4A / WAV, up to 20 MB) — it becomes "📤 My own music" in every row
+function MyMusicBox({ onClose, onDone }) {
+  const [file, setFile] = useState(null);
+  const [title, setTitle] = useState("");
+  const [rights, setRights] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { onDone(await uploadMyMusic(file, title.trim())); } catch (e) { setErr(e.message || "Could not upload."); setBusy(false); }
+  };
+  return (
+    <div className="mt-2 grid gap-2 rounded-xl border-2 border-brand bg-soft p-3 text-sm">
+      <p className="font-extrabold">📤 Use my own song</p>
+      <input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,.mp3,.m4a,.wav"
+        onChange={(e) => { const f = e.target.files[0]; setFile(f || null); if (f && !title) setTitle(f.name.replace(/\.[^.]+$/, "")); }} />
+      <input className="input py-1.5" placeholder="Name of the song" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+      <label className="flex items-start gap-2"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1" />
+        <span>I made this music, or I have the rights to use it in my videos. <span className="text-muted">(Songs from the radio or YouTube are usually not allowed — YouTube may block the video.)</span></span></label>
+      {err && <p className="font-bold text-accent">⚠️ {err}</p>}
+      <div className="flex gap-2">
+        <button type="button" className="btn-brand py-1.5" disabled={!file || !rights || busy} onClick={go}>{busy ? "⏳ Uploading…" : "Upload and use it"}</button>
+        <button type="button" className="btn-line py-1.5" onClick={onClose}>Cancel</button>
+      </div>
+      <p className="text-xs text-muted">Only you can see your songs. They play quietly under the voice, like our music.</p>
+    </div>
   );
 }
 

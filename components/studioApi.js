@@ -338,6 +338,19 @@ export const MUSIC_FOLDERS = [
 ];
 export const MOOD_NAMES = { happy: "😊 happy", sad: "😢 sad", action: "⚡ action", calm: "🌙 calm", suspense: "🌑 suspense" };
 export const musicList = () => call("/studio/music").catch(() => ({ tracks: [] }));
+// 📤 Dec 21 (Fik): the customer's OWN songs (private to them; "I own the rights" tick), usable in every music row
+export const myMusicList = () => call("/studio/mymusic").catch(() => ({ tracks: [] }));
+export async function uploadMyMusic(file, title) {
+  const type = ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav"].includes(file.type) ? file.type
+    : /\.mp3$/i.test(file.name) ? "audio/mpeg" : /\.m4a$/i.test(file.name) ? "audio/mp4" : /\.wav$/i.test(file.name) ? "audio/wav" : "";
+  if (!type) throw new Error("Only MP3, M4A or WAV music.");
+  if (file.size > 20 * 1024 * 1024) throw new Error("The song is bigger than 20 MB.");
+  const up = await call("/studio/mymusic/upload", { method: "POST", body: { type } });
+  const put = await fetch(up.url, { method: "PUT", headers: { "content-type": type }, body: file });
+  if (!put.ok) throw new Error("The song could not be uploaded. Please try again.");
+  const r = await call("/studio/mymusic", { method: "POST", body: { id: up.id, key: up.key, title: title || file.name.replace(/\.[^.]+$/, ""), rights: true } });
+  return r.track;
+}
 export const musicPlan = (style, scenes, ends, seed, songs) => // songs: 3 / 5 / 0 = any (Dec 18)
   call("/studio/music/plan", { method: "POST", body: { style, ends, seed, songs: songs || null, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds, moment: Boolean(s.moment), mood: s.mood || null })) } });
 export const changeMusic = (id, music) => call(`/studio/jobs/${id}/music`, { method: "POST", body: { music } });

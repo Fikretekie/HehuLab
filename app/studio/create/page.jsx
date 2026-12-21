@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MusicParts, PlayButton } from "../../../components/MusicChooser";
+import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import StudioShowcase from "../../../components/StudioShowcase";
@@ -13,7 +13,7 @@ import {
   writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -516,7 +516,10 @@ export default function StudioCreate() {
   const [voices, setVoices] = useState(VOICES.map((v) => ({ ...v, public: true }))); // 🎙️ from Owner page → Voices
   useEffect(() => { voicesList().then((r) => r.voices?.length && setVoices(r.voices)); }, []);
   const [tracks, setTracks] = useState([]); // 🎵 the music library
-  useEffect(() => { musicList().then((r) => setTracks(r.tracks || [])); }, []);
+  useEffect(() => { // 🎵 the library + 📤 my own songs (Dec 21)
+    Promise.all([musicList(), myMusicList()]).then(([lib, mine]) => setTracks([...(mine.tracks || []), ...(lib.tracks || [])]));
+  }, []);
+  const addMySong = (t) => setTracks((cur) => [t, ...cur.filter((x) => x.id !== t.id)]);
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
   const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
@@ -1237,7 +1240,7 @@ export default function StudioCreate() {
   const result = job?.downloads?.[0];
 
   return (
-    <>
+    <MyMusicContext.Provider value={addMySong}>
       <SiteHeader area="studio" />
       <main className={`mx-auto max-w-6xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
         {draftNote && step !== 6 && !job && (
@@ -2174,12 +2177,7 @@ export default function StudioCreate() {
                       {brand.music && brand.music !== "auto" && brand.music !== "ai" && (
                         <div className="flex items-center gap-2">
                           <PlayButton url={tracks.find((t) => t.id === brand.music)?.url} />
-                          <select className="input flex-1 py-2" value={brand.music} onChange={(e) => setBrandState({ ...brand, music: e.target.value })}>
-                            {MUSIC_FOLDERS.map((f) => {
-                              const list = tracks.filter((t) => t.folders?.[0] === f.id);
-                              return list.length ? <optgroup key={f.id} label={f.name}>{list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup> : null;
-                            })}
-                          </select>
+                          <TrackSelect tracks={tracks} value={brand.music} onChange={(t) => t && setBrandState({ ...brand, music: t.id })} />
                         </div>
                       )}
                       {brand.music && (
@@ -2363,6 +2361,6 @@ export default function StudioCreate() {
           onBack={(kind || step > 0) && step < 6 ? back : null}
         />
       )}
-    </>
+    </MyMusicContext.Provider>
   );
 }

@@ -1331,3 +1331,22 @@ def test_seedream_first_openai_backup(api, monkeypatch):
     monkeypatch.setattr(api.urllib.request, "urlopen", broken)
     monkeypatch.setattr(api, "_openai", lambda *a, **k: {"data": [{"b64_json": b64.b64encode(b"\x89PNGopenai").decode()}]})
     assert api.draw_one("The Sun visits the Water.", "cartoon") == b"\x89PNGopenai"
+
+
+def test_my_own_music(api, monkeypatch):
+    """📤 Dec 21 (Fik): a customer uploads their own song (rights tick needed) and uses it for the opening / a part."""
+    user = {"sub": "u" + "a" * 24, "admin": False}
+    up = json.loads(api.mymusic_upload({"type": "audio/mpeg"}, user)["body"])
+    assert up["id"].startswith("my-") and up["key"].startswith(f"studio/mymusic/{user['sub']}/{up['id']}.mp3")
+    api.s3.put_object(Bucket=api.BUCKET, Key=up["key"], Body=b"ID3fake")
+    no = api.mymusic_save({"id": up["id"], "key": up["key"], "title": "Our church song"}, user)
+    assert no["statusCode"] == 400 and "rights" in no["body"]
+    ok = json.loads(api.mymusic_save({"id": up["id"], "key": up["key"], "title": "Our church song", "rights": True}, user)["body"])
+    assert ok["track"]["mine"] and ok["track"]["title"] == "📤 Our church song"
+    mine = json.loads(api.mymusic_list(user)["body"])["tracks"]
+    assert [t["id"] for t in mine] == [up["id"]]
+    other = {"sub": "u" + "f" * 24, "admin": False}
+    assert json.loads(api.mymusic_list(other)["body"])["tracks"] == []  # private
+    assert api.music_pick(up["id"])["key"] == up["key"]
+    with pytest.raises(ValueError):
+        api.music_pick("my-000000000000")

@@ -1018,7 +1018,7 @@ def me(user, data=None):
                          "use_sting": bool(b.get("use_sting", True)),
                          "presenter": b.get("presenter") if b.get("presenter") in PRESENTER_IDS else "",
                          "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends",
-                         "music": str(b.get("music") or "")[:10],  # "" = none · "auto" · a track id
+                         "music": str(b.get("music") or "")[:20],  # "" = none · "auto" · a track id (📤 own songs: my-<12 hex>)
                          "music_volume": "medium" if b.get("music_volume") == "medium" else "low"}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
@@ -2128,7 +2128,69 @@ def music_save(data):
     return music_list(admin=True)
 
 
+# 📤 Dec 21 (Fik: "my own music for the intro, outro and the middle"): a customer's own songs. Private: only the
+# person who uploaded a song sees it in their list; it plays in their videos like a library song. Each song needs the
+# "I own the rights" tick. Files: studio/mymusic/<account>/<id>.<ext>; a small pointer per song: mymusic/ids/<id>.json
+MYMUSIC_MAX = 30  # own songs per account
+AUDIO_EXT = {"audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav",
+             "audio/x-wav": "wav"}
+
+
+def _mymusic_index(sub):
+    return _get(f"{P}mymusic/{sub}/index.json", {"tracks": []}) or {"tracks": []}
+
+
+def mymusic_upload(data, user):
+    """POST /studio/mymusic/upload {type} -> a link to upload one song (MP3, M4A or WAV, up to 20 MB)."""
+    ext = AUDIO_EXT.get(str(data.get("type") or ""))
+    if not ext:
+        return _json(400, {"error": "Only MP3, M4A or WAV music."})
+    if len(_mymusic_index(user["sub"])["tracks"]) >= MYMUSIC_MAX and not user.get("admin"):
+        return _json(429, {"error": f"You have {MYMUSIC_MAX} songs already — remove one first."})
+    tid = "my-" + uuid.uuid4().hex[:12]
+    key = f"{P}mymusic/{user['sub']}/{tid}.{ext}"
+    url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": data["type"]}, ExpiresIn=900)
+    return _json(200, {"id": tid, "key": key, "url": url, "type": data["type"], "max_mb": 20})
+
+
+def mymusic_save(data, user):
+    """POST /studio/mymusic {id, key, title, rights: true} -> the song is in my list · {delete: id} -> removed."""
+    idx = _mymusic_index(user["sub"])
+    if data.get("delete"):
+        idx["tracks"] = [t for t in idx["tracks"] if t["id"] != data["delete"]]
+        _put(f"{P}mymusic/{user['sub']}/index.json", idx)
+        return _json(200, {"ok": True})
+    tid, key = str(data.get("id") or ""), str(data.get("key") or "")
+    if not re.fullmatch(r"my-[0-9a-f]{12}", tid) or not key.startswith(f"{P}mymusic/{user['sub']}/{tid}."):
+        return _json(400, {"error": "Upload the song first."})
+    if data.get("rights") is not True:
+        return _json(400, {"error": "Please tick: I own this music or have the rights to use it."})
+    if not _exists(key):
+        return _json(400, {"error": "The song is not uploaded yet — try again."})
+    title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip()[:80] or "My song"
+    t = {"id": tid, "key": key, "title": "📤 " + title.lstrip("📤 "), "created": _now().isoformat(), "rights": True}
+    idx["tracks"] = [x for x in idx["tracks"] if x["id"] != tid] + [t]
+    _put(f"{P}mymusic/{user['sub']}/index.json", idx)
+    _put(f"{P}mymusic/ids/{tid}.json", {"key": key, "title": t["title"], "owner": user["sub"]})
+    return _json(200, {"track": {"id": tid, "title": t["title"], "folders": ["mine"], "mine": True,
+                                 "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)}})
+
+
+def mymusic_list(user):
+    """GET /studio/mymusic -> my own songs (with play links)."""
+    return _json(200, {"tracks": [{"id": t["id"], "title": t["title"], "folders": ["mine"], "mine": True,
+                                   "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": t["key"]}, ExpiresIn=7200)}
+                                  for t in _mymusic_index(user["sub"])["tracks"]]})
+
+
 def music_pick(mid):
+    if str(mid or "").startswith("my-"):  # 📤 a customer's own song (the id is random and private)
+        if not re.fullmatch(r"my-[0-9a-f]{12}", str(mid)):
+            raise ValueError("unknown music track")
+        own = _get(f"{P}mymusic/ids/{mid}.json")
+        if not own or not own.get("key"):
+            raise ValueError("unknown music track")
+        return {"id": mid, "key": own["key"], "title": own.get("title") or "My song"}
     t = next((x for x in music_index()["tracks"] if x["id"] == mid), None)
     if not t:
         raise ValueError("unknown music track")
@@ -3972,6 +4034,12 @@ def handler(event, context=None):
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})(/redraw)?", path)
         if m:
             return preview_redraw(m.group(1), body(event), user) if m.group(2) else preview_get(m.group(1), user)
+        if path == "/studio/mymusic" and method == "GET":  # 📤 Dec 21: my own songs
+            return mymusic_list(user)
+        if path == "/studio/mymusic" and method == "POST":
+            return mymusic_save(body(event), user)
+        if path == "/studio/mymusic/upload" and method == "POST":
+            return mymusic_upload(body(event), user)
         if path == "/studio/uploads" and method == "POST":
             return upload_link({**body(event), "purpose": "" if body(event).get("purpose") == "music" else body(event).get("purpose")})
         hdr = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
