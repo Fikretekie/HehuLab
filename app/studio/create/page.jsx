@@ -1961,9 +1961,9 @@ export default function StudioCreate() {
                 {mplan && mplan.n === scenes.length
                   ? <>
                       <div className="mb-3 flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold">🎵 How many songs in the story:</span>
-                        {[[3, "3"], [5, "5"], [0, "Any (with action cues)"]].map(([n, label]) => (
-                          <button key={n} type="button" className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(mplan.songs ?? 3) === n ? "border-brand bg-soft" : "border-line"}`}
+                        <span className="text-sm font-bold">🎵 How often may the music change?</span>
+                        {[[3, "Calm · up to 3 songs"], [5, "More · up to 5 songs"], [0, "Follow every mood · + short action music"]].map(([n, label]) => (
+                          <button key={n} type="button" className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(mplan.songs ?? 3) === n ? "border-brand bg-brand text-white" : "border-line"}`}
                             onClick={() => { setBrandState({ ...brand, music_songs: n }); setTimeout(() => loadMusicPlan(String(Date.now())), 0); }}>{label}</button>
                         ))}
                       </div>
