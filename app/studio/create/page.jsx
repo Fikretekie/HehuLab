@@ -972,6 +972,11 @@ export default function StudioCreate() {
   const pvFailed = pv?.stage === "drawing" ? (pv.scenes || []).filter((x) => x.draw && x.status === "failed").length + (pv.characters || []).filter((c) => c.status === "failed").length : 0;
   const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
   const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
+  // ⏳ Dec 21 (Fik: "is it changing or done? add a loading"): what is drawn RIGHT NOW (only the samples until the OK)
+  const pvNow = pv?.scenes ? pv.scenes.map((x, k) => ({ ...x, k })).filter((x) => x.draw && !(pv.approved === false && !(pv.samples || []).includes(x.k))) : [];
+  const pvNowTotal = pvNow.length + (pv?.characters || []).length;
+  const pvNowReady = pvNow.filter((x) => ["done", "failed"].includes(x.status)).length + (pv?.characters || []).filter((c) => ["done", "failed"].includes(c.status)).length;
+  const pvWorking = Boolean(pv) && pvFor === storySig && (pv.stage === "describing" || (pv.stage === "drawing" && !pvDone(pv)));
   const pvPanel = pvShow && signedIn() ? (
     <div className="card p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -1012,7 +1017,8 @@ export default function StudioCreate() {
               const url = sc ? (sc.pic !== null && sc.pic !== undefined ? pics[sc.pic] : sc.pv?.url) : null;
               return (
                 <div key={j} className="rounded-xl border border-line p-2">
-                  <button type="button" className="block aspect-video w-full overflow-hidden rounded-lg bg-soft" onClick={() => url && setSampleZoom(k)}>
+                  <button type="button" className="relative block aspect-video w-full overflow-hidden rounded-lg bg-soft" onClick={() => url && setSampleZoom(k)}>
+                    {url && ["drawing", "waiting"].includes(pv.scenes?.[j]?.status) && <span className="absolute inset-x-0 bottom-0 z-10 bg-black/70 py-1 text-center text-xs font-extrabold text-sun">⏳ New picture coming…</span>}
                     {url ? <img src={url} alt={`Scene ${j + 1}`} className="h-full w-full object-cover" /> : <span className="text-sm font-bold text-brand">⏳ Drawing…</span>}
                   </button>
                   <p className="mt-1 line-clamp-2 font-geez text-xs"><b>Scene {j + 1}</b> · {sc?.text}</p>
@@ -1592,6 +1598,18 @@ export default function StudioCreate() {
           <section>
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div>
+                {pvWorking && ( // ⏳ stays at the top of the window while the pictures are being drawn
+                  <div className="fixed inset-x-0 top-0 z-40 border-b-2 border-brand bg-[#0b1a33] px-6 py-3 shadow-xl">
+                    <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4">
+                      <span className="inline-block animate-spin text-xl">⏳</span>
+                      <p className="font-extrabold text-white">{pv.stage === "describing" ? "🧠 Our AI is reading your story and planning the pictures…"
+                        : `🎨 Drawing your pictures… ${pvNowReady} of ${pvNowTotal} ready`}
+                        <span className="ml-2 text-sm font-semibold text-white/70">Keep this page open · about {Math.max(1, Math.ceil(((pvNowTotal - pvNowReady) / 5) * 0.8))} min</span></p>
+                      {pv.stage === "drawing" && <div className="h-2 min-w-[200px] flex-1 overflow-hidden rounded-full bg-white/20">
+                        <div className="h-full rounded-full bg-sun transition-all" style={{ width: `${pvNowTotal ? Math.round((100 * pvNowReady) / pvNowTotal) : 5}%` }} /></div>}
+                    </div>
+                  </div>
+                )}
                 <h1 className="mb-2 text-4xl font-bold">Your storyboard</h1>
                 <p className="text-lg text-muted">Your video, scene by scene. Change anything — with the buttons or with words. Nothing is paid yet.</p>
               </div>
@@ -1841,7 +1859,10 @@ export default function StudioCreate() {
                 )}
                 <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
                   <div>
-                    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
+                    <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
+                      {s.pic === null && s.pv?.url && pvBusyFor(i) && !(pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text))) && (
+                        <span className="absolute inset-x-0 bottom-0 z-10 bg-black/70 py-1 text-center text-xs font-extrabold text-sun"><span className="inline-block animate-spin">⏳</span> New picture coming…</span>
+                      )}
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : s.pv?.url ? <img src={s.pv.url} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : pvBusyFor(i) ? (pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text)) // ⏸️ Dec 21: not a sample = waits for the OK
