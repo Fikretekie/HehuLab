@@ -62,9 +62,18 @@ def sh(cmd, **kw):
     """Run a command; on failure keep the last lines of its output for the log."""
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode != 0:
-        tail = (r.stdout + r.stderr)[-1500:]
-        raise RuntimeError(f"{cmd[0]} failed: {tail}")
+        raise RuntimeError(f"{cmd[0]} failed: {why_failed(r.stdout + r.stderr)}")
     return r.stdout
+
+
+def why_failed(text):
+    """🔍 Dec 20: the REAL reason first (the last line that says error), then the end of the output — the plain tail
+    was often a harmless warning ("modules in FluxTransformer2DModel should be kept in float32") that hid the error."""
+    lines = [l for l in str(text).splitlines() if l.strip()]
+    bad = [l for l in lines if re.search(r"error|exception|failed|unsatisfiable|no solution|out of memory|denied", l, re.I)
+           and "warn" not in l.lower()]
+    tail = "\n".join(lines[-12:])[-1200:]
+    return (("❗ " + bad[-1].strip()[:400] + "\n") if bad else "") + tail
 
 
 # ---------- S3 job helpers ----------
@@ -190,9 +199,11 @@ def setup_ltx():
             # 🛠️ Dec 19 (ready-made machine build): even the pinned LTX lists natten's own download site
             # ("Failed to read --find-links URL: https://whl.natten.org/") — take out EVERY natten line (needs,
             # extras, find-links, sources) and the lock file that names it, then let uv resolve without it
-            for f in list(LTX.rglob("pyproject.toml")) + list(LTX.rglob("uv.toml")):
-                txt = f.read_text().replace("ltx-core[natten]", "ltx-core")
-                f.write_text("\n".join(l for l in txt.splitlines() if "natten" not in l.lower()) + "\n")
+            # 🛠️ Dec 20 (Sun & Moon test: "| 38 | torch==2.13.0 …" = a broken pyproject.toml): deleting whole lines
+            # broke the TOML (an orphaned list item / bracket). Now: the original files back from git, then natten is
+            # taken out properly with a TOML editor (lists, extras, find-links and sources), so the file stays valid.
+            sh(["git", "checkout", "--", "."], cwd=LTX)
+            strip_natten(LTX)
             (LTX / "uv.lock").unlink(missing_ok=True)
             sh(["uv", "sync"], cwd=LTX, env=dict(os.environ, UV_FIND_LINKS="", UV_NO_CONFIG="1"))
             last = None
@@ -208,6 +219,46 @@ def setup_ltx():
     sh(["hf", "download", "Lightricks/LTX-2.5", *files, "--local-dir", M], cwd=LTX, env=env)
     (LTX / ".ready").write_text("ok")
     log("   ✅ AI video ready")
+
+
+def strip_natten(root):
+    """Take every mention of `natten` out of the LTX project files, keeping them valid TOML."""
+    try:
+        import tomlkit
+    except ImportError:
+        sh([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "tomlkit"])
+        import tomlkit
+    from collections.abc import MutableMapping, MutableSequence
+
+    def bad(v):
+        return "natten" in str(v).lower()
+
+    def clean(node):
+        if isinstance(node, MutableMapping):
+            for k in list(node.keys()):
+                if "natten" in str(k).lower():
+                    del node[k]
+                elif isinstance(node[k], str) and bad(node[k]) and k in ("find-links", "url", "index"):
+                    del node[k]
+                else:
+                    clean(node[k])
+        elif isinstance(node, MutableSequence):
+            for x in list(node):
+                if isinstance(x, str) and bad(x):
+                    node.remove(x)
+                elif isinstance(x, MutableMapping) and any(bad(v) for v in x.values()):
+                    node.remove(x)
+                else:
+                    clean(x)
+    for f in list(Path(root).rglob("pyproject.toml")) + list(Path(root).rglob("uv.toml")):
+        if ".venv" in f.parts:
+            continue
+        txt = f.read_text().replace("ltx-core[natten]", "ltx-core").replace("[natten]", "")
+        doc = tomlkit.parse(txt)
+        clean(doc)
+        out = tomlkit.dumps(doc)
+        tomlkit.parse(out)  # still valid
+        f.write_text(out)
 
 
 LTX_BASE = ["--transformer-path", LTX_FILES["transformer"], "--text-encoder-path", LTX_FILES["text"],
