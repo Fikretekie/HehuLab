@@ -108,7 +108,7 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
-OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))
+OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # Dec 21: Seedream 5 Lite $0.035 + some OpenAI back-up ≈ 0.05
 AI_PICTURE_PRICE = float(os.environ.get("AI_PICTURE_PRICE", "0.10"))  # 💲 what the customer pays per AI picture  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
 FAST_READY = os.environ.get("FAST_READY", "1") == "1"  # 🚀 Dec 19: ON — AWS approved 32 vCPUs (4 machines)
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU machine per waiting video, up to the AWS limit
@@ -3129,7 +3129,7 @@ _OPENAI_PICK = {}
 # included (OpenAI: ~$0.15, because every card it reads is paid). Any Seedream error → OpenAI draws it, as before.
 PAINTER = os.environ.get("STUDIO_PAINTER", "seedream")  # seedream (OpenAI back-up) · openai
 SEEDREAM_MODELS = [m.strip() for m in os.environ.get(
-    "STUDIO_SEEDREAM_MODELS", "bytedance-seed/seedream-5-0-pro,bytedance-seed/seedream-5-0-lite").split(",") if m.strip()]
+    "STUDIO_SEEDREAM_MODELS", "bytedance-seed/seedream-5-0-lite,bytedance-seed/seedream-5-0-pro").split(",") if m.strip()]
 SEEDREAM_REFS = 10  # Seedream 5 Pro reads up to 10 reference pictures
 PAINTED = {"seedream": 0, "openai": 0, "seedream_usd": 0.0, "last_error": ""}  # this Lambda run (for the logs)
 

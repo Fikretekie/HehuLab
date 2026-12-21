@@ -465,7 +465,7 @@ def _ssm(name):
         return ""
 
 
-SEEDREAM_MODELS = ["bytedance-seed/seedream-5-0-pro", "bytedance-seed/seedream-5-0-lite"]
+SEEDREAM_MODELS = ["bytedance-seed/seedream-5-0-lite", "bytedance-seed/seedream-5-0-pro"]  # Dec 21 (Fik): Lite first ($0.035)
 SEEDREAM_USED = [0]
 
 
