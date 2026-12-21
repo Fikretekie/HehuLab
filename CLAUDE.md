@@ -206,3 +206,10 @@ session, not here.
   undone), every kind incl. animation · 📊 screen graphics NOT offered for 🎨 animation (other kinds keep them) ·
   📋 "Paste more story" in edit mode (new scenes at the end, drawn from the same character/place cards + look) — asked,
   waiting for his yes · RSF documentary (Fik's YouTube plan): Part 1 = 2003–2013 origins, later parts added by Edit.
+- 🎨 **PAINTER SWITCH (Fik, Dec 21 — deployed 8aba6ea):** OpenAI cost ~$0.15/picture (+ ~$0.14 text, mostly the 🔍
+  self-check) → pictures now: 1 **Seedream 5 Lite** ($0.035, cards free as references) → 2 Seedream 5 Pro ($0.09 at big
+  size; ~$0.045 if asked ≤2.36 MP) → 3 OpenAI. Via **OpenRouter** (key SSM `/hehulab/openrouter_key`, $10 credit, key
+  limit $100) `POST /api/v1/images` {model, prompt, aspect_ratio 3:2, input_references}; API `_seedream`/`PAINTER`
+  (env STUDIO_PAINTER, STUDIO_SEEDREAM_MODELS), worker `seedream_draw`; JPEG-safe `_mime`. Tests: seedream_test.sh.
+  Still open (discussed, not decided): self-check cost (Easy needs a check; Fik: "find cheaper"), mini planner, fewer
+  cards, Flux/Qwen on GPU for no-people scenes, Nano Banana 2 as option.
