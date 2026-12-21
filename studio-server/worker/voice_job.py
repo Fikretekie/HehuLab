@@ -171,6 +171,11 @@ def ends_right(clean, h):
     return any(right_pct(a, tail[k:k + n]) >= 60 for n in (4, 5, 6) for k in range(0, max(1, len(tail) - n + 1)))
 
 
+def too_long(wav, clean):
+    """Far slower than any person reads (more than ~1 second per 3 letters, plus 2 s) = extra sounds or babble."""
+    return len(wav) / S3GEN_SR > len(clean) / 3.0 + 2.0
+
+
 def too_short(wav, clean):
     """🗣️ Dec 20 (Sun & Moon, scene 2: 7 words, only ~1 second of voice): a line read MUCH faster than any person
     can read it has lost words, even if the listening AI guessed the rest. ~16 letters a second is very fast Tigrinya."""
@@ -191,6 +196,8 @@ def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
         pct = right_pct(clean, h)
         if too_short(wav, clean):
             pct = min(pct, 50)
+        if too_long(wav, clean):  # 🗣️ Dec 20: a 3-second sentence came out 20+ seconds (the voice babbled on)
+            pct = min(pct, 40)
         if not ends_right(clean, h):  # 🗣️ Dec 20: the voice often stops early — the LAST word must be heard
             pct = min(pct, 60)
         if best is None or pct > best[2]:

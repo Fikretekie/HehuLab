@@ -1648,7 +1648,13 @@ def do_video(jobs, jid, job, work):
         read = 0.0
         if sc.get("card") in ("title", "end"):  # 📖 Dec 18 (the opening verse was cut off): long enough to read it
             read = 2.0 + len((str(sc.get("big") or "") + " " + str(sc.get("small") or "")).split()) / 2.2
-        dur.append(round(max(sc["seconds"], min(read, 25.0), (voiced.get(p, 0) + tune["pad"]) if p in voiced else 0, 2.0), 3))
+        if p in voiced and job.get("base"):  # 🗣️ Dec 20 (Fik: "make it dynamic"): in an edit a spoken scene follows its NEW
+            # voice — an old length from the last video never stretches it (scene 2 kept 23 s for a 3-second sentence)
+            dur.append(round(max(voiced[p] + tune["pad"], min(sc["seconds"], voiced[p] + tune["pad"] + 1.5), min(read, 25.0), 3.0), 3))
+        elif p in voiced:
+            dur.append(round(max(sc["seconds"], min(read, 25.0), voiced[p] + tune["pad"], 2.0), 3))
+        else:
+            dur.append(round(max(sc["seconds"], min(read, 25.0), 2.0), 3))
     # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
     talk = {}
     pres_mask = None
