@@ -196,3 +196,8 @@ session, not here.
 - ♻️ **Resume, part 2 (to build next, Fik Dec 20):** Try again already reuses this video's finished scene pieces (3cae1e8);
   ALSO save the finished HD video (with music + subtitles) to S3 before 4K (`jobs/<id>/stage/`, with a print of job.json
   minus `tries`), so a crash in 4K jumps straight to 4K. + MakingCard clock still counted from the first order (fix).
+- 🎙️ **TODO (Fik, Dec 21): 3 new Tigrinya voices, BLENDED** (no real family voice online): mix the voice fingerprints of
+  3–5 library speakers of the same kind + small pitch/tone shift → invented people (man, girl, + woman/grandfather/boy —
+  ask). Steps: list library speakers → pick per blend → build → Fik listens (family must not recognize anyone).
+- 🔜 Also asked/offered Dec 21: length check (too short / too long) for am/so/sw/en voices (no listening AI there);
+  ▶ Listen per scene on the storyboard (hear it, fix it, then make it); edit-mode plan prices = "price of this change".
