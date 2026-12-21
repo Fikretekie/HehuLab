@@ -247,3 +247,7 @@ session, not here.
   lacks). `_claude_text` falls back to OpenAI (`WRITER_OPENAI_BACKUP`) when every Claude path fails, so the chat's
   write_script works while AWS Claude is blocked. ✍️ AI writer box REMOVED from the Idea page (Editor too) → one button
   "💬 Want our AI to write it? Open the Easy chat" (old box kept in code under `false &&`).
+- ✅ **APPROVED for the next batch (Fik, Dec 21):** the writer's "no politics" rule applies to KIDS content only
+  (stories, animation, bedtime, education). News and documentaries may cover politics (e.g. Sudan/RSF) — factual,
+  neutral, no made-up quotes or numbers. Change CHAT_RULES / write_script / rewrite_scene prompts per kind.
+  Also still to test: Easy chat with ChatGPT ("Write me a 1-minute documentary about Keren in Tigrinya") — deployed d2921a1.
