@@ -520,6 +520,17 @@ export default function StudioCreate() {
     Promise.all([musicList(), myMusicList()]).then(([lib, mine]) => setTracks([...(mine.tracks || []), ...(lib.tracks || [])]));
   }, []);
   const addMySong = (t) => setTracks((cur) => [t, ...cur.filter((x) => x.id !== t.id)]);
+  // 🎬 Dec 21 (Fik: "the closing and intro image is not there"): a saved draft keeps the opening/closing picture's KEY
+  // but not its (expired) link → fetch a fresh link so the picture shows again
+  useEffect(() => {
+    const need = [opening, closing].filter((b) => b.key && !b.pic).map((b) => b.key);
+    if (!need.length) return;
+    pictureLinks(need).then((r) => {
+      const l = r.links || {};
+      setOpening((o) => (o.key && !o.pic && l[o.key] ? { ...o, pic: l[o.key] } : o));
+      setClosing((o) => (o.key && !o.pic && l[o.key] ? { ...o, pic: l[o.key] } : o));
+    }).catch(() => {});
+  }, [opening.key, closing.key, Boolean(opening.pic), Boolean(closing.pic)]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
   const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
@@ -984,7 +995,7 @@ export default function StudioCreate() {
       )}
       {pv?.stage === "drawing" && pv.characters?.length === 0 && <p className="text-sm text-muted">No repeating characters in this story — each scene is drawn on its own.</p>}
       {pv?.stage === "drawing" && (
-        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it."
+        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? (pv.approved === false ? "✅ The sample pictures are drawn — check them, then press ✅ Yes below to draw the rest." : "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it.")
           : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
       )}
@@ -1793,7 +1804,9 @@ export default function StudioCreate() {
                     <div className="flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-soft">
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : s.pv?.url ? <img src={s.pv.url} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
-                        : pvBusyFor(i) ? <span className="p-2 text-center text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Drawing…</span>
+                        : pvBusyFor(i) ? (pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text)) // ⏸️ Dec 21: not a sample = waits for the OK
+                          ? <span className="p-2 text-center text-sm font-bold text-muted">⏸️ Waits for your OK above</span>
+                          : <span className="p-2 text-center text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Drawing…</span>)
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
                     </div>
