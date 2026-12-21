@@ -3173,6 +3173,61 @@ GLOSSARY = {  # HehuLab words AI models get wrong (Fik, Dec 3 + Dec 17 tests). O
     "ጤል": "goat (female)", "ፊንስትራ": "window", "ሓጻቢት": "washerwoman", "ኣፍንጫ ሓርማዝ": "elephant's trunk",
     "ኩሽ": "Cush (ancient land)", "ኩሻዊ": "a man from Cush",
 }
+# 🏙️ Dec 21 (Fik: Asmara came out as a Mediterranean town, Massawa as a beach village): how REAL places look.
+# The planner writes these looks into the place cards + scene words, and every drawing whose words name the place gets
+# the look added. Owner can add or correct places: studio/config/places.json {"Keren": "..."}
+REAL_PLACES = {
+    "Asmara": "Asmara, Eritrea's capital on a 2,300 m highland plateau: 1930s Italian modernist and Art Deco buildings in "
+              "cream, ochre and pastel colors with rounded corners and long balconies, wide Harnet Avenue lined with very tall "
+              "palm trees, the red-brick cathedral with a tall bell tower, the Fiat Tagliero station shaped like an airplane "
+              "with long concrete wings, old Fiat cars, bicycles, cafés, eucalyptus trees and dry brown highland hills around; "
+              "NOT white Greek or Tunisian cube houses, no sea, no beach",
+    "Massawa": "Massawa, Eritrea's Red Sea port on flat coral islands joined by long causeways: old Ottoman and Egyptian "
+               "coral-stone buildings with rows of arches, carved wooden balconies and domes, some walls with old war damage, "
+               "a harbor with ships and cranes, flat hot shore and salt flats, few palms; NOT a sandy resort beach or a desert village",
+    "Eastern escarpment": "the Eritrean eastern escarpment between Asmara and Massawa: a road with many hairpin turns down very "
+                          "steep green mountains, clouds and mist in the valleys, stone terraces, prickly-pear cactus and "
+                          "candelabra euphorbia trees",
+    "Eritrean railway": "the narrow-gauge Eritrean railway Asmara–Massawa: a small old black Italian Mallet steam locomotive "
+                        "with a few short carriages, on a thin track through tunnels and over stone-arch bridges in the mountains; "
+                        "the train is SMALL in a wide landscape",
+    "Nefasit": "Nefasit, a small Eritrean mountain village on the escarpment road, green slopes, mist, eucalyptus",
+    "Ghinda": "Ghinda, a small green Eritrean town in the escarpment valley, palms, mango and citrus gardens, low houses",
+    "Keren": "Keren, an Eritrean town in a green valley ringed by rocky mountains, low houses, an old fort on a hill, a big "
+             "baobab tree, a busy camel and livestock market",
+    "Eritrean highlands": "the Eritrean highlands: a rocky brown-green plateau, stone houses with flat roofs (hidmo), small "
+                          "teff and barley fields, eucalyptus, acacia and prickly-pear cactus",
+    "Dahlak": "the Dahlak islands in the Red Sea: low flat coral islands, white sand, turquoise water, no mountains",
+    "Danakil": "the Danakil desert of Eritrea: very hot flat salt plains, black volcanic rock, heat haze",
+}
+PLACE_NAMES = {  # other spellings / languages -> REAL_PLACES name
+    "ኣስመራ": "Asmara", "አስመራ": "Asmara", "asmera": "Asmara", "ምጽዋዕ": "Massawa", "ምጽዋ": "Massawa", "massaua": "Massawa",
+    "mitsiwa": "Massawa", "escarpment": "Eastern escarpment", "ነፋሲት": "Nefasit", "ጊንዳዕ": "Ghinda", "ginda": "Ghinda",
+    "ከረን": "Keren", "ዳህላክ": "Dahlak", "ደንከል": "Danakil", "dankalia": "Danakil", "ባቡር": "Eritrean railway",
+    "steam train": "Eritrean railway", "narrow-gauge": "Eritrean railway",
+}
+# 🖼️ Dec 21 (scene 13 came as two stacked photos, scene 19 as three side by side): every drawing is ONE picture
+ONE_PICTURE = (" One single continuous picture filling the whole frame: never a collage, split screen, diptych, triptych, "
+               "panels, borders, or several pictures stacked or side by side.")
+
+
+def real_places():
+    return {**REAL_PLACES, **(_get(f"{P}config/places.json", {}) or {})}
+
+
+def place_looks(text):
+    """The looks of the real places named in these words (English or Tigrinya/Amharic names)."""
+    low, found = (text or "").lower(), []
+    places = real_places()
+    for name in places:
+        if name.lower() in low and name not in found:
+            found.append(name)
+    for other, name in PLACE_NAMES.items():
+        if other.lower() in low and name in places and name not in found:
+            found.append(name)
+    return [f"{n} = {places[n]}" for n in found[:3]]
+
+
 OPENAI_TEXT_MODELS = ["gpt-5.6", "gpt-5.5", "gpt-5", "gpt-4.1"]
 OPENAI_IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
 PREVIEWS_PER_DAY = 10          # new picture sets per customer per day (owner: no limit)
@@ -3302,6 +3357,13 @@ def describe_pictures(story):
         "height'. Empty if none repeat.\n"
         "- things: up to 2 OBJECTS that come back and matter (ropes, old rags, a red scarf). look = one short phrase.\n"
         "- In every scene, who = the ids of the characters AND the place AND the things seen in that picture.\n"
+        "- REAL PLACES: when the story is in one of these real places, the place card look and every scene description there "
+        "MUST follow this look (they are real; never draw a generic town instead):\n"
+        + "\n".join(f"  {k}: {v}" for k, v in real_places().items()) + "\n"
+        "- A vehicle (train, bus, car, boat) stays its real size: small inside a wide landscape, never filling the picture "
+        "unless the scene is about the vehicle up close.\n"
+        "- Every scene = ONE single picture. Never describe a split, before/after, side-by-side or several views in one "
+        "picture; for 'three landscapes', describe one wide view where they meet.\n"
         "- scenes: exactly one per numbered scene, in order. draw = a RICH, film-like English description (50 to 90 "
         "words) of a wide picture of that moment: who is where and doing what (each character by name AND look), their "
         "faces and feelings, the light (its source, direction and color), the time of day, the camera angle and "
@@ -3372,7 +3434,8 @@ def draw_one(prompt, style, refs=(), jobs=None):
             " Keep every character, place and object EXACTLY as in its image (same face, kind, size, clothes and colors).")
            if refs and jobs else
            (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "")) \
-        + " Wide 16:9 scene. No text, no letters, no logo."
+        + "".join(f" Real place, draw it like this: {x}." for x in place_looks(prompt) if x.split(" = ", 1)[1][:60] not in prompt) \
+        + " Wide 16:9 scene." + ONE_PICTURE + " No text, no letters, no logo."
     if PAINTER == "seedream":
         try:
             return _seedream(full, refs)
@@ -3606,7 +3669,8 @@ def check_picture(png, scene_text, draw):
         out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
                                     "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
-                                    "pit/prison they are still in, day instead of night (or the opposite), a cut-off head. Style "
+                                    "pit/prison they are still in, day instead of night (or the opposite), a cut-off head, a collage or split picture "
+                                    "(two or more pictures stacked or side by side, visible seams or panels). Style "
                                     "does not count. Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
                                    {"role": "user", "content": [
                                        {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},

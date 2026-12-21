@@ -217,3 +217,8 @@ session, not here.
   ≤20 MB + "I have the rights" tick) → API `/studio/mymusic/upload` (presigned PUT to studio/mymusic/<sub>/my-<12hex>.ext),
   `POST /studio/mymusic` (rights required; index per user + pointer mymusic/ids/<id>.json), `GET /studio/mymusic` (private
   list); `music_pick` resolves "my-" ids; group "📤 My own music" (MyMusicContext in MusicChooser). Brand music id ≤20 chars.
+- 🏙️🖼️ **Real places + one picture (Dec 21, after the "3 seasons" documentary):** `REAL_PLACES` (Asmara, Massawa, escarpment,
+  railway, Nefasit, Ghinda, Keren, highlands, Dahlak, Danakil; owner adds via studio/config/places.json) + `PLACE_NAMES`
+  (Tigrinya/Amharic spellings) → planner rules + `place_looks()` in draw_one; vehicles stay small in wide views;
+  `ONE_PICTURE` (no collage/split/panels) in every painter (API, worker Seedream/OpenAI, FLUX) + self-check catches collages.
+  Also Dec 21: ⏳ top loading bar while pictures are drawn + 🪟 samples pop-up opens by itself.

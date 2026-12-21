@@ -20,7 +20,7 @@ STYLE = {
     "bible": "A classic painted Bible illustration in natural, true-to-life daylight colors (not golden, no orange tint), soft oil-painting texture, reverent and gentle, ancient Middle Eastern clothing and places. ",
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }.get(job.get("style", "photo"), "Photorealistic cinematic photo, natural light, sharp focus. ")
-END = " No text, no letters, no words, no watermark, no logo."
+END = " One single picture, no collage, no split screen, no panels. No text, no letters, no words, no watermark, no logo."
 
 t0 = time.time()
 pipe = FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", torch_dtype=torch.bfloat16)

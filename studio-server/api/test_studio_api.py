@@ -1350,3 +1350,15 @@ def test_my_own_music(api, monkeypatch):
     assert api.music_pick(up["id"])["key"] == up["key"]
     with pytest.raises(ValueError):
         api.music_pick("my-000000000000")
+
+
+def test_real_places_and_one_picture(api, monkeypatch):
+    """🏙️ Dec 21: a drawing that names Asmara (any spelling) gets Asmara's real look; every drawing asks for ONE picture."""
+    looks = api.place_looks("ጉዕዞና ካብ ኣስመራ ይጅምር። The street in asmara")
+    assert len(looks) == 1 and looks[0].startswith("Asmara = ") and "palm" in looks[0]
+    assert api.place_looks("a quiet forest") == []
+    sent = {}
+    monkeypatch.setattr(api, "_seedream", lambda prompt, refs=(): sent.setdefault("p", prompt) and b"\xff\xd8jpg")
+    monkeypatch.setattr(api, "PAINTER", "seedream")
+    api.draw_one("A wide view of Massawa harbor at noon", "photo")
+    assert "coral-stone" in sent["p"] and "never a collage" in sent["p"]

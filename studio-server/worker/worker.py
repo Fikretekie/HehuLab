@@ -481,7 +481,7 @@ def seedream_draw(items, style="photo"):
     look = OPENAI_STYLE.get(style, OPENAI_STYLE["photo"])
 
     def one(it, model):
-        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. No text, no letters, no logo.",
+        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. One single picture filling the frame: never a collage, split screen, panels or several pictures side by side. No text, no letters, no logo.",
                            "aspect_ratio": "3:2", "n": 1}).encode()
         req = urllib.request.Request("https://openrouter.ai/api/v1/images", data=body, method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json",
@@ -536,7 +536,7 @@ def openai_draw(items, style="photo"):
     look = OPENAI_STYLE.get(style, OPENAI_STYLE["photo"])
 
     def one(it, model):
-        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. No text, no letters, no logo.",
+        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. One single picture filling the frame: never a collage, split screen, panels or several pictures side by side. No text, no letters, no logo.",
                            "size": "1536x1024", "quality": "high", "n": 1}).encode()
         req = urllib.request.Request("https://api.openai.com/v1/images/generations", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
