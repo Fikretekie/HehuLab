@@ -2360,7 +2360,7 @@ export default function StudioCreate() {
         />
       )}
       {(kind || step > 0) && step < 6 && !chatOn && (
-        <button className="fixed bottom-24 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
+        <button className="fixed bottom-36 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
       )}
     </>
   );

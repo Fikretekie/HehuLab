@@ -1233,6 +1233,27 @@ def srt_time(t):
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def balanced_pieces(words, max_words=10, width=2 * 300, size=20):
+    """Words -> the fewest subtitle pieces that each fit 2 lines, of nearly equal length (a break after "፡ , ." is
+    preferred when it is close to the middle)."""
+    n = 1
+    while True:
+        cut, k = [], 0
+        for i in range(n):
+            take = round((len(words) - k) / (n - i))
+            j = k + take
+            for d in (0, -1, 1):  # a nearby punctuation mark is a nicer place to break
+                jj = j + d
+                if i < n - 1 and k < jj < len(words) and re.search(r"[፡፣፤,.;:!?።]$", words[jj - 1]):
+                    j = jj
+                    break
+            cut.append(" ".join(words[k:j]))
+            k = j
+        if all(len(c.split()) <= max_words and text_width(c, size) <= width for c in cut) or n >= len(words):
+            return [c for c in cut if c]
+        n += 1
+
+
 def make_srt(scenes, durations, mode="spoken"):
     """Subtitles: each scene's words in short pieces spread over its time.
     🔤 Dec 15 (Fik: Tigrinya voice, English subtitles for the church screen): mode "spoken" = the spoken words,
@@ -1243,15 +1264,10 @@ def make_srt(scenes, durations, mode="spoken"):
         english = (sc.get("sub") or "").split()
         words = english if mode == "en" and english else spoken
         if words:
-            # 🔤 Dec 18: at most 6 words AND at most 2 short lines per piece (long Ge'ez words ran off the screen)
-            pieces, cur = [], []
-            for w_ in words:
-                if cur and (len(cur) >= 6 or text_width(" ".join(cur + [w_]), 20) > 2 * 300):
-                    pieces.append(" ".join(cur))
-                    cur = []
-                cur.append(w_)
-            if cur:
-                pieces.append(" ".join(cur))
+            # 🔤 Dec 20 (Fik: "the text keeps cutting off" — a 7-word line showed 6 words, then ONE word alone, e.g.
+            # "ኣፍልቢ።" / "ድማ ተረፉ።"): the fewest pieces that fit (≤ 10 words, ≤ 2 lines each), cut into EVEN parts,
+            # so a short sentence stays whole and a long one splits in the middle, never leaving a word alone
+            pieces = balanced_pieces(words)
             if mode == "both" and english and len(spoken) == len(words):
                 per = math.ceil(len(english) / len(pieces))  # the English cut into as many pieces, one under each
                 pieces = [p + "\n" + " ".join(english[k * per:(k + 1) * per]) for k, p in enumerate(pieces)]
