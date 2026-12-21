@@ -42,7 +42,7 @@ const CHIPS = {
 };
 
 const IDEA = {
-  news: { head: "📰 Daily news — write your news", help: "One news story per box: an empty line starts the next story. Each story gets its own pictures and headline.",
+  news: { head: "📰 Daily news — write your news", help: "Pick how many news you have today, then write each one in its own box. Each news gets its own pictures and headline.",
     title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…\n\n(empty line = next story)",
     ex: ["ዜና ሎሚ · Today's news", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ይጽበ።\n\nሓድሽ ቤት ትምህርቲ ኣብ ከረን ተኸፊቱ።"] },
   ad: { head: "📣 Ad — what are you selling?", help: "Your shop or event, the offer, and how to reach you. Short and clear: 2–4 lines.",
@@ -1566,7 +1566,12 @@ export default function StudioCreate() {
               <p className="mb-6 text-lg text-muted">
                 {IDEA[kind]?.help || (isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene.")}
               </p>
-              {!isVoice && (
+              {!isVoice && ( // 💬 Dec 21 (Fik): the AI writer lives in the Easy chat now ("one stop shop")
+                <button type="button" className="mb-5 w-full rounded-2xl border-2 border-brand bg-soft p-4 text-left font-extrabold hover:brightness-105" onClick={() => setUiMode("easy")}>
+                  💬 Want our AI to write it for you? Open the <span className="text-brand">Easy chat</span> and say what it's about — it writes the story and draws every picture.
+                </button>
+              )}
+              {false && !isVoice && ( // (the old writer box, kept in the code; Fik Dec 21: removed from the page)
                 <div className="card mb-5 border-brand p-4">
                   <p className="mb-2 font-extrabold">✨ Let our AI write it for you <span className="text-sm font-semibold text-muted">— type your idea in any language, get the script in {LANGS.find((l) => l.id === lang)?.name.split(" · ").pop()}</span></p>
                   <div className="flex flex-wrap gap-2">

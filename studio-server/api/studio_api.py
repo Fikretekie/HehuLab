@@ -1302,7 +1302,15 @@ def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedro
         errors.append("anthropic: " + e.read().decode(errors="ignore")[:200])
     except Exception as e:
         errors.append("anthropic: " + str(e)[:200])
+    if WRITER_OPENAI_BACKUP:  # 🛟 Dec 21: Claude blocked (AWS billing) → OpenAI writes instead
+        try:
+            return _gpt_text(system, msgs, [_openai_model("text")])
+        except Exception as e:
+            errors.append("openai: " + str(e)[:200])
     raise RuntimeError(" | ".join(errors))
+
+
+WRITER_OPENAI_BACKUP = os.environ.get("STUDIO_WRITER_OPENAI", "1") == "1"
 
 
 # ---------- 💬 Dec 19 (Fik): "Hehu", the Easy-mode chat helper ----------
@@ -1312,6 +1320,25 @@ def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedro
 HEHU_MODEL = os.environ.get("STUDIO_CHAT_MODEL", "claude-haiku-5-5")
 HEHU_BEDROCK = os.environ.get("STUDIO_CHAT_BEDROCK_MODEL", "global.anthropic.claude-haiku-5-5")
 HEHU_PER_DAY = 300
+# 💬 Dec 21 (Fik: "ChatGPT first, let's test it" — Claude on AWS is blocked until the AWS bill is fixed): OpenAI runs
+# the chat first, Claude is the back-up. STUDIO_CHAT_ORDER="claude,openai" switches back. Cheap OpenAI models first.
+HEHU_ORDER = [x.strip() for x in os.environ.get("STUDIO_CHAT_ORDER", "openai,claude").split(",") if x.strip()]
+HEHU_OPENAI = [x.strip() for x in os.environ.get("STUDIO_CHAT_OPENAI", "gpt-6-luna,gpt-5.4-mini,gpt-5.5").split(",") if x.strip()]
+HEHU_PICKED = {}  # the OpenAI model that answered last (this Lambda run)
+
+
+def _gpt_text(system, msgs, models):
+    """One chat answer from OpenAI, trying the models in order (a model the account doesn't have is skipped)."""
+    errors = []
+    for mdl in models:
+        try:
+            out = _openai("/v1/chat/completions", {"model": mdl, "messages": ([{"role": "system", "content": system}] if system else []) + msgs},
+                          timeout=25)
+            HEHU_PICKED["model"] = mdl
+            return out["choices"][0]["message"]["content"] or ""
+        except Exception as e:
+            errors.append(f"{mdl}: {str(e)[:160]}")
+    raise RuntimeError(" | ".join(errors))
 HEHU_ACTIONS = ("set_kind", "set_lang", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
                 "change_words", "add_graphics", "set_subtitles", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
@@ -1365,11 +1392,20 @@ def hehu_chat(data, user):
     if not msgs:
         msgs = [{"role": "user", "content": "Hello"}]
     sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state)
-    try:  # Haiku first (cheap, fast) ...
-        raw = _claude_text("", 900, system=sysp, messages=msgs, model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
-    except Exception as e:  # ... 🛟 Dec 20 (Haiku not switched on in Bedrock): the writer's Sonnet, so the chat never breaks
-        print(f"hehu: Haiku failed, using the writer's model: {str(e)[:200]}")
-        raw = _claude_text("", 900, system=sysp, messages=msgs)
+    raw, errors = None, []
+    for who in HEHU_ORDER:  # 💬 Dec 21: OpenAI first (Fik), Claude Haiku as the back-up (or the other way round)
+        try:
+            if who == "openai":
+                raw = _gpt_text(sysp, msgs, HEHU_OPENAI)
+            elif who == "claude":
+                raw = _claude_text("", 900, system=sysp, messages=msgs, model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
+            if raw is not None:
+                break
+        except Exception as e:
+            errors.append(f"{who}: {str(e)[:200]}")
+            print(f"hehu: {who} failed: {str(e)[:200]}")
+    if raw is None:
+        raise RuntimeError(" | ".join(errors) or "no chat model")
     m = re.search(r"\{.*\}", raw or "", re.S)
     try:
         out = json.loads(m.group(0)) if m else {"say": raw}

@@ -242,3 +242,8 @@ session, not here.
   small "AI illustration" corner mark on those scenes — the customer can turn it off (default on; reason: trust +
   YouTube/Meta AI-label rules) · also fix the old Idea-page line "an empty line starts the next story" (boxes now).
   Other kinds unchanged (AI draws by default).
+- 💬 **Dec 21 (Fik: "ChatGPT first, let's test it"):** Hehu chat order `STUDIO_CHAT_ORDER` default "openai,claude";
+  OpenAI models `STUDIO_CHAT_OPENAI` = gpt-6-luna → gpt-5.4-mini → gpt-5.5 (`_gpt_text` skips models the account
+  lacks). `_claude_text` falls back to OpenAI (`WRITER_OPENAI_BACKUP`) when every Claude path fails, so the chat's
+  write_script works while AWS Claude is blocked. ✍️ AI writer box REMOVED from the Idea page (Editor too) → one button
+  "💬 Want our AI to write it? Open the Easy chat" (old box kept in code under `false &&`).
