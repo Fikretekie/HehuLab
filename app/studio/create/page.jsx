@@ -758,7 +758,8 @@ export default function StudioCreate() {
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
-  const [tierAsk, setTierAsk] = useState(false); // 🎬 the 4 motion plans are open
+  const [tierAsk, setTierAsk] = useState(true); // 🎬 the 4 motion plans are open (Dec 20, Fik: open by default — our selling point)
+  const [gfxOpen, setGfxOpen] = useState(false); // 📊 Dec 20 (Fik): screen graphics folded by default
   const introN = !isVoice && brand.use_intro ? 1 : 0;
   const tierQuote = (flags) => quote(quoteJobFor(scenes.map((x, k) => ({ ...x, motion: Boolean(flags[k]) }))),
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -1608,18 +1609,63 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
+              {!isVoice && scenes.length > 1 && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
+                <div className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-2xl font-bold">🎬 Bring your story to life <span className="text-base font-semibold text-muted">· pick a motion plan</span></h2>
+                      <p className="text-sm text-muted">Now: {scenes.filter((x) => x.motion).length} of {scenes.length} scenes with AI video · the others get a free camera move (🔍 🔭 ⬅️ ➡️ 🦅). Our AI picks the scenes with the most action.</p>
+                    </div>
+                    <button className="btn-line py-2 text-sm" onClick={() => setTierAsk((v) => !v)}>{tierAsk ? "Close" : "🎬 Show the 4 plans"}</button>
+                  </div>
+                  {tierAsk && (
+                    <>
+                      <div className="mt-4 grid gap-3 md:grid-cols-4">
+                        {MOTION_TIERS.map((t) => {
+                          const f = tierFlags(scenes, t.pct);
+                          const tq = tierQuote(f);
+                          const on = f.every((x, k) => x === Boolean(scenes[k].motion));
+                          return (
+                            <button key={t.id} className={`relative rounded-2xl p-4 pt-5 text-left ${t.id === "extra" ? "border-4 border-accent shadow-xl md:-translate-y-1" : "border-2"} ${on ? "border-brand bg-soft" : t.id === "extra" ? "" : "border-line hover:border-brand"}`} onClick={() => applyTier(t.pct)}>
+                              {t.id === "extra" && <span className="absolute -top-3 left-4 rounded-full bg-accent px-3 py-0.5 text-xs font-extrabold uppercase tracking-wide text-white">⭐ Recommended</span>}
+                              {on && <span className="absolute -top-3 right-4 rounded-full bg-brand px-3 py-0.5 text-xs font-extrabold text-white">✓ Chosen</span>}
+                              <p className="text-lg font-extrabold">{t.icon} {t.label}</p>
+                              <p className="text-sm text-muted">{t.note}</p>
+                              <p className="mt-2 text-sm font-bold">{f.filter(Boolean).length} AI video · {f.length - f.filter(Boolean).length} camera moves</p>
+                              <p className="font-display text-2xl font-bold">{owner ? `👑 ${money(tq.cost)}` : money(tq.price)}</p>
+                              {owner && <p className="text-xs font-bold text-muted">our cost · customers pay {money(tq.price)} · your profit {money(Math.max(0, tq.price - tq.cost))}</p>}
+                              <p className="text-xs text-muted">about {tq.readyMinutes} min to make</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <span className="text-sm font-bold">Your own:</span>
+                        <input type="range" min={0} max={100} step={5} className="w-60"
+                          value={Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}
+                          onChange={(e) => applyTier(Number(e.target.value))} />
+                        <span className="text-sm font-bold">{Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}% AI video · {owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
+                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(100)}>🎥 All AI video</button>
+                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(0)}>🖼️ No AI video</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
               {!isVoice && scenes.length > 0 && ( // 📊 Dec 19 (Fik): ready-made screen graphics, written by the AI from the narration
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-xl font-bold">📊 Screen graphics <span className="text-sm font-semibold text-muted">(optional)</span></h2>
-                      <p className="text-sm text-muted">Points, numbers that count up, charts, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>
+                      <button type="button" className="text-left" onClick={() => setGfxOpen((v) => !v)}>
+                        <h2 className="text-lg font-bold">{gfxOpen ? "▾" : "▸"} 📊 Screen graphics <span className="text-sm font-semibold text-muted">(optional){scenes.some((x) => x.gfx) ? ` · ✅ on ${scenes.filter((x) => x.gfx).length} scenes` : ""}</span></h2>
+                      </button>
+                      {gfxOpen && <p className="text-sm text-muted">Points, numbers that count up, charts, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>}
                     </div>
-                    <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={runGfx}>
-                      {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>
+                    {gfxOpen && <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={runGfx}>
+                      {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>}
                   </div>
-                  {!editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side} side · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
-                  {editor && (<>
+                  {gfxOpen && !editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side} side · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
+                  {gfxOpen && editor && (<>
                   <p className="mb-2 mt-4 text-sm font-extrabold">1 · Which kinds do you like?</p>
                   <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                     {GFX_KINDS.map((g) => {
@@ -1726,52 +1772,10 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && !editor && ( // ⚡ Easy mode: the motion plan + look in one line
+              {!isVoice && scenes.length > 1 && !editor && lookPic && ( // ⚡ Easy mode: the look in one line (the motion plans are shown above, Dec 20)
                 <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
-                  <span>🎬 <b>{scenes.filter((x) => x.motion).length}</b> of {scenes.length} scenes move with AI video · the rest get camera moves</span>
-                  {lookPic && <span>· 🎨 look from scene {lookPic.scene}</span>}
+                  <span>🎨 look from scene {lookPic.scene}</span>
                   <button type="button" className="ml-auto font-extrabold text-brand" onClick={() => setUiMode("editor")}>🎛️ Change in Editor mode</button>
-                </div>
-              )}
-              {!isVoice && scenes.length > 1 && editor && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
-                <div className="card p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-xl font-bold">🎬 Motion plan</h2>
-                      <p className="text-sm text-muted">Now: {scenes.filter((x) => x.motion).length} of {scenes.length} scenes with AI video · the others get a free camera move (🔍 🔭 ⬅️ ➡️ 🦅). Our AI picks the scenes with the most action.</p>
-                    </div>
-                    <button className="btn-line py-2 text-sm" onClick={() => setTierAsk((v) => !v)}>{tierAsk ? "Close" : "🎬 Show the 4 plans"}</button>
-                  </div>
-                  {tierAsk && (
-                    <>
-                      <div className="mt-4 grid gap-3 md:grid-cols-4">
-                        {MOTION_TIERS.map((t) => {
-                          const f = tierFlags(scenes, t.pct);
-                          const tq = tierQuote(f);
-                          const on = f.every((x, k) => x === Boolean(scenes[k].motion));
-                          return (
-                            <button key={t.id} className={`rounded-2xl border-2 p-4 text-left ${on ? "border-brand bg-soft" : "border-line hover:border-brand"}`} onClick={() => applyTier(t.pct)}>
-                              <p className="text-lg font-extrabold">{t.icon} {t.label}{t.id === "extra" ? " · recommended" : ""}</p>
-                              <p className="text-sm text-muted">{t.note}</p>
-                              <p className="mt-2 text-sm font-bold">{f.filter(Boolean).length} AI video · {f.length - f.filter(Boolean).length} camera moves</p>
-                              <p className="font-display text-2xl font-bold">{owner ? `👑 ${money(tq.cost)}` : money(tq.price)}</p>
-                              {owner && <p className="text-xs font-bold text-muted">our cost · customers pay {money(tq.price)} · your profit {money(Math.max(0, tq.price - tq.cost))}</p>}
-                              <p className="text-xs text-muted">about {tq.readyMinutes} min to make</p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="mt-4 flex flex-wrap items-center gap-3">
-                        <span className="text-sm font-bold">Your own:</span>
-                        <input type="range" min={0} max={100} step={5} className="w-60"
-                          value={Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}
-                          onChange={(e) => applyTier(Number(e.target.value))} />
-                        <span className="text-sm font-bold">{Math.round((100 * scenes.filter((x) => x.motion).length) / scenes.length)}% AI video · {owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
-                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(100)}>🎥 All AI video</button>
-                        <button className="btn-line py-1.5 text-sm" onClick={() => applyTier(0)}>🖼️ No AI video</button>
-                      </div>
-                    </>
-                  )}
                 </div>
               )}
               {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
