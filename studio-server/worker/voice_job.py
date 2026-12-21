@@ -160,20 +160,41 @@ def mp3(wav, path, speed=1.0):
     w.unlink()
 
 
-def say(text, cond, ref, cfg, temp, check=True, lang="ti"):
-    """Make one line; our listening AI checks it and it is made again (up to 3 tries) if words are missing."""
+def too_short(wav, clean):
+    """🗣️ Dec 20 (Sun & Moon, scene 2: 7 words, only ~1 second of voice): a line read MUCH faster than any person
+    can read it has lost words, even if the listening AI guessed the rest. ~16 letters a second is very fast Tigrinya."""
+    return len(wav) / S3GEN_SR < len(clean) / 16.0
+
+
+def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
+    """Make one line; our listening AI checks it and it is made again (up to 4 tries) if words are missing.
+    🛟 Dec 20: if it still skips words, the line is read in two halves (each checked the same way) and joined —
+    short pieces are much harder for the voice model to cut short."""
     clean = "".join(c for c in text if c not in "።፡፣?!.,\"“”")
     best = None
-    for attempt in range(3 if check else 1):
+    for attempt in range(4 if check else 1):
         wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000, lang)
         if not check:
             return polish(wav), "", None, 1
         h = heard(wav)
         pct = right_pct(clean, h)
+        if too_short(wav, clean):
+            pct = min(pct, 50)
         if best is None or pct > best[2]:
             best = (wav, h, pct, attempt + 1)
         if pct >= 85:
             break
+    words = text.split()
+    if best[2] < 80 and len(words) >= 4 and depth < 2:
+        mid = len(words) // 2
+        a_, b_ = " ".join(words[:mid]), " ".join(words[mid:])
+        w1, h1, p1, _ = say(a_, cond, ref, cfg, temp, check, lang, depth + 1)
+        w2, h2, p2, _ = say(b_, cond, ref, cfg, temp, check, lang, depth + 1)
+        p = round((p1 * len(a_) + p2 * len(b_)) / max(1, len(a_) + len(b_)))
+        log(f"   🔁 '{text[:40]}' read in two halves: {best[2]}% → {p}%")
+        if p > best[2]:
+            joined = np.concatenate([w1, np.zeros(int(0.12 * S3GEN_SR), dtype=np.float32), w2])
+            return joined, h1 + " " + h2, p, best[3]
     return polish(best[0]), best[1], best[2], best[3]
 
 

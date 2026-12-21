@@ -287,8 +287,13 @@ def run_voice(items, work):
     done = {}
     for line in out.splitlines():
         if line.startswith("ITEM_DONE "):
-            _, path, sec, _pct = line.split(" ", 3)
+            _, path, sec, pct = line.split(" ", 3)
             done[path] = float(sec)
+            try:  # 🗣️ Dec 20: say it when the voice may still have skipped words (the listening AI's score)
+                if 0 < float(pct) < 75:
+                    log(f"   ⚠️ voice check {pct}% for {Path(path).stem} — some words may be missing; listen to it")
+            except ValueError:
+                pass
         elif line.startswith("ITEM_FAIL "):
             log("   ⚠️ " + line[:200])
             VOICE_ERROR[0] = line[:300]
