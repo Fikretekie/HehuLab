@@ -222,3 +222,10 @@ session, not here.
   (Tigrinya/Amharic spellings) → planner rules + `place_looks()` in draw_one; vehicles stay small in wide views;
   `ONE_PICTURE` (no collage/split/panels) in every painter (API, worker Seedream/OpenAI, FLUX) + self-check catches collages.
   Also Dec 21: ⏳ top loading bar while pictures are drawn + 🪟 samples pop-up opens by itself.
+- ✅ **APPROVED for the next push (Fik, Dec 21 "deal") — build AFTER his news test:** 🆓 Free try = the SAME Create page
+  (old StoryBuilder page `/studio/try/` goes away, its address opens Create): no account = write + see the storyboard with
+  empty picture boxes; pressing 🎨 Draw / Make / Upload opens "Sign up free — 12 free AI pictures, no card" (Google or
+  email) → back to the same page, draft kept, drawing starts. Free account = 12 AI pictures ONE time + "Free demo" mark.
+  📰 "How many news today?" (1–15, + / −) + separate boxes 📰 News 1, News 2… in Create for everyone (same data behind).
+  🤖 System recommendation (smart plan from action scores, "Our pick" + reason per scene, camera rules, "✨ Use all our
+  picks") — offered, still waiting for his yes.
