@@ -87,6 +87,7 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/anthropic_key",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key",
+                                                                  f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openrouter_key",  # 🎨 Dec 21 Seedream
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/worker_ami"]},  # 📀 Dec 19
     # 🎨 Dec 17: picture previews — each picture is its own background run of this same Lambda
     {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": f"arn:aws:lambda:*:{ACC}:function:hehulab-studio-api"},
@@ -113,7 +114,8 @@ if aws("iam", "get-instance-profile", "--instance-profile-name", "hehu-gpu-profi
 aws("iam", "put-role-policy", "--role-name", "hehu-gpu-role", "--policy-name", "hehu-studio", "--policy-document", doc([
     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": f"arn:aws:s3:::{B}/{P}*"},
     {"Effect": "Allow", "Action": "ssm:GetParameter", "Resource": [f"arn:aws:ssm:*:{ACC}:parameter/hehulab/hf_token",
-        f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key", f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_image_model"]},
+        f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key", f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_image_model",
+        f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openrouter_key"]},  # 🎨 Dec 21 Seedream
     {"Effect": "Allow", "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringLike": {"kms:ViaService": "ssm.*.amazonaws.com"}}}]))
 print("   ✓ GPU machine: studio jobs + the Hugging Face token + the OpenAI key (drawings)")
 PYEOF

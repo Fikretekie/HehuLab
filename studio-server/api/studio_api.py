@@ -3124,6 +3124,58 @@ PICTURE_STYLE = {
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
 _OPENAI_PICK = {}
+# 🎨 Dec 21 (Fik: "30 cents a picture is too much — Seedream first, OpenAI for now as the back-up"): ByteDance Seedream
+# through OpenRouter (key in SSM /hehulab/openrouter_key) draws first: ~$0.045 a picture with the character cards
+# included (OpenAI: ~$0.15, because every card it reads is paid). Any Seedream error → OpenAI draws it, as before.
+PAINTER = os.environ.get("STUDIO_PAINTER", "seedream")  # seedream (OpenAI back-up) · openai
+SEEDREAM_MODELS = [m.strip() for m in os.environ.get(
+    "STUDIO_SEEDREAM_MODELS", "bytedance-seed/seedream-5-0-pro,bytedance-seed/seedream-5-0-lite").split(",") if m.strip()]
+SEEDREAM_REFS = 10  # Seedream 5 Pro reads up to 10 reference pictures
+PAINTED = {"seedream": 0, "openai": 0, "seedream_usd": 0.0, "last_error": ""}  # this Lambda run (for the logs)
+
+
+def _mime(raw):
+    """PNG or JPEG? (Seedream answers JPEG, OpenAI PNG — every place that stores or sends a picture asks this.)"""
+    return "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/webp" if raw[8:12] == b"WEBP" else "image/png"
+
+
+def _seedream(prompt, refs=()):
+    """One Seedream picture (3:2, like OpenAI's 1536x1024) through OpenRouter's image API. -> picture bytes."""
+    try:
+        key = secret("openrouter_key")
+    except Exception:
+        key = ""
+    if not key:
+        raise RuntimeError("Seedream: no OpenRouter key")
+    last = ""
+    for m in SEEDREAM_MODELS:
+        body = {"model": m, "prompt": prompt, "aspect_ratio": "3:2", "n": 1}
+        if refs:
+            body["input_references"] = [{"type": "image_url", "image_url": {
+                "url": f"data:{_mime(r)};base64," + base64.b64encode(r).decode()}} for r in list(refs)[:SEEDREAM_REFS]]
+        req = urllib.request.Request("https://openrouter.ai/api/v1/images", data=json.dumps(body).encode(), headers={
+            "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+            "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
+        try:
+            with urllib.request.urlopen(req, timeout=170) as r:
+                out = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            last = f"{m}: HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:300]}"
+            if e.code in (401, 402):  # wrong key / no credit: the next model won't help either
+                break
+            continue
+        except Exception as e:
+            last = f"{m}: {str(e)[:200]}"
+            continue
+        d = (out.get("data") or [{}])[0]
+        raw = base64.b64decode(d["b64_json"]) if d.get("b64_json") else \
+            urllib.request.urlopen(d["url"], timeout=60).read() if d.get("url") else b""
+        if raw:
+            PAINTED["seedream"] += 1
+            PAINTED["seedream_usd"] += float((out.get("usage") or {}).get("cost") or 0)
+            return raw
+        last = f"{m}: no picture in the answer"
+    raise RuntimeError("Seedream " + last)
 
 
 def _openai(path, payload=None, files=None, timeout=170):
@@ -3137,7 +3189,7 @@ def _openai(path, payload=None, files=None, timeout=170):
             parts.append(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
         for field, name, raw in files:
             parts.append(f'--{bnd}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
-                         f'Content-Type: image/png\r\n\r\n'.encode() + raw + b"\r\n")
+                         f'Content-Type: {_mime(raw)}\r\n\r\n'.encode() + raw + b"\r\n")
         data = b"".join(parts) + f"--{bnd}--\r\n".encode()
         headers["Content-Type"] = f"multipart/form-data; boundary={bnd}"
     elif payload is not None:
@@ -3246,7 +3298,7 @@ def describe_pictures(story):
 
 
 def draw_one(prompt, style, refs=(), jobs=None):
-    """One OpenAI picture (1536x1024). refs = PNG bytes of reference pictures; jobs = what each one is for, in the same
+    """One picture (Seedream first since Dec 21, OpenAI as the back-up; 3:2 / 1536x1024). refs = PNG bytes of reference pictures; jobs = what each one is for, in the same
     order (🔢 Dec 18, from the research: give every reference ONE numbered job, e.g. 'look only — colors, light and
     painting detail, not its people'). -> PNG bytes."""
     look = PICTURE_STYLE.get(style, PICTURE_STYLE["photo"])
@@ -3259,6 +3311,13 @@ def draw_one(prompt, style, refs=(), jobs=None):
            if refs and jobs else
            (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "")) \
         + " Wide 16:9 scene. No text, no letters, no logo."
+    if PAINTER == "seedream":
+        try:
+            return _seedream(full, refs)
+        except Exception as e:  # 🛟 OpenAI draws it instead (the customer never waits on a Seedream problem)
+            PAINTED["last_error"] = str(e)[:300]
+            print(f"🎨 Seedream failed, OpenAI draws: {str(e)[:300]}")
+    PAINTED["openai"] += 1
     model = _openai_model("image")
     if refs:
         out = _openai("/v1/images/edits", {"model": model, "prompt": full, "size": "1536x1024", "quality": "high", "n": "1"},
@@ -3364,7 +3423,7 @@ def picfix_task(task):
             jobs.append("the LOOK only: copy its colors, light and painting richness — not its people or place")
         png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs or None))
         key = f"{P}uploads/fix-{fid}.png"
-        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
+        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType=_mime(png))
         _put(f"{P}picfix/jobs/{fid}.json", {**st, "status": "done", "new": key})
     except Exception as e:
         print("ERROR picfix", str(e)[:300])
@@ -3489,7 +3548,7 @@ def check_picture(png, scene_text, draw):
                                     "does not count. Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
                                    {"role": "user", "content": [
                                        {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},
-                                       {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}]}]},
+                                       {"type": "image_url", "image_url": {"url": f"data:{_mime(png)};base64," + base64.b64encode(png).decode()}}]}]},
                       timeout=40)
         res = json.loads(out["choices"][0]["message"]["content"])
         return bool(res.get("ok", True)), str(res.get("why") or "")[:200]
@@ -3624,7 +3683,7 @@ def preview_task(task):
                     print("check", pid, item, why)
                     png = _with_retry(lambda: draw_one(prompt + " IMPORTANT FIX: " + why, st["style"], refs, jobs))
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
-        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType="image/png")
+        s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType=_mime(png))
         _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0), "retries": task.get("retries", 0)})
     except Exception as e:
         print("ERROR preview", item, str(e)[:300])

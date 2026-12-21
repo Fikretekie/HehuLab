@@ -20,6 +20,7 @@ def api(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "x")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
     monkeypatch.setenv("STUDIO_KEY", "beta-123")
+    monkeypatch.setenv("STUDIO_PAINTER", "openai")  # tests never call OpenRouter (the Seedream test switches it on)
     monkeypatch.setenv("MAX_JOBS_PER_DAY", "3")
     monkeypatch.setenv("ASYNC_WAKE", "0")  # (tests start the machine directly)
     with mock_aws():
@@ -1299,3 +1300,34 @@ def test_start_job_wakes_in_background(api, monkeypatch):
     assert code == 200 and b["worker"] == "starting" and sent and "hehu_wake" in sent[0]
     assert boto3.client("ec2").describe_instances()["Reservations"] == []  # no machine started inside the click
     assert api.handler(sent[0])["worker"] == "started"  # … the background run starts it
+
+
+def test_seedream_first_openai_backup(api, monkeypatch):
+    """🎨 Dec 21 (Fik): Seedream draws first (cards sent as references); any Seedream error -> OpenAI draws instead."""
+    import base64 as b64
+    got = {}
+    monkeypatch.setattr(api, "PAINTER", "seedream")
+    monkeypatch.setattr(api, "secret", lambda name: "sk-or-test" if name == "openrouter_key" else "sk-test")
+
+    class Answer:
+        def __init__(self, body): self.body = body
+        def read(self): return json.dumps(self.body).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_open(req, timeout=0):
+        got["url"], got["body"] = req.full_url, json.loads(req.data)
+        return Answer({"data": [{"b64_json": b64.b64encode(b"\xff\xd8\xffJPEG").decode()}], "usage": {"cost": 0.045}})
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: (_ for _ in ()).throw(AssertionError("OpenAI must not draw")))
+    pic = api.draw_one("The Sun visits the Water.", "cartoon", refs=[b"\x89PNGcard"], jobs=["the Sun"])
+    assert pic.startswith(b"\xff\xd8\xff") and api._mime(pic) == "image/jpeg"
+    assert got["url"].endswith("/api/v1/images") and got["body"]["model"].startswith("bytedance-seed/seedream-5")
+    assert got["body"]["input_references"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert "Image 1 = the Sun" in got["body"]["prompt"]
+
+    def broken(req, timeout=0):
+        raise api.urllib.error.HTTPError(req.full_url, 402, "no credit", {}, None)
+    monkeypatch.setattr(api.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: {"data": [{"b64_json": b64.b64encode(b"\x89PNGopenai").decode()}]})
+    assert api.draw_one("The Sun visits the Water.", "cartoon") == b"\x89PNGopenai"

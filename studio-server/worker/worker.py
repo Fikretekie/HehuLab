@@ -465,6 +465,63 @@ def _ssm(name):
         return ""
 
 
+SEEDREAM_MODELS = ["bytedance-seed/seedream-5-0-pro", "bytedance-seed/seedream-5-0-lite"]
+SEEDREAM_USED = [0]
+
+
+def seedream_draw(items, style="photo"):
+    """🎨 Dec 21 (Fik): ByteDance Seedream through OpenRouter (SSM /hehulab/openrouter_key), 4 at a time, about $0.045 a
+    picture. Returns the set of outs drawn (empty = OpenAI / FLUX take over)."""
+    key = _ssm("/hehulab/openrouter_key")
+    if not key or not items:
+        return set()
+    import base64
+    import concurrent.futures
+    import urllib.request
+    look = OPENAI_STYLE.get(style, OPENAI_STYLE["photo"])
+
+    def one(it, model):
+        body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. No text, no letters, no logo.",
+                           "aspect_ratio": "3:2", "n": 1}).encode()
+        req = urllib.request.Request("https://openrouter.ai/api/v1/images", data=body, method="POST", headers={
+            "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+            "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = (json.loads(r.read()).get("data") or [{}])[0]
+        raw = base64.b64decode(data["b64_json"]) if data.get("b64_json") else urllib.request.urlopen(data["url"], timeout=60).read()
+        src = Path(it["out"] + ".src.img")
+        src.write_bytes(raw)
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-q:v", "2", it["out"]])
+        return it["out"]
+
+    model, done = None, set()
+    for m in SEEDREAM_MODELS:
+        try:
+            done = {one(items[0], m)}
+            model = m
+            break
+        except Exception as e:
+            msg = str(e)[:200]
+            try:
+                msg = e.read().decode(errors="ignore")[:300]  # HTTPError: the real reason
+            except Exception:
+                pass
+            DRAW_ERROR[0] = f"Seedream {m}: {msg}"
+            log(f"   ⚠️ Seedream drawing with {m}: {msg}")
+    if not model:
+        return set()
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        futs = {pool.submit(one, it, model): it for it in items[1:]}
+        for f in concurrent.futures.as_completed(futs):
+            try:
+                done.add(f.result())
+            except Exception as e:
+                log(f"   ⚠️ Seedream drawing: {str(e)[:200]}")
+    SEEDREAM_USED[0] += len(done)
+    log(f"   🎨 Seedream ({model.split('/')[-1]}) drew {len(done)} of {len(items)} picture(s)")
+    return done
+
+
 def openai_draw(items, style="photo"):
     """Draws with OpenAI's image API, 4 at a time. Returns the set of outs drawn ({} if there is no key)."""
     key = _ssm("/hehulab/openai_key")
@@ -533,7 +590,10 @@ def draw_pictures(items, work, style="photo"):
     """items: [{"prompt", "out", "seed"}] -> set of outs drawn. OpenAI first, then our FLUX for the rest."""
     if not items:
         return set()
-    done = openai_draw(items, style)
+    done = seedream_draw(items, style)  # 🎨 Dec 21: Seedream first (cheapest), then OpenAI, then our FLUX
+    rest = [it for it in items if it["out"] not in done]
+    if rest:
+        done |= openai_draw(rest, style)
     rest = [it for it in items if it["out"] not in done]
     if not rest:
         return done
