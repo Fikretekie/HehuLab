@@ -228,4 +228,4 @@ session, not here.
   email) → back to the same page, draft kept, drawing starts. Free account = 12 AI pictures ONE time + "Free demo" mark.
   📰 "How many news today?" (1–15, + / −) + separate boxes 📰 News 1, News 2… in Create for everyone (same data behind).
   🤖 System recommendation (smart plan from action scores, "Our pick" + reason per scene, camera rules, "✨ Use all our
-  picks") — offered, still waiting for his yes.
+  picks") — ✅ YES (Fik, Dec 21) — same push.
