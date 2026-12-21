@@ -260,7 +260,7 @@ function motionPlan(n, kind) {
   return Array.from({ length: n }, (_, i) => (want >= n ? true : i % Math.max(1, Math.round(n / Math.max(1, want))) === 0 && want > 0));
 }
 
-function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
+function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBack }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-white shadow-2xl">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
@@ -278,11 +278,14 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner }) {
             </>
           )}
         </div>
-        {onNext && (
-          <button className="btn-brand px-8" onClick={onNext} disabled={nextDisabled}>
-            {nextLabel || "Next →"}
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {onBack && <button className="btn-line px-5" onClick={onBack}>← Back</button>}
+          {onNext && (
+            <button className="btn-brand px-8" onClick={onNext} disabled={nextDisabled}>
+              {nextLabel || "Next →"}
+            </button>
+          )}
+        </div>
       </div>
       <div className="h-1 bg-soft">
         <div className="h-full bg-brand transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
@@ -1934,10 +1937,6 @@ export default function StudioCreate() {
                       </button>
                     )}
                     <div className="flex gap-2">
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.max(3, s.seconds - 2) })}>Shorter</button>
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScene(i, { seconds: Math.min(30, s.seconds + 2) })}>Longer</button>
-                    </div>
-                    <div className="flex gap-2">
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, -1)} aria-label="Move up">↑</button>
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, 1)} aria-label="Move down">↓</button>
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
@@ -2357,10 +2356,8 @@ export default function StudioCreate() {
           onNext={!kind || screen === 2 || chatOn ? null : next}
           nextDisabled={!canNext}
           nextLabel={screen === 0 ? (isVoice ? "Pick the voice →" : editor ? "See the storyboard →" : "✨ Make my video for me →") : "Make it →"}
+          onBack={(kind || step > 0) && step < 6 ? back : null}
         />
-      )}
-      {(kind || step > 0) && step < 6 && !chatOn && (
-        <button className="fixed bottom-36 left-6 z-30 rounded-full bg-white px-4 py-2 font-extrabold text-muted shadow" onClick={back}>← Back</button>
       )}
     </>
   );

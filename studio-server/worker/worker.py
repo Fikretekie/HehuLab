@@ -1544,7 +1544,7 @@ def scene_print(sc, job):
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 3, "sync": job.get("look_sync"),
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
                  **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {})})
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 

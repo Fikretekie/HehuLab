@@ -160,6 +160,17 @@ def mp3(wav, path, speed=1.0):
     w.unlink()
 
 
+def ends_right(clean, h):
+    """Was the end of the line really spoken? (Sun & Moon: "ገዛ ሰርሑ" and "ክሳብ ኣፍልቢ" were dropped at the end.)
+    The last 5 letters of the text must be close to some 5–8 letters at the end of what our listening AI heard."""
+    a = "".join(clean.split())[-5:]
+    b = "".join(str(h).split())
+    if len(a) < 3:
+        return True
+    tail = b[-9:]
+    return any(right_pct(a, tail[k:k + n]) >= 60 for n in (4, 5, 6) for k in range(0, max(1, len(tail) - n + 1)))
+
+
 def too_short(wav, clean):
     """🗣️ Dec 20 (Sun & Moon, scene 2: 7 words, only ~1 second of voice): a line read MUCH faster than any person
     can read it has lost words, even if the listening AI guessed the rest. ~16 letters a second is very fast Tigrinya."""
@@ -180,6 +191,8 @@ def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
         pct = right_pct(clean, h)
         if too_short(wav, clean):
             pct = min(pct, 50)
+        if not ends_right(clean, h):  # 🗣️ Dec 20: the voice often stops early — the LAST word must be heard
+            pct = min(pct, 60)
         if best is None or pct > best[2]:
             best = (wav, h, pct, attempt + 1)
         if pct >= 85:
