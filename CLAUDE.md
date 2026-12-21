@@ -235,3 +235,10 @@ session, not here.
   `free_left`; `/studio/try/` redirects to Create (StoryBuilder code kept). News: `newsBoxes` + `setNewsCount`. 🤖
   `recTier` (AI value scores → plan, badge + reason, applied once per NEW set via `recApplied`), planner `pick_why`,
   scene `aiMove`/`pickWhy`, "Our pick … use ours", "✨ Use all our picks". Test: presenter only in news.
+- ✅ **APPROVED for the NEXT batch (Fik, Dec 21) — news pictures:** 📷 "Add my photos" under EACH news box on step 1
+  (photos go in BEFORE any drawing, so those scenes are never drawn or paid) · news question "Pictures: 🖼️ only my
+  photos · 🎨 AI draws the missing ones" — the customer chooses (default for news = only my photos = no AI pictures) ·
+  the AI spreads each news box's photos over its scenes (customer can move them) · if AI pictures are used in news: a
+  small "AI illustration" corner mark on those scenes — the customer can turn it off (default on; reason: trust +
+  YouTube/Meta AI-label rules) · also fix the old Idea-page line "an empty line starts the next story" (boxes now).
+  Other kinds unchanged (AI draws by default).
