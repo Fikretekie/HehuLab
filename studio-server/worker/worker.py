@@ -1648,7 +1648,7 @@ def do_video(jobs, jid, job, work):
         read = 0.0
         if sc.get("card") in ("title", "end"):  # 📖 Dec 18 (the opening verse was cut off): long enough to read it
             read = 2.0 + len((str(sc.get("big") or "") + " " + str(sc.get("small") or "")).split()) / 2.2
-        if p in voiced and job.get("base"):  # 🗣️ Dec 20 (Fik: "make it dynamic"): in an edit a spoken scene follows its NEW
+        if p in voiced and not job.get("keep_lengths"):  # 🗣️ Dec 20/21 (Fik: "make it dynamic" + "a delay between sentences"): every spoken scene follows its
             # voice — an old length from the last video never stretches it (scene 2 kept 23 s for a 3-second sentence)
             dur.append(round(max(voiced[p] + tune["pad"], min(sc["seconds"], voiced[p] + tune["pad"] + 1.5), min(read, 25.0), 3.0), 3))
         elif p in voiced:
