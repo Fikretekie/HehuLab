@@ -772,6 +772,7 @@ export default function StudioCreate() {
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
+  const [sampleZoom, setSampleZoom] = useState(null); // 🔍 Dec 21: the sample picture shown big (index in pv.samples)
   const [tierAsk, setTierAsk] = useState(true); // 🎬 the 4 motion plans are open (Dec 20, Fik: open by default — our selling point)
   const [gfxOpen, setGfxOpen] = useState(false); // 📊 Dec 20 (Fik): screen graphics folded by default
   const introN = !isVoice && brand.use_intro ? 1 : 0;
@@ -1002,8 +1003,47 @@ export default function StudioCreate() {
       {pv?.stage === "drawing" && pv.approved === false && ( // ✅ Dec 18: approve the look on the sample scenes first
         <div className="mt-3 rounded-2xl border-2 border-sun p-3">
           <p className="font-bold">✅ First, {(pv.samples || []).length} sample scenes ({(pv.samples || []).map((x) => x + 1).join(", ")}) — check that the people, places and look are right.</p>
-          <p className="text-sm text-muted">Not right? Fix them with 🔄, or pick another ⭐ look picture and draw again. Only when you say yes are the other {Math.max(0, scenes.length - (pv.samples || []).length)} drawn.</p>
-          <button className="btn-brand mt-2 py-2" onClick={async () => { try { await approvePreview(pv.id); setPv((o) => ({ ...o, approved: true, scenes: [...o.scenes] })); } catch (e) { setPvErr(e.message); } }}>
+          <p className="text-sm text-muted">Click a picture to see it big. Not right? Press 🔄 Fix under it. Only when you say yes are the other {Math.max(0, scenes.length - (pv.samples || []).length)} drawn.</p>
+          {/* 🧁 Dec 21 (Fik: "the samples are hidden between the scenes — let me check them one by one in one place") */}
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+            {(pv.samples || []).map((j, k) => {
+              const i = scenes.findIndex((x) => x.text === (pv.texts || [])[j]);
+              const sc = scenes[i];
+              const url = sc ? (sc.pic !== null && sc.pic !== undefined ? pics[sc.pic] : sc.pv?.url) : null;
+              return (
+                <div key={j} className="rounded-xl border border-line p-2">
+                  <button type="button" className="block aspect-video w-full overflow-hidden rounded-lg bg-soft" onClick={() => url && setSampleZoom(k)}>
+                    {url ? <img src={url} alt={`Scene ${j + 1}`} className="h-full w-full object-cover" /> : <span className="text-sm font-bold text-brand">⏳ Drawing…</span>}
+                  </button>
+                  <p className="mt-1 line-clamp-2 font-geez text-xs"><b>Scene {j + 1}</b> · {sc?.text}</p>
+                  {i >= 0 && url && <button type="button" className="mt-1 text-xs font-extrabold text-brand"
+                    onClick={() => { setSampleZoom(null); setScene(i, { fixOpen: true }); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }}>🔄 Fix this one</button>}
+                </div>
+              );
+            })}
+          </div>
+          {sampleZoom !== null && (() => { // 🔍 one sample big, ← → to the next
+            const list = pv.samples || [];
+            const j = list[sampleZoom];
+            const i = scenes.findIndex((x) => x.text === (pv.texts || [])[j]);
+            const sc = scenes[i];
+            const url = sc ? (sc.pic !== null && sc.pic !== undefined ? pics[sc.pic] : sc.pv?.url) : null;
+            return (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setSampleZoom(null)}>
+                <div className="w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
+                  {url && <img src={url} alt="" className="max-h-[70vh] w-full rounded-xl object-contain" />}
+                  <p className="mt-3 font-geez text-lg text-white"><b>Scene {j + 1}</b> · {sc?.text} <span className="text-sm text-white/60">({sampleZoom + 1} of {list.length})</span></p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button className="btn-line bg-white py-2" disabled={sampleZoom === 0} onClick={() => setSampleZoom(sampleZoom - 1)}>← Back</button>
+                    <button className="btn-line bg-white py-2" disabled={sampleZoom === list.length - 1} onClick={() => setSampleZoom(sampleZoom + 1)}>Next →</button>
+                    {i >= 0 && <button className="btn-brand py-2" onClick={() => { setSampleZoom(null); setScene(i, { fixOpen: true }); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }}>🔄 Fix this one</button>}
+                    <button className="btn-line bg-white py-2" onClick={() => setSampleZoom(null)}>✕ Close</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+          <button className="btn-brand mt-3 py-2" onClick={async () => { try { await approvePreview(pv.id); setPv((o) => ({ ...o, approved: true, scenes: [...o.scenes] })); } catch (e) { setPvErr(e.message); } }}>
             ✅ Yes, this look is right — draw the rest</button>
         </div>
       )}
