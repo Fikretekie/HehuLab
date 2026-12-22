@@ -276,4 +276,7 @@ session, not here.
   deploy/style_cards.sh (worker/style_cards.py, job kind `stylecards`: keeps each girl's SOUND, swaps only the journalist's
   news/lively clip, picks the clearest of 4) + en/am/sw/so test lines. Education (edu_voices) still uses studio_same.
   Journalist's written OK still needed before public launch.
+  Voice choice is in EVERY place (Fik Dec 21: "add everywhere"): 🎨 Your look card (Editor), "Your order" box on the Make
+  screen (chips, every kind, Easy + Editor, new + edit), ✏️ edit banner (new voice = whole video re-read, all scenes
+  priced), 💬 Hehu chat action `set_voice`, voice-only kind, language list text (components/studio.js).
 

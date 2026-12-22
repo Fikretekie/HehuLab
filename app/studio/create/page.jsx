@@ -1249,6 +1249,11 @@ export default function StudioCreate() {
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
           return `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`;
         }
+        case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
+          const v = voices.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
+          if (v) { setBrandState((b) => ({ ...b, voice: v.id })); return `Voice: ${v.name}`; }
+          return "";
+        }
         case "set_style":
           if (["photo", "cartoon", "bible", "book"].includes(a.look)) { setPicLook(a.look); return `Picture style: ${a.look}`; }
           return "";
@@ -1288,7 +1293,7 @@ export default function StudioCreate() {
   const hehuSummary = {
     kind, kind_name: kind ? PRICES[kind]?.label : "", lang, lang_name: LANGS.find((x) => x.id === lang)?.name || "",
     title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
-    style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), graphics: scenes.filter((x) => x.gfx).length,
+    style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), voice: brand.voice, graphics: scenes.filter((x) => x.gfx).length,
     signed_in: signedIn(), drawing: Boolean(pv && !(pv.stage === "drawing" && pvDone(pv))), drawn: pvReady, total: pvTotal,
     pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv)), samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv)),
     ready: hehuReady,
@@ -2584,7 +2589,14 @@ export default function StudioCreate() {
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
-                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || brand.voice} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}</li>
+                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || (OLD_VOICES.includes(brand.voice) ? "the old voice" : brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
+                  <span className="mt-1 flex flex-wrap gap-1">{/* 👩 Dec 21: change the voice right here — every kind, Easy and Editor, new or edit */}
+                    {[...voices.filter((v) => !OLD_VOICES.includes(v.id)), ...(editBase && OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "old voice" }] : [])].map((v) => (
+                      <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
+                        className={`rounded-full border-2 px-2 py-0.5 text-xs font-bold ${brand.voice === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
+                    ))}
+                  </span>
+                </li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(AI_PICTURE_PRICE)} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(AI_CLIP_PRICE)} = {money(q.aiVideoUsd)}</li>}

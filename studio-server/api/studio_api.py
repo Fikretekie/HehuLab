@@ -1349,7 +1349,7 @@ def _gpt_text(system, msgs, models):
         except Exception as e:
             errors.append(f"{mdl}: {str(e)[:160]}")
     raise RuntimeError(" | ".join(errors))
-HEHU_ACTIONS = ("set_kind", "set_lang", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
+HEHU_ACTIONS = ("set_kind", "set_lang", "set_voice", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
                 "change_words", "add_graphics", "set_subtitles", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
 NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
@@ -1363,6 +1363,8 @@ Actions you may ask the page to do (only these, only when the customer wants it)
 - {{"do": "use_story", "text": "..."}} — the customer pasted a finished story/script: pass it EXACTLY as written
 - {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
 - {{"do": "set_style", "look": "photo|cartoon|bible|book"}}
+- {{"do": "set_voice", "voice": "hana|zuri|ayana"}} — the narrator: Hana (warm, clear), Zuri (deep), Ayana (soft, light).
+  Default Hana. The kind of video sets the reading style by itself (news, story, lively) — never ask about style.
 - {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
 - {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
 - {{"do": "change_words", "n": scene number, "how": "how to change the spoken words, in English"}}
