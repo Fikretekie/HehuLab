@@ -2063,6 +2063,22 @@ def do_voicecard(jobs, jid, job, work):
     return res["samples"], f"Voice card saved: {res['card']}"
 
 
+def do_styleclips(jobs, jid, job, work):
+    """🎙️ Owner job (Dec 21): find the journalist's best storytelling / news / lively clips (style_clips.py) and let the
+    AI read a test line in each style, so Fik can listen and pick her style cards."""
+    jobs.status(jid, status="running", progress=10, message="Listening to all her recordings (about 20 minutes)")
+    py = setup_tts()
+    f = work / "style_job.json"
+    f.write_text(json.dumps({**job, "out": f"{jobs.p}jobs/{jid}/out/"}, ensure_ascii=False))
+    out = sh([str(py), str(HERE / "style_clips.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    samples = [l[7:].strip() for l in out.splitlines() if l.startswith("SAMPLE ")]
+    rep = next((l[7:] for l in out.splitlines() if l.startswith("REPORT ")), "{}")
+    jobs.status(jid, report=json.loads(rep))
+    if not samples:
+        raise RuntimeError("no style clips were made")
+    return samples, f"{len(samples)} clips ready"
+
+
 def run_align(job, work):
     """📐 Line up readings with their texts (align_job.py). Returns the PAIR lines and the manifest line."""
     py = setup_tts()
@@ -2302,6 +2318,8 @@ def process(jobs, jid, root):
             outs, note = do_remix(jobs, jid, job, work)
         elif job["kind"] == "voicecard":
             outs, note = do_voicecard(jobs, jid, job, work)
+        elif job["kind"] == "styleclips":
+            outs, note = do_styleclips(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)
         elif job["kind"] == "train":

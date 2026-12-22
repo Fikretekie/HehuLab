@@ -251,3 +251,9 @@ session, not here.
   (stories, animation, bedtime, education). News and documentaries may cover politics (e.g. Sudan/RSF) — factual,
   neutral, no made-up quotes or numbers. Change CHAT_RULES / write_script / rewrite_scene prompts per kind.
   Also still to test: Easy chat with ChatGPT ("Write me a 1-minute documentary about Keren in Tigrinya") — deployed d2921a1.
+- 🎙️ **Journalist = lead voice (Fik, Dec 21).** She is the "news reader": 17 recordings in s3 news_reader/ (~173 min, no
+  texts; check: deploy/journalist_check.sh). Plan: 1 ✅ count → 2 style clips (deploy/style_clips.sh → job kind
+  `styleclips`, worker/style_clips.py: her voice only by speaker similarity, music skipped, 4 clips each story/news/lively
+  + AI test line each) → 3 per-style cards (her ~80–100%; docu/story/anim/series = story card, news = news card, ad =
+  lively) → 4 texts for her audio (our wav2vec2-BERT + Meta Omnilingual ASR, agree = keep, else Fik fixes) → 5 extra
+  training. Ask for her written OK before public use.
