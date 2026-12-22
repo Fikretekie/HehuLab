@@ -833,7 +833,8 @@ export default function StudioCreate() {
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
           points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "",
           gfx: s.gfx || null }));
-        const changed = editChanges(now, editBase.job.scenes);
+        const voiceNew = (brand.voice || editBase.job.voice) !== editBase.job.voice; // 👩 Dec 21: a new voice re-reads every scene
+        const changed = voiceNew ? sc.map((_, i) => i) : editChanges(now, editBase.job.scenes);
         const keptSecs = sc.reduce((n, x, i) => (changed.includes(i) ? n : n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", editBase.job.speed || 1) : 0, 3)), 0);
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => sc[i]), changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
@@ -1373,7 +1374,8 @@ export default function StudioCreate() {
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
-          body = { ...body, base: editBase.id, style: b0.style, voice: b0.voice, speed: b0.speed || 1, lang: b0.lang, logo: noLogo ? null : b0.logo, // 🚫 Dec 19: No logo works in edits too
+          body = { ...body, base: editBase.id, style: b0.style, voice: brand.voice || b0.voice, // 👩 Dec 21: the voice can change in an edit (every scene is read again)
+             speed: b0.speed || 1, lang: b0.lang, logo: noLogo ? null : b0.logo, // 🚫 Dec 19: No logo works in edits too
             intro: b0.intro, outro: b0.outro, opening: b0.opening || null, closing: b0.closing || null, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
             transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
@@ -1439,6 +1441,14 @@ export default function StudioCreate() {
         {editBase && (
           <div className="mb-5 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold">
+              🎙️ Voice:
+              {[...voices.filter((v) => !OLD_VOICES.includes(v.id)), ...(OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "the old voice" }] : [])].map((v) => (
+                <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
+                  className={`rounded-full border-2 px-3 py-1 ${(brand.voice || editBase.job.voice) === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
+              ))}
+              {(brand.voice || editBase.job.voice) !== editBase.job.voice && <span className="text-xs text-accent">The whole video is read again in the new voice (your pictures stay). The price below counts every scene.</span>}
+            </div>
             <p className="text-xs font-bold text-muted">💾 Your changes are saved in this browser as you work — a reload or a deploy brings them back.
               {" "}<button className="underline" onClick={async () => { // ♻️ Dec 19: today's 🔄 fixes back on their scenes (matched by the scene's words)
                 try {
@@ -2319,7 +2329,7 @@ export default function StudioCreate() {
           <section>
             <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
             <p className="mb-6 text-lg text-muted">
-              {isVoice ? "Both are AI voices made for HehuLab." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
+              {isVoice ? "Three AI voices made for HehuLab — the style follows your video." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
             </p>
             <div className={`grid gap-6 ${isVoice ? "" : "lg:grid-cols-2"}`}>
               {!isVoice && (
