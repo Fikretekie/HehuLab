@@ -3601,6 +3601,10 @@ def picfix_task(task):
             prompt = (f"Change this picture: {words}. Keep everything else exactly the same — the same people, faces, "
                       "clothes, place and painting style.")
             refs, jobs = [src], ["the picture to change (keep its people, place and composition)"]
+        # 🏙️ Dec 21 (Fik: "Massawa doesn't look like Massawa"): real places named in the scene's OWN words (Tigrinya too),
+        # not only in the English picture words
+        prompt += "".join(f" Real place, draw it like this: {x}." for x in place_looks(st.get("text", "") + " " + st.get("fix", ""))
+                          if x.split(" = ", 1)[0].lower() not in prompt.lower())
         if look_png:
             refs.append(look_png)
             jobs.append("the LOOK only: copy its colors, light and painting richness — not its people or place")
