@@ -2070,7 +2070,8 @@ def do_styleclips(jobs, jid, job, work):
     py = setup_tts()
     f = work / "style_job.json"
     f.write_text(json.dumps({**job, "out": f"{jobs.p}jobs/{jid}/out/"}, ensure_ascii=False))
-    out = sh([str(py), str(HERE / "style_clips.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
+    script = "blend_try.py" if job["kind"] == "blendtry" else "style_clips.py"  # 🎙️ blendtry: her narration, another girl's sound
+    out = sh([str(py), str(HERE / script), str(f)], env=dict(os.environ, BUCKET=BUCKET))
     samples = [l[7:].strip() for l in out.splitlines() if l.startswith("SAMPLE ")]
     rep = next((l[7:] for l in out.splitlines() if l.startswith("REPORT ")), "{}")
     jobs.status(jid, report=json.loads(rep))
@@ -2318,7 +2319,7 @@ def process(jobs, jid, root):
             outs, note = do_remix(jobs, jid, job, work)
         elif job["kind"] == "voicecard":
             outs, note = do_voicecard(jobs, jid, job, work)
-        elif job["kind"] == "styleclips":
+        elif job["kind"] in ("styleclips", "blendtry"):
             outs, note = do_styleclips(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)

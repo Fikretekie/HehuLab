@@ -257,3 +257,7 @@ session, not here.
   + AI test line each) → 3 per-style cards (her ~80–100%; docu/story/anim/series = story card, news = news card, ad =
   lively) → 4 texts for her audio (our wav2vec2-BERT + Meta Omnilingual ASR, agree = keep, else Fik fixes) → 5 extra
   training. Ask for her written OK before public use.
+  Step 2 ✅ (job 1222-002350-315d3b: 301/402 pieces her; Fik: AI story 1 + 2 good, "but it is 70% her voice").
+  → blend_try (deploy/blend_try.sh [her share, default 0.3], worker/blend_try.py, job kind `blendtry`): her story clip
+  drives the WRITER (T3 prompt tokens = narration/rhythm), the SOUND MAKER (S3Gen ref clip + x-vector) is mostly
+  Ruth/Adiam/Aki/Mix → 8 tries, each saved as card `jb_<story1|story2>_<girl>` (studio-only, not yet listed).

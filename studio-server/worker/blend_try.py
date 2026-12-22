@@ -1,0 +1,117 @@
+"""🎙️ HehuLab — the journalist's NARRATION with a DIFFERENT girl's SOUND (Fik, Dec 21).
+Runs in the Chatterbox environment (/opt/tts) on the GPU:  python blend_try.py job.json
+job = {"style_keys": {"story1": "studio/jobs/<id>/out/her_story_1.mp3", "story2": "…her_story_2.mp3"},
+       "girls": [{"name": "Ruth", "keys": [...]}, {"name": "Adiam", "keys": [...]}, {"name": "Aki", "keys": [...]}],
+       "her_share": 0.3, "line": "…", "out": "studio/jobs/<id>/out/", "card_prefix": "jb_"}
+
+How it works — our voice AI has two parts:
+  • the WRITER of the speech (T3) decides the rhythm, pauses and melody = HOW it is told. It gets the journalist's
+    storytelling clip, so the narration stays hers.
+  • the SOUND MAKER (S3Gen) decides the colour of the voice = WHO it sounds like. It gets another girl's clip and a
+    voice fingerprint that is mostly that girl (her_share of the journalist, e.g. 30%), so it sounds like a new person.
+For every style clip × every girl (and a mix of all girls) it reads the same story line and SAVES a voice card,
+so the one Fik picks can be switched on straight away (step 3). Prints SAMPLE <key>, CARD <name>, REPORT <json>.
+"""
+import json, random, subprocess, sys, tempfile
+from pathlib import Path
+
+import numpy as np
+import torch
+import librosa
+
+import voice_job as vj
+
+SR, S16 = vj.S3GEN_SR, 16000
+job = json.load(open(sys.argv[1]))
+random.seed(5)
+TMP = Path(tempfile.mkdtemp(dir=str(vj.DATA)))
+HER = float(job.get("her_share", 0.3))
+
+
+def load(key):
+    src = TMP / ("src" + Path(key).suffix)
+    vj.s3.download_file(vj.BUCKET, key, str(src))
+    dst = TMP / "a.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ac", "1", "-ar", str(SR), str(dst)], check=True)
+    wav, _ = librosa.load(str(dst), sr=SR)
+    src.unlink(missing_ok=True)
+    return librosa.effects.trim(wav, top_db=35)[0]
+
+
+def prints(clips):
+    """Clips -> (speaker fingerprint for the writer, sound fingerprint for the sound maker)."""
+    w16 = [librosa.resample(c, orig_sr=SR, target_sr=S16) for c in clips]
+    emb = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs(w16, sample_rate=S16))).float().mean(0, keepdim=True)
+    emb = emb / emb.norm(dim=-1, keepdim=True)
+    xv = torch.stack([vj.s3gen.embed_ref(c[: 10 * SR], SR, device=vj.dev)["embedding"].detach().cpu() for c in clips[:10]]).mean(0)
+    return emb, xv
+
+
+# 1. the journalist's style clips (from step 2) — her narration
+styles = {}
+for name, key in job["style_keys"].items():
+    styles[name] = load(key)
+    vj.log(f"📖 style {name}: {len(styles[name]) / SR:.1f} s")
+her_emb, her_xv = prints(list(styles.values()))
+
+# 2. every girl's sound
+girls = []
+for g in job["girls"]:
+    keys = list(g["keys"]); random.shuffle(keys)
+    clips = []
+    for k in keys:
+        try:
+            w = load(k)
+        except Exception as e:
+            vj.log(f"   ⚠️ {k}: {e}"); continue
+        if len(w) > 2 * SR:
+            clips.append(w[: 12 * SR])
+        if len(clips) >= 20:
+            break
+    if len(clips) < 3:
+        vj.log(f"   ⚠️ {g['name']}: too few clips, skipped"); continue
+    emb, xv = prints(clips)
+    best = max(clips, key=lambda c: min(len(c), 10 * SR) * float(np.sqrt(np.mean(c ** 2))))[: 10 * SR]
+    girls.append({"name": g["name"], "emb": emb, "xv": xv, "clip": best})
+    vj.log(f"👩 {g['name']}: {len(clips)} clips")
+if not girls:
+    raise SystemExit("no girl voices found")
+# a mix of all girls (sounds like none of them alone)
+mix_emb = sum(g["emb"] for g in girls) / len(girls)
+girls.append({"name": "Mix", "emb": mix_emb / mix_emb.norm(dim=-1, keepdim=True),
+              "xv": sum(g["xv"] for g in girls) / len(girls), "clip": girls[0]["clip"]})
+
+plen = vj.t3.hp.speech_cond_prompt_len
+report = {"her_share": HER, "tries": []}
+line = job["line"]
+for sname, sclip in styles.items():
+    p16 = librosa.resample(sclip, orig_sr=SR, target_sr=S16)
+    tok, _ = vj.s3tok.forward([p16[: 6 * S16]], max_len=plen)
+    tok = torch.atleast_2d(tok).cpu()
+    for g in girls:
+        spk = HER * her_emb + (1 - HER) * g["emb"]
+        spk = spk / spk.norm(dim=-1, keepdim=True)
+        ref = vj.s3gen.embed_ref(g["clip"], SR, device=vj.dev)  # the SOUND comes from the girl's clip…
+        ref["embedding"] = (HER * her_xv + (1 - HER) * g["xv"]).to(vj.dev)  # …and a fingerprint that is mostly her
+        cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=tok,
+                         emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)  # the RHYTHM comes from the journalist
+        w, heard, pct, tries = vj.say(vj.normalize(line), cond, ref, 0.35, 0.7)
+        tag = f"{sname}_{g['name'].lower()}"
+        out = vj.OUT / f"blend_{tag}.mp3"
+        vj.mp3(w, out)
+        key = f"{job['out']}blend_{tag}.mp3"
+        vj.s3.upload_file(str(out), vj.BUCKET, key, ExtraArgs={"ContentType": "audio/mpeg"})
+        print(f"SAMPLE {key}", flush=True)
+        # the voice card, ready for step 3 (not shown to customers until Fik switches it on)
+        cname = f"{job.get('card_prefix', 'jb_')}{tag}"
+        card = {"voice": cname, "pitch": "normal", "speaker_emb": spk.cpu(), "prompt_tokens": tok, "emotion": 0.6,
+                "cfg": 0.35, "temperature": 0.7, "ref": {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in ref.items()},
+                "blend": {"journalist (style)": HER, g["name"]: round(1 - HER, 2)}, "only": "studio"}
+        cp = vj.DATA / f"card_{cname}.pt"
+        torch.save(card, cp)
+        vj.s3.upload_file(str(cp), vj.BUCKET, f"{vj.CARDS}/{cname}.pt")
+        print(f"CARD {cname}", flush=True)
+        report["tries"].append({"name": tag, "card": cname, "clear_pct": pct})
+        vj.log(f"   {tag}: {pct}% clear")
+print("REPORT " + json.dumps(report, ensure_ascii=False), flush=True)
+vj.log("✅ blend tries done")
