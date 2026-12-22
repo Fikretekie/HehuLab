@@ -43,7 +43,7 @@ server() {
   echo "$q" | grep -q '"price_usd"' && ok "price check for a 4K movie with an AI picture" || { bad "quote: ${q:0:150}"; broken=1; }
   pz=$(curl -s "$API/studio/presenters")
   for n in Rodas Lula Amna Nyra Hodan; do echo "$pz" | grep -q "\"$n\"" && ok "presenter $n" || bad "presenter $n missing"; done
-  v=$(curl -s "$API/studio/voices"); echo "$v" | grep -q studio_same && ok "voices list" || bad "voices list"
+  v=$(curl -s "$API/studio/voices"); echo "$v" | grep -q hana && ok "voices list" || bad "voices list"
   return $broken
 }
 

@@ -426,3 +426,15 @@ def test_music_cue_can_cover_a_few_scenes(env):
     music = {"sections": [{"from": 0, "to": 3, "key": "calm"}], "moments": [{"at": 1, "to": 2, "key": "run"}]}
     parts = worker.music_times(music, 4, {0: 0.0, 1: 5.0, 2: 10.0, 3: 15.0}, {"intro": 0.0, "body": 20.0, "all": 20.0}, None, None)
     assert [(t["key"], t["start"], t["end"]) for t in parts] == [("calm", 0.0, 5.0), ("run", 5.0, 15.0), ("calm", 15.0, 20.0)]
+
+
+def test_girl_voice_follows_the_kind():
+    """👩 Dec 21 (Fik): news → news reading · ads + animation → lively · documentary/movie/series/story → storytelling.
+    Older voices stay as they are (old videos keep their voice in edits)."""
+    import worker
+    c = lambda v, st: worker.voice_card({"voice": v, "style": st})
+    assert c("zuri", "news") == "jb_news_zuri" and c("hana", "ad") == "jb_lively_hana" and c("ayana", "anim") == "jb_lively_ayana"
+    assert all(c("hana", st) == "jb_story_hana" for st in ("docu", "movie", "series", "story", None))
+    assert c("studio_same", "news") == "studio_same"
+    it = worker.voice_items({"voice": "zuri", "style": "news"}, [{"text": "ሰላም", "out": "a.mp3"}])[0]
+    assert it["voice"] == "jb_news_zuri" and it["fallback"] == "jb_story_zuri"

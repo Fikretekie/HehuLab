@@ -115,7 +115,11 @@ MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU ma
 #  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
-          "news_blend"}  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
+          "news_blend", "hana", "zuri", "ayana"}  # 👩 Dec 21: Hana, Zuri, Ayana (the worker picks each one's card per style)
+GIRL_VOICES = ("hana", "zuri", "ayana")
+RETIRED_VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower",
+                  "studiolively_higher", "news_blend"}  # 👩 Dec 21 (Fik): hidden from customers; old videos keep them in edits
+DEFAULT_VOICE = "hana"  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
 MAX_TEXT = 30000       # letters per job (about 20+ minutes of speech)
 MAX_SCENES = 200      # Dec 15: up to a 20-minute video (Fik: Bible stories for the church screen; 3 stories ≈ 190 scenes)
 CLIP_SECONDS = 5       # one AI video clip
@@ -322,9 +326,15 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
 # The owner switches each voice on or off for customers on the Owner page (Voices tab). A new card made on the GPU
 # (voice_card.py) is added here automatically, hidden from customers until the owner approves it.
 BUILTIN_VOICES = [
-    {"id": "studio_same", "name": "Studio", "note": "Clear and calm — news, documentaries", "public": True,
+    {"id": "hana", "name": "Hana", "note": "Warm and clear — the style follows your video (news, story, ad)", "public": True,
+     "sample": "studio/jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3"},
+    {"id": "zuri", "name": "Zuri", "note": "Deep and strong — the style follows your video (news, story, ad)", "public": True,
+     "sample": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl2deep.mp3"},
+    {"id": "ayana", "name": "Ayana", "note": "Soft and light — the style follows your video (news, story, ad)", "public": True,
+     "sample": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl3thin.mp3"},
+    {"id": "studio_same", "name": "Studio", "note": "Clear and calm — news, documentaries", "public": False,
      "sample": "studio/jobs/1210-165322-18b57b/out/sample_studio_same.mp3"},
-    {"id": "studiolively_same", "name": "Studio Lively", "note": "Warm and lively — stories, ads", "public": True, "sample": ""},
+    {"id": "studiolively_same", "name": "Studio Lively", "note": "Warm and lively — stories, ads", "public": False, "sample": ""},
     {"id": "news_blend", "name": "Studio News", "note": "Made with a real news reader's style — news, documentaries",
      "public": False, "sample": "studio/jobs/1210-165322-18b57b/out/sample_news_blend.mp3"},
 ]
@@ -349,7 +359,7 @@ def voice_public(v):
 def voices_list(admin=False):
     out = []
     for v in voices_all():
-        if not admin and not v.get("public"):
+        if not admin and (not v.get("public") or v["id"] in RETIRED_VOICES):
             continue
         url = ""
         if v.get("sample"):
@@ -532,7 +542,7 @@ def validate(job):
     kind = job.get("kind")
     if kind not in ("voice", "video"):
         raise ValueError("kind must be voice or video")
-    voice = job.get("voice", "studio_same")
+    voice = job.setdefault("voice", DEFAULT_VOICE)
     if not known_voice(voice):
         raise ValueError("unknown voice")
     if kind == "voice":
@@ -1009,7 +1019,7 @@ def me(user, data=None):
         logo = b.get("logo")
         if logo and not str(logo).startswith(P + "uploads/"):
             raise ValueError("logo must be an uploaded file")
-        voice = b.get("voice") or "studio_same"
+        voice = b.get("voice") or DEFAULT_VOICE
         if not known_voice(voice):
             raise ValueError("unknown voice")
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
@@ -1722,7 +1732,7 @@ def create_job(data, user, site=SITES[0]):
             mu["sections"] = [{**s, **song} for s in mu.get("sections") or []]
         else:
             job["music"]["ai"]["theme_to"] = season_theme_key(user["sub"], ai["season"])  # the worker saves the new song here
-    if not user["admin"] and not voice_public(job.get("voice", "studio_same")):
+    if not user["admin"] and not voice_public(job.get("voice", DEFAULT_VOICE)):
         return _json(400, {"error": "This voice is not available yet. Please pick another voice."})
     promo = None if user["admin"] else active_promo(prof, "studio")
     if job.get("base"):  # ✏️ an edit: the price counts only the new / changed scenes

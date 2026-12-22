@@ -268,3 +268,12 @@ session, not here.
   videos yet: plan = same voice family per kind (docu story-calm, short stories warmer, news steady) — decide after he
   picks. An automatic docu→storyteller mapping was tried and reverted (it broke the edit-pricing test: edits re-voice).
   Listening pages: deploy/listen_page.sh <job> → staging.hehulab.org/listen/<job>/index.html (S3 links break in chat).
+- 👩 **Hana · Zuri · Ayana (Dec 21, Fik):** the ONLY customer voices now (old Studio / Studio Lively / news_blend hidden
+  = RETIRED_VOICES, still allowed so old videos keep their voice in edits; saved looks/drafts with an old voice → Hana).
+  Hana = Mix 1 (jb_story1_mix), Zuri = deep (jb_story1_girl2deep, throat 0.86), Ayana = thin (jb_story1_girl3thin, 1.13).
+  Customer picks the girl; the KIND picks the style (worker `voice_card`: news → jb_news_<g>, ad + anim → jb_lively_<g>,
+  docu/movie/series/story/voice → jb_story_<g>; missing card → `fallback` jb_story_<g>). Style cards made once by
+  deploy/style_cards.sh (worker/style_cards.py, job kind `stylecards`: keeps each girl's SOUND, swaps only the journalist's
+  news/lively clip, picks the clearest of 4) + en/am/sw/so test lines. Education (edu_voices) still uses studio_same.
+  Journalist's written OK still needed before public launch.
+

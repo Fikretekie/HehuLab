@@ -622,18 +622,26 @@ def test_voices_owner_approves(acc):
     ucall(acc, "GET", "/studio/me", t)
     assert call(acc, "POST", "/studio/admin/users", {"email": "c@test.com", "status": "approved"})[0] == 200
     ids = [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]
-    assert "studio_same" in ids and "news_blend" not in ids  # hidden from customers
+    assert {"hana", "zuri", "ayana"} <= set(ids) and "news_blend" not in ids  # hidden from customers
+    assert "studio_same" not in ids  # 👩 Dec 21: the old voices are gone from the customer's list
     assert "news_blend" in [v["id"] for v in call(acc, "GET", "/studio/admin/voices")[1]["voices"]]
     body = {"kind": "voice", "text": "ሰላም", "voice": "news_blend"}
     assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 400
     assert call(acc, "POST", "/studio/jobs", body)[0] == 200  # the owner can test it
     r = call(acc, "POST", "/studio/admin/voices", {"id": "news_blend", "public": True, "name": "Studio News"})[1]
     assert next(v for v in r["voices"] if v["id"] == "news_blend")["public"]
-    assert "news_blend" in [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]
-    assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 200
-    for v in ("studio_same", "studiolively_same", "news_blend"):
+    assert "news_blend" not in [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]  # retired: never listed
+    assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 200  # …but still allowed (old videos keep their voice in edits)
+    assert ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም", "voice": "studio_same"})[0] == 200
+    for v in ("studio_same", "studiolively_same", "news_blend", "hana", "zuri"):
         call(acc, "POST", "/studio/admin/voices", {"id": v, "public": False})
-    assert call(acc, "POST", "/studio/admin/voices", {"id": "news_blend", "public": False})[0] == 400  # keep one on
+    assert call(acc, "POST", "/studio/admin/voices", {"id": "ayana", "public": False})[0] == 400  # keep one on
+
+
+def test_girl_voice_is_the_default(api):
+    """👩 Dec 21 (Fik): Hana is the default voice; the customer picks the girl, the worker picks the style."""
+    job = api.validate({"kind": "voice", "text": "ሰላም"})
+    assert job["voice"] == "hana"
 
 
 def test_series_is_price_only(api):

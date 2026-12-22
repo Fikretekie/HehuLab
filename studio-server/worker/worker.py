@@ -1202,6 +1202,25 @@ NARRATED = ", the characters do not talk, mouths closed, a narrator tells the st
 STING_SECONDS = 1.5
 
 
+# 👩 Dec 21 (Fik): our 3 voices Hana, Zuri, Ayana. The customer picks the GIRL, the kind of video picks the STYLE
+# (no style box): news → news card · ads + kids animation → lively · documentary, movie, series, story, voice → story.
+GIRLS = ("hana", "zuri", "ayana")
+STYLE_CARD = {"news": "news", "ad": "lively", "anim": "lively"}
+
+
+def voice_card(job):
+    """The voice card to read with: a girl → her card in this kind's style; an older voice id → itself."""
+    v = job.get("voice") or "studio_same"  # (the API always sends one now; very old jobs had no voice field)
+    return f"jb_{STYLE_CARD.get(job.get('style'), 'story')}_{v}" if v in GIRLS else v
+
+
+def voice_items(job, items):
+    """Adds the girl's card + a back-up (her story card) to every voice item."""
+    card = voice_card(job)
+    fb = f"jb_story_{job.get('voice')}" if job.get("voice") in GIRLS else None
+    return [{**it, "voice": card, **({"fallback": fb} if fb and fb != card else {})} for it in items]
+
+
 def with_speed(tune, job):
     """🎚️ The creator's speed choice (0.9 slower … 1.2 fastest) on top of the style's own pace."""
     t = {**tune, "speed": round(min(1.3, max(0.8, tune.get("speed", 1.0) * float(job.get("speed") or 1.0))), 3)}
@@ -1580,7 +1599,7 @@ def do_voice(jobs, jid, job, work):
     tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)  # same pace + pauses as videos
     items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune, "lang": job.get("lang", "ti")}
              for t, n in zip(texts, names)]
-    done = run_voice(items, work)
+    done = run_voice(voice_items(job, items), work)
     keys = []
     for it, n in zip(items, names):
         if it["out"] not in done:
@@ -1689,7 +1708,7 @@ def do_video(jobs, jid, job, work):
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
               "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
-    voiced = run_voice(items, work)
+    voiced = run_voice(voice_items(job, items), work)
     silent = [i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse and str(work / f"voice_{i}.mp3") not in voiced]
     if silent:  # 🛑 never a silent scene by surprise (Lost Goat, Dec 17: scene 7 had no voice)
         raise CustomerError(f"Our AI voice could not read {scene_names(scenes, silent)}. You were not charged. "
@@ -2070,7 +2089,7 @@ def do_styleclips(jobs, jid, job, work):
     py = setup_tts()
     f = work / "style_job.json"
     f.write_text(json.dumps({**job, "out": f"{jobs.p}jobs/{jid}/out/"}, ensure_ascii=False))
-    script = "blend_try.py" if job["kind"] == "blendtry" else "style_clips.py"  # 🎙️ blendtry: her narration, another girl's sound
+    script = {"blendtry": "blend_try.py", "stylecards": "style_cards.py"}.get(job["kind"], "style_clips.py")  # 🎙️ blendtry: her narration, another girl's sound · stylecards: Hana/Zuri/Ayana per style
     out = sh([str(py), str(HERE / script), str(f)], env=dict(os.environ, BUCKET=BUCKET))
     samples = [l[7:].strip() for l in out.splitlines() if l.startswith("SAMPLE ")]
     rep = next((l[7:] for l in out.splitlines() if l.startswith("REPORT ")), "{}")
@@ -2319,7 +2338,7 @@ def process(jobs, jid, root):
             outs, note = do_remix(jobs, jid, job, work)
         elif job["kind"] == "voicecard":
             outs, note = do_voicecard(jobs, jid, job, work)
-        elif job["kind"] in ("styleclips", "blendtry"):
+        elif job["kind"] in ("styleclips", "blendtry", "stylecards"):
             outs, note = do_styleclips(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)

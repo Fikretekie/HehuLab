@@ -79,11 +79,17 @@ const LANGS = [
   { id: "en", name: "English", ready: true }, // Dec 15: our model's English (from its base); first test with voice_try
 ];
 
+// 👩 Dec 21 (Fik): Hana, Zuri, Ayana. The customer picks the girl; the kind of video picks the style (news → news
+// reading, ads + animation → lively, documentary / movie / series / story → storytelling). No style box.
 const VOICES = [
-  { id: "studio_same", name: "Studio", note: "Clear and calm — news, documentaries" },
-  { id: "studiolively_same", name: "Studio Lively", note: "Warm and lively — stories, ads" },
+  { id: "hana", name: "Hana", note: "Warm and clear — the style follows your video (news, story, ad)" },
+  { id: "zuri", name: "Zuri", note: "Deep and strong — the style follows your video (news, story, ad)" },
+  { id: "ayana", name: "Ayana", note: "Soft and light — the style follows your video (news, story, ad)" },
   // more voices (and the owner's new ones to test) come from the server: Owner page → 🎙️ Voices
 ];
+
+const OLD_VOICES = ["studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher", "news_blend"];
+const newVoice = (v) => (!v || OLD_VOICES.includes(v) ? "hana" : v); // a saved look with an old voice → Hana (edits keep the video's own voice)
 
 const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
 
@@ -352,7 +358,7 @@ export default function StudioCreate() {
   const [draws, setDraws] = useState([]); // AI picture descriptions, one per paragraph of `text`
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  const [brand, setBrandState] = useState({ name: "", logo: null, voice: "studio_same", save: true,
+  const [brand, setBrandState] = useState({ name: "", logo: null, voice: "hana", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
     presenter: "", presenter_mode: "ends", music: "auto", music_volume: "low" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
@@ -657,7 +663,7 @@ export default function StudioCreate() {
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
     if (d.brand) {
       const logo = d.logo_url || (d.brand.logo === "account" ? m?.brand?.logo_url : null) || null;
-      setBrandState((b) => ({ ...b, ...d.brand, logo, save: true }));
+      setBrandState((b) => ({ ...b, ...d.brand, voice: newVoice(d.brand.voice), logo, save: true }));
       if (d.logo && d.logo_url) setAccountLogo({ url: d.logo_url, key: d.logo });
     }
     setStep(Math.min(4, d.step || 0)); // back to the storyboard at most, so they see their video first
@@ -700,7 +706,7 @@ export default function StudioCreate() {
     const b = getBrand();
     if (b) {
       setSavedBrand(b);
-      setBrandState({ ...b, save: true });
+      setBrandState({ ...b, voice: newVoice(b.voice), save: true });
     }
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
@@ -729,7 +735,7 @@ export default function StudioCreate() {
             setAccount(m);
             // my look saved on my account (works on any computer), used when this browser has none
             if (m.brand && !b) {
-              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: m.brand.voice || "studio_same", save: true,
+              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: newVoice(m.brand.voice), save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
                 use_sting: m.brand.use_sting !== false, presenter: (want === "news" && wantPresenter) || m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
                 music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" });

@@ -285,7 +285,13 @@ def main():
     for it in items:
         out = Path(it["out"])
         try:
-            cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
+            try:
+                cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))
+            except Exception as e:  # 👩 Dec 21: a girl's style card not made yet → her story card
+                if not it.get("fallback"):
+                    raise
+                log(f"   ⚠️ voice card {it.get('voice')} missing ({e}) — using {it['fallback']}")
+                cond, ref, cfg, temp = load_card(it["fallback"])
             # 🎚️ the style's pace and feeling (worker.STYLE_TUNE): Chatterbox reads slower with a lower cfg weight,
             # livelier/faster with more "emotion"; the pause between sentences sets the calm of a documentary.
             tune = it.get("tune") or {}
