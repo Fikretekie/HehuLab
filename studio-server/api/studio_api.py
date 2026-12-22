@@ -121,6 +121,8 @@ RETIRED_VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_
                   "studiolively_higher", "news_blend"}  # 👩 Dec 21 (Fik): hidden from customers; old videos keep them in edits
 DEFAULT_VOICE = "hana"  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
 MAX_TEXT = 60000       # letters per job (about 40 minutes of speech) — 📏 Dec 22 (Fik): 40-minute videos, longer = Part 2
+BOOK_MAX_TEXT = 300000  # 📚 Dec 22: a book → audio, up to ~5 hours, one MP3 per chapter
+BOOK_MAX_CHAPTERS = 80
 MAX_SCENES = 400      # Dec 15: 200 (20 min) → Dec 22: 400 (40 min); the planner works in parts of DESCRIBE_CHUNK
 CLIP_SECONDS = 5       # one AI video clip
 
@@ -548,15 +550,26 @@ def validate(job):
     if kind == "voice":
         # one text -> voice.mp3 · several texts (one per news story) -> voice_1.mp3, voice_2.mp3 ... in one job
         texts = job.get("texts") if job.get("texts") is not None else [job.get("text")]
-        if not isinstance(texts, list) or not 1 <= len(texts) <= 20:
-            raise ValueError("1 to 20 texts")
+        book = bool(job.get("audiobook"))  # 📚 Dec 22 (Fik): a book → audio, one MP3 per chapter + the whole book
+        most, letters = (BOOK_MAX_CHAPTERS, BOOK_MAX_TEXT) if book else (20, MAX_TEXT)
+        if not isinstance(texts, list) or not 1 <= len(texts) <= most:
+            raise ValueError(f"1 to {most} {'chapters' if book else 'texts'}")
         texts = [str(t or "").strip() for t in texts]
         if not all(texts):
             raise ValueError("text is empty")
-        if sum(len(t) for t in texts) > MAX_TEXT:
-            raise ValueError(f"text is too long (max {MAX_TEXT} letters)")
+        if book and max(len(t) for t in texts) > MAX_TEXT:
+            raise ValueError(f"a chapter is too long (max {MAX_TEXT} letters, about 40 minutes) — split it in two")
+        if sum(len(t) for t in texts) > letters:
+            raise ValueError(f"text is too long (max {letters} letters)")
         out = {"kind": "voice", "voice": voice, "title": str(job.get("title") or "")[:120], "speed": speed_of(job),
                "lang": lang_of(job)}
+        if book:
+            if not job.get("rights"):
+                raise ValueError("Please confirm that you own the rights to this book.")
+            out.update({"audiobook": True, "rights": True, "chapters": [re.sub(r"\s+", " ", str(c or "")).strip()[:80] or f"Chapter {k + 1}"
+                        for k, c in enumerate((job.get("chapters") or [])[:len(texts)] + [""] * (len(texts) - len(job.get("chapters") or [])))]})
+            out["texts"] = texts
+            return out
         if len(texts) == 1 and job.get("texts") is None:
             out["text"] = texts[0]
         else:
@@ -2721,6 +2734,20 @@ def samples_list():
     return _json(200, {"samples": out})
 
 
+def auto_sample(jid, job, st):
+    """⭐ Dec 22 (Fik: "some Studio cards have no example video"): a finished OWNER video becomes the example of its kind
+    when that kind has none yet (the owner can still change or remove it on the Owner page → Examples)."""
+    try:
+        if (job.get("email") or "").lower() not in owner_emails() and job.get("owner") != "admin":
+            return
+        kind = "voice" if job.get("kind") == "voice" and not job.get("audiobook") else job.get("style")
+        if kind not in SAMPLE_KINDS or _exists(f"{P}samples/{kind}.{'mp3' if kind == 'voice' else 'mp4'}"):
+            return
+        samples_set({"job_id": jid, "kind": kind})
+    except Exception as e:
+        print("auto sample", jid, str(e)[:200])
+
+
 def samples_set(data):
     """⭐ Owner page: {job_id, kind} = use a finished order · {action: "upload", kind, type} = a link to upload a video
     from the computer · {action: "uploaded", kind, title} = done uploading · {action: "remove", kind}  (Dec 17, Fik)."""
@@ -3030,6 +3057,8 @@ def ready_emails(days=3):
             continue
         st["emailed"] = _now().isoformat()
         _put(f"{P}jobs/{jid}/status.json", st)
+        if st["status"] == "done":
+            auto_sample(jid, job, st)
         to, title = job.get("email"), job.get("title") or "your video"
         if not to:
             continue

@@ -29,6 +29,10 @@ export const MAKES = [
     give: "Your show idea and characters", get: "Episodes for a season", time: "A few episodes a day" },
   { kind: "voice", pic: "🎙️", title: "Voice only", text: "Type any text and get it read aloud in our AI voice.",
     give: "Your text", get: "An MP3 voice file", time: "About 10 minutes" },
+  // 📚 Dec 22 (Fik): a whole book read aloud — Hana, Zuri or Ayana, one MP3 per chapter + the whole book
+  { kind: "voice", sub: "book", sample: "book", pic: "📚", title: "Book → audio", tag: "New", link: "/studio/create/?kind=voice&book=1",
+    text: "Your book read aloud by Hana, Zuri or Ayana: one MP3 per chapter, plus the whole book.",
+    give: "Your book (Word or text)", get: "An audiobook", time: "A few hours for a whole book" },
 ];
 
 // 🎨 Dec 17: the kids-lesson cartoon, shown as its own card inside Create (uses the Animation example video)
@@ -57,18 +61,18 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
     studioConfig().then(({ api }) => api && fetch(api + "/studio/samples").then((r) => r.json()).then((d) => setSamples(d.samples || {})).catch(() => {}));
   }, []);
   const cards = withLesson ? MAKES.flatMap((m) => (m.kind === "anim" ? [{ ...m, sub: "story", title: "Animation · cartoon story" }, LESSON] : [m])) : MAKES;
-  const sel = open && MAKES.find((m) => m.kind === open);
+  const sel = open && MAKES.find((m) => (m.sample || m.kind) === open);
 
   return (
     <>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {cards.map((m) => {
-          const s = samples[m.kind];
+          const s = samples[m.sample || m.kind];
           const price = PRICES[m.kind];
-          const make = m.href || `/studio/create/?kind=${m.kind}`;
+          const make = m.href || m.link || `/studio/create/?kind=${m.kind}`;
           return (
             <div key={m.kind + (m.sub || "")} className={`card flex flex-col overflow-hidden p-0 ${m.tag ? "border-brand" : ""}`}>
-              <button type="button" onClick={() => setOpen(m.kind)} className="group relative aspect-video w-full bg-ink" aria-label={`Watch the ${m.title} example`}>
+              <button type="button" onClick={() => setOpen(m.sample || m.kind)} className="group relative aspect-video w-full bg-ink" aria-label={`Watch the ${m.title} example`}>
                 {s && m.kind !== "voice" ? (
                   <video src={s.url} muted loop autoPlay playsInline preload="metadata" className="h-full w-full object-cover" />
                 ) : s && m.kind === "voice" ? (
@@ -108,13 +112,13 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6" onClick={() => setOpen(null)}>
           <div className="card w-full max-w-4xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-2xl font-bold">{sel.pic} {sel.title}{samples[sel.kind]?.title ? ` · ${samples[sel.kind].title}` : ""}</h3>
+              <h3 className="text-2xl font-bold">{sel.pic} {sel.title}{samples[sel.sample || sel.kind]?.title ? ` · ${samples[sel.sample || sel.kind].title}` : ""}</h3>
               <button className="text-2xl text-muted" onClick={() => setOpen(null)} aria-label="Close">✕</button>
             </div>
-            {samples[sel.kind] ? (
+            {samples[sel.sample || sel.kind] ? (
               sel.kind === "voice"
-                ? <audio src={samples[sel.kind].url} controls autoPlay className="w-full" />
-                : <video src={samples[sel.kind].url} controls autoPlay playsInline className="aspect-video w-full rounded-2xl bg-black" />
+                ? <audio src={samples[sel.sample || sel.kind].url} controls autoPlay className="w-full" />
+                : <video src={samples[sel.sample || sel.kind].url} controls autoPlay playsInline className="aspect-video w-full rounded-2xl bg-black" />
             ) : (
               <div className="aspect-video w-full overflow-hidden rounded-2xl"><Placeholder m={sel} /></div>
             )}

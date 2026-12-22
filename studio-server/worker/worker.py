@@ -1601,8 +1601,46 @@ def fill_song(first, second, length, out):
 
 
 # ---------- the two kinds of job ----------
+def do_audiobook(jobs, jid, job, work):
+    """📚 Dec 22 (Fik): a book → audio. One chapter at a time (a finished chapter is kept in S3, so Try again goes on
+    from the next one) → chapter_01.mp3 … + book.mp3 (the whole book, with a short pause between chapters)."""
+    texts, names = job["texts"], job.get("chapters") or []
+    tune = with_speed(STYLE_TUNE["docu"], job)  # calm storytelling pace + pauses
+    keys, local = [], []
+    for k, t in enumerate(texts):
+        name = f"chapter_{k + 1:02d}.mp3"
+        key, out = f"{jobs.p}jobs/{jid}/out/{name}", work / name
+        try:
+            s3.head_object(Bucket=jobs.b, Key=key)
+            s3.download_file(jobs.b, key, str(out))
+            log(f"   ♻️ chapter {k + 1} was made before — kept")
+        except Exception:
+            jobs.status(jid, status="running", progress=5 + int(85 * k / len(texts)),
+                        message=f"Reading chapter {k + 1} of {len(texts)}" + (f": {names[k]}" if k < len(names) else ""))
+            item = {"text": t, "voice": job["voice"], "out": str(out), "tune": tune, "lang": job.get("lang", "ti")}
+            done = run_voice(voice_items({**job, "style": "story"}, [item]), work)
+            if str(out) not in done:
+                raise RuntimeError(f"the voice could not be made for chapter {k + 1}")
+            s3.upload_file(str(out), jobs.b, key, ExtraArgs={"ContentType": "audio/mpeg"})
+        keys.append(key)
+        local.append(out)
+    jobs.status(jid, status="running", progress=92, message="Putting the whole book together")
+    gap = work / "gap.mp3"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "2", "-q:a", "4", str(gap)])
+    lst = work / "book.txt"
+    lst.write_text("".join(f"file '{p}'\nfile '{gap}'\n" for p in local))
+    whole = work / "book.mp3"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-ac", "1", "-ar", "24000",
+        "-b:a", "96k", str(whole)])
+    wk = f"{jobs.p}jobs/{jid}/out/book.mp3"
+    s3.upload_file(str(whole), jobs.b, wk, ExtraArgs={"ContentType": "audio/mpeg"})
+    return [wk] + keys
+
+
 def do_voice(jobs, jid, job, work):
     """One text -> voice.mp3; several texts (one per news story) -> voice_1.mp3, voice_2.mp3 ... (same order)."""
+    if job.get("audiobook"):
+        return do_audiobook(jobs, jid, job, work)
     jobs.status(jid, status="running", progress=10, message="Making the voice")
     texts = job.get("texts") or [job["text"]]
     names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]

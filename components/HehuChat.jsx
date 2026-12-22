@@ -29,6 +29,18 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
+  async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
+    const list = [...messages, { role: "user", content: label }];
+    setMessages(list);
+    setBusy(true);
+    try {
+      const note = await onAction(act);
+      const say = typeof note === "object" ? note?.note : note;
+      setMessages([...list, { role: "assistant", content: say || "OK", chips: [] }]);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+
   async function send(text) {
     const t = String(text || "").trim();
     if (!t || busy) return;
@@ -36,8 +48,10 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
     const pasted = t.length > 280 || t.split(/\n\s*\n/).length > 2;
+    let pasteAsk = null;
     if (pasted) {
-      await onAction({ do: "use_story", text: t });
+      const pn = await onAction({ do: "use_story", text: t });
+      if (pn && typeof pn === "object") pasteAsk = pn.ask || null;
       toAI = `[The customer pasted their whole story: ${t.split(/\n\s*\n/).filter(Boolean).length} parts, ${t.length} letters. It is saved on the page. First words: "${t.slice(0, 120)}"]`;
     }
     const mine = { role: "user", content: t, ai: toAI };
@@ -47,12 +61,22 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     try {
       const r = await ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), summary);
       const notes = [];
-      for (const a of r.actions || []) {
+      let story = "", ask2 = pasteAsk; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
+      const acts = r.actions || [];
+      const wrote = Boolean(pasteAsk) || acts.some((a) => a.do === "write_script" || a.do === "use_story");
+      for (const a of acts) {
         if (a.do === "ask_logo") setLogoAsk(true);
+        if (a.do === "draw_pictures" && wrote) continue; // drawing costs: never in the same answer as a new story — the customer taps first
         const note = await onAction(a);
-        if (note) notes.push(note);
+        if (note && typeof note === "object") {
+          if (note.note) notes.push(note.note);
+          if (note.story) story = note.story;
+          if (note.ask) ask2 = note.ask;
+        } else if (note) notes.push(note);
       }
-      setMessages([...list, { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
+      setMessages([...list, ask2
+        ? { role: "assistant", content: (r.say ? r.say + "\n\n" : "") + story + "\n\n" + ask2.text, chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes }
+        : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
     }
@@ -101,7 +125,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   </div>
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {m.chips.map((c) => <button key={c} type="button" onClick={() => send(c)}
+                      {m.chips.map((c) => <button key={c} type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
                         className="rounded-full border border-line px-3 py-1 text-sm font-semibold font-geez hover:border-brand hover:text-brand">{c}</button>)}
                     </div>
                   )}

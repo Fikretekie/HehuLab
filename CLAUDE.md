@@ -288,4 +288,13 @@ session, not here.
   `_in_lang` ("text AND title in <lang>, Ge'ez letters, never English") and check `right_script` (>60% Ethiopic letters
   for ti/am/tig/byn) → one retry, else a clear error. Create `langRef`: Hehu's set_lang + write_script in one answer
   use the NEW language.
+- 📦 **Push Dec 22 (Fik):** 📏 40-minute videos (MAX_TEXT 60k, MAX_SCENES 400; planner `describe_pictures(lo, hi, known)`
+  in parts of DESCRIBE_CHUNK=60, chained Lambda runs `describe_<k>` via `_plan_done_or_next`) + longer story → Part 1
+  (Create `nextPart`, PART_SECONDS, title "· Part N", "▶ Start Part N now" reuses the guest-draft restore) · 📚 Book → audio
+  (Voice only → "📚 Book → audio (chapters)" or the new Showcase card `?kind=voice&book=1`; `splitChapters`, Word .docx read
+  in the browser `readDocx`, rights tick; job `audiobook`, `texts` = chapters, `chapters` = titles, BOOK_MAX_TEXT 300k /
+  80 chapters; worker `do_audiobook`: chapter_NN.mp3 kept in S3 (Try again goes on), story card, book.mp3 with 2 s gaps)
+  · ⭐ `auto_sample`: a finished OWNER video becomes its kind's example when none is set · 💬 Hehu: after write_script /
+  use_story it shows the story + "Shall I draw the pictures now? (N pictures · price)" with 🎨 Yes / ✏️ Change buttons
+  (`acts` = local actions, no AI); draw_pictures is never run in the same answer as a new story.
 

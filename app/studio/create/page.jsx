@@ -210,6 +210,75 @@ function fileToDataUrl(file) {
   });
 }
 
+// 📚 Dec 22 (Fik): a book → chapters. A line like "Chapter 3", "ምዕራፍ 3", "ክፍሊ 3", "# Title" starts a chapter;
+// with no such lines the book is cut at paragraphs about every 12,000 letters (~8 minutes each).
+const CHAPTER_LINE = /^\s*(#+\s*\S.*|(chapter|part|ምዕራፍ|ክፍሊ|ክፋል|ምዕ\.)\s*[\d\u1369-\u137c]+.*)$/i;
+function splitChapters(text) {
+  const lines = String(text || "").split(/\n/);
+  const out = [];
+  let cur = null;
+  for (const ln of lines) {
+    if (CHAPTER_LINE.test(ln) && ln.trim().length < 90) {
+      if (cur && cur.text.trim()) out.push(cur);
+      cur = { title: ln.replace(/^\s*#+\s*/, "").trim(), text: "" };
+    } else {
+      if (!cur) cur = { title: "", text: "" };
+      cur.text += ln + "\n";
+    }
+  }
+  if (cur && cur.text.trim()) out.push(cur);
+  const big = [];
+  for (const c of out) { // a chapter longer than ~40 minutes is cut in two (the server's limit per chapter)
+    if (c.text.length <= 55000) { big.push(c); continue; }
+    const paras = c.text.split(/\n\s*\n/);
+    let part = "", k = 1;
+    for (const p of paras) {
+      if ((part + p).length > 12000 && part) { big.push({ title: `${c.title || "Part"} (${k++})`, text: part }); part = ""; }
+      part += p + "\n\n";
+    }
+    if (part.trim()) big.push({ title: k > 1 ? `${c.title || "Part"} (${k})` : c.title, text: part });
+  }
+  if (big.length === 1 && big[0].text.length > 12000 && !big[0].title) { // no chapter lines: cut every ~12,000 letters
+    const paras = big[0].text.split(/\n\s*\n/);
+    const cut = [];
+    let part = "";
+    for (const p of paras) {
+      if ((part + p).length > 12000 && part) { cut.push(part); part = ""; }
+      part += p + "\n\n";
+    }
+    if (part.trim()) cut.push(part);
+    return cut.map((t, i) => ({ title: `Part ${i + 1}`, text: t.trim() }));
+  }
+  return big.map((c, i) => ({ title: c.title || `Chapter ${i + 1}`, text: c.text.trim() }));
+}
+
+// 📚 the words of a Word file (.docx), read in the browser (a .docx is a zip; word/document.xml has the text)
+async function readDocx(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("This is not a Word file (.docx).");
+  let p = dv.getUint32(eocd + 16, true);
+  const n = dv.getUint16(eocd + 10, true);
+  for (let k = 0; k < n; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(buf.slice(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name !== "word/document.xml") continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    let data = buf.slice(start, start + csize);
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    const xml = new TextDecoder().decode(data);
+    return xml.split(/<\/w:p>/).map((para) => (para.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map((t) => t.replace(/<[^>]+>/g, "")).join(""))
+      .map((t) => t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'"))
+      .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  throw new Error("No text found in this Word file.");
+}
+
 // The idea text -> scenes: each paragraph is a scene; one long paragraph is cut every two sentences.
 function splitScenes(text) {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -360,6 +429,9 @@ export default function StudioCreate() {
   const [writeErr, setWriteErr] = useState("");
   const [draws, setDraws] = useState([]); // AI picture descriptions, one per paragraph of `text`
   const [title, setTitle] = useState("");
+  const [bookOn, setBookOn] = useState(false); // 📚 Dec 22: Voice only → "Book → audio" (chapters)
+  const [bookRights, setBookRights] = useState(false);
+  const [bookErr, setBookErr] = useState("");
   const [nextPart, setNextPart] = useState(null); // 📏 Dec 22: the rest of a story longer than 40 minutes {text, draws, sub, from}
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "hana", save: true,
@@ -717,6 +789,7 @@ export default function StudioCreate() {
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
     if (["news", "movie", "ad", "docu", "voice", "anim"].includes(want)) { setKind(want); setStep(1); }
+    if (want === "voice" && new URLSearchParams(window.location.search).get("book") === "1") setBookOn(true); // 📚
     const wantPresenter = new URLSearchParams(window.location.search).get("presenter"); // 🎤 picked on the News Builder
     if (want === "news" && wantPresenter) setBrandState((b) => ({ ...b, presenter: wantPresenter, use_intro: true }));
     const wantEdit = new URLSearchParams(window.location.search).get("edit"); // ✏️ Edit my video
@@ -1257,14 +1330,26 @@ export default function StudioCreate() {
           if (!t) return "";
           setText(t);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
-          return `Story saved (${splitScenes(t).length} scenes)`;
+          const nPics = splitScenes(t).length + 3;
+          return { note: `Story saved (${splitScenes(t).length} scenes)`, // 📝 Dec 22: then ask before drawing (it costs)
+            ask: { text: owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
+                ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
+                : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`,
+              chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } }, { label: "✏️ Change something first", act: { do: "none" } }] } };
         }
         case "write_script": {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
           if (r.title) setTitle(r.title);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
-          return `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`;
+          const nPics = r.scenes.length + 3; // the scenes + about 3 character / place cards
+          return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
+            story: (r.title ? `📖 ${r.title}\n\n` : "") + r.scenes.map((x, i) => `${i + 1}. ${x.text}`).join("\n"),
+            ask: { text: owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
+                ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
+                : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`,
+              chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } },
+                { label: "✏️ Change something first", act: { do: "none" } }] } };
         }
         case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
           const v = voices.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
@@ -1361,6 +1446,12 @@ export default function StudioCreate() {
       let keepLogo = logoKey; // the saved logo (kept for next time even when this video has 🚫 no logo)
       if (isVoice) {
         body = { kind: "voice", voice: brand.voice, text, title, speed: brand.speed || 1, lang };
+        if (bookOn) { // 📚 a book: one MP3 per chapter + the whole book
+          if (!bookRights) { setJob(null); return setError("Please tick “I own the rights to this book” first."); }
+          const ch = splitChapters(text);
+          body = { kind: "voice", voice: brand.voice, title, speed: brand.speed || 1, lang, audiobook: true, rights: true,
+            texts: ch.map((c) => c.text), chapters: ch.map((c) => c.title) };
+        }
       } else {
         const keys = {};
         for (const i of new Set(scenes.map((s) => s.pic).filter((x) => x !== null))) keys[i] = libKeys[pics[i]] || (await uploadPicture(pics[i]));
@@ -1576,7 +1667,7 @@ export default function StudioCreate() {
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
             {/* Dec 17 (Fik): the SAME cards as the Studio home page — example videos, words, prices (+ 👑 our cost) */}
             <StudioShowcase withLesson owner={owner}
-              onPick={(k, sub) => { setKind(k); if (k === "anim") setAnimType(sub || "story"); setStep(1); }} />
+              onPick={(k, sub) => { setKind(k); if (k === "anim") setAnimType(sub || "story"); setBookOn(k === "voice" && sub === "book"); setStep(1); }} />
             <p className="mt-6 text-sm text-muted">
               {owner
                 ? `👑 Owner: you are never charged. Our cost is the GPU time, plus about ${money(startupCost())} when the GPU has to start (it was off).`
@@ -1614,6 +1705,44 @@ export default function StudioCreate() {
               <p className="mb-6 text-lg text-muted">
                 {IDEA[kind]?.help || (isVoice ? "Type or paste the words our AI voice should read." : "Type or paste your text. An empty line starts a new scene.")}
               </p>
+              {isVoice && (
+                <div className="mb-5 rounded-2xl border-2 border-line p-4">
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={`chip ${!bookOn ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setBookOn(false)}>🎙️ Short text</button>
+                    <button type="button" className={`chip ${bookOn ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setBookOn(true)}>📚 Book → audio (chapters)</button>
+                  </div>
+                  {bookOn && (() => {
+                    const ch = text.trim() ? splitChapters(text) : [];
+                    const mins = (t) => Math.max(1, Math.round(readSeconds(t, "voice", brand.speed || 1) / 60));
+                    return (
+                      <div className="mt-3 text-sm">
+                        <p className="mb-2 font-semibold text-muted">Paste your book below, or upload it: <b>Word (.docx)</b> or <b>text (.txt)</b>. For a PDF: open it, copy all the text and paste it. A line like “Chapter 3”, “ምዕራፍ 3” or “# Title” starts a new chapter. You get one MP3 per chapter + the whole book.</p>
+                        <input type="file" accept=".docx,.txt,text/plain" className="mb-2 block text-sm" onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setBookErr("");
+                          try {
+                            const t = f.name.toLowerCase().endsWith(".docx") ? await readDocx(f) : await f.text();
+                            setText(t);
+                            if (!title) setTitle(f.name.replace(/\.[^.]+$/, ""));
+                          } catch (err) { setBookErr(err.message || "Could not read this file."); }
+                        }} />
+                        {bookErr && <p className="font-bold text-accent">{bookErr}</p>}
+                        {ch.length > 0 && (
+                          <div className="mt-2 max-h-56 overflow-auto rounded-xl bg-soft p-3">
+                            <p className="mb-1 font-extrabold">{ch.length} chapter{ch.length > 1 ? "s" : ""} · about {Math.round(ch.reduce((n, c) => n + mins(c.text), 0) / 6) / 10} hours</p>
+                            {ch.map((c, i) => <p key={i}>{i + 1}. {c.title} · about {mins(c.text)} min</p>)}
+                          </div>
+                        )}
+                        <label className="mt-3 flex items-start gap-2 font-bold">
+                          <input type="checkbox" className="mt-1" checked={bookRights} onChange={(e) => setBookRights(e.target.checked)} />
+                          I own the rights to this book (I wrote it, or I have permission to make it into audio).
+                        </label>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
               {!isVoice && ( // 💬 Dec 21 (Fik): the AI writer lives in the Easy chat now ("one stop shop")
                 <button type="button" className="mb-5 w-full rounded-2xl border-2 border-brand bg-soft p-4 text-left font-extrabold hover:brightness-105" onClick={() => setUiMode("easy")}>
                   💬 Want our AI to write it for you? Open the <span className="text-brand">Easy chat</span> and say what it's about — it writes the story and draws every picture.
