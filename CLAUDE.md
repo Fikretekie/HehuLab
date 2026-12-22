@@ -245,7 +245,7 @@ session, not here.
 - 💬 **Dec 21 (Fik: "ChatGPT first, let's test it"):** Hehu chat order `STUDIO_CHAT_ORDER` default "openai,claude";
   OpenAI models `STUDIO_CHAT_OPENAI` = gpt-6-luna → gpt-5.4-mini → gpt-5.5 (`_gpt_text` skips models the account
   lacks). `_claude_text` falls back to OpenAI (`WRITER_OPENAI_BACKUP`) when every Claude path fails, so the chat's
-  write_script works while AWS Claude is blocked. ✍️ AI writer box REMOVED from the Idea page (Editor too) → one button
+  write_script works while AWS Claude is blocked. Dec 22: the writer tries OpenAI FIRST (`WRITER_ORDER`, env STUDIO_WRITER_ORDER default "openai,claude") — the Claude tries + back-up passed the 29 s web limit. ✍️ AI writer box REMOVED from the Idea page (Editor too) → one button
   "💬 Want our AI to write it? Open the Easy chat" (old box kept in code under `false &&`).
 - ✅ **APPROVED for the next batch (Fik, Dec 21):** the writer's "no politics" rule applies to KIDS content only
   (stories, animation, bedtime, education). News and documentaries may cover politics (e.g. Sudan/RSF) — factual,

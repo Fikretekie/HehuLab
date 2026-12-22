@@ -1269,6 +1269,11 @@ def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedro
     msgs = messages or [{"role": "user", "content": prompt}]
     extra = {"system": system} if system else {}
     errors = []
+    if WRITER_ORDER[:1] == ["openai"]:  # 🛟 Dec 22 (Easy chat "AI writer busy"): while AWS Claude is blocked, the Claude
+        try:  # tries + the OpenAI back-up together took longer than the 29-second web limit → OpenAI writes FIRST now
+            return _gpt_text(system, msgs, HEHU_OPENAI)
+        except Exception as e:
+            errors.append("openai: " + str(e)[:200])
     ws = _claude_workspace() if WRITER_VIA in ("aws", "auto") else ""
     if ws:  # 1st: Claude Platform on AWS — Anthropic's own API, signed with the server's AWS role, paid on the AWS bill
         try:
@@ -1313,7 +1318,7 @@ def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedro
         errors.append("anthropic: " + e.read().decode(errors="ignore")[:200])
     except Exception as e:
         errors.append("anthropic: " + str(e)[:200])
-    if WRITER_OPENAI_BACKUP:  # 🛟 Dec 21: Claude blocked (AWS billing) → OpenAI writes instead
+    if WRITER_OPENAI_BACKUP and WRITER_ORDER[:1] != ["openai"]:  # 🛟 Dec 21: Claude blocked (AWS billing) → OpenAI writes instead
         try:
             return _gpt_text(system, msgs, [_openai_model("text")])
         except Exception as e:
@@ -1322,6 +1327,7 @@ def _claude_text(prompt, max_tokens, system="", messages=None, model=None, bedro
 
 
 WRITER_OPENAI_BACKUP = os.environ.get("STUDIO_WRITER_OPENAI", "1") == "1"
+WRITER_ORDER = [x.strip() for x in os.environ.get("STUDIO_WRITER_ORDER", "openai,claude").split(",") if x.strip()]
 
 
 # ---------- 💬 Dec 19 (Fik): "Hehu", the Easy-mode chat helper ----------
