@@ -259,6 +259,9 @@ const NEWS_MAX = 15;
 const splitNews = (t) => String(t || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 // 🆓 Dec 21 (Fik): no account yet = write and look; drawing, uploading or making asks for a free account first
 const GUEST_KEY = "hehu-guest-draft";
+const PART_SECONDS = 40 * 60; // 📏 Dec 22 (Fik): one video = up to 40 minutes; a longer story becomes Part 1, Part 2, …
+const partOf = (t) => Number((String(t || "").match(/· Part (\d+)$/) || [])[1]) || 1;
+const baseTitle = (t) => String(t || "").replace(/\s*· Part \d+$/, "");
 // 🎬 Dec 18 (Fik): 4 motion plans — which scenes get real AI video (the ones that gain most), the rest a camera move
 const MOTION_TIERS = [
   { id: "cheap", icon: "💚", label: "Cheapest", pct: 0, note: "No AI video — every picture gets a slow camera move" },
@@ -357,6 +360,7 @@ export default function StudioCreate() {
   const [writeErr, setWriteErr] = useState("");
   const [draws, setDraws] = useState([]); // AI picture descriptions, one per paragraph of `text`
   const [title, setTitle] = useState("");
+  const [nextPart, setNextPart] = useState(null); // 📏 Dec 22: the rest of a story longer than 40 minutes {text, draws, sub, from}
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "hana", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
@@ -1210,7 +1214,16 @@ export default function StudioCreate() {
   ) : null;
 
   function buildPlan() {
-    const parts = splitScenes(text);
+    const all = splitScenes(text);
+    let cut = all.length; // 📏 Dec 22: stop at 40 minutes — the rest is kept for the next part
+    for (let i = 0, acc = 0; i < all.length; i++) {
+      acc += Math.max(readSeconds(all[i], kind || "movie", brand.speed || 1), 3);
+      if (acc > PART_SECONDS && i > 0) { cut = i; break; }
+    }
+    const subAll = splitScenes(subText || "");
+    setNextPart(cut < all.length ? { text: all.slice(cut).join("\n\n"), draws: draws.length === all.length ? draws.slice(cut) : [],
+      sub: subAll.length === all.length ? subAll.slice(cut).join("\n\n") : "", from: cut + 1, total: all.length } : null);
+    const parts = all.slice(0, cut);
     const motion = motionPlan(parts.length, kind);
     const aiDraw = (i) => (draws.length === parts.length ? draws[i] : "") || "";
     setScenes(parts.map((t, i) => ({
@@ -1302,6 +1315,16 @@ export default function StudioCreate() {
     pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv)), samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv)),
     ready: hehuReady,
   };
+  function startNextPart() { // 📏 Dec 22: the rest of the story opens as the next part (same language, voice and look)
+    if (!nextPart) return;
+    const no = partOf(title) + 1;
+    try {
+      localStorage.setItem(GUEST_KEY, JSON.stringify({ at: Date.now(), step: 1, kind, lang, title: `${baseTitle(title) || "My video"} · Part ${no}`,
+        text: nextPart.text, subs, subText: nextPart.sub, drawText: "", draws: nextPart.draws, delivery, scenes: [] }));
+    } catch (e) { /* fine */ }
+    window.location.href = `/studio/create/?kind=${kind}`;
+  }
+
   function goPlan() {
     if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan();
     setStep(4);
@@ -1348,7 +1371,7 @@ export default function StudioCreate() {
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
             draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
         body = {
-          kind: "video", style: kind, voice: brand.voice, title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
+          kind: "video", style: kind, voice: brand.voice, title: nextPart && partOf(title) === 1 && !/· Part \d+$/.test(title) ? `${title || "My video"} · Part 1` : title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
           ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}),
           ...(scenes.some((s) => s.gfx) ? { gfx_look: gfxLook } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
@@ -2613,6 +2636,14 @@ export default function StudioCreate() {
         )}
 
         {/* 7. Publish */}
+        {nextPart && !editBase && step >= 4 && ( // 📏 Dec 22 (Fik): longer than 40 minutes → Part 2 automatically
+          <div className="mb-5 rounded-2xl border-2 border-sun bg-soft px-5 py-3">
+            <p className="font-bold">📖 Your story is longer than 40 minutes, so it becomes parts.</p>
+            <p className="text-sm">This video = <b>Part {partOf(title)}</b> (scenes 1–{nextPart.from - 1}, about 40 minutes). The rest (scenes {nextPart.from}–{nextPart.total}) is kept for <b>Part {partOf(title) + 1}</b>.
+              {(job || step === 6) ? "" : " Make this part first — then press the button below."}</p>
+            {(job || step === 6) && <button className="btn-brand mt-2" onClick={startNextPart}>▶ Start Part {partOf(title) + 1} now</button>}
+          </div>
+        )}
         {screen === 2 && step === 6 && (
           <section>
             <h1 className="mb-2 text-4xl font-bold">🎉 It's ready</h1>

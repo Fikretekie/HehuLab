@@ -120,8 +120,8 @@ GIRL_VOICES = ("hana", "zuri", "ayana")
 RETIRED_VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower",
                   "studiolively_higher", "news_blend"}  # 👩 Dec 21 (Fik): hidden from customers; old videos keep them in edits
 DEFAULT_VOICE = "hana"  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
-MAX_TEXT = 30000       # letters per job (about 20+ minutes of speech)
-MAX_SCENES = 200      # Dec 15: up to a 20-minute video (Fik: Bible stories for the church screen; 3 stories ≈ 190 scenes)
+MAX_TEXT = 60000       # letters per job (about 40 minutes of speech) — 📏 Dec 22 (Fik): 40-minute videos, longer = Part 2
+MAX_SCENES = 400      # Dec 15: 200 (20 min) → Dec 22: 400 (40 min); the planner works in parts of DESCRIBE_CHUNK
 CLIP_SECONDS = 5       # one AI video clip
 
 
@@ -3421,8 +3421,12 @@ def glossary():
 MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 camera moves (worker.MOVES)
 
 
-def describe_pictures(story):
-    """OpenAI reads the story (with our word list) -> characters + one English picture description per scene."""
+DESCRIBE_CHUNK = 60  # 📏 Dec 22 (40-minute videos = up to 400 scenes): the planner writes 60 scenes per call
+
+
+def describe_pictures(story, lo=0, hi=None, known=None):
+    """OpenAI reads the story (with our word list) -> characters + one English picture description per scene.
+    📏 Dec 22: lo/hi = only these scenes (0-based, hi excluded); known = the cards made by the first part (kept)."""
     lang = {"ti": "Tigrinya (Eritrea)", "am": "Amharic", "so": "Somali", "sw": "Swahili", "en": "English"}.get(story.get("lang"), "Tigrinya")
     words = "\n".join(f"{k} = {v}" for k, v in glossary().items())
     scenes = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(story["scenes"]))
@@ -3484,16 +3488,26 @@ def describe_pictures(story):
         f"- lesson: the story's lesson in ONE short sentence in {lang} (empty if there is none).\n"
         "- moment: the number (1-based) of the most exciting scene.\n"
         "- Never put text, letters or logos in pictures. Never use existing famous cartoon characters.")
+    n_all = len(story["scenes"])
+    hi = n_all if hi is None else min(hi, n_all)
+    if known is not None:  # 📏 a later part: the cards exist already — same ids, nothing new
+        rules += ("\n\nTHE CARDS ALREADY EXIST (characters, places, things) — use ONLY these ids in 'who', never new ones, "
+                  "and answer 'characters', 'places' and 'things' as empty lists:\n"
+                  + "\n".join(f"  {c['id']} = {c['name']}: {c['look']}" for c in known))
+    if lo > 0 or hi < n_all:
+        rules += (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
+                  "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
+                  "same_as and moment still use the scene numbers of the whole story.")
     out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
                                                         {"role": "user", "content": "Title: " + story.get("title", "") + "\n" + scenes}]},
                   timeout=120)
     plan = json.loads(out["choices"][0]["message"]["content"])
-    n = len(story["scenes"])
-    chars = [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200]}
+    n = hi - lo
+    chars = list(known) if known is not None else [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200]}
              for i, c in enumerate((plan.get("characters") or [])[:4]) if c.get("look")]
     # 📍🧺 Dec 18 (Fik: "the pit is smaller in the next picture"): places and things that come back get a card too
-    for kind, key, most in (("place", "places", 3), ("thing", "things", 2)):
+    for kind, key, most in (() if known is not None else (("place", "places", 3), ("thing", "things", 2))):
         for i, c in enumerate((plan.get(key) or [])[:most]):
             if c.get("look"):
                 chars.append({"id": str(c.get("id") or f"{kind[0]}{i + 1}")[:8], "name": str(c.get("name") or "")[:40],
@@ -3511,11 +3525,11 @@ def describe_pictures(story):
                         "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
-                        "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= k and k - int(x["same_as"]) < 3 else None}
+                        "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= lo + k and lo + k - int(x["same_as"]) < 3 else None}
                        for k, x in enumerate(sc)],
             "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
             "lesson": str(plan.get("lesson") or "")[:160],
-            "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n else None}
+            "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n_all else None}
 
 
 def draw_one(prompt, style, refs=(), jobs=None):
@@ -3899,22 +3913,55 @@ def check_get(cid, user):
                        "done": len(done) == len(st["items"])})
 
 
+def _plan_own(st, plan):
+    for i, own in enumerate(st.get("own") or []):
+        if own and i < len(plan["scenes"]):  # the customer's own description wins
+            plan["scenes"][i]["draw"] = own
+    if st.get("own_open"):
+        plan["opening"] = st["own_open"]
+    if st.get("own_close"):
+        plan["closing"] = st["own_close"]
+    return plan
+
+
+def _plan_done_or_next(pid, st, plan, k):
+    """📏 Dec 22: after one part of the plan — the next part (its own Lambda run), or start drawing when all are planned."""
+    if k * DESCRIBE_CHUNK < len(st["story"]["scenes"]):
+        _put(_pv(pid, "state.json"), {**st, "stage": "describing", "plan": plan})
+        boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
+                                                          Payload=json.dumps({"hehu_preview": {"pid": pid, "item": f"describe_{k}"}}).encode())
+        return
+    plan = _plan_own(st, plan)
+    _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
+    for i in range(len(plan["characters"])):
+        _kick(pid, f"char_{i}")
+
+
 def preview_task(task):
     """A background run: 'describe', or one picture ('char_0', 'pic_3', 'open', 'close')."""
     pid, item = task["pid"], task["item"]
     st = _get(_pv(pid, "state.json"))
     if not st:
         return
+    if item.startswith("describe_"):  # 📏 Dec 22: a later part of a long story (60 scenes per run, one after another)
+        try:
+            k = int(item.split("_")[1])
+            plan = st["plan"]
+            lo = k * DESCRIBE_CHUNK
+            more = describe_pictures(st["story"], lo, lo + DESCRIBE_CHUNK, known=plan["characters"])
+            plan["scenes"] = plan["scenes"][:lo] + more["scenes"]
+            _plan_done_or_next(pid, st, plan, k + 1)
+        except Exception as e:
+            print("ERROR preview describe part", str(e)[:300])
+            _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
+        return
     if item == "describe":
         try:
-            plan = describe_pictures(st["story"])
-            for i, own in enumerate(st.get("own") or []):
-                if own:  # the customer's own description wins
-                    plan["scenes"][i]["draw"] = own
-            if st.get("own_open"):
-                plan["opening"] = st["own_open"]
-            if st.get("own_close"):
-                plan["closing"] = st["own_close"]
+            plan = describe_pictures(st["story"], 0, DESCRIBE_CHUNK)
+            if len(st["story"]["scenes"]) > DESCRIBE_CHUNK:
+                _plan_done_or_next(pid, st, plan, 1)
+                return
+            plan = _plan_own(st, plan)
             _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
             for i in range(len(plan["characters"])):
                 _kick(pid, f"char_{i}")
