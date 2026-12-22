@@ -78,17 +78,29 @@ if not girls:
     raise SystemExit("no girl voices found")
 # a mix of all girls (sounds like none of them alone)
 mix_emb = sum(g["emb"] for g in girls) / len(girls)
-girls.append({"name": "Mix", "emb": mix_emb / mix_emb.norm(dim=-1, keepdim=True),
-              "xv": sum(g["xv"] for g in girls) / len(girls), "clip": girls[0]["clip"]})
+mix_xv = sum(g["xv"] for g in girls) / len(girls)
+girls.append({"name": "Mix", "emb": mix_emb / mix_emb.norm(dim=-1, keepdim=True), "xv": mix_xv, "clip": girls[0]["clip"]})
+# 👩 Dec 21 (Fik: "two more girls, different pitch, completely separate, not like the family"): new invented women from
+# the same 3-girl mix — each takes the SOUND from a different girl's clip moved to a different pitch, plus the mixed
+# fingerprint, so she sounds like none of them.
+if job.get("variants"):
+    by = {g["name"]: g for g in girls}
+    made = []
+    for v in job["variants"]:
+        src = by.get(v.get("clip_from", "Ruth")) or girls[0]
+        clip = librosa.effects.pitch_shift(src["clip"], sr=SR, n_steps=float(v.get("shift", 0)))
+        made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
+    girls = made
 
 plen = vj.t3.hp.speech_cond_prompt_len
 report = {"her_share": HER, "tries": []}
 line = job["line"]
-for sname, sclip in styles.items():
+for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_styles") or styles)]:
     p16 = librosa.resample(sclip, orig_sr=SR, target_sr=S16)
     tok, _ = vj.s3tok.forward([p16[: 6 * S16]], max_len=plen)
     tok = torch.atleast_2d(tok).cpu()
     for g in girls:
+        HER = float(g.get("share") or job.get("her_share", 0.3))
         spk = HER * her_emb + (1 - HER) * g["emb"]
         spk = spk / spk.norm(dim=-1, keepdim=True)
         ref = vj.s3gen.embed_ref(g["clip"], SR, device=vj.dev)  # the SOUND comes from the girl's clip…

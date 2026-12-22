@@ -261,3 +261,10 @@ session, not here.
   → blend_try (deploy/blend_try.sh [her share, default 0.3], worker/blend_try.py, job kind `blendtry`): her story clip
   drives the WRITER (T3 prompt tokens = narration/rhythm), the SOUND MAKER (S3Gen ref clip + x-vector) is mostly
   Ruth/Adiam/Aki/Mix → 8 tries, each saved as card `jb_<story1|story2>_<girl>` (studio-only, not yet listed).
+  Fik Dec 21: ✅ picked **Mix 1** (card `jb_story1_mix`: journalist story-1 narration, sound = 20–30% her + Ruth/Adiam/Aki
+  mixed) — "doesn't sound like anyone". Wants 2 MORE invented ~30-year-old women, completely unlike family voices (no
+  50–60 lady: no older recordings). → deploy/new_girls.sh (blendtry `variants`: girl2 = Adiam's clip −1.5 st, girl3 = Aki's
+  clip −3 st, mixed fingerprint, 20% her; cards `jb_story1_girl2/3`; prints a staging listen page). NOT wired into
+  videos yet: plan = same voice family per kind (docu story-calm, short stories warmer, news steady) — decide after he
+  picks. An automatic docu→storyteller mapping was tried and reverted (it broke the edit-pricing test: edits re-voice).
+  Listening pages: deploy/listen_page.sh <job> → staging.hehulab.org/listen/<job>/index.html (S3 links break in chat).
