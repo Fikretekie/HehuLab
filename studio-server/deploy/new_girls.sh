@@ -3,6 +3,7 @@
 # completely separate from the family voices"). Same journalist narration (story clip 1) + the 3-girl mix fingerprint;
 # each new woman takes her sound from a different girl's clip moved to a lower pitch, and only 20% of the journalist.
 # 2 test files + cards jb_story1_girl2 / jb_story1_girl3; at the end a listening page link (Mix 1 included). ~10 minutes.
+# Try 2 (Fik: girl 3 still sounded like Adiam): the sound clip is made of short pieces of ALL girls + a formant shift.
 # Run:  bash ~/new_girls.sh
 set -e
 B=hehulab-voices-data
@@ -47,8 +48,8 @@ job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "v
        "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0},
        "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3", "story2": f"{P}jobs/{SRC}/out/her_story_2.mp3"},
        "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
-       "variants": [{"tag": "girl2", "clip_from": "Adiam", "shift": -1.5, "share": 0.2},
-                    {"tag": "girl3", "clip_from": "Aki", "shift": -3.0, "share": 0.2}],
+       "variants": [{"tag": "girl2b", "blend_clip": True, "formant": 1.07, "shift": -1.0, "share": 0.2},
+                    {"tag": "girl3b", "blend_clip": True, "formant": 0.93, "shift": 0.5, "share": 0.2}],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
@@ -81,8 +82,8 @@ for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\
   python3 - "$JID" <<'PY2'
 import os, sys
 files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
-name = {"blend_story1_mix.mp3": "👩 Girl 1 (Mix 1 — your pick)", "blend_story1_girl2.mp3": "👩 Girl 2 (new)",
-        "blend_story1_girl3.mp3": "👩 Girl 3 (new)"}
+name = {"blend_story1_mix.mp3": "👩 Girl 1 (Mix 1 — your pick)", "blend_story1_girl2b.mp3": "👩 Girl 2 (new, try 2)",
+        "blend_story1_girl3b.mp3": "👩 Girl 3 (new, try 2)"}
 rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
 open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}

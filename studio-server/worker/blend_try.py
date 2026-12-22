@@ -87,8 +87,26 @@ if job.get("variants"):
     by = {g["name"]: g for g in girls}
     made = []
     for v in job["variants"]:
-        src = by.get(v.get("clip_from", "Ruth")) or girls[0]
-        clip = librosa.effects.pitch_shift(src["clip"], sr=SR, n_steps=float(v.get("shift", 0)))
+        if v.get("blend_clip"):  # 🧩 Dec 21 (girl 3 still sounded like Adiam): a sound clip made of SHORT pieces of
+            # every girl (so no single girl's voice colour leads) …
+            parts = []
+            for k in range(4):
+                for g in girls:
+                    if g["name"] == "Mix":
+                        continue
+                    c = g["clip"]
+                    a0 = int((k * 2.4 % max(0.1, len(c) / SR - 2.5)) * SR)
+                    parts.append(c[a0:a0 + int(2.5 * SR)])
+            src_clip = np.concatenate(parts)[: 10 * SR]
+        else:
+            src_clip = (by.get(v.get("clip_from", "Ruth")) or girls[0])["clip"]
+        # … then a new "throat size" (formant shift): play it faster/slower (moves pitch AND voice colour), then put the
+        # pitch back → the same melody from a differently sized voice = a different person
+        f = float(v.get("formant", 1.0))
+        if abs(f - 1.0) > 0.001:
+            src_clip = librosa.resample(src_clip, orig_sr=SR, target_sr=int(SR / f))  # f>1: smaller throat (brighter)
+            src_clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=-12 * np.log2(f))
+        clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=float(v.get("shift", 0)))
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
 
