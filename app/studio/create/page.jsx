@@ -472,7 +472,7 @@ export default function StudioCreate() {
       setLibKeys((k) => ({ ...k, ...Object.fromEntries(j.pics.map((x) => [x.url, x.key])) }));
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
-        gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), // ✏️ Dec 18: keep everything the video had
+        gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), whatMoves: sc.what_moves || "", // ✏️ Dec 18: keep everything the video had
         move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null })));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
@@ -907,6 +907,7 @@ export default function StudioCreate() {
       const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
         move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
         aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
+        whatMoves: x.whatMoves || ps.what_moves || "", // 🎥 Dec 22: what really moves in this scene's AI video
         date: x.date || (DATE_KINDS.includes(kind) ? ps.caption || "" : "") }; // 📅 the AI's place/time caption
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left, reused: ps.reused || null } } : keep;
     }));
@@ -1366,7 +1367,7 @@ export default function StudioCreate() {
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || "").trim() : "",
-            moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle),
+            moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle), what_moves: s.motion ? s.whatMoves || "" : "",
             move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
             ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
             ...(DATE_KINDS.includes(kind) ? { date: (s.date || "").trim() } : {}),

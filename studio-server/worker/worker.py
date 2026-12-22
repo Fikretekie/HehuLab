@@ -1199,6 +1199,16 @@ GENTLE = ("Very gentle, minimal motion: only a slow camera push-in, soft light a
           "(leaves, breathing, blinking). Every character and animal keeps exactly the same shape, colors and kind as in "
           "the picture; nothing transforms.")
 NARRATED = ", the characters do not talk, mouths closed, a narrator tells the story, original characters only"
+# 🎥 Dec 22: real movement of the subject in every AI clip (not only a camera drift)
+MOVES_ALIVE = ("Clear, natural, continuous movement of the main subject during the whole clip: vehicles drive along "
+               "their road or track, people walk and use their hands, animals move, water flows and waves roll, smoke "
+               "and steam drift, leaves and cloth sway in the wind. ")
+
+
+def motion_words(sc):
+    """The movement line of one AI clip: the planner's what_moves when there is one, else the general one."""
+    w = re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip().rstrip(".")
+    return (f"Movement: {w}, clearly visible during the whole clip. " if w else "") + MOVES_ALIVE
 STING_SECONDS = 1.5
 
 
@@ -1832,11 +1842,15 @@ def do_video(jobs, jid, job, work):
             # 🐐 Dec 17 (Lost Goat): the motion always gets the scene's own description — with only "cartoon animation"
             # it invented other studios' characters. The narrator tells the story, so characters don't talk.
             what = sc.get("prompt") or sc.get("draw") or ""
-            prompt = (what + ". " if what else "") + {"bible": "Slow, calm camera movement over a painted Bible illustration, natural light.",
-                                                      "book": "Slow, gentle camera movement over a watercolor picture-book illustration."}.get(
-                picture_look(job), "Slow, calm cinematic camera movement over the scene, realistic, natural light.")
+            # 🎥 Dec 22 (Fik: "I picked 5 AI videos but didn't see movement, especially the train"): the clip was told
+            # only "slow, calm camera movement" → a soft drift. Now the subject itself MOVES (what_moves from the planner,
+            # else a general "things move naturally"), the camera stays gentle. Every kind.
+            act = motion_words(sc)
+            prompt = (what + ". " if what else "") + act + {"bible": "Gentle camera movement over a painted Bible illustration, natural light.",
+                                                            "book": "Gentle camera movement over a watercolor picture-book illustration."}.get(
+                picture_look(job), "Gentle cinematic camera movement, realistic, natural light.")
             if job.get("style") == "anim" or picture_look(job) == "cartoon":  # 🎨 Dec 19: cartoon pictures move like a cartoon in EVERY kind (ads, docu, stories)
-                prompt = (what + ". " if what else "") + ANIM_LOOK + NARRATED
+                prompt = (what + ". " if what else "") + act + ANIM_LOOK + NARRATED
             if not pics[i] and not what:
                 continue  # nothing to show what this scene is: it keeps its card instead of a made-up clip
             if sc.get("gentle"):  # 🌿 Dec 17 (rabbit test: the bird turned into a squirrel while moving)

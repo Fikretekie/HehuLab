@@ -438,3 +438,11 @@ def test_girl_voice_follows_the_kind():
     assert c("studio_same", "news") == "studio_same"
     it = worker.voice_items({"voice": "zuri", "style": "news"}, [{"text": "ሰላም", "out": "a.mp3"}])[0]
     assert it["voice"] == "jb_news_zuri" and it["fallback"] == "jb_story_zuri"
+
+
+def test_ai_clip_moves_the_subject():
+    """🎥 Dec 22 (Fik: the train didn't move): every AI clip asks for real movement; the planner's what_moves leads."""
+    import worker
+    w = worker.motion_words({"what_moves": "the steam train drives from left to right"})
+    assert w.startswith("Movement: the steam train drives from left to right") and "vehicles drive" in w
+    assert worker.motion_words({}).startswith("Clear, natural")

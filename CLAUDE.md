@@ -279,4 +279,9 @@ session, not here.
   Voice choice is in EVERY place (Fik Dec 21: "add everywhere"): 🎨 Your look card (Editor), "Your order" box on the Make
   screen (chips, every kind, Easy + Editor, new + edit), ✏️ edit banner (new voice = whole video re-read, all scenes
   priced), 💬 Hehu chat action `set_voice`, voice-only kind, language list text (components/studio.js).
+- 🎥 **Real movement in AI clips (Dec 22, Fik: "5 AI videos but no movement, especially the train"):** clips were made
+  but the prompt only said "slow, calm camera movement". Now: planner field `what_moves` (one English sentence per scene)
+  → Create scene `whatMoves` → job scene `what_moves` → worker `motion_words()` + MOVES_ALIVE (subject moves, camera
+  gentle), every kind incl. cartoon; 🌿 Gentle unchanged. Planner: in value ≥3 scenes a moving vehicle/person/animal is
+  drawn MEDIUM size (not tiny). Old scenes without what_moves get the general movement line.
 

@@ -585,6 +585,7 @@ def validate(job):
                       "moment": bool(sc.get("moment")),  # ⚡ Dec 17: a special moment — its own music over this scene
                       "mood": sc.get("mood") if sc.get("mood") in MOODS else None,  # 🤖 the AI's mood for this scene
                       "gentle": bool(sc.get("gentle")) and bool(sc.get("motion")),  # 🌿 small, safe motion
+                      "what_moves": re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip()[:240],  # 🎥 Dec 22: what moves in the AI clip
                       "gfx": gfx_clean(sc.get("gfx")),  # 📊 Dec 19: a ready-made screen graphic
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture
                       "points": [re.sub(r"\s+", " ", str(p)).strip()[:70] for p in (sc.get("points") or [])
@@ -3398,7 +3399,7 @@ def describe_pictures(story):
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
         "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"what_moves\": \"...\", \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
@@ -3412,7 +3413,9 @@ def describe_pictures(story):
         "MUST follow this look (they are real; never draw a generic town instead):\n"
         + "\n".join(f"  {k}: {v}" for k, v in real_places().items()) + "\n"
         "- A vehicle (train, bus, car, boat) stays its real size: small inside a wide landscape, never filling the picture "
-        "unless the scene is about the vehicle up close.\n"
+        "unless the scene is about the vehicle up close. EXCEPTION 🎥 (Dec 22): in a scene with value 3 or more whose "
+        "moving thing is a vehicle, person or animal, draw that thing MEDIUM size and clearly visible (about a third of the "
+        "picture wide), still in its real place, so its movement can be seen in the AI video.\n"
         "- Every scene = ONE single picture. Never describe a split, before/after, side-by-side or several views in one "
         "picture; for 'three landscapes', describe one wide view where they meet.\n"
         "- scenes: exactly one per numbered scene, in order. draw = a RICH, film-like English description (50 to 90 "
@@ -3433,7 +3436,11 @@ def describe_pictures(story):
         "running, fighting, pulling someone up, a storm; 1 = people talking or a calm picture). Be strict: a landscape, "
         "city, building, map, still sea or quiet place = 1 or 2 (a camera move is enough); 3 = gentle real movement "
         "(waves, a moving train far away, a crowd walking); 4-5 only for strong action.\n"
-        "- pick_why = ONE short plain English reason (max 8 words) for this scene's choice, e.g. 'a wide view of the land', "
+        "- what_moves = 🎥 ONE short English sentence: what really MOVES in this scene if it becomes AI video and how, "
+        "e.g. 'the steam train drives from left to right along the track, steam puffing from its chimney, wheels turning', "
+        "'waves roll onto the beach and palm leaves sway in the wind', 'the boy runs toward the house'. Real, natural "
+        "movement of the main subject (never a face changing, never new people).\n"
+                "- pick_why = ONE short plain English reason (max 8 words) for this scene's choice, e.g. 'a wide view of the land', "
         "'a close look at the cathedral', 'the waves are moving', 'people running — needs real movement'.\n"
         "- same_as = 💰 to save drawings: if this scene shows EXACTLY the same place, the same people and nothing new "
         "happens compared with one of the 3 scenes before it (people only talking, thinking, listening), put that earlier "
@@ -3468,6 +3475,7 @@ def describe_pictures(story):
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
                         "pick_why": str(x.get("pick_why") or "").strip()[:60],  # 🤖 Dec 21: "Our pick" reason
+                        "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
                         "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= k and k - int(x["same_as"]) < 3 else None}
@@ -4020,7 +4028,7 @@ def preview_get(pid, user):
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
     out.update({
         "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or []),
