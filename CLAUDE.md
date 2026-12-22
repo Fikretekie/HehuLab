@@ -284,4 +284,8 @@ session, not here.
   → Create scene `whatMoves` → job scene `what_moves` → worker `motion_words()` + MOVES_ALIVE (subject moves, camera
   gentle), every kind incl. cartoon; 🌿 Gentle unchanged. Planner: in value ≥3 scenes a moving vehicle/person/animal is
   drawn MEDIUM size (not tiny). Old scenes without what_moves get the general movement line.
+- 🔤 **Right language (Dec 22, goat story came out in ENGLISH, Tigrinya asked):** write_script + rewrite_scene add
+  `_in_lang` ("text AND title in <lang>, Ge'ez letters, never English") and check `right_script` (>60% Ethiopic letters
+  for ti/am/tig/byn) → one retry, else a clear error. Create `langRef`: Hehu's set_lang + write_script in one answer
+  use the NEW language.
 

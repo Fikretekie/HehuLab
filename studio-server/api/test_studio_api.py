@@ -1406,3 +1406,10 @@ def test_presenter_only_in_news(api):
         job = api.validate({"kind": "video", "style": style, "voice": "studio_same", "presenter": {"id": "rodas", "mode": "corner"},
                             "scenes": [sc("ሓደ።"), sc("ክልተ።")]})
         assert not job.get("presenter"), style
+
+
+def test_writer_keeps_the_language(api):
+    """🔤 Dec 22 (goat story came out in English though Tigrinya was asked)."""
+    assert api.right_script(["ሓደ ትብዓት ዘለዎ ወዲ ጤሉ ሰዓበ።"], "ti")
+    assert not api.right_script(["A brave boy chased his goat."], "ti")
+    assert api.right_script(["A brave boy chased his goat."], "en")

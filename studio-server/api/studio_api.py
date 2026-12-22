@@ -1247,9 +1247,15 @@ def write_script(data, user):
         "Ethiopian) unless the idea says otherwise, with correct traditional white cotton dress (zuria/netela) only "
         "when it fits. Never ask for text or letters in the picture.\n"
         'Answer ONLY with JSON: {"title": "...", "scenes": [{"text": "...", "draw": "..."}]}')
-    res = _claude(prompt, max_tokens=4000)
-    scenes = [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
-              for x in res.get("scenes", []) if str(x.get("text", "")).strip()][:15]
+    pick = lambda r: [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
+                      for x in r.get("scenes", []) if str(x.get("text", "")).strip()][:15]
+    res = _claude(_in_lang(prompt, lang), max_tokens=4000)
+    scenes = pick(res)
+    if scenes and not right_script([x["text"] for x in scenes], lang):  # 🔤 wrong language → once more, very clearly
+        res = _claude(_in_lang(prompt, lang) + f"\nYour last answer was in the wrong language. Write it in {LANG_NAMES[lang]}.", max_tokens=4000)
+        scenes = pick(res)
+        if scenes and not right_script([x["text"] for x in scenes], lang):
+            raise ValueError(f"The AI writer did not write in {LANG_NAMES[lang]}. Please try again.")
     if not scenes:
         raise ValueError("The AI writer could not write this one. Please try different words.")
     return {"title": str(res.get("title", "")).strip()[:120], "scenes": scenes, "lang": lang}
@@ -1435,6 +1441,24 @@ def hehu_chat(data, user):
             "chips": [str(c)[:40] for c in (out.get("chips") or []) if str(c).strip()][:4], "actions": acts}
 
 
+ETHIOPIC_LANGS = ("ti", "am", "tig", "byn")
+
+
+def right_script(texts, lang):
+    """🔤 Dec 22 (goat story came out in ENGLISH though Tigrinya was asked): Tigrinya/Amharic text must be in Ge'ez letters."""
+    if lang not in ETHIOPIC_LANGS:
+        return True
+    joined = "".join(texts)
+    letters = [c for c in joined if c.isalpha()]
+    return bool(letters) and sum(1 for c in letters if "\u1200" <= c <= "\u139f") / len(letters) > 0.6
+
+
+def _in_lang(prompt, lang):
+    return (prompt + f"\nIMPORTANT: every spoken 'text' AND the 'title' MUST be written in {LANG_NAMES[lang]}"
+            + (" with Ge'ez (Ethiopic) letters" if lang in ETHIOPIC_LANGS else "") + " — never in English, even when "
+            "the idea above is written in English. Only 'draw' is English.")
+
+
 def _claude(prompt, max_tokens=1500):
     raw = _claude_text(prompt, max_tokens)
     m = re.search(r"\{.*\}", raw, re.S)
@@ -1521,6 +1545,9 @@ def rewrite_scene(data, user):
         "change 'draw' (ONE English sentence, no text in the picture) and keep the words. "
         "'sub' = the new words translated into simple English (for the subtitles). "
         'Answer ONLY with JSON: {"text": "...", "draw": "...", "sub": "..."}')
+    if str(res.get("text", "")).strip() and not right_script([str(res["text"])], lang):  # 🔤 Dec 22: right language
+        res = _claude(_in_lang(f"Write this scene in {LANG_NAMES[lang]} (1-2 short spoken sentences): {res['text']}\n"
+                               f"The creator asked: {ask}\n" 'Answer ONLY with JSON: {"text": "...", "draw": "...", "sub": "..."}', lang))
     if not str(res.get("text", "")).strip():
         raise ValueError("The AI writer could not change this scene. Please try other words.")
     return {"text": str(res["text"]).strip()[:600], "draw": str(res.get("draw") or data.get("draw") or "").strip()[:300],

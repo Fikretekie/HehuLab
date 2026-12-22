@@ -391,6 +391,8 @@ export default function StudioCreate() {
   const [hehuChat, setHehuChat] = useState([]);
   const [hehuReady, setHehuReady] = useState(false);
   const actRef = useRef(null);
+  const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
+  useEffect(() => { langRef.current = lang; }, [lang]);
   const [myPresets, setMyPresets] = useState([]); // ⭐ the customer's own saved choices (this browser)
   const [presetOn, setPresetOn] = useState("");
   useEffect(() => { try { setMyPresets(JSON.parse(localStorage.getItem("hehu-my-presets") || "[]")); } catch (e) { setMyPresets([]); } }, []);
@@ -1227,6 +1229,7 @@ export default function StudioCreate() {
   // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
   actRef.current = async (a) => {
     const n = Number(a.n) - 1;
+    const langNow = langRef.current || lang; // 🔤 Dec 22: set_lang + write_script in ONE answer — the new language, not the old one
     try {
       switch (a.do) {
         case "set_kind": {
@@ -1234,7 +1237,7 @@ export default function StudioCreate() {
           return `Video kind: ${PRICES[a.kind]?.label || a.kind}`;
         }
         case "set_lang":
-          if (LANGS.some((x) => x.id === a.lang)) { setLang(a.lang); return `Voice language: ${LANGS.find((x) => x.id === a.lang).name}`; }
+          if (LANGS.some((x) => x.id === a.lang)) { setLang(a.lang); langRef.current = a.lang; return `Voice language: ${LANGS.find((x) => x.id === a.lang).name}`; }
           return "";
         case "use_story": {
           const t = String(a.text || "").trim();
@@ -1244,7 +1247,7 @@ export default function StudioCreate() {
           return `Story saved (${splitScenes(t).length} scenes)`;
         }
         case "write_script": {
-          const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
+          const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
           if (r.title) setTitle(r.title);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
