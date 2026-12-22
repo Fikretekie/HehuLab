@@ -97,7 +97,14 @@ if job.get("variants"):
                     c = g["clip"]
                     a0 = int((k * 2.4 % max(0.1, len(c) / SR - 2.5)) * SR)
                     parts.append(c[a0:a0 + int(2.5 * SR)])
-            src_clip = np.concatenate(parts)[: 10 * SR]
+            # soft joins (0.15 s crossfade) — hard cuts made try 2 sound less clear
+            fade = int(0.15 * SR); src_clip = parts[0]
+            for p in parts[1:]:
+                if len(p) <= fade or len(src_clip) <= fade:
+                    src_clip = np.concatenate([src_clip, p]); continue
+                w = np.linspace(0, 1, fade)
+                src_clip = np.concatenate([src_clip[:-fade], src_clip[-fade:] * (1 - w) + p[:fade] * w, p[fade:]])
+            src_clip = src_clip[: 10 * SR]
         else:
             src_clip = (by.get(v.get("clip_from", "Ruth")) or girls[0])["clip"]
         # … then a new "throat size" (formant shift): play it faster/slower (moves pitch AND voice colour), then put the
@@ -106,7 +113,14 @@ if job.get("variants"):
         if abs(f - 1.0) > 0.001:
             src_clip = librosa.resample(src_clip, orig_sr=SR, target_sr=int(SR / f))  # f>1: smaller throat (brighter)
             src_clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=-12 * np.log2(f))
-        clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=float(v.get("shift", 0)))
+        # 🎚️ try 3 (Fik: "make 2 deep, 3 thin, and clear like 1"): `throat` = ONE clean step (play slower = deeper
+        # + bigger voice, faster = thinner + smaller voice). No phase-vocoder pitch tricks → stays clear.
+        t = float(v.get("throat", 1.0))
+        if abs(t - 1.0) > 0.001:
+            src_clip = librosa.resample(src_clip, orig_sr=SR, target_sr=int(SR / t))
+        sh = float(v.get("shift", 0))
+        clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh) if abs(sh) > 0.01 else src_clip
+        clip = clip / (np.max(np.abs(clip)) + 1e-6) * 0.9
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
 
