@@ -1229,6 +1229,16 @@ KIND_WORDS = {"news": "a TV news bulletin (one short news story per scene)", "ad
               "anim": "a cartoon for children", "voice": "a text to be read aloud"}
 
 
+def politics_rule(kind):
+    """🏛️ Dec 22 (Fik, approved Dec 21): no politics only in KIDS content; news and documentaries may cover it."""
+    if kind in ("news", "docu"):
+        return ("politics and conflicts may be covered: factual, neutral and fair to every side, no opinions, "
+                "never made-up quotes, names or numbers;")
+    if kind == "anim":
+        return "no politics (this is for children);"
+    return "no political campaigning (real history and events are fine, told factually);"
+
+
 def write_script(data, user):
     """Calls Claude (Anthropic API, key in SSM /hehulab/anthropic_key). Returns {title, scenes:[{text, draw}]}.
     mode "scene" (Dec 15): rewrite ONE scene the way the creator asks ("make it funnier") → {text, draw}."""
@@ -1252,7 +1262,7 @@ def write_script(data, user):
     prompt = (
         f"Write {KIND_WORDS[kind]} in {LANG_NAMES[lang]} about this idea from a creator:\n\n{idea}\n\n"
         f"Make exactly {n} scenes. Each scene is 1-2 short spoken sentences (about 10-12 seconds read aloud).\n"
-        "Rules: natural, simple, warm language a native speaker would really say; family friendly; no politics; "
+        "Rules: natural, simple, warm language a native speaker would really say; family friendly; " + politics_rule(kind) + " "
         "write numbers as words. For Tigrinya use Eritrean spelling (ሰ not ሠ, ጸ not ፀ, ሐ not ኀ) and Eritrean words "
         "(farmers = ሓረስቶት, never ገበሬታት).\n"
         "For every scene also write 'draw': ONE English sentence describing a picture for that scene (who, where, "
@@ -1379,7 +1389,8 @@ HEHU_ACTIONS = ("set_kind", "set_lang", "set_voice", "use_story", "write_script"
                 "change_words", "add_graphics", "set_subtitles", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
 NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
-Ask at most ONE question at a time, only when you need it. Family friendly, no politics. Never promise a price —
+Ask at most ONE question at a time, only when you need it. Family friendly. Politics: never in kids' videos (animation,
+kids stories); news and documentaries may cover politics, factual and neutral, no made-up quotes or numbers. Never promise a price —
 the page shows it.
 What the customer has now (from the page): {state}
 Answer ONLY with JSON: {{"say": "your message", "chips": ["up to 4 short tap answers"], "actions": [ ... ]}}
@@ -1482,7 +1493,8 @@ CHAT_RULES = (
     "You are the script writer of HehuLab Studio, a video maker for East African languages. You talk with a creator "
     "like a friendly writing partner, the way Claude does: short answers (2-5 sentences), warm and simple, in the "
     "language the creator writes in. Help them shape the idea: suggest 2-3 options when they are unsure, ask at most "
-    "ONE question at a time, and give honest advice. Family friendly, no politics.\n"
+    "ONE question at a time, and give honest advice. Family friendly. No politics in kids' videos; news and documentaries "
+    "may cover politics, factual and neutral, no made-up quotes or numbers.\n"
     "When the creator wants the script (or the idea is clear enough), write it in {lang} and put it at the END of your "
     "answer between <script> and </script> as JSON: "
     '{{"title": "...", "scenes": [{{"text": "1-2 short spoken sentences", "draw": "ONE English sentence for the picture"}}]}}. '
@@ -3453,7 +3465,7 @@ MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  #
 DESCRIBE_CHUNK = 60  # 📏 Dec 22 (40-minute videos = up to 400 scenes): the planner writes 60 scenes per call
 
 
-def describe_pictures(story, lo=0, hi=None, known=None):
+def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
     """OpenAI reads the story (with our word list) -> characters + one English picture description per scene.
     📏 Dec 22: lo/hi = only these scenes (0-based, hi excluded); known = the cards made by the first part (kept)."""
     lang = {"ti": "Tigrinya (Eritrea)", "am": "Amharic", "so": "Somali", "sw": "Swahili", "en": "English"}.get(story.get("lang"), "Tigrinya")
@@ -3523,6 +3535,11 @@ def describe_pictures(story, lo=0, hi=None, known=None):
         rules += ("\n\nTHE CARDS ALREADY EXIST (characters, places, things) — use ONLY these ids in 'who', never new ones, "
                   "and answer 'characters', 'places' and 'things' as empty lists:\n"
                   + "\n".join(f"  {c['id']} = {c['name']}: {c['look']}" for c in known))
+    if reuse and known is None:  # 🎭 Dec 22: the cast of the earlier parts / episodes — same people, same cards
+        rules += ("\n\nTHE CAST FROM THE EARLIER PARTS OF THIS VIDEO (cards that already exist). When one of them appears, "
+                  "use its EXACT id in 'who' and do NOT list it again in 'characters', 'places' or 'things'. List only NEW "
+                  "people, places and things, with ids that are not in this list:\n"
+                  + "\n".join(f"  {c['id']} = {c['name']}: {c['look']}" for c in reuse))
     if lo > 0 or hi < n_all:
         rules += (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
                   "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
@@ -3541,6 +3558,10 @@ def describe_pictures(story, lo=0, hi=None, known=None):
             if c.get("look"):
                 chars.append({"id": str(c.get("id") or f"{kind[0]}{i + 1}")[:8], "name": str(c.get("name") or "")[:40],
                               "look": str(c.get("look") or "")[:200], "kind": kind})
+    if reuse and known is None:  # 🎭 the old cards first (they keep their pictures), then the new ones
+        old = {c["id"] for c in reuse}
+        chars = [dict(c) for c in reuse] + [c for c in chars if c["id"] not in old]
+        chars = chars[:10]
     ids = {c["id"] for c in chars}
     sc = (plan.get("scenes") or [])[:n]
     sc += [{"draw": "", "who": []}] * (n - len(sc))
@@ -3841,7 +3862,9 @@ def preview_start(data, user):
           "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
           # ✅ Dec 18: draw the characters + SAMPLE_SCENES scenes first; the rest only after the customer says "yes"
           "approved": not (bool(data.get("samples", True)) and len(scenes) > SAMPLE_SCENES + 2),
-          "trial": trial}  # 🆓 counted against the 12 free pictures
+          "trial": trial,  # 🆓 counted against the 12 free pictures
+          "cast": cast_id(data.get("cast"))}
+    st["cast_cards"] = cast_cards(user["sub"], st["cast"]) if not data.get("new_cast") else []
     _put(_pv(pid, "state.json"), st)
     boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
                                                       Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "describe"}}).encode())
@@ -3859,7 +3882,7 @@ def sample_scenes(n_scenes, skip):
     return sorted({ok[round(k * (len(ok) - 1) / (SAMPLE_SCENES - 1))] for k in range(SAMPLE_SCENES)})
 
 
-def check_picture(png, scene_text, draw):
+def check_picture(png, scene_text, draw, cards=()):
     """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
     -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
     try:
@@ -3867,11 +3890,17 @@ def check_picture(png, scene_text, draw):
                       "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
                                     "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
                                     "pit/prison they are still in, day instead of night (or the opposite), a cut-off head, a collage or split picture "
-                                    "(two or more pictures stacked or side by side, visible seams or panels). Style "
+                                    "(two or more pictures stacked or side by side, visible seams or panels). "
+                                    "🎭 When character cards come after the picture: each person in the picture who is one of "
+                                    "them must clearly be the SAME person as on their card (same face, age, skin, hair, beard, "
+                                    "clothes); a different-looking person is a mistake — say who and what is different. Style "
                                     "does not count. Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
                                    {"role": "user", "content": [
                                        {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},
-                                       {"type": "image_url", "image_url": {"url": f"data:{_mime(png)};base64," + base64.b64encode(png).decode()}}]}]},
+                                       {"type": "image_url", "image_url": {"url": f"data:{_mime(png)};base64," + base64.b64encode(png).decode()}}]
+                                       + [y for name, img in list(cards)[:4] for y in (
+                                           {"type": "text", "text": f"Card of {name}:"},
+                                           {"type": "image_url", "image_url": {"url": f"data:{_mime(img)};base64," + base64.b64encode(img).decode(), "detail": "low"}})]}]},
                       timeout=40)
         res = json.loads(out["choices"][0]["message"]["content"])
         return bool(res.get("ok", True)), str(res.get("why") or "")[:200]
@@ -3962,8 +3991,40 @@ def _plan_done_or_next(pid, st, plan, k):
         return
     plan = _plan_own(st, plan)
     _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
-    for i in range(len(plan["characters"])):
-        _kick(pid, f"char_{i}")
+    _start_cards(pid, plan)
+
+
+def _start_cards(pid, plan):
+    """Draw every card — except the 🎭 cast cards that already have their picture (kept, not drawn, not paid)."""
+    for i, c in enumerate(plan["characters"]):
+        if c.get("key") and _exists(c["key"]):
+            _put(_pv(pid, f"items/char_{i}.json"), {"status": "done", "key": c["key"], "try": 0, "retries": 0, "cast": True})
+        else:
+            _kick(pid, f"char_{i}")
+
+
+# 🎭 Dec 22 (Fik: "long movies — keep the characters the same"): a CAST per video name. Part 2, the next episode and
+# every new picture set of the same video reuse the same cards (studio/cast/<owner>/<cast>/<card id>.json).
+def cast_id(v):
+    return re.sub(r"[^a-z0-9\u1200-\u137f-]+", "-", str(v or "").lower()).strip("-")[:60]
+
+
+def cast_cards(owner, cid):
+    if not cid:
+        return []
+    out = []
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}cast/{owner}/{cid}/").get("Contents", [])[:10]:
+        c = _get(o["Key"]) or {}
+        if c.get("id") and c.get("key"):
+            out.append({k: c[k] for k in ("id", "name", "look", "kind", "key") if c.get(k)})
+    return out
+
+
+def cast_save(st, c, key):
+    if st.get("cast") and c.get("id") and key:
+        _put(f"{P}cast/{st['owner']}/{st['cast']}/{re.sub(r'[^A-Za-z0-9_-]', '', c['id'])[:12] or 'x'}.json",
+             {"id": c["id"], "name": c.get("name", ""), "look": c.get("look", ""), "kind": c.get("kind"), "key": key,
+              "at": _now().isoformat()})
 
 
 def preview_task(task):
@@ -3986,14 +4047,13 @@ def preview_task(task):
         return
     if item == "describe":
         try:
-            plan = describe_pictures(st["story"], 0, DESCRIBE_CHUNK)
+            plan = describe_pictures(st["story"], 0, DESCRIBE_CHUNK, reuse=st.get("cast_cards") or None)
             if len(st["story"]["scenes"]) > DESCRIBE_CHUNK:
                 _plan_done_or_next(pid, st, plan, 1)
                 return
             plan = _plan_own(st, plan)
             _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
-            for i in range(len(plan["characters"])):
-                _kick(pid, f"char_{i}")
+            _start_cards(pid, plan)
         except Exception as e:
             print("ERROR preview describe", str(e)[:300])
             _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
@@ -4025,21 +4085,26 @@ def preview_task(task):
             if look_png:
                 refs.append(look_png)
                 jobs.append("the LOOK only: copy its colors, light, painting detail and richness — not its people or place")
+            faces = []  # 🎭 the people's cards, for the same-face check
             for i, c in enumerate(plan["characters"]):
                 if c["id"] in who and len(refs) < 6:
                     it = _get(_pv(pid, f"items/char_{i}.json"), {})
                     if it.get("key"):
                         refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
+                        if not c.get("kind"):
+                            faces.append((c["name"], refs[-1]))
                         jobs.append({"place": f"the place {c['name']}", "thing": f"the object {c['name']}"}.get(c.get("kind"), f"{c['name']} (keep this exact person)"))
             png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))  # (look + people + 📍 place + 🧺 things)
             if item.startswith("pic_") and not task.get("checked"):  # 🔍 the AI checks it; one free redraw if it's wrong
                 i = int(item[4:])
-                ok, why = check_picture(png, st["story"]["scenes"][i], prompt)
+                ok, why = check_picture(png, st["story"]["scenes"][i], prompt, faces)
                 if not ok and why:
                     print("check", pid, item, why)
                     png = _with_retry(lambda: draw_one(prompt + " IMPORTANT FIX: " + why, st["style"], refs, jobs))
         key = f"{P}uploads/prev-{pid}-{item}-{task.get('try', 0)}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType=_mime(png))
+        if item.startswith("char_"):  # 🎭 the card joins this video's cast (Part 2 / next episode use it)
+            cast_save(st, plan["characters"][int(item[5:])], key)
         _put(_pv(pid, f"items/{item}.json"), {"status": "done", "key": key, "try": task.get("try", 0), "retries": task.get("retries", 0)})
     except Exception as e:
         print("ERROR preview", item, str(e)[:300])
@@ -4136,7 +4201,7 @@ def preview_get(pid, user):
                 **({"reused": int(it["reused"][4:]) + 1} if str(it.get("reused") or "").startswith("pic_") else {}),
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
     out.update({
-        "characters": [{**c, **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
+        "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
         "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
@@ -4145,6 +4210,24 @@ def preview_get(pid, user):
         "reused": sum(1 for v in items.values() if v.get("reused")),
         "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values() if not v.get("reused") or int(v.get("try", 0))) * OPENAI_PICTURE, 2)})
     return _json(200, out)
+
+
+def preview_card(pid, data, user):
+    """🎭 Dec 22: POST /studio/preview/<id>/card {item: 'char_2', key: <uploaded photo>} — the customer's own photo becomes
+    this card (and joins the video's cast). Scenes drawn after it use it."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")) or st.get("stage") != "drawing":
+        return _json(404, {"error": "not found"})
+    item, key = str(data.get("item") or ""), str(data.get("key") or "")
+    if not re.fullmatch(r"char_\d{1,2}", item) or not key.startswith(f"{P}uploads/") or ".." in key:
+        return _json(400, {"error": "bad picture"})
+    k = int(item[5:])
+    if k >= len(st["plan"]["characters"]):
+        return _json(400, {"error": "bad picture"})
+    it = _get(_pv(pid, f"items/{item}.json"), {})
+    _put(_pv(pid, f"items/{item}.json"), {**it, "status": "done", "key": key, "own": True})
+    cast_save(st, st["plan"]["characters"][k], key)
+    return preview_get(pid, user)
 
 
 def preview_redraw(pid, data, user):
@@ -4328,6 +4411,9 @@ def handler(event, context=None):
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/retry", path)
         if m and method == "POST":  # 🔁 Dec 18: the pictures that could not be drawn, again
             return preview_retry(m.group(1), user)
+        m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/card", path)
+        if m and method == "POST" and user:
+            return preview_card(m.group(1), body(event), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})(/redraw)?", path)
         if m:
             return preview_redraw(m.group(1), body(event), user) if m.group(2) else preview_get(m.group(1), user)

@@ -10,7 +10,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, AI_CLIP_PRICE, startPreview, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -331,6 +331,8 @@ const GUEST_KEY = "hehu-guest-draft";
 const PART_SECONDS = 40 * 60; // 📏 Dec 22 (Fik): one video = up to 40 minutes; a longer story becomes Part 1, Part 2, …
 const partOf = (t) => Number((String(t || "").match(/· Part (\d+)$/) || [])[1]) || 1;
 const baseTitle = (t) => String(t || "").replace(/\s*· Part \d+$/, "");
+// 🎭 the cast name of a video: its title without "· Part 2" / "Episode 3" (so every part and episode shares the characters)
+const castOf = (t) => baseTitle(t).replace(/\s*[·:\-–]?\s*(episode|ep\.?|part|ክፋል|ክፍሊ)\s*[\d\u1369-\u137c]+\s*$/i, "").trim();
 // 🎬 Dec 18 (Fik): 4 motion plans — which scenes get real AI video (the ones that gain most), the rest a camera move
 const MOTION_TIERS = [
   { id: "cheap", icon: "💚", label: "Cheapest", pct: 0, note: "No AI video — every picture gets a slow camera move" },
@@ -432,7 +434,9 @@ export default function StudioCreate() {
   const [bookOn, setBookOn] = useState(false); // 📚 Dec 22: Voice only → "Book → audio" (chapters)
   const [bookRights, setBookRights] = useState(false);
   const [bookErr, setBookErr] = useState("");
-  const [nextPart, setNextPart] = useState(null); // 📏 Dec 22: the rest of a story longer than 40 minutes {text, draws, sub, from}
+  const [nextPart, setNextPart] = useState(null);
+  const [noSplit, setNoSplit] = useState(false); // ✂️ Dec 22: "Keep my long scenes" (no automatic splitting)
+  const [splitCount, setSplitCount] = useState(0); // 📏 Dec 22: the rest of a story longer than 40 minutes {text, draws, sub, from}
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "hana", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
@@ -970,7 +974,8 @@ export default function StudioCreate() {
     try {
       const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null),
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
-        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "" });
+        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "",
+        cast: castOf(title), new_cast: again === true && !wish }); // 🎭 Dec 22: same characters in every part / episode of this video
       setPv({ id: r.id, stage: "describing", texts });
       setPvSets((l) => [...l.filter((x) => x.id !== r.id), { id: r.id, drawn: 0 }]);
       setPvFor(texts.join("\n") + "|" + lookNow);
@@ -1188,7 +1193,18 @@ export default function StudioCreate() {
                   : <span className="text-sm text-muted">{c.status === "failed" ? "could not draw" : <><span className="inline-block animate-spin">⏳</span> drawing…</>}</span>}
               </div>
               <p className="mt-1 font-extrabold">{c.kind === "place" ? "📍 " : c.kind === "thing" ? "🧺 " : ""}{c.name}</p>
+              {c.cast && <p className="text-xs font-bold text-good">🎭 same as in your earlier part</p>}
               {c.status === "done" && <button className="text-xs font-extrabold text-brand" onClick={() => redrawItem(`char_${k}`)}>🔄 Draw again</button>}
+              {c.status === "done" && pv?.id && ( // 🎭 Dec 22: the customer's own photo as this card
+                <label className="block cursor-pointer text-xs font-extrabold text-brand">📷 Use my photo
+                  <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try { const key = await uploadPicture(f); const v = await setPreviewCard(pv.id, `char_${k}`, key); setPv((o) => ({ ...o, characters: v.characters || o.characters })); }
+                    catch (err) { setPvErr(err.message); }
+                  }} />
+                </label>
+              )}
             </div>
           ))}
         </div>
@@ -1286,7 +1302,7 @@ export default function StudioCreate() {
     </div>
   ) : null;
 
-  function buildPlan() {
+  function buildPlan(keepLong = noSplit) {
     const all = splitScenes(text);
     let cut = all.length; // 📏 Dec 22: stop at 40 minutes — the rest is kept for the next part
     for (let i = 0, acc = 0; i < all.length; i++) {
@@ -1296,9 +1312,27 @@ export default function StudioCreate() {
     const subAll = splitScenes(subText || "");
     setNextPart(cut < all.length ? { text: all.slice(cut).join("\n\n"), draws: draws.length === all.length ? draws.slice(cut) : [],
       sub: subAll.length === all.length ? subAll.slice(cut).join("\n\n") : "", from: cut + 1, total: all.length } : null);
-    const parts = all.slice(0, cut);
+    let parts = all.slice(0, cut);
+    let drawsNow = draws.length === all.length ? draws.slice(0, cut) : [];
+    // ✂️ Dec 22 (approved Dec 21): a scene whose voice is longer than ~10 s is cut at a sentence into 2–3 scenes, so
+    // every picture stays on screen a good time (each new scene gets its own picture). Undo: "Keep long scenes".
+    let nSplit = 0;
+    if (!keepLong && !subText.trim() && !isVoice) {
+      const p2 = [], d2 = [];
+      parts.forEach((t, i) => {
+        const secs = readSeconds(t, kind || "movie", brand.speed || 1);
+        const sents = t.match(/[^.!?።፧]+[.!?።፧]+["”’»]?\s*|[^.!?።፧]+$/g)?.map((x) => x.trim()).filter(Boolean) || [t];
+        if (secs <= 12 || sents.length < 2) { p2.push(t); d2.push(drawsNow[i] || ""); return; }
+        const pieces = Math.min(3, Math.ceil(secs / 10), sents.length);
+        const per = Math.ceil(sents.length / pieces);
+        for (let k = 0; k < sents.length; k += per) { p2.push(sents.slice(k, k + per).join(" ")); d2.push(k === 0 ? drawsNow[i] || "" : ""); }
+        nSplit += 1;
+      });
+      parts = p2; drawsNow = draws.length ? d2 : [];
+    }
+    setSplitCount(nSplit);
     const motion = motionPlan(parts.length, kind);
-    const aiDraw = (i) => (draws.length === parts.length ? draws[i] : "") || "";
+    const aiDraw = (i) => drawsNow[i] || "";
     setScenes(parts.map((t, i) => ({
       text: t,
       pic: pics.length ? i % pics.length : null,
@@ -1381,7 +1415,7 @@ export default function StudioCreate() {
           setScene(n, { text: r.text, ...(sc.pic === null ? { draw: r.draw } : {}), ...((subs === "en" || subs === "both") && r.sub ? { sub: r.sub } : {}) });
           return `New words for scene ${n + 1}`;
         }
-        case "add_graphics": runGfx(); return "Adding screen graphics (points, numbers, charts)";
+        case "add_graphics": if (kind === "anim") return "Screen graphics are not used in animation"; runGfx(); return "Adding screen graphics (points, numbers, charts)";
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
         case "set_quality": if (["hd", "4k"].includes(a.quality)) { setQuality(a.quality); return a.quality === "4k" ? "Quality: 4K" : "Quality: HD"; } return "";
         case "ready": setHehuReady(true); return "";
@@ -2068,7 +2102,7 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
-              {!isVoice && scenes.length > 0 && ( // 📊 Dec 19 (Fik): ready-made screen graphics, written by the AI from the narration
+              {!isVoice && kind !== "anim" && scenes.length > 0 && ( // 📊 Dec 19 (Fik): ready-made screen graphics (Dec 22: not for 🎨 animation)
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -2765,6 +2799,12 @@ export default function StudioCreate() {
         )}
 
         {/* 7. Publish */}
+        {splitCount > 0 && !editBase && step === 4 && !pv && ( // ✂️ Dec 22: long scenes were cut (shown before any picture is drawn)
+          <div className="mb-5 rounded-2xl border-2 border-line bg-soft px-5 py-3 text-sm">
+            ✂️ <b>{splitCount} long scene{splitCount > 1 ? "s were" : " was"} cut in 2–3</b>, so every picture stays on screen a good time (each new scene gets its own picture, about {money(AI_PICTURE_PRICE)} each).{" "}
+            <button className="font-extrabold text-brand underline" onClick={() => { setNoSplit(true); buildPlan(true); }}>↺ Keep my long scenes</button>
+          </div>
+        )}
         {nextPart && !editBase && step >= 4 && ( // 📏 Dec 22 (Fik): longer than 40 minutes → Part 2 automatically
           <div className="mb-5 rounded-2xl border-2 border-sun bg-soft px-5 py-3">
             <p className="font-bold">📖 Your story is longer than 40 minutes, so it becomes parts.</p>

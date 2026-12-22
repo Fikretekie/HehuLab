@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HehuLab Studio cards design</title>
+<meta name="claude:search" content="A design mockup of the HehuLab Studio home page cards: eight small cards in two rows of four, on a dark ocean-blue page. Each card has a small example video, title, price per minute, one line of text and a Make it button; the animation card holds two choices.">
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1528;--card:#13284d;--line:#24406e;--ink:#eef5ff;--muted:#9fb3d1;--brand:#1760cf;--sun:#ffc93c;--good:#1f8a4c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,sans-serif}
+h1,h3{font-family:Quicksand,sans-serif;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:32px 24px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.top h1{font-size:36px;line-height:1.1}.top p{color:var(--muted);margin:6px 0 0}
+.note{font-size:13px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.c{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.c.new{border-color:var(--sun)}
+.v{aspect-ratio:16/9;position:relative;display:flex;align-items:center;justify-content:center;font-size:40px}
+.play{position:absolute;right:8px;bottom:8px;width:32px;height:32px;border-radius:50%;background:var(--sun);color:#102542;display:flex;align-items:center;justify-content:center;font-size:14px}
+.tag{position:absolute;left:8px;top:8px;background:var(--good);color:#fff;font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px}
+.b{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.t{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.t h3{font-size:18px}.t span{font-size:13px;color:var(--muted);white-space:nowrap}.t b{color:var(--ink);font-size:15px}
+.d{font-size:14px;color:var(--muted);line-height:1.35}
+.o{font-size:12px;font-weight:700;color:var(--muted)}
+.ch{display:flex;gap:6px;flex-wrap:wrap}
+.ch button{font:700 13px Nunito;padding:5px 10px;border-radius:99px;border:2px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.ch button.on{border-color:var(--sun);color:var(--sun)}
+.mk{margin-top:auto;font:800 15px Nunito;padding:10px;border:0;border-radius:12px;background:var(--brand);color:#fff;cursor:pointer}
+</style>
+<div class="wrap">
+<div class="top"><div><h1>What do you want to make?</h1><p>Press ▶ to watch an example · ✨ Make it to start</p></div>
+<p class="note">Design mockup · prices and costs are examples</p></div>
+<div class="grid" id="g"></div>
+</div>
+<script>
+{
+const cards=[
+{p:"📰",t:"News",pr:"$1.50",d:"Your news read by a presenter.",o:"$0.40",bg:"#1d4f9e"},
+{p:"🎬",t:"Movie",pr:"$2.50",d:"Your story with moving pictures.",o:"$0.60",bg:"#5b2a86"},
+{p:"🎨",t:"Animation",pr:"$3.00",o:"$0.90",bg:"#b8441c",tag:"New",ch:["📖 Cartoon story","🧒 Kids lesson"]},
+{p:"📢",t:"Ad",pr:"$3.00",d:"A short ad for your shop.",o:"$0.70",bg:"#8a6d00"},
+{p:"📝",t:"Documentary",pr:"$2.00",d:"Real places, dates and facts.",o:"$0.50",bg:"#1f6f5c"},
+{p:"📺",t:"Series & seasons",pr:"plan",d:"A season, one episode at a time.",o:"",bg:"#3a3f8f"},
+{p:"🎙️",t:"Voice only",pr:"$0.25",d:"Any text read aloud.",o:"$0.03",bg:"#0f3d6e"},
+{p:"📚",t:"Book → audio",pr:"$0.25",d:"One MP3 per chapter + the whole book.",o:"$0.03",bg:"#6e2a3d",tag:"New"}];
+document.getElementById("g").innerHTML=cards.map((c,i)=>`<div class="c${c.tag?" new":""}">
+<div class="v" style="background:${c.bg}">${c.p}${c.tag?`<span class="tag">${c.tag}</span>`:""}<span class="play">▶</span></div>
+<div class="b"><div class="t"><h3>${c.t}</h3><span>${c.pr==="plan"?"<b>per plan</b>":`<b>${c.pr}</b> a min`}</span></div>
+${c.ch?`<div class="ch">${c.ch.map((x,k)=>`<button class="${k?"":"on"}" data-i="${i}">${x}</button>`).join("")}</div>`:`<div class="d">${c.d}</div>`}
+${c.o?`<div class="o">👑 our cost ${c.o} a min</div>`:""}
+<button class="mk">✨ Make it</button></div></div>`).join("");
+document.getElementById("g").addEventListener("click",e=>{const b=e.target.closest(".ch button");if(!b)return;b.parentElement.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))});
+}
+</script>
+</body></html>

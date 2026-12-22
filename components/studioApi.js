@@ -224,6 +224,7 @@ export function gfxSummary(g) {
 export const pictureLinks = (keys) => call("/studio/uploads/links", { method: "POST", body: { keys } }); // 💾 Dec 19: saved edits
 export const myPictureFixes = () => call("/studio/picture/fixes"); // ♻️ Dec 19
 export const findPreview = (title) => call(`/studio/preview/latest?title=${encodeURIComponent(title || "")}`); // 🐞 Dec 18
+export const setPreviewCard = (id, item, key) => call(`/studio/preview/${id}/card`, { method: "POST", body: { item, key } }); // 🎭 my own photo as a card
 export const redrawPreview = (id, item, draw, fix) => call(`/studio/preview/${id}/redraw`, { method: "POST", body: { item, draw, fix } }); // fix = "what's wrong?" (Dec 18)
 
 // Logged in (or the owner's key)?

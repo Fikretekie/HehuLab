@@ -1413,3 +1413,9 @@ def test_writer_keeps_the_language(api):
     assert api.right_script(["ሓደ ትብዓት ዘለዎ ወዲ ጤሉ ሰዓበ።"], "ti")
     assert not api.right_script(["A brave boy chased his goat."], "ti")
     assert api.right_script(["A brave boy chased his goat."], "en")
+
+
+def test_cast_name_and_politics(api):
+    """🎭 Dec 22: one cast per video name · 🏛️ politics only outside kids' videos."""
+    assert api.cast_id("ሰለስተ ወቕቲ") == "ሰለስተ-ወቕቲ" and api.cast_id("The Goat!") == "the-goat"
+    assert "neutral" in api.politics_rule("news") and "children" in api.politics_rule("anim")

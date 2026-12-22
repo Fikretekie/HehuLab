@@ -60,7 +60,9 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
   useEffect(() => {
     studioConfig().then(({ api }) => api && fetch(api + "/studio/samples").then((r) => r.json()).then((d) => setSamples(d.samples || {})).catch(() => {}));
   }, []);
-  const cards = withLesson ? MAKES.flatMap((m) => (m.kind === "anim" ? [{ ...m, sub: "story", title: "Animation · cartoon story" }, LESSON] : [m])) : MAKES;
+  // 🎨 Dec 22 (Fik): ONE animation card with two choices (was two cards: cartoon story + kids lesson)
+  const cards = withLesson ? MAKES.map((m) => (m.kind === "anim" ? { ...m, subs: [["story", "📖 Cartoon story"], ["lesson", "🧒 Kids lesson"]] } : m)) : MAKES;
+  const [pickSub, setPickSub] = useState({});
   const sel = open && MAKES.find((m) => (m.sample || m.kind) === open);
 
   return (
@@ -91,12 +93,20 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
                   {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> a min</span>}
                 </div>
                 <p className="mb-4 text-muted">{m.text} <span className="whitespace-nowrap">⏱ {m.time.toLowerCase()}.</span></p>
+                {m.subs && (
+                  <div className="-mt-2 mb-3 flex flex-wrap gap-2">
+                    {m.subs.map(([id, label]) => (
+                      <button key={id} type="button" onClick={() => setPickSub({ ...pickSub, [m.kind]: id })}
+                        className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(pickSub[m.kind] || m.subs[0][0]) === id ? "border-brand bg-soft text-brand" : "border-line"}`}>{label}</button>
+                    ))}
+                  </div>
+                )}
                 {owner && price && m.kind !== "series" && (
                   <p className="-mt-2 mb-3 text-sm font-bold text-muted">👑 our cost about {money(costPerMinute(m.kind))} a min · customers pay {money(price.perMin)}</p>
                 )}
                 <div className="mt-auto flex flex-wrap gap-2">
                   {onPick && !m.href
-                    ? <button type="button" className="btn-brand px-5" onClick={() => onPick(m.kind, m.sub)}>✨ Make it</button>
+                    ? <button type="button" className="btn-brand px-5" onClick={() => onPick(m.kind, m.subs ? pickSub[m.kind] || m.subs[0][0] : m.sub)}>✨ Make it</button>
                     : member
                     ? <Link href={make} className="btn-brand px-5">✨ Make it</Link>
                     : <Link href="/studio/signup/" className="btn-brand px-5">Sign up</Link>}

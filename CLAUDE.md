@@ -297,4 +297,15 @@ session, not here.
   · ⭐ `auto_sample`: a finished OWNER video becomes its kind's example when none is set · 💬 Hehu: after write_script /
   use_story it shows the story + "Shall I draw the pictures now? (N pictures · price)" with 🎨 Yes / ✏️ Change buttons
   (`acts` = local actions, no AI); draw_pictures is never run in the same answer as a new story.
+- 🎭 **Cast library + same-face check (Dec 22, Fik: "long movies — keep the characters"):** preview `cast` = Create
+  `castOf(title)` (title without "· Part N" / "Episode N") → studio/cast/<owner>/<cast>/<card id>.json (`cast_save` after
+  every card drawn / own photo); `cast_cards` loaded at preview_start (`new_cast` on 🔄 Draw all again) →
+  `describe_pictures(reuse=…)` keeps old ids + cards, `_start_cards` skips drawing cards that have a picture (not paid);
+  characters view `cast` flag "🎭 same as in your earlier part"; 📷 Use my photo on a card (`POST /studio/preview/<id>/card`,
+  `setPreviewCard`). check_picture(…, cards) compares faces with the cards → one free redraw.
+  Same push: 🎨 ONE Animation card with 📖 Cartoon story / 🧒 Kids lesson chips (StudioShowcase `subs`) · 🏛️ `politics_rule`
+  (news/docu factual + neutral, anim none, others no campaigning; Hehu + chat writer rules) · 📊 no screen graphics for
+  anim · ✂️ auto-split scenes >12 s at sentences into ≤3 (buildPlan, `noSplit`/`splitCount`, "↺ Keep my long scenes";
+  not when an English text is given). Still open: 📷 news photos per box + only-my-photos + "AI illustration" mark, the
+  storyboard-vs-order cost mismatch.
 
