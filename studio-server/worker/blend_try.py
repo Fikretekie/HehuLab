@@ -88,6 +88,34 @@ for g in job["girls"]:
     best = max(clips, key=lambda c: min(len(c), 10 * SR) * float(np.sqrt(np.mean(c ** 2))))[: 10 * SR]
     girls.append({"name": g["name"], "emb": emb, "xv": xv, "clip": best})
     vj.log(f"👩 {g['name']}: {len(clips)} clips")
+# 👨 Dec 23 (Fik: "all of them sound like me"): free, open voice collections of strangers (CMU ARCTIC, free to use),
+# so a new man can be mixed from people who are NOT us. job["open_voices"] = [{"name", "url"}] (a .tar.bz2 of wavs)
+for ov in job.get("open_voices") or []:
+    try:
+        import tarfile, urllib.request
+        tgz = TMP / f"{ov['name']}.tar.bz2"
+        urllib.request.urlretrieve(ov["url"], str(tgz))
+        with tarfile.open(tgz) as tf:
+            wavs = [m for m in tf.getmembers() if m.name.endswith(".wav")]
+            random.shuffle(wavs)
+            clips = []
+            for m in wavs[:60]:
+                p = TMP / "ov.wav"
+                p.write_bytes(tf.extractfile(m).read())
+                w, _ = librosa.load(str(p), sr=SR)
+                w = librosa.effects.trim(w, top_db=35)[0]
+                if len(w) > 2 * SR:
+                    clips.append(w[: 12 * SR].astype(np.float32))
+                if len(clips) >= 20:
+                    break
+        tgz.unlink(missing_ok=True)
+        if len(clips) >= 3:
+            emb, xv = prints(clips)
+            best = max(clips, key=lambda c: min(len(c), 10 * SR) * float(np.sqrt(np.mean(c ** 2))))[: 10 * SR]
+            girls.append({"name": ov["name"], "emb": emb, "xv": xv, "clip": best})
+            vj.log(f"👨 open voice {ov['name']}: {len(clips)} clips")
+    except Exception as e:
+        vj.log(f"   ⚠️ open voice {ov.get('name')}: {e}")
 if not girls:
     raise SystemExit("no girl voices found")
 # a mix of all girls (sounds like none of them alone)
@@ -105,13 +133,13 @@ if job.get("variants"):
         if v.get("blend_clip"):  # 🧩 Dec 21 (girl 3 still sounded like Adiam): a sound clip made of SHORT pieces of
             # every girl (so no single girl's voice colour leads) …
             parts = []
+            use = [g for g in girls if g["name"] != "Mix" and (not v.get("only") or g["name"] in v["only"])]  # 👨 only: these speakers
+            piece = max(1.5, min(2.5, 10.0 / max(1, len(use))))  # every chosen speaker is in the 10-second sample
             for k in range(4):
-                for g in girls:
-                    if g["name"] == "Mix" or (v.get("only") and g["name"] not in v["only"]):  # 👨 only: these speakers
-                        continue
+                for g in use:
                     c = g["clip"]
-                    a0 = int((k * 2.4 % max(0.1, len(c) / SR - 2.5)) * SR)
-                    parts.append(c[a0:a0 + int(2.5 * SR)])
+                    a0 = int((k * piece % max(0.1, len(c) / SR - piece)) * SR)
+                    parts.append(c[a0:a0 + int(piece * SR)])
             # soft joins (0.15 s crossfade) — hard cuts made try 2 sound less clear
             fade = int(0.15 * SR); src_clip = parts[0]
             for p in parts[1:]:
@@ -150,6 +178,12 @@ if job.get("variants"):
             own_emb = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs([c16], sample_rate=S16))).float().mean(0, keepdim=True)
             own_xv = vj.s3gen.embed_ref(clip[: 10 * SR], SR, device=vj.dev)["embedding"].detach().cpu()
             made.append({"name": v["tag"], "emb": own_emb, "xv": own_xv, "clip": clip, "share": v.get("share", 0.0001), "polish": v.get("polish")})
+            continue
+        if v.get("only"):  # 👨 the fingerprint of the chosen speakers only (not of everyone)
+            sel = [g for g in girls if g["name"] in v["only"]] or girls
+            e = sum(g["emb"] for g in sel) / len(sel)
+            made.append({"name": v["tag"], "emb": e / e.norm(dim=-1, keepdim=True), "xv": sum(g["xv"] for g in sel) / len(sel),
+                         "clip": clip, "share": v.get("share"), "polish": v.get("polish")})
             continue
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
