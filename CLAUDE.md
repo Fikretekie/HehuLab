@@ -162,6 +162,10 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 18:55 (build + 86 tests pass, not live-tested):** 👥 picture planner + script writer: people look like the
+  people of the story's real place (Sudan = Black African Sudanese, dark brown skin; never South Asian) · 📅 the old plain
+  place/time caption (top left) is sent as the new sliding place + date card (every kind except 🎨 animation; real-photo
+  credits stay) — create page capCard().
 - 🏗️ **BUILT Dec 23 evening (build + 86 API tests pass, NOT click-tested)** — Fik's RSF test notes: Easy chat now asks, after
   the graphics + sample pictures: 🎬 how many scenes move (None · 1 · 3 · 6 · All, price each; motionWant replaces our AI's
   automatic plan) → 🎵 music (AI by mood / I pick the song with ▶ in the chat / new AI music / none) → intro + outro songs

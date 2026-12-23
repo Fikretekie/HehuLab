@@ -1748,6 +1748,17 @@ export default function StudioCreate() {
     setPics((p) => [...p, ...urls].slice(0, 40));
   }
 
+  // 📅 Dec 23 (Fik, RSF: the old plain "ዳርፉር · 2003" box at the top left): the place/time caption becomes the new sliding
+  // place + date card (not in 🎨 animation — no graphics there; a real photo's credit line stays as it is)
+  function capCard(s) {
+    if (!DATE_KINDS.includes(kind) || kind === "anim" || s.gfx || realPic(s)) return null;
+    const d = (s.date || "").trim();
+    if (!d) return null;
+    const parts = d.split(/\s*[·|•]\s*/).filter(Boolean);
+    const when = parts.filter((x) => /\d/.test(x)).join(" · ");
+    const name = parts.filter((x) => !/\d/.test(x)).join(", ");
+    return { type: "place", name, sub: "", when, say: "" };
+  }
   async function make() {
     // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = our AI picks
     const musicPicks = { ...(brand.pick_intro ? { pick_intro: brand.pick_intro } : {}), ...(brand.pick_outro ? { pick_outro: brand.pick_outro } : {}) };
@@ -1787,7 +1798,7 @@ export default function StudioCreate() {
         body = {
           kind: "video", style: kind, voice: brand.voice, title: nextPart && partOf(title) === 1 && !/· Part \d+$/.test(title) ? `${title || "My video"} · Part 1` : title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
           ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}),
-          ...(scenes.some((s) => s.gfx) ? { gfx_look: gfxLook } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
+          ...(scenes.some((s) => s.gfx || capCard(s)) ? { gfx_look: gfxLook } : {}), delivery, quality, subtitles: subs !== "none", speed: brand.speed || 1, lang,
           intro: brand.use_intro && (brand.intro.trim() || logoKey) ? { text: brand.intro.trim(), name: brand.name } : null,
           outro: brand.use_outro && (brand.outro.trim() || logoKey) ? { text: brand.outro.trim(), name: brand.name } : null,
           transitions: kind === "news" && brand.use_sting !== false,
@@ -1810,8 +1821,8 @@ export default function StudioCreate() {
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle), what_moves: s.motion ? s.whatMoves || "" : "",
             move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
             ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
-            ...(DATE_KINDS.includes(kind) ? { date: (s.date || "").trim() } : {}),
-            ...(s.gfx ? { gfx: s.gfx } : {}) })), // 📊 Dec 19: a screen graphic
+            ...(DATE_KINDS.includes(kind) ? { date: capCard(s) ? "" : (s.date || "").trim() } : {}),
+            ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
           look: lookNow,

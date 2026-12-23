@@ -1293,7 +1293,8 @@ def write_script(data, user):
         "(farmers = ሓረስቶት, never ገበሬታት).\n"
         "For every scene also write 'draw': ONE English sentence describing a picture for that scene (who, where, "
         "what they do, light, mood). When people appear, describe them as East African Habesha people (Eritrean/"
-        "Ethiopian) unless the idea says otherwise, with correct traditional white cotton dress (zuria/netela) only "
+        "Ethiopian) unless the idea says otherwise — in another country, as the people of THAT country (Sudan: Black African "
+        "Sudanese with dark brown skin; never South Asian faces), with correct traditional white cotton dress (zuria/netela) only "
         "when it fits. Never ask for text or letters in the picture.\n"
         'Answer ONLY with JSON: {"title": "...", "scenes": [{"text": "...", "draw": "..."}]}')
     pick = lambda r: [{"text": str(x.get("text", "")).strip()[:600], "draw": str(x.get("draw", "")).strip()[:300]}
@@ -3892,6 +3893,12 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         f"- lesson: the story's lesson in ONE short sentence in {lang} (empty if there is none).\n"
         "- moment: the number (1-based) of the most exciting scene.\n"
         "- Never put text, letters or logos in pictures. Never use existing famous cartoon characters.\n"
+        "- 👥 Dec 23 (Fik, RSF test: Sudanese fighters came out looking South Asian): PEOPLE LOOK LIKE THE PEOPLE OF THE STORY'S "
+        "REAL PLACE. Eritrea / Ethiopia: Habesha East Africans. Sudan (Darfur, Kordofan, Khartoum…): Black African Sudanese "
+        "people with dark brown skin (Fur, Zaghawa, Masalit, Baggara). Somalia: Somali people. Kenya / Tanzania / Uganda: East "
+        "Africans of that country. In EVERY scene description with people, write this out (e.g. 'Black African Darfuri men with "
+        "dark brown skin'), also in the character looks. NEVER South Asian, Indian, Pakistani or Arab-Gulf faces, turbans or "
+        "uniforms unless the story is set there.\n"
         "- 🙋 REAL PEOPLE who lived after about 1900 (presidents, commanders, politicians, stars) are NEVER drawn and never a "
         "character card, even when the story names them: show the place, the people around them or an object instead.")
     guides = story.get("guides") or []
