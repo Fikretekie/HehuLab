@@ -1015,7 +1015,7 @@ def gfx_events(g, text, seconds, look):
     esc = lambda x: str(x).replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
     th, col = gfx_colors(look)
     side = (look or {}).get("side") == "left"
-    pw = int(W * 0.34)
+    pw = int(W * 0.28)  # 📺 Dec 23 (Fik: "it's really big"): a slimmer panel (was 34–36% of the width)
     # 📺 Dec 23 (Fik, broadcast rules — EBU R95): every graphic inside the 5% "graphics safe" frame
     x0 = int(W * 0.05) + 24 if side else int(W * 0.95) - pw - 24
     end = max(1.0, seconds - 0.1)
@@ -1027,7 +1027,7 @@ def gfx_events(g, text, seconds, look):
         y = H * 0.16
         first = None
         # 📺 one letter size for every point (the smallest that fits all), like a news panel
-        one = min([fit_text(esc(it.get("text") if isinstance(it, dict) else it), int(H * 0.04), pw - H * 0.06, 2)[0] for it in items] or [int(H * 0.04)])
+        one = min([fit_text(esc(it.get("text") if isinstance(it, dict) else it), int(H * 0.034), pw - H * 0.06, 2)[0] for it in items] or [int(H * 0.034)])
         for k, it in enumerate(items):
             txt = esc(it.get("text") if isinstance(it, dict) else it)
             t0 = say_time(text, it.get("say") if isinstance(it, dict) else "", seconds, 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(items))))
@@ -1156,16 +1156,19 @@ def gfx_events(g, text, seconds, look):
         if name:
             t0 = say_time(text, g.get("say"), seconds, 0.5)
             t1 = min(end, t0 + 6.0)
-            lw = int(W * 0.40)
-            ns, nl = fit_text(name, int(H * 0.048), lw - 60, 1)
+            lw = int(W * 0.32)
+            ns, nl = fit_text(name, int(H * 0.042), lw - 60, 1)
             role = esc(g.get("role") or "")
-            rs, rl = fit_text(role, int(H * 0.032), lw - 60, 1) if role else (0, "")
-            lh = int(ns * 1.35 + (rs * 1.35 if role else 0) + 34)
-            lx, ly = int(W * 0.05) + 8, int(H * 0.95) - lh - 8
+            rs, rl = fit_text(role, int(H * 0.028), lw - 60, 1) if role else (0, "")
+            lh = int(ns * 1.35 + (rs * 1.35 if role else 0) + 30)
+            # always at the BOTTOM (TV standard); bottom-left, or bottom-right when the person stands on the left
+            right = (look or {}).get("_faces") == "left"
+            lx, ly = (int(W * 0.95) - lw - 8 if right else int(W * 0.05) + 8), int(H * 0.95) - lh - 8
             PANELS.append((lx, ly, lw, lh, t0 + 0.45, t1))
-            ev.append(f"Dialogue: 0,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({-lw - 40},{ly},{lx},{ly},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
+            fx = W + 40 if right else -lw - 40
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({fx},{ly},{lx},{ly},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
                       f"m 0 0 l {lw} 0 {lw} {lh} 0 {lh}{{\\p0}}")
-            ev.append(f"Dialogue: 1,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({-lw - 40},{ly},{lx},{ly},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({fx},{ly},{lx},{ly},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
                       f"m 0 0 l 14 0 14 {lh} 0 {lh}{{\\p0}}")
             ev.append(f"Dialogue: 2,{ts(t0 + 0.3)},{ts(t1)},G,,0,0,0,,{{\\an7\\fs{ns}\\pos({lx + 34},{ly + 14})\\fad(300,700)\\3c{box}\\4c{box}}}{typed(nl, 150, 500)}")
             if role:
@@ -1191,8 +1194,10 @@ def add_gfx(seg, g, text, seconds, look, out):
             fr = Path(str(out) + ".face.jpg")
             sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{min(1.0, seconds / 2):.2f}", "-i", str(seg), "-frames:v", "1", str(fr)])
             ff = face_focus(fr)
-            if ff and (ff["left"] + ff["right"]) / 2 > 0.5:
-                look["side"] = "left"
+            if ff:
+                look["_faces"] = "right" if (ff["left"] + ff["right"]) / 2 > 0.5 else "left"
+                if look["_faces"] == "right":
+                    look["side"] = "left"
         except Exception as e:
             log(f"   ⚠️ face side: {str(e)[:120]}")
     ev = gfx_events(g or {}, text, seconds, look)

@@ -346,4 +346,6 @@ session, not here.
   type `lower` {name, role, say} bottom-left, slides in, typed, 6 s (AI adds it when a real person is introduced; movies/
   series only lower + place) · 🔊 soft whoosh (made with ffmpeg, gfx_look `sound`, default on) · side `auto` = away from
   faces. Editor: Box + sound chips; Easy: same defaults + summary line; edit mode + Hehu add_graphics use the same.
+  Dec 23 (Fik: "too big"): panel 28% wide, points text 3.4% of the height; lower third 32% wide, name 4.2% / role 2.8%;
+  lower third ALWAYS at the bottom — bottom-left, or bottom-right when the person stands on the left (look `_faces`).
 
