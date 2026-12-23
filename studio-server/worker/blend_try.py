@@ -123,7 +123,7 @@ if job.get("variants"):
         clip = clip / (np.max(np.abs(clip)) + 1e-6) * 0.9
         if v.get("own_print"):  # 👨 Dec 22 (Fik: "turn Hana into a man"): the fingerprint comes from the CHANGED clip itself
             # (a girls' fingerprint would pull the sound back to a woman)
-            c16 = librosa.resample(clip, orig_sr=SR, target_sr=S16)
+            c16 = librosa.resample(clip, orig_sr=SR, target_sr=S16).astype(np.float32)
             own_emb = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs([c16], sample_rate=S16))).float().mean(0, keepdim=True)
             own_xv = vj.s3gen.embed_ref(clip[: 10 * SR], SR, device=vj.dev)["embedding"].detach().cpu()
             made.append({"name": v["tag"], "emb": own_emb, "xv": own_xv, "clip": clip, "share": v.get("share", 0.0001)})
