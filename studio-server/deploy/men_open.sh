@@ -24,7 +24,7 @@ B, P, JID, SRC = "hehulab-voices-data", "studio/", os.environ["JID"], os.environ
 s3 = boto3.client("s3")
 random.seed(3)
 t = boto3.resource("dynamodb", region_name="us-east-1").Table("hehulab-voices")
-WANT = {"Fik": "fik", "Tesfit": "tesfit"}  # 👨 Dec 23 (Fik): only the Tigrinya men — Mo and Alazar speak another dialect  # 👨 Dec 23: the men (any language — the
+WANT = {"Fik": "fik", "Tesfit": "tesfit", "Ruth": "ruth", "Adiam": "adiam", "Aki": "aki"}  # girls only for the Hana calibration  # 👨 Dec 23 (Fik): only the Tigrinya men — Mo and Alazar speak another dialect  # 👨 Dec 23: the men (any language — the
 # SOUND of a voice works across languages; the storytelling rhythm still comes from the journalist)
 found = {n: [] for n in WANT}
 kw = {"FilterExpression": Attr("audioKey").exists()}
@@ -35,7 +35,7 @@ while True:
         if it.get("status") not in ("approved", "auto_approved"):
             continue
         for n, w in WANT.items():
-            if who == w or who.startswith(w + " "):
+            if (who == w or who.startswith(w + " ") or (w in ("ruth", "adiam", "aki") and who.startswith(w))) and (w not in ("ruth", "adiam", "aki") or it.get("lang") == "ti"):
                 found[n].append(it["audioKey"])
     if "LastEvaluatedKey" not in r:
         break
@@ -53,10 +53,13 @@ job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "v
        "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3", "story2": f"{P}jobs/{SRC}/out/her_story_2.mp3"},
        "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
        "open_voices": [{"name": n, "url": f"http://festvox.org/cmu_arctic/packed/cmu_us_{x}_arctic.tar.bz2"}
-                       for n, x in (("Open1", "bdl"), ("Open2", "rms"), ("Open3", "jmk"), ("Open4", "awb"), ("Open5", "ksp"))],
-       "variants": [{"tag": "manh", "blend_clip": True, "share": 0.0001, "only": ["Open1", "Open2", "Open3", "Open4", "Open5"]},
-                    {"tag": "mani", "blend_clip": True, "throat": 0.95, "share": 0.0001, "only": ["Open1", "Open2", "Open3", "Open4", "Open5"]},
-                    {"tag": "manj", "blend_clip": True, "share": 0.0001, "only": ["Open1", "Open2", "Open3", "Open4", "Open5", "Tesfit"]}],
+                       for n, x in (("Open1", "bdl"), ("Open2", "rms"), ("Open3", "jmk"), ("Open4", "awb"))],
+       "calibrate": {"Hana (approved)": "studio/jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3",
+                     "Zuri (approved)": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl2deep.mp3",
+                     "Ayana (approved)": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl3thin.mp3"},
+       "variants": [{"tag": "mank", "blend_clip": True, "share": 0.0001, "only": ["Open1", "Open2", "Open3", "Open4"]},
+                    {"tag": "manl", "blend_clip": True, "throat": 0.95, "share": 0.0001, "only": ["Open1", "Open2", "Open3", "Open4"]},
+                    {"tag": "manm", "blend_clip": True, "share": 0.0001, "only": ["Open1", "Open4"]}],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
@@ -80,6 +83,9 @@ if [[ "$LINE" == done* ]]; then
 import json,sys
 r=json.load(sys.stdin).get('report',{})
 print(f\"\n🎙️ Narration = 100% the journalist · sound = mixed from the men (no woman)\")
+for x in r.get('calib',[]):
+    lk = x.get('like') or {}
+    print(f\"   📏 {x['name']}: sounds like \" + ', '.join(f'{k} {v}%' for k, v in lk.items() if k in ('Ruth','Adiam','Aki')))
 for x in r.get('tries',[]):
     lk = x.get('like') or {}
     top = max(lk.values()) if lk else 0
@@ -92,8 +98,8 @@ for x in r.get('tries',[]):
   python3 - "$JID" <<'PY2'
 import os, sys
 files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
-name = {"blend_story1_manh.mp3": "👨 Man H — 5 strangers mixed (no family)", "blend_story1_mani.mp3": "👨 Man I — the same, a little deeper",
-        "blend_story1_manj.mp3": "👨 Man J — 5 strangers + Tesfit"}
+name = {"blend_story1_mank.mp3": "👨 Man K — 4 strangers mixed", "blend_story1_manl.mp3": "👨 Man L — the same, a little deeper",
+        "blend_story1_manm.mp3": "👨 Man M — 2 strangers (the least like anyone)"}
 rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
 open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}
@@ -104,7 +110,7 @@ PY2
   aws s3 cp index.html s3://$SITE/listen/$JID/index.html --content-type "text/html; charset=utf-8" --only-show-errors
   cd ~
   echo
-  echo "🎧 Open this page and press ▶️ (Man H, I, J):"
+  echo "🎧 Open this page and press ▶️ (Man K, L, M):"
   echo "   https://staging.hehulab.org/listen/$JID/index.html"
   echo
   echo "✅ Done. Tell Claude which man is clearest."
