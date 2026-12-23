@@ -126,7 +126,10 @@ if job.get("pool"):
     try:
         import pyarrow.parquet as pq
     except ImportError:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pyarrow"], check=True)
+        import shutil  # the voice program's Python is made by uv and has no pip → install with uv
+        uv = shutil.which("uv") or next((p for p in ("/root/.local/bin/uv", "/usr/local/bin/uv", "/root/.cargo/bin/uv") if Path(p).exists()), None)
+        cmd = [uv, "pip", "install", "-q", "--python", sys.executable, "pyarrow"] if uv else [sys.executable, "-m", "pip", "install", "-q", "pyarrow"]
+        subprocess.run(cmd, check=True)
         import pyarrow.parquet as pq
     pj = job["pool"]
     files = [x for x in HfApi().list_repo_files(pj["repo"], repo_type="dataset")
