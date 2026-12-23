@@ -120,7 +120,7 @@ if job.get("variants"):
             src_clip = librosa.resample(src_clip, orig_sr=SR, target_sr=int(SR / t))
         sh = float(v.get("shift", 0))
         clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh) if abs(sh) > 0.01 else src_clip
-        clip = clip / (np.max(np.abs(clip)) + 1e-6) * 0.9
+        clip = (clip / (np.max(np.abs(clip)) + 1e-6) * 0.9).astype(np.float32)  # (float32: the voice encoder refuses float64)
         if v.get("own_print"):  # 👨 Dec 22 (Fik: "turn Hana into a man"): the fingerprint comes from the CHANGED clip itself
             # (a girls' fingerprint would pull the sound back to a woman)
             c16 = librosa.resample(clip, orig_sr=SR, target_sr=S16).astype(np.float32)
