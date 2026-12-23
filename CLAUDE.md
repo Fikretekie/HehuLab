@@ -36,6 +36,12 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
     must never start by itself on an old draft; the server must refuse to redo paid work unless the customer asks.
     Prefer small batches; after each deploy, test Continue on an old draft BEFORE starting a paid video.
 
+## ▶️ NEXT (Fik, Dec 23 10:40): 1 test the man's voice (men_open.sh = 5 strangers, `bash ~/voice_result.sh`; ✅ only
+   under 75% like Fik/Tesfit) → 2 build + test the 📺 **Broadcast look** (Al Jazeera "Inside Story" video Fik sent): picture
+   slides LEFT and shrinks, side panel slides in from the right (accent header bar + dark panel + grey pattern), name bold,
+   lines TYPED letter by letter, place tag top-left, colors matched to the video/logo, slow fade-out; news + docu + ads;
+   movies/series only name + place tags; never animation. Waiting for his go after the voice test.
+
 ## ▶️ START HERE — Dec 23 morning (Fik asked: "remember where to start tomorrow")
 1. 👨 Men test (Hana → man): order **1223-033129-b3b997** ran overnight on a fresh machine. If the listening page didn't
    print, run `listen_page.sh 1223-033129-b3b997` (curl from commit 0da97ed). Fik picks Man 1/2/3 (or none → real men's
