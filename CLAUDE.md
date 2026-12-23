@@ -162,6 +162,7 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🐞 **NEXT push bug (Fik, Dec 23 13:47):** after a new story/language swap while pictures are still drawing or already drawn, HehuChat still shows "🎨 Yes, draw my pictures" → hide it (or say "keep my pictures") when pictures exist or are drawing; Easy + Editor.
 - ✅ **APPROVED for the NEXT push (Fik, Dec 23 13:00) — pictures panel (Easy + Editor):** (1) chat message must match the layout: wide screen → "they appear on the right"; split/narrow screen (stacked) → "your pictures are drawn — scroll down to see them" (check the real layout, e.g. matchMedia lg). (2) Pictures on the right are too tiny → make them bigger: few pictures (≤5) = big cards; many (e.g. 100) = small thumbnail list, hover to enlarge + "view one by one" (big viewer with ◀ ▶).
 - 🎨 **OpenAI Sunburst instead of Flare** (same price, ~1.4× slower, better detail + edits from references; API
   OPENAI_IMAGE_MODELS order + worker) + a 3-scene Ebed-Melech side-by-side test (Flare vs Sunburst; "high" vs stronger
