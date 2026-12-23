@@ -27,6 +27,9 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
     Menu "Daily news" → Create news; `/studio/news/` only redirects there. Movies & series page = plan + price, its
     "Make it" goes to Create. The in-browser StoryBuilder is only for the free Free try. Never build a second maker.
 12. A fix for one video kind is applied to every kind it affects (news, story, ad, documentary, series) at once.
+13a. 🚫 **Voice rule (Fik, Dec 23, said many times):** a HehuLab voice must NEVER sound like a real person we used (Fik,
+    family, Voices speakers). Every voice test prints "sounds like: <name> N%" (blend_try `like`, voice-encoder similarity)
+    and only voices under 75% to everyone count as a new person. Never present a voice that fails this.
 13. **Mistake guard (Dec 18, after the "look" name clash broke Ebed-Melech's Continue):** before adding ANY new state,
     draft field, job key or API field, `grep -n "\bNAME\b"` the whole repo first; never reuse a name that exists. Every
     new saved draft field gets a save → Continue (restore) check. Anything that spends money (drawings, GPU, voices)

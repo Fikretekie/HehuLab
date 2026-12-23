@@ -75,7 +75,7 @@ if [[ "$LINE" == done* ]]; then
   echo "$ST" | python3 -c "
 import json,sys
 r=json.load(sys.stdin).get('report',{})
-print(f\"\n🎙️ Narration = 100% the journalist · sound = {int(r.get('her_share',0)*100)}% her + {100-int(r.get('her_share',0)*100)}% the other girl\")
+print(f\"\n🎙️ Narration = 100% the journalist · sound = mixed from the men (no woman)\")
 for x in r.get('tries',[]):
     lk = x.get('like') or {}
     top = max(lk.values()) if lk else 0
