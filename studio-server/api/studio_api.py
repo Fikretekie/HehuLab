@@ -405,7 +405,7 @@ def look_sync_clean(v):
 
 
 # ---------- 📊 Dec 19 (Fik): ready-made screen graphics ----------
-GFX_TYPES = ("points", "count", "bar", "timeline", "place", "quote")
+GFX_TYPES = ("points", "count", "bar", "timeline", "place", "quote", "lower")  # 📺 Dec 23: + lower third (name strip)
 GFX_THEMES = ("ocean", "sunset", "forest", "news", "bright", "clean", "custom")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -451,6 +451,9 @@ def gfx_clean(g):
     if t == "place":
         name = _gtxt(g.get("name"), 50)
         return {"type": t, "name": name, "sub": _gtxt(g.get("sub"), 50), "say": _gtxt(g.get("say"), 60)} if name else None
+    if t == "lower":  # 📺 Dec 23: a name strip at the bottom left when a person is introduced
+        name = _gtxt(g.get("name"), 40)
+        return {"type": t, "name": name, "role": _gtxt(g.get("role"), 60), "say": _gtxt(g.get("say"), 60)} if name else None
     q = _gtxt(g.get("text"), 160)
     return {"type": t, "text": q, "who": _gtxt(g.get("who"), 40), "say": _gtxt(g.get("say"), 60)} if q else None
 
@@ -460,20 +463,25 @@ def gfx_look_clean(v):
         return None
     theme = v.get("theme") if v.get("theme") in GFX_THEMES else "ocean"
     cols = [c for c in (v.get("colors") or []) if isinstance(c, str) and _HEX.fullmatch(c)][:2]
-    return {"theme": theme, "colors": cols, "side": "left" if v.get("side") == "left" else "right"}
+    return {"theme": theme, "colors": cols, "side": v.get("side") if v.get("side") in ("left", "right") else "auto",
+            "glass": v.get("glass") if v.get("glass") in ("light", "medium", "solid") else "medium",  # 📺 Dec 23: frosted box strength
+            "sound": v.get("sound") is not False}  # 📺 a soft whoosh when a graphic slides in
 
 
 GFX_RULES = """You add ready-made screen graphics to a narrated video, like a TV documentary editor.
 Read the numbered scenes (the narration). Answer JSON {"graphics": [...]}, at most ONE graphic per scene, only where it really
 helps the viewer (about 1 in 3 scenes for documentaries and news, fewer for ads, stories and cartoons; never on every scene).
 WRITE EVERY WORD OF A GRAPHIC IN THE NARRATION'S LANGUAGE (%s) — short, like a TV caption — except numbers and years.
-Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place|quote, ...fields}:
+Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place|quote|lower, ...fields}:
 - points: {"items": [{"text": "≤6 words", "say": "the exact words from the narration where it should appear"}]} (2-5 items)
 - count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls
 - bar: {"title": "...", "bars": [{"label": "...", "value": number}], "say": "..."} (2-6 bars)
 - timeline: {"items": [{"when": "year/date", "what": "≤4 words", "say": "..."}]} (2-5 items)
 - place: {"name": "place name", "sub": "country/region or empty", "say": "..."}
 - quote: {"text": "a short sentence someone says in the narration", "who": "who says it", "say": "..."}
+- lower: {"name": "the person's name", "role": "who they are, ≤6 words", "say": "..."} — the classic TV name strip, ONLY the
+  first time a REAL, named person is introduced (news, documentaries); in movies, series and stories use only lower (for a
+  named character, role = who they are in the story) and place — never charts or points there
 USE ONLY NUMBERS THAT ARE IN THE NARRATION — never invent a number. If a chart clearly needs a number the narration does
 not give, still add the graphic with that value as null and add "ask": "one short English question for the customer".
 "say" must be copied exactly from that scene's narration (2-5 words)."""

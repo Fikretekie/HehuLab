@@ -341,5 +341,9 @@ session, not here.
   the edge (0.45 s) with a 14 px accent bar in the main color, the words are TYPED letter by letter (`typed`), one letter
   size per panel, slow simple fades everywhere (in 0.4 s / out 0.7 s, BROADCAST_FADES), and add_gfx puts the panel on
   the side WITHOUT faces when the side isn't set (face_focus on a frame). The picture is NOT shrunk (Fik's choice).
-  Graphic sound (soft whoosh) = proposed, waiting for his yes.
+  + 🧊 frosted glass (Dec 23): box strength gfx_look `glass` light/medium/solid (GLASS alpha via \1a — ASS \c takes no
+  alpha), picture behind each box blurred while it shows (PANELS → ffmpeg crop+boxblur+overlay) · 🏷️ lower third: gfx
+  type `lower` {name, role, say} bottom-left, slides in, typed, 6 s (AI adds it when a real person is introduced; movies/
+  series only lower + place) · 🔊 soft whoosh (made with ffmpeg, gfx_look `sound`, default on) · side `auto` = away from
+  faces. Editor: Box + sound chips; Easy: same defaults + summary line; edit mode + Hehu add_graphics use the same.
 

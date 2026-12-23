@@ -494,7 +494,7 @@ export default function StudioCreate() {
   const [lookSync, setLookSync] = useState({ color: true, refine: false });
   // 🔍 Dec 19 (Fik: "do we have to fix all one by one?"): the AI checks every picture, lists the wrong ones, fixes them
   // 📊 Dec 19 (Fik): ready-made screen graphics — the AI proposes, the customer keeps or removes (scene field "gfx")
-  const [gfxLook, setGfxLook] = useState({ theme: "ocean", colors: [], side: "right" }); // (draft field "gfxLook")
+  const [gfxLook, setGfxLook] = useState({ theme: "ocean", colors: [], side: "auto", glass: "medium", sound: true }); // (draft field "gfxLook")
   const [gfxRun, setGfxRun] = useState(null); // {busy, error, found, kinds: [...]} while the AI reads the story
   const runGfx = async () => {
     const off = gfxRun?.off || [];
@@ -726,7 +726,8 @@ export default function StudioCreate() {
     if (savedLook) setPicLook(savedLook);
     if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
     if (Array.isArray(d.hehuChat)) setHehuChat(d.hehuChat.filter((m) => m && typeof m.content === "string"));
-    if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: d.gfxLook.side === "left" ? "left" : "right" });
+    if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: ["left", "right"].includes(d.gfxLook.side) ? d.gfxLook.side : "auto",
+      glass: ["light", "medium", "solid"].includes(d.gfxLook.glass) ? d.gfxLook.glass : "medium", sound: d.gfxLook.sound !== false });
     setPvSets(Array.isArray(d.pvSets) ? d.pvSets.filter((x) => x && typeof x.id === "string") : []);
     // 🎨 the pictures drawn before: fresh links, and the characters panel again — never drawn again.
     // Dec 18: if the draft lost its pvId (saved while the page was broken), find it from a scene picture's name
@@ -2123,7 +2124,7 @@ export default function StudioCreate() {
                     {gfxOpen && <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={runGfx}>
                       {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>}
                   </div>
-                  {gfxOpen && !editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side} side · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
+                  {gfxOpen && !editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side === "auto" ? "away from faces" : `${gfxLook.side} side`} · {gfxLook.glass || "medium"} box · {gfxLook.sound !== false ? "soft whoosh" : "no sound"} · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
                   {gfxOpen && editor && (<>
                   <p className="mb-2 mt-4 text-sm font-extrabold">1 · Which kinds do you like?</p>
                   <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
@@ -2152,9 +2153,18 @@ export default function StudioCreate() {
                       </label>
                     ))}
                     <span className="mx-2 text-muted">·</span>
-                    {[["left", "⬅️ Left side"], ["right", "Right side ➡️"]].map(([id, name]) => (
+                    {[["auto", "🙂 Auto (away from faces)"], ["left", "⬅️ Left side"], ["right", "Right side ➡️"]].map(([id, name]) => (
                       <button key={id} type="button" className={`chip ${gfxLook.side === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setGfxLook((v) => ({ ...v, side: id }))}>{name}</button>
                     ))}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">{/* 📺 Dec 23: frosted box strength + soft whoosh */}
+                    <span className="text-sm font-bold">Box:</span>
+                    {[["light", "🫧 Light (see more behind)"], ["medium", "🧊 Medium"], ["solid", "⬛ Solid"]].map(([id, name]) => (
+                      <button key={id} type="button" className={`chip ${(gfxLook.glass || "medium") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setGfxLook((v) => ({ ...v, glass: id }))}>{name}</button>
+                    ))}
+                    <span className="mx-2 text-muted">·</span>
+                    <button type="button" className={`chip ${gfxLook.sound !== false ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setGfxLook((v) => ({ ...v, sound: v.sound === false }))}>
+                      {gfxLook.sound !== false ? "🔊 Soft whoosh on" : "🔇 No graphic sounds"}</button>
                   </div>
                   </>)}
                   {gfxRun?.error && <p className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold">{gfxRun.error}</p>}

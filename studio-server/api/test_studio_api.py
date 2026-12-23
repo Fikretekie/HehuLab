@@ -1252,7 +1252,7 @@ def test_screen_graphics_clean_and_suggest(api, monkeypatch):
     assert api.gfx_clean({"type": "count", "from": "1,000,000", "to": 2000000, "label": "ሰባት"})["to"] == 2000000
     assert api.gfx_clean({"type": "bar", "bars": [{"label": "a", "value": 1}]}) is None  # a chart needs 2 bars
     assert api.gfx_clean({"type": "nope"}) is None
-    assert api.gfx_look_clean({"theme": "custom", "colors": ["#ff0000", "red"], "side": "left"}) == {"theme": "custom", "colors": ["#ff0000"], "side": "left"}
+    assert api.gfx_look_clean({"theme": "custom", "colors": ["#ff0000", "red"], "side": "left"}) == {"theme": "custom", "colors": ["#ff0000"], "side": "left", "glass": "medium", "sound": True}
     seen = {}
 
     def fake(path, payload=None, **kw):

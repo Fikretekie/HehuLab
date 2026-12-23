@@ -900,7 +900,32 @@ def add_points(seg, points, date, seconds, out):
         "Format: Layer, Start, End, Style, Text\n%s\n"
         % (W, H, FONT, int(H * 0.05), int(W * 0.03), int(W * 0.03), int(H * 0.05), FONT, int(H * 0.042), int(W * 0.03), "\n".join(rows)),
         encoding="utf-8")
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    # 🧊 Dec 23: frosted glass — the picture BEHIND each box is softly blurred (only while the box is there), so a lighter
+    # box still keeps the words readable; solid boxes need no blur
+    chain, last = [], "0:v"
+    if (look.get("glass") or "medium") != "solid":
+        for k, (x, y, w_, h_, t0, t1) in enumerate(PANELS[:4]):
+            x, y = max(0, int(x)), max(0, int(y))
+            w_, h_ = max(16, min(int(w_), W - x) // 2 * 2), max(16, min(int(h_), H - y) // 2 * 2)
+            chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
+                         f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0:.2f},{t1:.2f})'[v{k}]")
+            last = f"v{k}"
+    chain.append(f"[{last}]subtitles='{ass}'[vout]")
+    # 🔊 a soft whoosh when the first box slides in (made here, no music license), very quiet under the voice
+    first_t = min([p[4] for p in PANELS] or [None] if PANELS else [None])
+    use_snd = look.get("sound") is not False and first_t is not None
+    if use_snd:
+        wz = Path(str(out) + ".whoosh.wav")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.6:r=24000",
+            "-af", "highpass=f=350,lowpass=f=3800,afade=t=in:d=0.3,afade=t=out:st=0.35:d=0.35,volume=0.22", str(wz)])
+        dl = max(0, int((first_t - 0.45) * 1000))
+        chain.append(f"[1:a]adelay={dl}|{dl}[wz];[0:a][wz]amix=inputs=2:duration=first:normalize=0[aout]")
+    try:
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []),
+            "-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "[aout]" if use_snd else "0:a?", *ENC, str(out)])
+    except Exception as e:  # never lose the graphic because of the blur or the sound
+        log(f"   ⚠️ frosted box / whoosh: {str(e)[:160]} — plain graphic")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out
 
 
@@ -980,8 +1005,13 @@ BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\f
                    ("\\fad(300,300)", "\\fad(400,700)"), ("\\fad(200,0)", "\\fad(300,0)"))
 
 
+GLASS = {"light": 0x80, "medium": 0x66, "solid": 0x26}  # 📺 Dec 23: box strength (ASS alpha: 0x80 ≈ 50%, 0x66 ≈ 60%, 0x26 ≈ 85% solid)
+PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
+
+
 def gfx_events(g, text, seconds, look):
     """The subtitle-engine lines for one graphic."""
+    PANELS.clear()
     esc = lambda x: str(x).replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
     th, col = gfx_colors(look)
     side = (look or {}).get("side") == "left"
@@ -1015,6 +1045,7 @@ def gfx_events(g, text, seconds, look):
             # any picture), with an accent bar in the main color on top, like a news channel; slow fade out
             px, py0 = x0 - 24, int(H * 0.16) - 22
             from_x = -pw - 60 if side else W + 10
+            PANELS.append((px, py0 - 14, pw + 48, ph + 36, first + 0.45, end))
             ev.insert(0, f"Dialogue: 0,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0},{px},{py0},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
                          f"m 0 0 l {pw + 48} 0 {pw + 48} {ph + 22} 0 {ph + 22}{{\\p0}}")
             ev.insert(1, f"Dialogue: 1,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0 - 14},{px},{py0 - 14},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
@@ -1046,6 +1077,7 @@ def gfx_events(g, text, seconds, look):
             if title:
                 size, lines = fit_text(title, int(H * 0.038), pw, 2)
                 ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{int(H * 0.12)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
+            PANELS.append((x0 - 20, top - 50, pw + 40, bottom - top + 150, t0, end))
             ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 20},{top - 50})\\c{ass_color(th['box'], 0x50)}\\fad(250,250)\\p1}}"
                       f"m 0 0 l {pw + 40} 0 {pw + 40} {bottom - top + 150} 0 {bottom - top + 150}{{\\p0}}")
             mx = max(float(x.get("value") or 0) for x in bars) or 1.0
@@ -1109,6 +1141,7 @@ def gfx_events(g, text, seconds, look):
             cx, cy = W // 2, int(H * 0.38)
             nl0 = lines.count("\\N") + 1
             qh = int(size * 1.35 * nl0 + (H * 0.07 if g.get("who") else H * 0.03))
+            PANELS.append((cx - qw // 2 - 60, cy - int(size * 0.7 * nl0) - 30, qw + 120, qh + 40, t0, end))
             ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({cx - qw // 2 - 60},{cy - int(size * 0.7 * nl0) - 30})\\c{ass_color(th['box'], 0x40)}\\fad(300,300)\\p1}}"
                       f"m 0 0 l {qw + 120} 0 {qw + 120} {qh + 40} 0 {qh + 40}{{\\p0}}")
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an5\\fs{size}\\pos({cx},{cy})\\fad(300,300)\\3c{box}\\4c{box}}}"
@@ -1118,11 +1151,35 @@ def gfx_events(g, text, seconds, look):
                 nl = lines.count("\\N") + 1
                 ev.append(f"Dialogue: 1,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{int(H * 0.032)}\\pos({cx},{cy + int(size * 0.75 * nl) + 24})\\c{ass_color(th['main'])}"
                           f"\\fad(300,300)\\3c{box}\\4c{box}}}— {who}")
+    elif kind == "lower":  # 📺 Dec 23: the TV name strip (lower third) — bottom left inside the safe frame, 6 seconds
+        name = esc(g.get("name") or "")
+        if name:
+            t0 = say_time(text, g.get("say"), seconds, 0.5)
+            t1 = min(end, t0 + 6.0)
+            lw = int(W * 0.40)
+            ns, nl = fit_text(name, int(H * 0.048), lw - 60, 1)
+            role = esc(g.get("role") or "")
+            rs, rl = fit_text(role, int(H * 0.032), lw - 60, 1) if role else (0, "")
+            lh = int(ns * 1.35 + (rs * 1.35 if role else 0) + 34)
+            lx, ly = int(W * 0.05) + 8, int(H * 0.95) - lh - 8
+            PANELS.append((lx, ly, lw, lh, t0 + 0.45, t1))
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({-lw - 40},{ly},{lx},{ly},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
+                      f"m 0 0 l {lw} 0 {lw} {lh} 0 {lh}{{\\p0}}")
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(t1)},D,,0,0,0,,{{\\an7\\move({-lw - 40},{ly},{lx},{ly},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
+                      f"m 0 0 l 14 0 14 {lh} 0 {lh}{{\\p0}}")
+            ev.append(f"Dialogue: 2,{ts(t0 + 0.3)},{ts(t1)},G,,0,0,0,,{{\\an7\\fs{ns}\\pos({lx + 34},{ly + 14})\\fad(300,700)\\3c{box}\\4c{box}}}{typed(nl, 150, 500)}")
+            if role:
+                ev.append(f"Dialogue: 2,{ts(t0 + 0.6)},{ts(t1)},G,,0,0,0,,{{\\an7\\fs{rs}\\pos({lx + 34},{ly + 14 + int(ns * 1.35)})\\c{ass_color(th['main'])}\\b0\\fad(300,700)\\3c{box}\\4c{box}}}{typed(rl, 200, 700)}")
     # 📺 Dec 23 (broadcast rules): slow, simple fades everywhere (in 0.4 s, out 0.7 s) and nearly solid panels (85%)
     for a_, b_ in BROADCAST_FADES:
         ev = [e.replace(a_, b_) for e in ev]
-    soft = [ass_color(th["box"], x) for x in (0x40, 0x48, 0x50)]
-    ev = [e.replace(soft[0], ass_color(th["box"], 0x26)).replace(soft[1], ass_color(th["box"], 0x26)).replace(soft[2], ass_color(th["box"], 0x26)) for e in ev]
+    alpha = GLASS.get((look or {}).get("glass") or "medium", 0x66)  # 📺 the customer's box strength (frosted when not solid)
+    bgr = ass_color(th["box"])[4:10]  # "&H00BBGGRR&" → BBGGRR
+    for x in (0x26, 0x40, 0x48, 0x50):
+        old = ass_color(th["box"], x)
+        # ASS: \c takes NO alpha (an alpha byte there broke the box) — the see-through part goes in \1a
+        ev = [e.replace("\\c" + old, f"\\c&H{bgr}&\\1a&H{alpha:02X}&").replace("\\3c" + old, f"\\3c&H{bgr}&")
+               .replace("\\4c" + old, f"\\4c&H{bgr}&") for e in ev]
     return ev
 
 

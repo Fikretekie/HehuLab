@@ -201,6 +201,7 @@ export const GFX_KINDS = [
   { id: "timeline", icon: "📅", name: "Timeline", note: "years along a line" },
   { id: "place", icon: "📍", name: "Place pin", note: "where it happens" },
   { id: "quote", icon: "💬", name: "Big quote", note: "words someone said" },
+  { id: "lower", icon: "🏷️", name: "Name strip", note: "the TV name tag at the bottom (lower third)" },
 ];
 export const GFX_THEMES = [
   { id: "ocean", name: "Blue + gold", main: "#FFC93C", box: "#102542" },
@@ -219,6 +220,7 @@ export function gfxSummary(g) {
   if (g.type === "timeline") return (g.items || []).map((x) => `${x.when} ${x.what}`.trim()).join(" → ");
   if (g.type === "place") return `${g.name}${g.sub ? ", " + g.sub : ""}`;
   if (g.type === "quote") return `“${g.text}”${g.who ? " — " + g.who : ""}`;
+  if (g.type === "lower") return `${g.name}${g.role ? " · " + g.role : ""}`;
   return "";
 }
 export const pictureLinks = (keys) => call("/studio/uploads/links", { method: "POST", body: { keys } }); // 💾 Dec 19: saved edits
