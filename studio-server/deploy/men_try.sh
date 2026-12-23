@@ -1,0 +1,105 @@
+#!/bin/bash
+# 👨 HehuLab — Hana turned into a MAN (Fik, Dec 22): 3 tries, deeper voice size + own fingerprint. Before:
+# 👩 HehuLab — TWO MORE new women (Fik, Dec 21: "Mix 1 is good — make two more girls, different pitch, ~30 years old,
+# completely separate from the family voices"). Same journalist narration (story clip 1) + the 3-girl mix fingerprint;
+# each new woman takes her sound from a different girl's clip moved to a lower pitch, and only 20% of the journalist.
+# 2 test files + cards jb_story1_girl2 / jb_story1_girl3; at the end a listening page link (Mix 1 included). ~10 minutes.
+# Try 2 (Fik: girl 3 still sounded like Adiam): the sound clip is made of short pieces of ALL girls + a formant shift.
+# Run:  bash ~/new_girls.sh
+set -e
+B=hehulab-voices-data
+P=studio/
+SRC=1222-002350-315d3b
+SHARE=0.2
+JID=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
+echo "👨 Hana turned into a man — 3 tries (order $JID)"
+echo "1. Collecting Ruth, Adiam and Aki's Tigrinya recordings..."
+JID=$JID SRC=$SRC SHARE=$SHARE python3 - <<'PY'
+import boto3, json, os, random
+from boto3.dynamodb.conditions import Attr
+from datetime import datetime, timezone
+B, P, JID, SRC = "hehulab-voices-data", "studio/", os.environ["JID"], os.environ["SRC"]
+s3 = boto3.client("s3")
+random.seed(3)
+t = boto3.resource("dynamodb", region_name="us-east-1").Table("hehulab-voices")
+WANT = {"Ruth": "ruth", "Adiam": "adiam", "Aki": "aki"}
+found = {n: [] for n in WANT}
+kw = {"FilterExpression": Attr("audioKey").exists() & Attr("lang").eq("ti")}
+while True:
+    r = t.scan(**kw)
+    for it in r["Items"]:
+        who = str(it.get("displayName", "")).lower()
+        if it.get("status") not in ("approved", "auto_approved"):
+            continue
+        for n, w in WANT.items():
+            if who.startswith(w):
+                found[n].append(it["audioKey"])
+    if "LastEvaluatedKey" not in r:
+        break
+    kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
+girls = []
+for n, keys in found.items():
+    random.shuffle(keys)
+    print(f"   👩 {n}: {len(keys)} recordings")
+    if len(keys) >= 3:
+        girls.append({"name": n, "keys": keys[:40]})
+if not girls:
+    raise SystemExit("   STOP: no recordings of Ruth, Adiam or Aki. Send Claude a screenshot.")
+job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "voice", "title": "👨 Hana as a man (test)",
+       "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0},
+       "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3", "story2": f"{P}jobs/{SRC}/out/her_story_2.mp3"},
+       "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
+       "variants": [{"tag": "man1", "clip_from": "Ruth", "throat": 0.80, "shift": -2.0, "own_print": True},
+                    {"tag": "man2", "clip_from": "Ruth", "throat": 0.74, "shift": -3.0, "own_print": True},
+                    {"tag": "man3", "blend_clip": True, "throat": 0.76, "shift": -3.0, "own_print": True}],
+       "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
+put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
+put(f"{P}jobs/{JID}/job.json", job)
+put(f"{P}jobs/{JID}/status.json", {"id": JID, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
+s3.put_object(Bucket=B, Key=f"{P}queue/{JID}", Body=b"")
+PY
+echo "2. Starting the GPU machine..."
+aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out \
+  --payload '{"hehu_watch": true}' /tmp/watch.json >/dev/null && echo "   ✓ asked (it takes 5–10 minutes to start)"
+echo "3. Live progress (updates every 30 seconds — leave this window open):"
+LAST=""
+for i in $(seq 1 120); do
+  ST=$(aws s3 cp s3://$B/${P}jobs/$JID/status.json - 2>/dev/null || echo '{}')
+  LINE=$(echo "$ST" | python3 -c "import json,sys; s=json.load(sys.stdin); print(s.get('status',''), '·', s.get('message',''))")
+  [ "$LINE" != "$LAST" ] && echo "   $(date +%H:%M) $LINE" && LAST=$LINE
+  case "$LINE" in done*|failed*) break;; esac
+  sleep 30
+done
+if [[ "$LINE" == done* ]]; then
+  echo "$ST" | python3 -c "
+import json,sys
+r=json.load(sys.stdin).get('report',{})
+print(f\"\n🎙️ Narration = 100% the journalist · sound = {int(r.get('her_share',0)*100)}% her + {100-int(r.get('her_share',0)*100)}% the other girl\")
+for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\")"
+  echo
+  SITE=hehulab-kids-staging-807954077262
+  mkdir -p /tmp/girls_$JID && cd /tmp/girls_$JID
+  aws s3 cp s3://$B/${P}jobs/$JID/out/ . --recursive --exclude "*" --include "*.mp3" --only-show-errors
+  aws s3 cp s3://$B/${P}jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3 ./blend_story1_mix.mp3 --only-show-errors
+  python3 - "$JID" <<'PY2'
+import os, sys
+files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
+name = {"blend_story1_mix.mp3": "👩 Hana (as she is now)", "blend_story1_man1.mp3": "👨 Man 1 — Hana made deeper (light man)",
+        "blend_story1_man2.mp3": "👨 Man 2 — Hana made much deeper (deep man)", "blend_story1_man3.mp3": "👨 Man 3 — all girls mixed, deep"}
+rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
+open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}
+.r{{background:#13284d;border-radius:14px;padding:14px;margin:10px 0}}audio{{width:100%;margin-top:8px}}</style>
+<h1>👨 HehuLab — Hana as a man (test)</h1><p>Same story and storyteller style. Which one sounds like a real man?</p>{rows}""")
+PY2
+  aws s3 cp . s3://$SITE/listen/$JID/ --recursive --exclude "*" --include "*.mp3" --content-type audio/mpeg --only-show-errors
+  aws s3 cp index.html s3://$SITE/listen/$JID/index.html --content-type "text/html; charset=utf-8" --only-show-errors
+  cd ~
+  echo
+  echo "🎧 Open this page and press ▶️ (Hana + 3 men):"
+  echo "   https://staging.hehulab.org/listen/$JID/index.html"
+  echo
+  echo "✅ Done. Tell Claude which man sounds real."
+else
+  echo "   The GPU log: aws s3 cp s3://$B/${P}worker/log.txt - | tail -30"
+fi

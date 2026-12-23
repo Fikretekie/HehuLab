@@ -121,6 +121,13 @@ if job.get("variants"):
         sh = float(v.get("shift", 0))
         clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh) if abs(sh) > 0.01 else src_clip
         clip = clip / (np.max(np.abs(clip)) + 1e-6) * 0.9
+        if v.get("own_print"):  # 👨 Dec 22 (Fik: "turn Hana into a man"): the fingerprint comes from the CHANGED clip itself
+            # (a girls' fingerprint would pull the sound back to a woman)
+            c16 = librosa.resample(clip, orig_sr=SR, target_sr=S16)
+            own_emb = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs([c16], sample_rate=S16))).float().mean(0, keepdim=True)
+            own_xv = vj.s3gen.embed_ref(clip[: 10 * SR], SR, device=vj.dev)["embedding"].detach().cpu()
+            made.append({"name": v["tag"], "emb": own_emb, "xv": own_xv, "clip": clip, "share": v.get("share", 0.0001)})
+            continue
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
 
@@ -132,7 +139,7 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
     tok, _ = vj.s3tok.forward([p16[: 6 * S16]], max_len=plen)
     tok = torch.atleast_2d(tok).cpu()
     for g in girls:
-        HER = float(g.get("share") or job.get("her_share", 0.3))
+        HER = float(g["share"]) if g.get("share") is not None else float(job.get("her_share", 0.3))
         spk = HER * her_emb + (1 - HER) * g["emb"]
         spk = spk / spk.norm(dim=-1, keepdim=True)
         ref = vj.s3gen.embed_ref(g["clip"], SR, device=vj.dev)  # the SOUND comes from the girl's clip…
