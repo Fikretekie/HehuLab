@@ -336,4 +336,10 @@ session, not here.
   (validate refuses another language), Create `voicesNow` (men listed only for Tigrinya; switching language → Hana),
   Hehu set_voice. Girls untouched. Likeness note: approved girls score 83–91% vs Ruth/Adiam/Aki on the encoder, so
   the number is relative; the men score ~70% vs Fik ≈ the same as vs a woman (Ruth) = generic.
+- 📺 **Broadcast look (Dec 23, Fik: Al Jazeera video + "follow the broadcast rules"):** worker gfx_events: every graphic
+  inside the 5% graphics-safe frame (EBU R95), panels 85% solid (filled bar keeps contrast), points panel SLIDES IN from
+  the edge (0.45 s) with a 14 px accent bar in the main color, the words are TYPED letter by letter (`typed`), one letter
+  size per panel, slow simple fades everywhere (in 0.4 s / out 0.7 s, BROADCAST_FADES), and add_gfx puts the panel on
+  the side WITHOUT faces when the side isn't set (face_focus on a frame). The picture is NOT shrunk (Fik's choice).
+  Graphic sound (soft whoosh) = proposed, waiting for his yes.
 

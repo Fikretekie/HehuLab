@@ -961,13 +961,33 @@ def ts(t):
     return "%d:%02d:%05.2f" % (int(t // 3600), int(t % 3600 // 60), t % 60)
 
 
+def typed(lines, start=380, total=900):
+    """📺 Dec 23 (Al Jazeera style): the words appear letter by letter (ASS alpha per letter), then stay."""
+    chars = [c for c in lines.replace("\\N", "\n")]
+    n = max(1, sum(1 for c in chars if c != "\n"))
+    out, k = [], 0
+    for c in chars:
+        if c == "\n":
+            out.append("\\N")
+            continue
+        a = start + int(total * k / n)
+        out.append(f"{{\\alpha&HFF&\\t({a},{a + 1},\\alpha&H00&)}}{c}")
+        k += 1
+    return "".join(out)
+
+
+BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\fad(400,700)"),
+                   ("\\fad(300,300)", "\\fad(400,700)"), ("\\fad(200,0)", "\\fad(300,0)"))
+
+
 def gfx_events(g, text, seconds, look):
     """The subtitle-engine lines for one graphic."""
     esc = lambda x: str(x).replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
     th, col = gfx_colors(look)
     side = (look or {}).get("side") == "left"
-    x0 = int(W * (0.04 if side else 0.60))
-    pw = int(W * 0.36)
+    pw = int(W * 0.34)
+    # 📺 Dec 23 (Fik, broadcast rules — EBU R95): every graphic inside the 5% "graphics safe" frame
+    x0 = int(W * 0.05) + 24 if side else int(W * 0.95) - pw - 24
     end = max(1.0, seconds - 0.1)
     box = ass_color(th["box"], 0x40)
     ev = []
@@ -976,21 +996,29 @@ def gfx_events(g, text, seconds, look):
         items = [x for x in (g.get("items") or []) if esc(x.get("text") if isinstance(x, dict) else x)][:5]
         y = H * 0.16
         first = None
+        # 📺 one letter size for every point (the smallest that fits all), like a news panel
+        one = min([fit_text(esc(it.get("text") if isinstance(it, dict) else it), int(H * 0.04), pw - H * 0.06, 2)[0] for it in items] or [int(H * 0.04)])
         for k, it in enumerate(items):
             txt = esc(it.get("text") if isinstance(it, dict) else it)
             t0 = say_time(text, it.get("say") if isinstance(it, dict) else "", seconds, 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(items))))
-            size, lines = fit_text(txt, int(H * 0.04), pw - H * 0.06, 2)
+            size, lines = fit_text(txt, one, pw - H * 0.06, 2)
             hgt = size * 1.3 * (lines.count("\\N") + 1)
             if y + hgt > H * 0.80:
                 break
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\move({x0 + 50},{int(y)},{x0},{int(y)},0,300)\\fad(250,250)"
-                      f"\\3c{box}\\4c{box}}}{{\\c{ass_color(col(k))}}}● {{\\c&HFFFFFF&}}{lines}")
+                      f"\\3c{box}\\4c{box}}}{{\\c{ass_color(col(k))}}}● {{\\c&HFFFFFF&}}{typed(lines)}")
             first = t0 if first is None else min(first, t0)
             y += hgt + H * 0.03
         if first is not None:  # one soft panel behind all the points
             ph = int(y - H * 0.16 + H * 0.01)
-            ev.insert(0, f"Dialogue: 0,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 24},{int(H * 0.16) - 22})\\c{ass_color(th['box'], 0x48)}\\fad(250,250)\\p1}}"
+            # 📺 the panel SLIDES IN from the screen edge (0.45 s), nearly solid (85% — a filled bar keeps its contrast on
+            # any picture), with an accent bar in the main color on top, like a news channel; slow fade out
+            px, py0 = x0 - 24, int(H * 0.16) - 22
+            from_x = -pw - 60 if side else W + 10
+            ev.insert(0, f"Dialogue: 0,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0},{px},{py0},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
                          f"m 0 0 l {pw + 48} 0 {pw + 48} {ph + 22} 0 {ph + 22}{{\\p0}}")
+            ev.insert(1, f"Dialogue: 1,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0 - 14},{px},{py0 - 14},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
+                         f"m 0 0 l {pw + 48} 0 {pw + 48} 14 0 14{{\\p0}}")
     elif kind == "count":
         a, b = float(g.get("from") or 0), float(g.get("to") or 0)
         t0 = say_time(text, g.get("say"), seconds, 0.6)
@@ -1090,11 +1118,26 @@ def gfx_events(g, text, seconds, look):
                 nl = lines.count("\\N") + 1
                 ev.append(f"Dialogue: 1,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{int(H * 0.032)}\\pos({cx},{cy + int(size * 0.75 * nl) + 24})\\c{ass_color(th['main'])}"
                           f"\\fad(300,300)\\3c{box}\\4c{box}}}— {who}")
+    # 📺 Dec 23 (broadcast rules): slow, simple fades everywhere (in 0.4 s, out 0.7 s) and nearly solid panels (85%)
+    for a_, b_ in BROADCAST_FADES:
+        ev = [e.replace(a_, b_) for e in ev]
+    soft = [ass_color(th["box"], x) for x in (0x40, 0x48, 0x50)]
+    ev = [e.replace(soft[0], ass_color(th["box"], 0x26)).replace(soft[1], ass_color(th["box"], 0x26)).replace(soft[2], ass_color(th["box"], 0x26)) for e in ev]
     return ev
 
 
 def add_gfx(seg, g, text, seconds, look, out):
     """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears)."""
+    look = dict(look or {})
+    if look.get("side") not in ("left", "right"):  # 📺 Dec 23: the panel goes on the side WITHOUT faces (never covers a person)
+        try:
+            fr = Path(str(out) + ".face.jpg")
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{min(1.0, seconds / 2):.2f}", "-i", str(seg), "-frames:v", "1", str(fr)])
+            ff = face_focus(fr)
+            if ff and (ff["left"] + ff["right"]) / 2 > 0.5:
+                look["side"] = "left"
+        except Exception as e:
+            log(f"   ⚠️ face side: {str(e)[:120]}")
     ev = gfx_events(g or {}, text, seconds, look)
     if not ev:
         return seg
