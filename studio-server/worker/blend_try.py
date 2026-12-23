@@ -116,6 +116,51 @@ for ov in job.get("open_voices") or []:
             vj.log(f"👨 open voice {ov['name']}: {len(clips)} clips")
     except Exception as e:
         vj.log(f"   ⚠️ open voice {ov.get('name')}: {e}")
+# 👨 Dec 23 (Fik: "75% is still me — find something better"): the VoicePrivacy method — a big, clean pool of MEN
+# (LibriTTS-R, studio-restored, CC BY 4.0), keep the men FARTHEST from Fik/Tesfit, average a random set of them into a
+# pseudo-speaker (a person who does not exist). job["pool"] = {"repo", "splits": [...], "far": 16}
+POOL = []
+if job.get("pool"):
+    import io, soundfile as sf
+    from huggingface_hub import HfApi, hf_hub_download
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pyarrow"], check=True)
+        import pyarrow.parquet as pq
+    pj = job["pool"]
+    files = [x for x in HfApi().list_repo_files(pj["repo"], repo_type="dataset")
+             if x.endswith(".parquet") and any(f"/{sp}/" in x for sp in pj["splits"])]
+    vj.log(f"👥 pool: {len(files)} files")
+    per = {}
+    for fn in files:
+        try:
+            t = pq.read_table(hf_hub_download(pj["repo"], fn, repo_type="dataset"), columns=["audio", "speaker_id"])
+        except Exception as e:
+            vj.log(f"   ⚠️ {fn}: {e}"); continue
+        for au, spk_id in zip(t.column("audio").to_pylist(), t.column("speaker_id").to_pylist()):
+            if len(per.setdefault(spk_id, [])) >= 6:
+                continue
+            try:
+                w, r = sf.read(io.BytesIO(au["bytes"]), dtype="float32")
+                if w.ndim > 1:
+                    w = w.mean(1)
+                if r != SR:
+                    w = librosa.resample(w, orig_sr=r, target_sr=SR)
+                w = librosa.effects.trim(w, top_db=35)[0]
+                if len(w) > 3 * SR:
+                    per[spk_id].append(w[: 12 * SR].astype(np.float32))
+            except Exception:
+                pass
+    for spk_id, clips in per.items():
+        if len(clips) < 3:
+            continue
+        f0 = librosa.yin(np.concatenate(clips[:2]), fmin=60, fmax=400, sr=SR)
+        if float(np.median(f0)) > 160:  # a woman's or a child's voice — the pool is men only
+            continue
+        emb, xv = prints(clips)
+        POOL.append({"name": f"pool{spk_id}", "emb": emb, "xv": xv, "clips": clips})
+    vj.log(f"👨 pool: {len(POOL)} men")
 if not girls:
     raise SystemExit("no girl voices found")
 # a mix of all girls (sounds like none of them alone)
@@ -147,6 +192,24 @@ if job.get("variants"):
     by = {g["name"]: g for g in girls}
     made = []
     for v in job["variants"]:
+        if v.get("pseudo") and POOL:  # 👨 a person who does not exist: the men farthest from the real people, averaged
+            avoid = [g for g in girls if g["name"] in v["pseudo"].get("avoid", [])]
+            def near(p):
+                return max(float((p["emb"] * (a["emb"] / a["emb"].norm(dim=-1, keepdim=True))).sum()) for a in avoid) if avoid else 0
+            far = sorted(POOL, key=near)[: int(v["pseudo"].get("far", 16))]
+            rnd = random.Random(int(v["pseudo"].get("seed", 1)))
+            pick = rnd.sample(far, min(int(v["pseudo"].get("take", 8)), len(far)))
+            e = sum(p["emb"] for p in pick) / len(pick)
+            parts = [p["clips"][k % len(p["clips"])][: int(1.25 * SR)] for k in range(2) for p in pick]
+            fade = int(0.12 * SR); src_clip = parts[0]
+            for p in parts[1:]:
+                wv = np.linspace(0, 1, fade)
+                src_clip = np.concatenate([src_clip[:-fade], src_clip[-fade:] * (1 - wv) + p[:fade] * wv, p[fade:]])
+            clip = (src_clip[: 10 * SR] / (np.max(np.abs(src_clip)) + 1e-6) * 0.9).astype(np.float32)
+            vj.log(f"   👨 {v['tag']}: {len(pick)} far men (closest to the real people: {max(near(p) for p in pick):.2f})")
+            made.append({"name": v["tag"], "emb": e / e.norm(dim=-1, keepdim=True), "xv": sum(p["xv"] for p in pick) / len(pick),
+                         "clip": clip, "share": v.get("share", 0.0001), "polish": v.get("polish")})
+            continue
         if v.get("blend_clip"):  # 🧩 Dec 21 (girl 3 still sounded like Adiam): a sound clip made of SHORT pieces of
             # every girl (so no single girl's voice colour leads) …
             parts = []

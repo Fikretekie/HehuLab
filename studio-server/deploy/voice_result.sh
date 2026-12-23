@@ -31,7 +31,7 @@ r=s.get('report') or {}
 for x in r.get('tries',[]):
     lk = x.get('like') or {}
     top = max(lk.values()) if lk else 0
-    flag = '✅ a new person' if top and top < 75 else ('⚠️ still sounds like ' + max(lk, key=lk.get) if lk else '')
+    flag = '✅ a new person' if top and top < 68 else ('⚠️ still sounds like ' + max(lk, key=lk.get) if lk else '')
     print(f\"   {x['name']}: AI {x.get('clear_pct')}% clear · sounds like: \" + ', '.join(f'{k} {v}%' for k, v in lk.items()) + f'  {flag}')
 "
 curl -sL https://raw.githubusercontent.com/Fikretekie/HehuLab/studio-v1/studio-server/deploy/listen_page.sh -o ~/listen_page.sh && bash ~/listen_page.sh $JOB
