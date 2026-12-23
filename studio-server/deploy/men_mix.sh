@@ -52,7 +52,8 @@ job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "v
        "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
        "variants": [{"tag": "mana", "blend_clip": True, "share": 0.0001},
                     {"tag": "manb", "blend_clip": True, "throat": 0.97, "share": 0.0001},
-                    {"tag": "manc", "blend_clip": True, "share": 0.0001, "ref_clean": True, "polish": True}],
+                    {"tag": "manc", "blend_clip": True, "share": 0.0001, "ref_clean": True, "polish": True},
+                    {"tag": "mand", "blend_clip": True, "share": 0.0001, "only": ["Fik", "Tesfit"]}],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
@@ -85,7 +86,8 @@ for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\
 import os, sys
 files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
 name = {"blend_story1_mana.mp3": "👨 Man A — the 4 men mixed (natural)", "blend_story1_manb.mp3": "👨 Man B — the same, a little deeper",
-        "blend_story1_manc.mp3": "👨 Man C — cleaned sample", "blend_story1_manc_polish.mp3": "👨 Man C — cleaned sample + polish"}
+        "blend_story1_manc.mp3": "👨 Man C — cleaned sample", "blend_story1_manc_polish.mp3": "👨 Man C — cleaned sample + polish",
+        "blend_story1_mand.mp3": "👨 Man D — only the Tigrinya men (Fik + Tesfit)"}
 rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
 open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}

@@ -106,7 +106,7 @@ if job.get("variants"):
             parts = []
             for k in range(4):
                 for g in girls:
-                    if g["name"] == "Mix":
+                    if g["name"] == "Mix" or (v.get("only") and g["name"] not in v["only"]):  # 👨 only: these speakers
                         continue
                     c = g["clip"]
                     a0 = int((k * 2.4 % max(0.1, len(c) / SR - 2.5)) * SR)
