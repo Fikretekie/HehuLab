@@ -906,7 +906,7 @@ export default function StudioCreate() {
       }
       try {
         await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang,
-          guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, pics: (g.pics || []).map((p) => ({ key: p.key })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
+          guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
@@ -1051,8 +1051,8 @@ export default function StudioCreate() {
     const mine = guides.sig === guideSig;
     const drawn = pv?.stage === "drawing" && pvFor === storySig;
     if (mine && guides.status === "reading" && (step === 4 || guidesLater)) return <p className="mt-3 text-sm font-bold text-brand">⏳ Looking for real people and places in your story…</p>;
-    if (guidesLater && drawn) return <div className="mt-3"><SamplePictures items={guides.items} change={changeGuides} canAdd onDone={samplesLater} doneLabel="🔍 Find the scenes that need them" /></div>;
-    if (mine && guides.status === "ask" && step === 4 && !drawn && !(uiMode === "easy" && hehuChat[hehuChat.length - 1]?.guides)) return <div className="mt-3"><SamplePictures items={guides.items} change={changeGuides} onDone={() => { guidesDone(); makePreview(); }} doneLabel="🎨 Draw my pictures" /></div>;
+    if (guidesLater && drawn) return <div className="mt-3"><SamplePictures videoTitle={title} items={guides.items} change={changeGuides} canAdd onDone={samplesLater} doneLabel="🔍 Find the scenes that need them" /></div>;
+    if (mine && guides.status === "ask" && step === 4 && !drawn && !(uiMode === "easy" && hehuChat[hehuChat.length - 1]?.guides)) return <div className="mt-3"><SamplePictures videoTitle={title} items={guides.items} change={changeGuides} onDone={() => { guidesDone(); makePreview(); }} doneLabel="🎨 Draw my pictures" /></div>;
     if (!drawn || !pvDone(pv)) return null;
     if (pv.guide_fix?.status === "looking") return <p className="mt-3 text-sm font-bold text-brand">⏳ Finding the scenes that show your samples… (about 1 minute)</p>;
     if (pv.guide_fix?.status === "ready") {
@@ -1113,7 +1113,9 @@ export default function StudioCreate() {
         aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
         whatMoves: x.whatMoves || ps.what_moves || "", // 🎥 Dec 22: what really moves in this scene's AI video
         date: x.date || (DATE_KINDS.includes(kind) ? ps.credit || ps.caption || "" : ""),
-        ...(ps.photo && x.pic === null ? { motion: false } : {}) }; // 🙋 a real person's photo never becomes AI video // 📅 the AI's place/time caption
+        ...(ps.photo && x.pic === null ? { motion: false } : {}),
+        // 📷 the photographer's name must be seen: news and ads have no date line, so it goes on the name strip
+        ...(ps.photo && ps.credit && !x.gfx && !DATE_KINDS.includes(kind) ? { gfx: { type: "lower", name: ps.photo_of || "", role: ps.credit, say: "" } } : {}) }; // 🙋 a real person's photo never becomes AI video // 📅 the AI's place/time caption
       return ps.status === "done" && ps.key && x.pic === null ? { ...keep, pv: { key: ps.key, url: ps.url, left: ps.redraws_left, reused: ps.reused || null } } : keep;
     }));
     if (hasBookends) {
@@ -1501,7 +1503,7 @@ export default function StudioCreate() {
     if (!signedIn()) return { ask: drawAsk() };
     const items = await loadGuides(planParts().parts);
     if (!items?.length || guidesRef.current.status === "done") return { ask: drawAsk() };
-    return { guides: true, ask: { text: "Your story has real people or places. Can you show me how they look?", chips: [] } };
+    return { guides: true, ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so you avoid paying for wrong pictures.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
   }
   const voiceAsk = (lg) => {
     const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
@@ -1894,7 +1896,7 @@ export default function StudioCreate() {
             pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i),
               wait: pvBusyFor(i) && pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(x.text)) }))}
             onApproveSamples={approveSamples} sideExtra={guidesPanel()}
-            guidesUI={(next) => <SamplePictures items={guides.items} change={changeGuides} onDone={next} doneLabel="✅ Go on" />}
+            guidesUI={(next) => <SamplePictures videoTitle={title} items={guides.items} change={changeGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo"].join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}

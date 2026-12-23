@@ -1539,3 +1539,55 @@ def test_samples_for_pictures_already_drawn(api, monkeypatch):
     assert [after["scenes"][i]["key"] == before["scenes"][i]["key"] for i in range(4)] == [True, False, False, True]  # the good ones stay
     assert after["scenes"][2]["photo"] and after["guide_fix"] is None and after["drawn"] == before["drawn"] + 1
     assert len(seen["edits"]) == 1 and seen["edits"][0][1] == 1  # drawn from the sample only, not from the old turban card
+
+
+def _page(i, title, about="", mime="image/jpeg", by="<a href='x'>A Very Long Photographer Name Here</a>", lic="CC BY-SA 4.0", host="upload.wikimedia.org"):
+    return {"index": i, "title": "File:" + title, "imageinfo": [{"mime": mime, "width": 1000, "thumburl": f"https://{host}/{i}.jpg", "descriptionurl": "https://commons.wikimedia.org/x",
+            "extmetadata": {"ImageDescription": {"value": about}, "Artist": {"value": by}, "LicenseShortName": {"value": lic}}}]}
+
+
+def test_samples_from_wikimedia(api, monkeypatch):
+    """🔎 Dec 23: Wikimedia first; maps / logos never shown; nothing fits → an empty list (the page offers Google + upload)."""
+    pages = [_page(2, "Darfur building.jpg", "a house"), _page(1, "DarfurVillage1.jpg", "a village"), _page(3, "Emblem of the Rapid Support Forces.png"),
+             _page(4, "Sudan Nyala locator map.png"), _page(5, "War.svg", mime="image/svg+xml")]
+    monkeypatch.setattr(api, "_commons", lambda p: pages)
+    asked = []
+
+    def gpt(system, msgs, models, deadline=None):
+        asked.append((system, msgs[0]["content"]))
+        return '{"pick": [1, 9]}' if "numbered list" in system else '{"searches": ["Darfur village"]}'
+    monkeypatch.setattr(api, "_gpt_text", gpt)
+    code, r = call(api, "POST", "/studio/guides/find", {"name": "Darfur", "type": "place"})
+    assert code == 200 and [p["title"] for p in r["pics"]] == ["File:DarfurVillage1.jpg"]
+    assert "Emblem" not in asked[-1][1] and "locator" not in asked[-1][1] and "svg" not in asked[-1][1]
+    assert r["pics"][0]["credit"].endswith("· CC BY-SA 4.0") and len(r["pics"][0]["credit"]) <= 36 and "<" not in r["pics"][0]["credit"]
+    monkeypatch.setattr(api, "_gpt_text", lambda s, *a, **k: '{"pick": []}')
+    assert call(api, "POST", "/studio/guides/find", {"name": "RSF soldiers"})[1] == {"pics": [], "busy": False, "search": "RSF soldiers"}
+
+    def boom(*a, **k):
+        raise RuntimeError("busy")
+    monkeypatch.setattr(api, "_gpt_text", boom)  # the AI is down: only photos that name it
+    assert call(api, "POST", "/studio/guides/find", {"name": "RSF soldiers"})[1]["pics"] == []
+    monkeypatch.setattr(api, "_commons", boom)
+    assert call(api, "POST", "/studio/guides/find", {"name": "Darfur", "search": "Darfur Sudan"})[1] == {"pics": [], "busy": True, "search": "Darfur Sudan"}
+
+
+def test_take_a_wikimedia_picture(api, monkeypatch):
+    import io
+    opened = []
+    monkeypatch.setattr(api.urllib.request, "urlopen", lambda req, timeout=0: opened.append(req) or io.BytesIO(b"\xff\xd8\xff photo"))
+    monkeypatch.setattr(api, "_commons", lambda p: [_page(1, "Hemedti.jpg", by="Kremlin.ru", lic="CC BY 4.0")])
+    code, r = call(api, "POST", "/studio/guides/take", {"title": "File:Hemedti.jpg"})
+    assert code == 200 and r["key"].startswith("studio/uploads/wm-") and r["key"].endswith(".jpg") and r["credit"] == "Kremlin.ru · CC BY 4.0"
+    assert "hehulab.org" in opened[0].get_header("User-agent") and api._exists(r["key"])
+    monkeypatch.setattr(api, "_commons", lambda p: [_page(1, "x.jpg", host="evil.example")])  # only Wikimedia's own picture server
+    assert call(api, "POST", "/studio/guides/take", {"title": "File:x.jpg"})[0] == 503 and len(opened) == 1
+    assert call(api, "POST", "/studio/guides/take", {"title": "http://evil"})[0] == 400
+
+
+def test_five_sample_pictures_in_total(api):
+    for i in range(9):
+        api.s3.put_object(Bucket=api.BUCKET, Key=f"studio/uploads/p{i}.jpg", Body=b"x")
+    k = lambda *n: [f"studio/uploads/p{i}.jpg" for i in n]
+    g = api.guides_clean([{"type": "people", "name": "A", "keys": k(0, 1, 2, 3)}, {"type": "place", "name": "B", "keys": k(4, 5, 6)}, {"type": "leader", "name": "C", "keys": k(7)}], "x")
+    assert [len(x["keys"]) for x in g] == [2, 2, 1]

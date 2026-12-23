@@ -3507,8 +3507,11 @@ MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  #
 # faces). leader = the customer's REAL photo is shown as it is — our AI never draws, repaints or animates a real person.
 # Kept per video name (studio/guides/<owner>/<cast>.json), so the next part / episode already has them.
 GUIDE_TYPES = ("people", "place", "leader")
-GUIDES_MAX = 3
-GUIDE_KEYS = 2          # pictures per question (1 is enough)
+GUIDES_ASK = 3          # the AI asks 3 questions at most; the customer may add what is missing
+GUIDES_MAX = 5
+GUIDE_KEYS = 2          # pictures per question (1 is enough): people 2 · place 2 · leader 1 …
+GUIDE_TYPE_KEYS = {"people": 2, "place": 2, "leader": 1}
+GUIDE_PICS = 5          # … and 5 pictures in total
 GUIDE_ASKS_PER_DAY = 60
 GUIDE_RULES = """You prepare the pictures of a narrated video. An AI painter draws the scenes, and it draws real things it does not
 know WRONG (for example soldiers of one country in another country's uniform). Read the story and list what the customer
@@ -3520,8 +3523,9 @@ Bible people, people from before 1900, invented people, animals, folk tales and 
 NEVER items. An invented story or a kids' story = an empty list. Do not list the same thing twice.
 name = the short English name ("RSF soldiers", "Darfur", "Hemedti"). q = ONE short friendly question in {chat_lang}, e.g.
 "Who are the RSF soldiers? Add a picture." / "What does Darfur look like? Add a picture." / "Do you have a real photo of Hemedti?"
+search = the best English picture-search words, full names and the country, never only short letters: "Rapid Support Forces Sudan soldiers".
 {names}
-Answer ONLY with JSON: {{"items": [{{"type": "people", "name": "...", "q": "..."}}]}}"""
+Answer ONLY with JSON: {{"items": [{{"type": "people", "name": "...", "q": "...", "search": "..."}}]}}"""
 SAMPLE_JOB = {
     "people": "a SAMPLE PHOTO of {name}: copy only their uniform or clothes, headwear, gear, vehicles and colors — never this photo's faces",
     "place": "a SAMPLE PHOTO of {name}: the real land, buildings, plants and light there — draw a new view of the same kind of place"}
@@ -3553,14 +3557,14 @@ def guides_clean(raw, pid):
         if not name:
             continue
         keys = [k for k in (g.get("keys") or []) if isinstance(k, str) and k.startswith(f"{P}uploads/") and ".." not in k and _exists(k)]
-        keys = keys[:1 if g["type"] == "leader" else GUIDE_KEYS]
+        keys = keys[:min(GUIDE_TYPE_KEYS[g["type"]], GUIDE_PICS - sum(len(x["keys"]) for x in out))]
         gid = f"g{len(out) + 1}"
         if g["type"] == "leader" and keys and not is_real_photo(keys[0]):  # its name says "real photo" everywhere (worker, edits, fixes)
             new = f"{P}uploads/real-{pid}-{gid}.{keys[0].rsplit('.', 1)[-1]}"
             s3.copy_object(Bucket=BUCKET, Key=new, CopySource={"Bucket": BUCKET, "Key": keys[0]})
             keys = [new]
         out.append({"id": gid, "type": g["type"], "name": name, "keys": keys,
-                    "credit": re.sub(r"\s+", " ", str(g.get("credit") or "")).strip()[:30]})
+                    "credit": re.sub(r"\s+", " ", str(g.get("credit") or "")).strip()[:36]})
     return out
 
 
@@ -3601,13 +3605,140 @@ def guides_ask(data, user):
         if not isinstance(x, dict) or x.get("type") not in GUIDE_TYPES:
             continue
         name = re.sub(r"\s+", " ", str(x.get("name") or "")).strip()[:60]
-        if not name or name.lower() in seen or len(out) >= GUIDES_MAX:
+        if not name or name.lower() in seen or len(out) >= GUIDES_ASK:
             continue
         seen.add(name.lower())
         old = next((g for g in saved if g["type"] == x["type"] and g["name"].lower() == name.lower()), None)
-        out.append({"type": x["type"], "name": name, "q": str(x.get("q") or "").strip()[:160], "credit": (old or {}).get("credit", ""),
+        out.append({"type": x["type"], "name": name, "q": str(x.get("q") or "").strip()[:160],
+                    "search": re.sub(r"\s+", " ", str(x.get("search") or "")).strip()[:80], "credit": (old or {}).get("credit", ""),
                     "pics": [{"key": k, "url": _link(k)} for k in (old or {}).get("keys", []) if _exists(k)]})
     return _json(200, {"items": out})
+
+
+# 🔎 Dec 23 (Fik: "let the AI search first, the customer only says yes"): Wikimedia Commons — free, no account, no key.
+# Its rules: say who is asking (User-Agent with our address), at most 200 requests a minute, only standard small sizes.
+# Nothing good there → the chat sends the customer to Google Images (copy + paste) or to their own upload.
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+COMMONS_AGENT = "HehuLabStudio/1.0 (https://hehulab.org/; no-reply@hehulab.org) python-urllib"
+COMMONS_JUNK = re.compile(r"\b(maps?|locator|logo|emblem|flags?|coat of arms|insignia|seal|diagram|chart|collage|montage|census|stamp|"
+                          r"document|report|screenshot|signature)\b", re.I)
+FINDS_PER_DAY = 200
+
+
+def _commons(params):
+    """One question to Wikimedia Commons (one more try when it is busy)."""
+    url = COMMONS_API + "?" + urllib.parse.urlencode({"action": "query", "format": "json", "formatversion": 2, **params})
+    for k in range(2):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": COMMONS_AGENT}), timeout=5) as r:
+                out = json.loads(r.read())
+            if not out.get("error"):
+                return (out.get("query") or {}).get("pages") or []
+            err = str(out["error"])[:150]
+        except urllib.error.HTTPError as e:
+            err = f"HTTP {e.code}"
+            if e.code not in (429, 503):
+                break
+        if k == 0:
+            time.sleep(1)
+    raise RuntimeError("Wikimedia: " + err)
+
+
+def _plain(v, n):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str((v or {}).get("value") or ""))).strip()[:n]
+
+
+def _commons_view(pg):
+    ii = (pg.get("imageinfo") or [{}])[0]
+    meta = ii.get("extmetadata") or {}
+    lic, by = _plain(meta.get("LicenseShortName"), 20), _plain(meta.get("Artist"), 80)
+    return {"title": pg.get("title") or "", "thumb": ii.get("thumburl") or "", "page": ii.get("descriptionurl") or "",
+            "about": _plain(meta.get("ImageDescription"), 200), "width": ii.get("width") or 0, "mime": ii.get("mime") or "",
+            # the credit always keeps the whole license; a long photographer's name is cut
+            "credit": (f"{by[:33 - len(lic)].strip()} · {lic}" if by and lic else by or lic)[:36]}
+
+
+def guides_find(data, user):
+    """POST /studio/guides/find {name, type, title}: photos of this group / place / leader -> {pics: [...], busy}."""
+    ck = f"{P}guides/_find/{user['sub']}/{_now():%Y%m%d}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()[:60]
+    if not name:
+        return _json(400, {"error": "Write what is missing first."})
+    if used >= FINDS_PER_DAY and not user.get("admin"):
+        return _json(200, {"pics": [], "busy": True})
+    _put(ck, {"n": used + 1})
+    kind = data.get("type") if data.get("type") in GUIDE_TYPES else "people"
+    deadline = time.time() + 24
+    ask = (f"Search words for the photo library Wikimedia Commons, to find real photos of: {name} ({kind}). The video is about: "
+           f"{str(data.get('about') or '')[:300]}. Give 3 different short English searches (2-4 words each; also the other names it is "
+           'known by, full names, the country). Answer ONLY JSON {"searches": ["...", "...", "..."]}')
+    try:
+        words = json.loads(re.search(r"\{.*\}", _gpt_text("", [{"role": "user", "content": ask}], HEHU_OPENAI, time.time() + 9), re.S).group(0))["searches"]
+        words = [str(w).strip()[:60] for w in words if str(w).strip()][:3]
+    except Exception as e:
+        print("guides find: words", str(e)[:150])
+        words = []
+    seen, found, busy = set(), [], False
+    first = re.sub(r"\s+", " ", str(data.get("search") or "")).strip()[:80]
+    words = [w for w in dict.fromkeys([first] + words + [name]) if w][:4]  # (short letters like "RSF" alone mean other things too: last)
+    for q in words:
+        if time.time() > deadline - 12:
+            break
+        try:
+            pages = _commons({"generator": "search", "gsrnamespace": 6, "gsrlimit": 20, "gsrsearch": "filetype:bitmap " + q,
+                              "prop": "imageinfo", "iiprop": "url|mime|size|extmetadata", "iiurlwidth": 330,
+                              "iiextmetadatafilter": "ImageDescription|Artist|LicenseShortName"})
+        except Exception as e:
+            print("guides find:", str(e)[:150])
+            busy = True
+            continue
+        for pg in sorted(pages, key=lambda x: x.get("index", 99)):
+            v = _commons_view(pg)
+            if v["title"] in seen or v["mime"] not in ("image/jpeg", "image/png", "image/webp") or v["width"] < 400 or not v["thumb"]:
+                continue
+            seen.add(v["title"])
+            if not COMMONS_JUNK.search(re.sub(r"[_\-.]", " ", v["title"])):
+                found.append(v)
+    found = found[:30]
+    if found:  # only photos that really show it: a wrong army is worse than no picture
+        rows = "\n".join(f"{i + 1}. {v['title'][5:]} — {v['about']}" for i, v in enumerate(found))
+        want = {"people": "photos where people of this exact group, their uniform or vehicles are seen up close (NOT another army, victims, "
+                          "politicians, maps or places)", "place": "photos of the land, villages, houses or streets of this place (not maps, not portraits)",
+                "leader": "photos of this exact person"}[kind]
+        sysp = (f"A customer needs real photos of: {name} ({words[0]}). From the numbered list pick only {want}. Be strict: when the title and text do "
+                "not say it, leave it out. Best first, at most 6. Answer ONLY JSON {\"pick\": [numbers]} — an empty list when none fits.")
+        try:
+            pick = json.loads(re.search(r"\{.*\}", _gpt_text(sysp, [{"role": "user", "content": rows}], HEHU_OPENAI, max(time.time() + 5, deadline)), re.S).group(0))["pick"]
+            found = [found[int(n) - 1] for n in dict.fromkeys(pick) if isinstance(n, (int, float)) and 1 <= int(n) <= len(found)][:6]
+        except Exception as e:  # the AI is busy: only photos whose title or text has every word of the name
+            print("guides find: pick", str(e)[:150])
+            need = [w.rstrip("s") for w in name.lower().split() if len(w) > 2]
+            found = [v for v in found if need and all(w in (v["title"] + " " + v["about"]).lower() for w in need)][:6]
+    return _json(200, {"pics": [{k: v[k] for k in ("title", "thumb", "page", "credit")} for v in found], "busy": busy and not found, "search": words[0]})
+
+
+def guides_take(data, user):
+    """POST /studio/guides/take {title: 'File:…'}: the customer said yes → our own copy of that Wikimedia photo -> {key, url, credit}."""
+    title = str(data.get("title") or "")[:250]
+    if not title.startswith("File:") or "|" in title:
+        return _json(400, {"error": "bad picture"})
+    try:
+        pages = _commons({"titles": title, "prop": "imageinfo", "iiprop": "url|mime|size|extmetadata", "iiurlwidth": 1280,
+                          "iiextmetadatafilter": "Artist|LicenseShortName"})
+        v = _commons_view(pages[0])
+        if urllib.parse.urlparse(v["thumb"]).hostname != "upload.wikimedia.org" or not v["thumb"].startswith("https://"):
+            raise RuntimeError("no picture")
+        with urllib.request.urlopen(urllib.request.Request(v["thumb"], headers={"User-Agent": COMMONS_AGENT}), timeout=15) as r:
+            raw = r.read(15_000_001)
+        if len(raw) > 15_000_000 or not (raw[:3] == b"\xff\xd8\xff" or raw[:4] == b"\x89PNG" or raw[8:12] == b"WEBP"):
+            raise RuntimeError("not a picture")
+    except Exception as e:
+        print("ERROR guides take", title[:80], str(e)[:150])
+        return _json(503, {"error": "This picture could not be opened. Please pick another one."})
+    key = f"{P}uploads/wm-{uuid.uuid4().hex[:12]}.{ {'image/jpeg': 'jpg', 'image/webp': 'webp'}.get(_mime(raw), 'png') }"
+    s3.put_object(Bucket=BUCKET, Key=key, Body=raw, ContentType=_mime(raw))
+    return _json(200, {"key": key, "url": _link(key), "credit": v["credit"]})
 
 
 def _link(k):
@@ -4583,7 +4714,7 @@ def preview_get(pid, user):
     out.update({
         "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),
@@ -4766,6 +4897,10 @@ def handler(event, context=None):
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
         if path == "/studio/guides" and method == "POST":  # 📷 Dec 23: "Who are the RSF soldiers? Add a picture"
             return guides_ask(body(event), user)
+        if path == "/studio/guides/find" and method == "POST":  # 🔎 photos from Wikimedia Commons to say yes to
+            return guides_find(body(event), user)
+        if path == "/studio/guides/take" and method == "POST":
+            return guides_take(body(event), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/guides", path)
         if m and method == "POST":
             return guides_add(m.group(1), body(event), user)

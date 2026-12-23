@@ -374,3 +374,11 @@ session, not here.
   drawn, fixed, animated or color-synced; no photo = the scene shows the place. Samples first: one test scene per sample.
   Pictures drawn already: "📷 People or places look wrong?" → `POST /studio/preview/<id>/guides` → `guide_fix` list with ticks →
   only those are drawn again. (Started in Fik's "Soldier's picture" chat; the handoff patch file is no longer needed.)
+  **+ Search first (Dec 23, Fik: "the customer only says yes"):** `POST /studio/guides/find` {name, type, search, about} → Wikimedia
+  Commons (no account, no key; User-Agent COMMONS_AGENT, max 200 requests/min; junk titles dropped, the chat model keeps only photos
+  that really show it) → tap the right ones → `POST /studio/guides/take` {title} copies it to uploads/wm-…. Nothing found → "🔍 Find
+  it on Google" (opens Google Images with the AI's `search` words; the customer copies + pastes, Ctrl+V works) or upload. Up to 5
+  pictures (people 2, place 2, leader 1), "Is something missing?" adds a question. A Wikimedia leader photo carries its credit
+  (scene date line; news / ads: name strip). RSF soldiers are almost not on Wikimedia (checked Dec 23) → Google paste is the way.
+  Prices unchanged: test pictures are normal paid pictures and stay in the video (Fik: the customer pays, not us). Rejected by Fik:
+  OpenAI picture search, Brave / SerpApi (sign-up + counters). NOT live-tested yet.

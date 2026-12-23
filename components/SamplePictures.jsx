@@ -1,21 +1,24 @@
 "use client";
 
-// 📷 Dec 23 (Fik, RSF: "the soldiers look like Indian or Pakistani soldiers"): the AI asks for a sample picture of every
-// real group, place or leader in the story (3 questions at most). Soldiers and places = a private guide for our AI.
-// A real leader = the customer's own photo, shown as it is. Skip always shows a warning first.
+// 📷 Dec 23 (Fik, RSF: "the soldiers look like Indian or Pakistani soldiers"): sample pictures of every real group, place
+// or leader in the story. Our AI searches Wikimedia Commons first (free, no account) and the customer only taps the right
+// ones. Nothing there → "Find it on Google" (they copy a picture and paste it here) or their own upload. Skip always
+// shows a warning first. Soldiers and places = a private guide for our AI; a real leader = the photo itself is shown.
 // The same card is used in the Easy chat, on the Editor storyboard and for pictures that are drawn already.
-import { useState } from "react";
-import { uploadPicture } from "./studioApi";
+import { useEffect, useRef, useState } from "react";
+import { uploadPicture, findSamples, takeSample } from "./studioApi";
 
 const ICON = { people: "👥", place: "📍", leader: "🙋" };
 const HELP = {
   people: "Our AI copies the clothes, headwear and cars, with new faces. Your picture is not shown in the video.",
   place: "Our AI copies the land and the buildings. Your picture is not shown in the video.",
-  leader: "Real people are never drawn by AI. Your photo is shown in the video as it is.",
+  leader: "Real people are never drawn by AI. This photo is shown in the video as it is.",
 };
-export const MAX_SAMPLES = 3;
-const most = (g) => (g.type === "people" ? 2 : 1); // 1 is enough; a group may have a second one
+const MOST = { people: 2, place: 2, leader: 1 }; // 1 is enough
+export const MAX_PICS = 5;
+export const MAX_SAMPLES = 5;
 const answered = (g) => (g.pics || []).length > 0 || g.skipped;
+const google = (g) => `https://www.google.com/search?udm=2&q=${encodeURIComponent(g.search || g.name)}`; // the AI's words, with the country
 
 async function shrink(file) { // a phone photo → at most 1600 px (quick to upload, enough for the AI)
   let bmp;
@@ -29,79 +32,167 @@ async function shrink(file) { // a phone photo → at most 1600 px (quick to upl
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("Please try another picture."))), "image/jpeg", 0.9));
 }
 
-export default function SamplePictures({ items, change, onDone, doneLabel, busy, canAdd }) {
-  const [up, setUp] = useState(-1);
+export default function SamplePictures({ items, change, onDone, doneLabel, busy, canAdd, videoTitle }) {
+  const [up, setUp] = useState("");    // the name of the question a picture is being added to
   const [err, setErr] = useState("");
   const [name, setName] = useState("");
-  const set = (i, patch) => change((l) => l.map((g, k) => (k === i ? { ...g, ...(typeof patch === "function" ? patch(g) : patch) } : g)));
-  async function add(i, file) {
+  const pasteTo = useRef("");          // the question whose "Find it on Google" was pressed last
+  const asked = useRef({});
+  const total = items.reduce((n, g) => n + (g.pics || []).length, 0);
+  const room = (g) => (total < MAX_PICS || (g.type === "leader" && (g.pics || []).length > 0)) && (g.type === "leader" || (g.pics || []).length < MOST[g.type]);
+  const set = (who, patch) => change((l) => l.map((g) => (g.name === who ? { ...g, ...(typeof patch === "function" ? patch(g) : patch) } : g)));
+  const put = (who, pic, credit) => set(who, (g) => ({ skipped: false, warn: false, credit: g.type === "leader" ? credit || "" : g.credit,
+    pics: g.type === "leader" ? [pic] : [...(g.pics || []), pic].slice(0, MOST[g.type]) }));
+
+  useEffect(() => { // 🔎 our AI looks for photos by itself, one question after the other
+    items.filter((g) => !g.found && !(g.pics || []).length && !g.skipped && !asked.current[g.name]).forEach((g) => {
+      asked.current[g.name] = true;
+      findSamples({ name: g.name, type: g.type, search: g.search || "", about: [videoTitle, ...items.map((x) => x.search || x.name)].filter(Boolean).join(" · ") })
+        .then((r) => set(g.name, { found: r.pics || [], search: g.search || r.search || "" })).catch(() => set(g.name, { found: [] }));
+    });
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function add(who, file) {
     if (!file) return;
-    setUp(i); setErr("");
+    setUp(who); setErr("");
     try {
       const small = await shrink(file);
       const key = await uploadPicture(small);
-      set(i, (g) => ({ skipped: false, warn: false, pics: [...(g.pics || []), { key, url: URL.createObjectURL(small) }].slice(-most(g)) }));
+      put(who, { key, url: URL.createObjectURL(small) });
     } catch (e) { setErr(e.message); }
-    setUp(-1);
+    setUp("");
   }
+  async function tap(g, p) { // ✓ yes, this one is right (tap again = no)
+    const on = (g.pics || []).find((x) => x.from === p.title);
+    if (on) return set(g.name, (o) => ({ pics: o.pics.filter((x) => x.from !== p.title) }));
+    if (!room(g)) return setErr(total >= MAX_PICS ? `${MAX_PICS} pictures are enough. Tap one again to remove it.` : `${MOST[g.type]} pictures are enough here.`);
+    setUp(g.name); setErr("");
+    try { const r = await takeSample(p.title); put(g.name, { key: r.key, url: p.thumb, from: p.title }, r.credit); } catch (e) { setErr(e.message); }
+    setUp("");
+  }
+  const addRef = useRef(null);
+  addRef.current = (file) => { // where a pasted picture goes: the question of the last Google search, else the first open one
+    const g = items.find((x) => x.name === pasteTo.current && room(x)) || items.find((x) => !answered(x));
+    if (g) add(g.name, file);
+  };
+  useEffect(() => { // 📋 Ctrl+V anywhere on the page
+    const paste = (e) => {
+      const f = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith("image/"))?.getAsFile();
+      if (f) { e.preventDefault(); addRef.current(f); }
+    };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, []);
+  async function pasteButton(g) {
+    pasteTo.current = g.name;
+    try {
+      for (const it of await navigator.clipboard.read()) {
+        const t = it.types.find((x) => x.startsWith("image/"));
+        if (t) return add(g.name, await it.getType(t));
+      }
+      setErr("No picture was copied yet. On Google, right-click a picture → Copy image, then come back.");
+    } catch (e) { setErr("Press Ctrl + V now to paste your picture."); }
+    return undefined;
+  }
+  const file = (g, cls, label) => (
+    <label className={`${cls} cursor-pointer py-1.5 text-sm`}>{label}
+      <input type="file" accept="image/*" className="hidden" disabled={Boolean(up)} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; add(g.name, f); }} />
+    </label>
+  );
+  const others = (g, main) => ( // Google (the customer searches, copies and pastes) · upload
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <a href={google(g)} target="_blank" rel="noreferrer" className={`${main ? "btn-brand" : "btn-line"} py-1.5 text-sm`} onClick={() => { pasteTo.current = g.name; set(g.name, { googled: true }); }}>🔍 Find it on Google</a>
+      {g.googled && <button type="button" className="btn-brand py-1.5 text-sm" disabled={Boolean(up)} onClick={() => pasteButton(g)}>📋 Paste the picture</button>}
+      {file(g, "btn-line", "⬆️ Upload one")}
+    </div>
+  );
   const left = items.filter((g) => !answered(g)).length;
   return (
     <div className="grid gap-3 rounded-2xl border-2 border-brand p-4">
       <div>
-        <p className="font-extrabold">📷 Sample pictures</p>
-        <p className="text-sm text-muted">Show our AI how it really looks. One picture each is enough. Use only pictures you may use.</p>
+        <p className="font-extrabold">📷 Sample pictures · {total} of {MAX_PICS}</p>
+        <p className="text-sm text-muted">Why? With the right samples our AI draws more precisely, which helps you avoid paying for wrong pictures. It draws new pictures that look like these. It does not copy them, because of copyright.</p>
       </div>
-      {items.map((g, i) => (
-        <div key={`${g.type}-${g.name}`} className="rounded-xl bg-soft p-3">
-          <p className="font-geez font-bold">{ICON[g.type]} {g.q || g.name}</p>
-          <p className="text-xs text-muted">{HELP[g.type]}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {(g.pics || []).map((p) => (
-              <span key={p.key} className="relative block h-20 w-28 overflow-hidden rounded-lg bg-black/30">
-                {p.url && <img src={p.url} alt={g.name} className="h-full w-full object-cover" />}
-                <button type="button" aria-label="Remove this picture" className="absolute right-1 top-1 rounded-full bg-black/70 px-2 text-sm font-bold text-white"
-                  onClick={() => set(i, (o) => ({ pics: o.pics.filter((x) => x.key !== p.key) }))}>✕</button>
-              </span>
-            ))}
-            {(g.pics || []).length < most(g) && !g.warn && (
-              <label className={`cursor-pointer py-1.5 text-sm ${(g.pics || []).length ? "btn-line" : "btn-brand"}`}>
-                {up === i ? "⏳ Uploading…" : (g.pics || []).length ? "＋ One more (optional)" : "📷 Add a picture"}
-                <input type="file" accept="image/*" className="hidden" disabled={up >= 0} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; add(i, f); }} />
-              </label>
+      {items.map((g) => {
+        const own = (g.pics || []).filter((p) => !(g.found || []).some((f) => f.title === p.from));
+        const none = g.found && !g.found.length;
+        return (
+          <div key={`${g.type}-${g.name}`} className="rounded-xl bg-soft p-3">
+            <p className="font-geez font-bold">{ICON[g.type]} {g.q || g.name}</p>
+            <p className="text-xs text-muted">{HELP[g.type]}</p>
+            {!g.found && !answered(g) && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Searching for photos of {g.name}…</p>}
+            {(g.found || []).length > 0 && (
+              <>
+                <p className="mt-2 text-sm font-bold">Is this right? Tap the good ones.</p>
+                <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {g.found.map((p) => {
+                    const on = (g.pics || []).some((x) => x.from === p.title);
+                    return (
+                      <div key={p.title}>
+                        <button type="button" disabled={Boolean(up)} aria-pressed={on} onClick={() => tap(g, p)}
+                          className={`relative block aspect-video w-full overflow-hidden rounded-lg bg-black/30 ring-4 ${on ? "ring-good" : "ring-transparent hover:ring-line"}`}>
+                          <img src={p.thumb} alt={p.title.slice(5)} className="h-full w-full object-cover" />
+                          {on && <span className="absolute right-1 top-1 rounded-full bg-good px-2 text-sm font-extrabold text-white">✓</span>}
+                        </button>
+                        <a href={p.page} target="_blank" rel="noreferrer" className="mt-1 block truncate text-[10px] text-muted underline">{p.credit || "Wikimedia"}</a>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
-            {!answered(g) && !g.warn && <button type="button" className="px-2 py-1.5 text-sm font-bold text-muted underline" onClick={() => set(i, { warn: true })}>Skip</button>}
-            {g.skipped && !(g.pics || []).length && <span className="text-sm font-bold text-muted">Skipped</span>}
-          </div>
-          {g.warn && !(g.pics || []).length && ( // ⚠️ Fik: a warning before the skip
-            <div className="mt-2 rounded-xl border-2 border-sun p-3 text-sm">
-              <p className="font-bold">{g.type === "leader" ? `⚠️ Without a real photo, ${g.name} will not be shown. The scene shows the place instead.`
-                : `⚠️ Without a sample picture, our AI cannot draw ${g.name} precisely. It may look wrong, like another country.`}</p>
+            {own.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <label className="btn-brand cursor-pointer py-1.5">📷 Add a picture
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; add(i, f); }} />
-                </label>
-                <button type="button" className="btn-line py-1.5" onClick={() => set(i, { warn: false, skipped: true })}>Skip anyway</button>
+                {own.map((p) => (
+                  <span key={p.key} className="relative block h-20 w-28 overflow-hidden rounded-lg bg-black/30">
+                    {p.url && <img src={p.url} alt={g.name} className="h-full w-full object-cover" />}
+                    <button type="button" aria-label="Remove this picture" className="absolute right-1 top-1 rounded-full bg-black/70 px-2 text-sm font-bold text-white"
+                      onClick={() => set(g.name, (o) => ({ pics: o.pics.filter((x) => x.key !== p.key) }))}>✕</button>
+                  </span>
+                ))}
               </div>
-            </div>
-          )}
-          {g.type === "leader" && (g.pics || []).length > 0 && (
-            <input className="input mt-2 py-1.5 text-sm" maxLength={30} value={g.credit || ""} onChange={(e) => set(i, { credit: e.target.value })}
-              placeholder="Who took the photo? (optional, shown small on screen)" />
-          )}
-        </div>
-      ))}
-      {canAdd && items.length < MAX_SAMPLES && (
-        <div className="flex flex-wrap gap-2">
-          <input className="input min-w-0 flex-1 py-1.5 text-sm font-geez" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Something else? e.g. RSF soldiers" />
-          {[["people", "👥 People"], ["place", "📍 Place"]].map(([type, label]) => (
-            <button key={type} type="button" className="btn-line py-1.5 text-sm" disabled={!name.trim() || items.some((g) => g.name.toLowerCase() === name.trim().toLowerCase())}
-              onClick={() => { change((l) => [...l, { type, name: name.trim(), q: name.trim(), pics: [], credit: "" }]); setName(""); }}>{label}</button>
-          ))}
+            )}
+            {up === g.name && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Adding your picture…</p>}
+            {none && !answered(g) && !g.warn && ( // Fik: "go to Google and find me a picture, or upload one"
+              <p className="mt-2 text-sm font-bold">I could not find a good photo of {g.name}. Please find one on Google: right-click it → <b>Copy image</b>, come back and paste it here. Or upload one.</p>
+            )}
+            {(g.found || own.length > 0) && !g.skipped && !g.warn && room(g) && (none && !answered(g) ? others(g, true)
+              : <details className="mt-2"><summary className="cursor-pointer text-sm font-bold text-brand">Not here? Use another picture</summary>{others(g, false)}</details>)}
+            {g.found && !answered(g) && !g.warn && <button type="button" className="mt-2 text-sm font-bold text-muted underline" onClick={() => set(g.name, { warn: true })}>Skip</button>}
+            {g.skipped && !(g.pics || []).length && <p className="mt-2 text-sm font-bold text-muted">Skipped · <button type="button" className="underline" onClick={() => set(g.name, { skipped: false })}>change</button></p>}
+            {g.warn && !(g.pics || []).length && ( // ⚠️ Fik: a warning before the skip
+              <div className="mt-2 rounded-xl border-2 border-sun p-3 text-sm">
+                <p className="font-bold">{g.type === "leader" ? `⚠️ Without a real photo, ${g.name} will not be shown. The scene shows the place instead.`
+                  : `⚠️ Without a sample picture, our AI cannot draw ${g.name} precisely. It may look wrong, like another country, and drawing it again costs extra.`}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" className="btn-brand py-1.5" onClick={() => set(g.name, { warn: false })}>← Pick a picture</button>
+                  <button type="button" className="btn-line py-1.5" onClick={() => set(g.name, { warn: false, skipped: true })}>Skip anyway</button>
+                </div>
+              </div>
+            )}
+            {g.type === "leader" && own.some((p) => !p.from) && (
+              <input className="input mt-2 py-1.5 text-sm" maxLength={30} value={g.credit || ""} onChange={(e) => set(g.name, { credit: e.target.value })}
+                placeholder="Who took the photo? (shown small on screen)" />
+            )}
+            {g.type === "leader" && own.some((p) => !p.from) && <p className="mt-1 text-xs font-bold text-accent">This photo is shown in the video, so use only a photo you have the right to use.</p>}
+          </div>
+        );
+      })}
+      {items.length < MAX_SAMPLES && total < MAX_PICS && (
+        <div>
+          <p className="mb-1 text-sm font-bold">Is something missing? Write it and I search for it.</p>
+          <div className="flex flex-wrap gap-2">
+            <input className="input min-w-0 flex-1 py-1.5 text-sm font-geez" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. RSF trucks" />
+            {[["people", "👥 People / things"], ["place", "📍 Place"]].map(([type, label]) => (
+              <button key={type} type="button" className="btn-line py-1.5 text-sm disabled:opacity-40" disabled={!name.trim() || items.some((g) => g.name.toLowerCase() === name.trim().toLowerCase())}
+                onClick={() => { change((l) => [...l, { type, name: name.trim(), q: name.trim(), pics: [], credit: "" }]); setName(""); }}>{label}</button>
+            ))}
+          </div>
         </div>
       )}
       {err && <p className="text-sm font-bold text-accent">⚠️ {err}</p>}
-      <button type="button" className="btn-brand py-2 disabled:opacity-40" disabled={busy || up >= 0 || left > 0 || (canAdd && !items.some((g) => (g.pics || []).length))} onClick={onDone}>
-        {left > 0 ? `Add or skip ${left} more` : doneLabel}</button>
+      <button type="button" className="btn-brand py-2 disabled:opacity-40" disabled={busy || Boolean(up) || left > 0 || (canAdd && !total)} onClick={onDone}>
+        {left > 0 ? `Pick or skip ${left} more` : doneLabel}</button>
     </div>
   );
 }

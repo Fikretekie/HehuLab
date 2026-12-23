@@ -184,6 +184,8 @@ export const writeScript = (data) => call("/studio/write", { method: "POST", bod
 // 🎨 Dec 17: picture previews with locked characters (OpenAI) — start, poll, draw one again
 export const startPreview = (data) => call("/studio/preview", { method: "POST", body: data });
 export const askGuides = (data) => call("/studio/guides", { method: "POST", body: data }); // 📷 Dec 23: "Who are the RSF soldiers? Add a picture"
+export const findSamples = (body) => call("/studio/guides/find", { method: "POST", body }); // 🔎 Wikimedia photos to say yes to
+export const takeSample = (title) => call("/studio/guides/take", { method: "POST", body: { title } });
 export const addGuides = (id, body) => call(`/studio/preview/${id}/guides`, { method: "POST", body }); // {guides} finds the scenes · {redraw: [n]} draws only those
 export const getPreview = (id) => call(`/studio/preview/${id}`);
 export const retryPreview = (id) => call(`/studio/preview/${id}/retry`, { method: "POST", body: {} }); // 🔁 Dec 18
