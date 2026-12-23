@@ -900,32 +900,7 @@ def add_points(seg, points, date, seconds, out):
         "Format: Layer, Start, End, Style, Text\n%s\n"
         % (W, H, FONT, int(H * 0.05), int(W * 0.03), int(W * 0.03), int(H * 0.05), FONT, int(H * 0.042), int(W * 0.03), "\n".join(rows)),
         encoding="utf-8")
-    # 🧊 Dec 23: frosted glass — the picture BEHIND each box is softly blurred (only while the box is there), so a lighter
-    # box still keeps the words readable; solid boxes need no blur
-    chain, last = [], "0:v"
-    if (look.get("glass") or "medium") != "solid":
-        for k, (x, y, w_, h_, t0, t1) in enumerate(PANELS[:4]):
-            x, y = max(0, int(x)), max(0, int(y))
-            w_, h_ = max(16, min(int(w_), W - x) // 2 * 2), max(16, min(int(h_), H - y) // 2 * 2)
-            chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
-                         f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0:.2f},{t1:.2f})'[v{k}]")
-            last = f"v{k}"
-    chain.append(f"[{last}]subtitles='{ass}'[vout]")
-    # 🔊 a soft whoosh when the first box slides in (made here, no music license), very quiet under the voice
-    first_t = min([p[4] for p in PANELS] or [None] if PANELS else [None])
-    use_snd = look.get("sound") is not False and first_t is not None
-    if use_snd:
-        wz = Path(str(out) + ".whoosh.wav")
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.6:r=24000",
-            "-af", "highpass=f=350,lowpass=f=3800,afade=t=in:d=0.3,afade=t=out:st=0.35:d=0.35,volume=0.22", str(wz)])
-        dl = max(0, int((first_t - 0.45) * 1000))
-        chain.append(f"[1:a]adelay={dl}|{dl}[wz];[0:a][wz]amix=inputs=2:duration=first:normalize=0[aout]")
-    try:
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []),
-            "-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "[aout]" if use_snd else "0:a?", *ENC, str(out)])
-    except Exception as e:  # never lose the graphic because of the blur or the sound
-        log(f"   ⚠️ frosted box / whoosh: {str(e)[:160]} — plain graphic")
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out
 
 
@@ -1230,7 +1205,34 @@ def add_gfx(seg, g, text, seconds, look, out):
         "Style: D,%s,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n%s\n"
         % (W, H, FONT, int(H * 0.04), FONT, int(H * 0.1), FONT, "\n".join(ev)), encoding="utf-8")
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    # 🐞 Dec 23 (RSF job 1223-222431-74fa41 failed: "name 'look' is not defined"): this blur + whoosh had landed in
+    # add_points (the documentary points) instead of here
+    # 🧊 Dec 23: frosted glass — the picture BEHIND each box is softly blurred (only while the box is there), so a lighter
+    # box still keeps the words readable; solid boxes need no blur
+    chain, last = [], "0:v"
+    if (look.get("glass") or "medium") != "solid":
+        for k, (x, y, w_, h_, t0, t1) in enumerate(PANELS[:4]):
+            x, y = max(0, int(x)), max(0, int(y))
+            w_, h_ = max(16, min(int(w_), W - x) // 2 * 2), max(16, min(int(h_), H - y) // 2 * 2)
+            chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
+                         f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0:.2f},{t1:.2f})'[v{k}]")
+            last = f"v{k}"
+    chain.append(f"[{last}]subtitles='{ass}'[vout]")
+    # 🔊 a soft whoosh when the first box slides in (made here, no music license), very quiet under the voice
+    first_t = min([p[4] for p in PANELS] or [None] if PANELS else [None])
+    use_snd = look.get("sound") is not False and first_t is not None
+    if use_snd:
+        wz = Path(str(out) + ".whoosh.wav")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.6:r=24000",
+            "-af", "highpass=f=350,lowpass=f=3800,afade=t=in:d=0.3,afade=t=out:st=0.35:d=0.35,volume=0.22", str(wz)])
+        dl = max(0, int((first_t - 0.45) * 1000))
+        chain.append(f"[1:a]adelay={dl}|{dl}[wz];[0:a][wz]amix=inputs=2:duration=first:normalize=0[aout]")
+    try:
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []),
+            "-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "[aout]" if use_snd else "0:a?", *ENC, str(out)])
+    except Exception as e:  # never lose the graphic because of the blur or the sound
+        log(f"   ⚠️ frosted box / whoosh: {str(e)[:160]} — plain graphic")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out
 
 
