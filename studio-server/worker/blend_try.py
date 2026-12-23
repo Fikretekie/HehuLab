@@ -25,6 +25,20 @@ SR, S16 = vj.S3GEN_SR, 16000
 job = json.load(open(sys.argv[1]))
 random.seed(5)
 TMP = Path(tempfile.mkdtemp(dir=str(vj.DATA)))
+
+
+def ffclean(wav, chain):
+    """🧽 Dec 23 (Fik: the men sound 'static'): clean a clip with ffmpeg filters (hum, hiss, harsh highs)."""
+    a, b = TMP / "c_in.wav", TMP / "c_out.wav"
+    import soundfile as sf
+    sf.write(str(a), wav, SR)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(a), "-af", chain, str(b)], check=True)
+    return librosa.load(str(b), sr=SR)[0].astype(np.float32)
+
+
+REF_CLEAN = "highpass=f=70,lowpass=f=7000,afftdn=nf=-28"
+OUT_POLISH = "highpass=f=70,afftdn=nf=-30,lowpass=f=9500,equalizer=f=3000:t=q:w=1:g=2"
+
 HER = float(job.get("her_share", 0.3))
 
 
@@ -138,18 +152,6 @@ if job.get("variants"):
             continue
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
-
-def ffclean(wav, chain):
-    """🧽 Dec 23 (Fik: the men sound 'static'): clean a clip with ffmpeg filters (hum, hiss, harsh highs)."""
-    a, b = TMP / "c_in.wav", TMP / "c_out.wav"
-    import soundfile as sf
-    sf.write(str(a), wav, SR)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(a), "-af", chain, str(b)], check=True)
-    return librosa.load(str(b), sr=SR)[0].astype(np.float32)
-
-
-REF_CLEAN = "highpass=f=70,lowpass=f=7000,afftdn=nf=-28"
-OUT_POLISH = "highpass=f=70,afftdn=nf=-30,lowpass=f=9500,equalizer=f=3000:t=q:w=1:g=2"
 
 plen = vj.t3.hp.speech_cond_prompt_len
 report = {"her_share": HER, "tries": []}
