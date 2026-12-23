@@ -12,8 +12,8 @@ P=studio/
 SRC=1222-002350-315d3b
 SHARE=0.2
 JID=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
-echo "👨 A new invented man from 4 real men (order $JID)"
-echo "1. Collecting the men's recordings (Fik, Mo, Alazar, Tesfit)..."
+echo "👨 A new invented man from the Tigrinya men (order $JID)"
+echo "1. Collecting the Tigrinya men's recordings (Fik, Tesfit)..."
 JID=$JID SRC=$SRC SHARE=$SHARE python3 - <<'PY'
 import boto3, json, os, random
 from boto3.dynamodb.conditions import Attr
@@ -22,7 +22,7 @@ B, P, JID, SRC = "hehulab-voices-data", "studio/", os.environ["JID"], os.environ
 s3 = boto3.client("s3")
 random.seed(3)
 t = boto3.resource("dynamodb", region_name="us-east-1").Table("hehulab-voices")
-WANT = {"Fik": "fik", "Mo": "mo", "Alazar": "alazar", "Tesfit": "tesfit"}  # 👨 Dec 23: the men (any language — the
+WANT = {"Fik": "fik", "Tesfit": "tesfit"}  # 👨 Dec 23 (Fik): only the Tigrinya men — Mo and Alazar speak another dialect  # 👨 Dec 23: the men (any language — the
 # SOUND of a voice works across languages; the storytelling rhythm still comes from the journalist)
 found = {n: [] for n in WANT}
 kw = {"FilterExpression": Attr("audioKey").exists()}
@@ -51,9 +51,9 @@ job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "v
        "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3", "story2": f"{P}jobs/{SRC}/out/her_story_2.mp3"},
        "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
        "variants": [{"tag": "mana", "blend_clip": True, "share": 0.0001},
-                    {"tag": "manb", "blend_clip": True, "throat": 0.97, "share": 0.0001},
-                    {"tag": "manc", "blend_clip": True, "share": 0.0001, "ref_clean": True, "polish": True},
-                    {"tag": "mand", "blend_clip": True, "share": 0.0001, "only": ["Fik", "Tesfit"]}],
+                    {"tag": "manb", "blend_clip": True, "throat": 0.95, "share": 0.0001},
+                    {"tag": "manc", "blend_clip": True, "throat": 1.05, "share": 0.0001},
+                    {"tag": "mand", "blend_clip": True, "share": 0.0001, "ref_clean": True, "polish": True}],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
@@ -85,20 +85,20 @@ for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\
   python3 - "$JID" <<'PY2'
 import os, sys
 files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
-name = {"blend_story1_mana.mp3": "👨 Man A — the 4 men mixed (natural)", "blend_story1_manb.mp3": "👨 Man B — the same, a little deeper",
-        "blend_story1_manc.mp3": "👨 Man C — cleaned sample", "blend_story1_manc_polish.mp3": "👨 Man C — cleaned sample + polish",
-        "blend_story1_mand.mp3": "👨 Man D — only the Tigrinya men (Fik + Tesfit)"}
+name = {"blend_story1_mana.mp3": "👨 Man A — Fik + Tesfit mixed (natural)", "blend_story1_manb.mp3": "👨 Man B — a little deeper",
+        "blend_story1_manc.mp3": "👨 Man C — a little lighter", "blend_story1_mand.mp3": "👨 Man D — cleaned sample",
+        "blend_story1_mand_polish.mp3": "👨 Man D — cleaned sample + polish"}
 rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
 open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}
 .r{{background:#13284d;border-radius:14px;padding:14px;margin:10px 0}}audio{{width:100%;margin-top:8px}}</style>
-<h1>👨 HehuLab — a new man from 4 real men</h1><p>Storyteller style from the journalist, sound mixed from 4 men (no voice stretching).</p>{rows}""")
+<h1>👨 HehuLab — a new man from the Tigrinya men</h1><p>Storyteller style from the journalist, sound mixed from the Tigrinya men (no voice stretching).</p>{rows}""")
 PY2
   aws s3 cp . s3://$SITE/listen/$JID/ --recursive --exclude "*" --include "*.mp3" --content-type audio/mpeg --only-show-errors
   aws s3 cp index.html s3://$SITE/listen/$JID/index.html --content-type "text/html; charset=utf-8" --only-show-errors
   cd ~
   echo
-  echo "🎧 Open this page and press ▶️ (Man A, B, C):"
+  echo "🎧 Open this page and press ▶️ (Man A, B, C, D):"
   echo "   https://staging.hehulab.org/listen/$JID/index.html"
   echo
   echo "✅ Done. Tell Claude which man is clearest."
