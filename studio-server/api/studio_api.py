@@ -471,6 +471,9 @@ def gfx_look_clean(v):
 GFX_RULES = """You add ready-made screen graphics to a narrated video, like a TV documentary editor.
 Read the numbered scenes (the narration). Answer JSON {"graphics": [...]}, at most ONE graphic per scene, only where it really
 helps the viewer (about 1 in 3 scenes for documentaries and news, fewer for ads, stories and cartoons; never on every scene).
+📅 Dec 23 (Fik, RSF test: only ONE card came out): in documentaries and news, EVERY scene whose narration names a year, a date
+or a real place gets its own place card (name + when) — even when that makes more than 1 in 3; a span like "from 2003 to 2005"
+is when "2003–2005".
 WRITE EVERY WORD OF A GRAPHIC IN THE NARRATION'S LANGUAGE (%s) — short, like a TV caption — except numbers and years.
 Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place|quote|lower, ...fields}:
 - points: {"items": [{"text": "≤6 words", "say": "the exact words from the narration where it should appear"}]} (2-5 items)
@@ -2677,6 +2680,13 @@ def music_clean(mu, n_scenes, style, scenes, with_ends):
         intro = music_pick(mu["intro"]["id"] if isinstance(mu.get("intro"), dict) else mu["intro"]) if mu.get("intro") and with_ends else None
         outro = music_pick(mu["outro"]["id"] if isinstance(mu.get("outro"), dict) else mu["outro"]) if mu.get("outro") and with_ends else None
         plan = {"intro": intro, "outro": outro, "sections": secs}
+    for part in ("intro", "outro"):  # 🎵 Dec 23 (Fik): the customer picked the opening / ending song themselves
+        pick = mu.get(f"pick_{part}")
+        if pick and with_ends:
+            try:
+                plan[part] = music_pick(pick)
+            except Exception:
+                pass
     seed = uuid.uuid4().hex[:6]
     if style != "news":  # 🎵 Dec 18 (Ebed-Melech's intro was the News Room song, from an old saved list): never news songs
         plan = no_news_songs(plan, style, scenes, with_ends, seed)

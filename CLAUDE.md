@@ -162,6 +162,13 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 evening (build + 86 API tests pass, NOT click-tested)** — Fik's RSF test notes: Easy chat now asks, after
+  the graphics + sample pictures: 🎬 how many scenes move (None · 1 · 3 · 6 · All, price each; motionWant replaces our AI's
+  automatic plan) → 🎵 music (AI by mood / I pick the song with ▶ in the chat / new AI music / none) → intro + outro songs
+  (AI / I pick) → draw. Job music gets pick_intro / pick_outro (API music_clean uses them); Editor got 🎬 Opening song /
+  🏁 Ending song selects. GFX_RULES: in documentaries + news EVERY scene that names a year/date/place gets a place card.
+  Fixed ad2f2c3: documentaries failed ("look" not defined — the blur/whoosh was in add_points).
+  OPEN: Dawit ("Daniel") Tigrinya fluency → table of hard sounds first, then 50-line recording boxes; "one image not shown" (which scene?).
 - 🏗️ **BUILT Dec 23 afternoon (built + build/tests pass, NOT live-tested yet)** — all of the Dec 23 13:00–14:08 notes below:
   Easy chat order 1 script (an instruction line like "use this… documentary, Tigrinya" is taken off the story and sets kind +
   language) · 2 👩/👨 narrator chips · 3 logo (use / upload / none) · 4 graphics: the AI reads the script, the chat shows

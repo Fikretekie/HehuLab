@@ -6,6 +6,7 @@
 // list (HEHU_ACTIONS on the server); everything else is the same Create page and the same draft (rule 11).
 import { useEffect, useRef, useState } from "react";
 import PictureViewer from "./PictureViewer";
+import { PlayButton } from "./MusicChooser";
 
 export const CHAT_LANGS = [
   ["en", "English"], ["ti", "ትግርኛ"], ["so", "Soomaali"], ["am", "አማርኛ"], ["sw", "Kiswahili"],
@@ -60,7 +61,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     const o = note && typeof note === "object" ? note : { note };
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note ? "" : "OK")].filter(Boolean).join("\n\n"),
-      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
@@ -170,6 +171,18 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                     {m.role === "user" && m.content.length > 400 ? `${m.content.slice(0, 400)}… (your whole story is saved)` : m.content}
                     {(m.notes || []).map((n, i) => <p key={i} className="mt-2 text-xs font-bold text-muted">✓ {n}</p>)}
                   </div>
+                  {m.pick?.tracks?.length > 0 && ( // 🎵 Dec 23 (Fik): listen and pick the song in the chat
+                    <div className="mt-3 grid gap-2">
+                      {m.pick.tracks.map((t) => (
+                        <div key={t.id} className="flex items-center gap-2 rounded-xl border-2 border-line px-2 py-1.5">
+                          <PlayButton url={t.url} />
+                          <span className="min-w-0 flex-1 truncate text-sm font-bold">{t.title}</span>
+                          {k === shown.length - 1 && !busy && <button type="button" className="btn-brand px-3 py-1 text-sm"
+                            onClick={() => tapLocal(`🎵 ${t.title}`, { do: "set_music", part: m.pick.part, id: t.id })}>✅ Use this</button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
                     <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} />)}</div>
                   )}

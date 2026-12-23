@@ -351,9 +351,9 @@ function sceneValue(s) { // how much a scene gains from AI video (the AI's 1–5
   if (s.value) return s.value + (s.moment ? 1 : 0);
   return (s.moment ? 5 : 0) || { action: 4, suspense: 3, sad: 2, happy: 2 }[s.mood] || 1;
 }
-function tierFlags(list, pct) { // the pct% of scenes (with a picture or a description) that gain most → AI video
+function tierFlags(list, pct, count = null) { // the pct% (or count) of scenes with a picture that gain most → AI video
   const ok = list.map((s, i) => ({ i, v: sceneValue(s), can: !realPic(s) && Boolean(s.pic !== null || s.pv?.key || (s.draw || "").trim() || (s.prompt || "").trim()) }));
-  const want = Math.round((list.length * pct) / 100);
+  const want = count !== null ? count : Math.round((list.length * pct) / 100);
   const pick = new Set(ok.filter((x) => x.can).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, want).map((x) => x.i));
   return list.map((_, i) => pick.has(i));
 }
@@ -478,7 +478,9 @@ export default function StudioCreate() {
   const [hehuChat, setHehuChat] = useState([]);
   const [hehuReady, setHehuReady] = useState(false);
   const actRef = useRef(null);
-  const kindRef = useRef(null); // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
+  const kindRef = useRef(null);
+  const motionWant = useRef(null); // 🎬 Dec 23: how many scenes the customer wants as AI video (null = our AI picks)
+  const askedRef = useRef({ motion: false, music: false }); // the chat asked these already for this story // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
   const gfxFound = useRef([]); // 📊 Dec 23: the graphics the chat found and showed as a preview
   const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
   useEffect(() => { langRef.current = lang; }, [lang]);
@@ -722,10 +724,13 @@ export default function StudioCreate() {
   const rec = recTier(scenes);
   const recFlags = rec ? tierFlags(scenes, rec.pct) : null;
   useEffect(() => {
-    if (!rec || !pv?.id || recApplied.current === pv.id || editBase || isVoice) return;
+    if ((!rec && motionWant.current === null) || !pv?.id || recApplied.current === pv.id || editBase || isVoice) return;
     if (!scenes.length || scenes.some((x) => !x.value)) return;
     recApplied.current = pv.id;
-    applyTier(rec.pct);
+    if (motionWant.current !== null) { // 🎬 Dec 23 (Fik): the customer said how many scenes move — not our AI's pick
+      const f = tierFlags(scenes, 0, Math.min(scenes.length, motionWant.current));
+      setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] })));
+    } else applyTier(rec.pct);
   }, [pv?.id, rec?.id, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const useAllPicks = () => setScenes((cur) => cur.map((x, i) => ({ ...x, move: x.aiMove || x.move, motion: recFlags ? recFlags[i] : x.motion })));
 
@@ -1491,7 +1496,30 @@ export default function StudioCreate() {
   const KIND_WORDS = [["docu", /documentar|ዶክመንታሪ|ዶኩመንታሪ|ዘጋቢ/i], ["news", /\bnews\b|ዜና/i], ["anim", /cartoon|animation|ካርቱን|ኣኒሜሽን/i],
     ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
-  const drawAsk = () => {
+  // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
+  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : drawAskNow());
+  const clipCost = AI_CLIP_PRICE / 1.3;
+  const motionAsk = () => {
+    const n = planParts().parts.length;
+    const opts = [...new Set([0, 1, 3, 6, n].filter((k) => k <= n))];
+    return { text: `How many scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick 3.`,
+      chips: opts.map((k) => ({ label: k === 0 ? "🚫 None · free" : `${k === n ? `🎬 All ${n}` : `🎥 ${k}`} · ${owner ? `👑 ${money(k * clipCost)}` : money(k * AI_CLIP_PRICE)}`,
+        act: { do: "motion_choice", k } })) };
+  };
+  const musicAsk = () => ({ text: "Which background music?",
+    chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
+      { label: "🎼 New AI music", act: { do: "music_choice", mode: "ai" } }, { label: "🚫 No music", act: { do: "music_choice", mode: "none" } }] });
+  const endsAsk = () => ({ text: "And the opening and ending songs (intro / outro)?",
+    chips: [{ label: "🤖 Let AI pick them", act: { do: "ends_choice", pick: false } }, { label: "🎵 I'll pick them", act: { do: "ends_choice", pick: true } }] });
+  const trackPick = (part) => {
+    const kd = kindRef.current || kind;
+    const want = part === "intro" ? ["intro", kd === "news" ? "news_intro" : ""] : part === "outro" ? ["outro", kd === "news" ? "news_outro" : ""] : [];
+    const ok = tracks.filter((t) => (kd === "news" || !String(t.folders?.[0] || "").startsWith("news")));
+    const first = ok.filter((t) => t.mine || want.includes(t.folders?.[0]) || (part === "bg" && (t.folders?.[0] || "").startsWith(kd === "docu" ? "docu" : kd === "ad" ? "ad" : "movie")));
+    const list = [...first, ...ok.filter((t) => !first.includes(t))].slice(0, 8).map((t) => ({ id: t.id, title: t.title, url: t.url }));
+    return { pick: { part, tracks: list }, ask: { text: `${part === "intro" ? "The opening song" : part === "outro" ? "The ending song" : "The background song"}: tap ▶ to listen, then ✅ Use this.`, chips: [] } };
+  };
+  const drawAskNow = () => {
     const nPics = planParts().parts.length + 3; // the scenes + about 3 character / place cards
     const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
     return { text: old + (owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
@@ -1560,6 +1588,7 @@ export default function StudioCreate() {
           const t = String(a.text || "").trim();
           if (!t) return "";
           setText(t); setDraws([]);
+          askedRef.current = { motion: false, music: false }; motionWant.current = null; recApplied.current = null;
           // 🎞️ Dec 23 (Fik, RSF: "documentary" + "Tigrinya" were written, the video came out a Story in English)
           const said = String(a.said || "");
           const kd = (KIND_WORDS.find(([, re]) => re.test(said)) || [])[0];
@@ -1575,6 +1604,7 @@ export default function StudioCreate() {
         case "write_script": {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
+          askedRef.current = { motion: false, music: false }; motionWant.current = null; recApplied.current = null;
           if (r.title) setTitle(r.title);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
           return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
@@ -1608,6 +1638,33 @@ export default function StudioCreate() {
           const side = a.side === "left" ? "left" : "right";
           setGfxLook((g) => ({ ...g, side }));
           return { note: `Graphics on the ${side}`, preview: gfxFound.current, side, ask: gfxAskNow(side) };
+        }
+        case "motion_choice": {
+          const k = Math.max(0, Number(a.k) || 0);
+          motionWant.current = k; askedRef.current.motion = true;
+          if (scenes.length && scenes.some((x) => x.pv?.key || x.pic !== null)) { // pictures already there: apply now
+            const f = tierFlags(scenes, 0, Math.min(scenes.length, k)); setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] })));
+          }
+          return { note: k ? `${k} scene${k === 1 ? "" : "s"} with AI video (our AI picks the ones with the most action)` : "No AI video — free camera moves", ask: drawAsk() };
+        }
+        case "music_choice": {
+          askedRef.current.music = true;
+          if (a.mode === "none") { setBrandState((b) => ({ ...b, music: "", pick_intro: "", pick_outro: "" })); return { note: "No music", ask: drawAsk() }; }
+          if (a.mode === "ai") { setBrandState((b) => ({ ...b, music: "ai", pick_intro: "", pick_outro: "" })); return { note: "New AI music, made for this video", ask: drawAsk() }; }
+          if (a.mode === "one") return { note: "", ...trackPick("bg") };
+          setBrandState((b) => ({ ...b, music: "auto" }));
+          return { note: "Music: AI picks it by the mood", ask: hasEnds ? endsAsk() : drawAsk() };
+        }
+        case "ends_choice":
+          if (!a.pick) { setBrandState((b) => ({ ...b, pick_intro: "", pick_outro: "" })); return { note: "AI picks the intro and outro songs", ask: drawAsk() }; }
+          return { note: "", ...trackPick("intro") };
+        case "set_music": {
+          const t = tracks.find((x) => x.id === a.id);
+          if (!t) return "";
+          if (a.part === "bg") { setBrandState((b) => ({ ...b, music: t.id })); return { note: `Music: ${t.title}`, ask: hasEnds ? endsAsk() : drawAsk() }; }
+          if (a.part === "intro") { setBrandState((b) => ({ ...b, pick_intro: t.id })); return { note: `Opening song: ${t.title}`, ...trackPick("outro") }; }
+          setBrandState((b) => ({ ...b, pick_outro: t.id }));
+          return { note: `Ending song: ${t.title}`, ask: drawAsk() };
         }
         case "set_style":
           if (["photo", "cartoon", "bible", "book"].includes(a.look)) { setPicLook(a.look); return `Picture style: ${a.look}`; }
@@ -1692,6 +1749,8 @@ export default function StudioCreate() {
   }
 
   async function make() {
+    // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = our AI picks
+    const musicPicks = { ...(brand.pick_intro ? { pick_intro: brand.pick_intro } : {}), ...(brand.pick_outro ? { pick_outro: brand.pick_outro } : {}) };
     setError("");
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
     if (!signedIn()) return openGate("make");
@@ -1741,9 +1800,9 @@ export default function StudioCreate() {
               ? (mplan && mplan.n === scenes.length && mplan.sections.length
                 ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null,
                   moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low",
-                  songs: mplan.songs || null, no_cue: mplan.no_cue || [] }
-                : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null })
-              : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low" } : null,
+                  songs: mplan.songs || null, no_cue: mplan.no_cue || [], ...musicPicks }
+                : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null, ...musicPicks })
+              : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low", ...musicPicks } : null,
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
           scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
@@ -2887,6 +2946,22 @@ export default function StudioCreate() {
                         <div className="flex items-center gap-2">
                           <PlayButton url={tracks.find((t) => t.id === brand.music)?.url} />
                           <TrackSelect tracks={tracks} value={brand.music} onChange={(t) => t && setBrandState({ ...brand, music: t.id })} />
+                        </div>
+                      )}
+                      {brand.music && brand.music !== "ai" && hasEnds && ( // 🎬🏁 Dec 23 (Fik): pick the opening and ending songs yourself
+                        <div className="grid gap-2 md:grid-cols-2">
+                          {[["pick_intro", "🎬 Opening song"], ["pick_outro", "🏁 Ending song"]].map(([k, name]) => (
+                            <div key={k} className="rounded-xl border-2 border-line p-2">
+                              <p className="mb-1 text-sm font-bold">{name}</p>
+                              <div className="flex items-center gap-2">
+                                {brand[k] && <PlayButton url={tracks.find((t) => t.id === brand[k])?.url} />}
+                                <select className="input py-1.5" value={brand[k] || ""} onChange={(e) => setBrandState({ ...brand, [k]: e.target.value })}>
+                                  <option value="">🤖 Our AI picks it</option>
+                                  {tracks.filter((t) => kind === "news" || !String(t.folders?.[0] || "").startsWith("news")).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+                                </select>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
                       {brand.music && (
