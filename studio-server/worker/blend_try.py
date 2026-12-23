@@ -97,6 +97,7 @@ girls.append({"name": "Mix", "emb": mix_emb / mix_emb.norm(dim=-1, keepdim=True)
 # 👩 Dec 21 (Fik: "two more girls, different pitch, completely separate, not like the family"): new invented women from
 # the same 3-girl mix — each takes the SOUND from a different girl's clip moved to a different pitch, plus the mixed
 # fingerprint, so she sounds like none of them.
+REAL = [g for g in girls if g["name"] != "Mix"]  # 🚫 Dec 23 (Fik's rule): the new voice must NOT sound like any of them
 if job.get("variants"):
     by = {g["name"]: g for g in girls}
     made = []
@@ -189,7 +190,15 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
         torch.save(card, cp)
         vj.s3.upload_file(str(cp), vj.BUCKET, f"{vj.CARDS}/{cname}.pt")
         print(f"CARD {cname}", flush=True)
-        report["tries"].append({"name": tag, "card": cname, "clear_pct": pct})
+        like = {}
+        try:  # 🚫 how much the new voice sounds like each real person (voice-encoder similarity, 0–100)
+            o16 = librosa.resample(np.asarray(w, dtype=np.float32).reshape(-1), orig_sr=SR, target_sr=S16).astype(np.float32)
+            oe = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs([o16], sample_rate=S16))).float().mean(0, keepdim=True)
+            oe = oe / oe.norm(dim=-1, keepdim=True)
+            like = {r["name"]: round(100 * float((oe * (r["emb"] / r["emb"].norm(dim=-1, keepdim=True))).sum())) for r in REAL}
+        except Exception as e:
+            vj.log(f"   ⚠️ likeness: {e}")
+        report["tries"].append({"name": tag, "card": cname, "clear_pct": pct, "like": like})
         vj.log(f"   {tag}: {pct}% clear")
 print("REPORT " + json.dumps(report, ensure_ascii=False), flush=True)
 vj.log("✅ blend tries done")

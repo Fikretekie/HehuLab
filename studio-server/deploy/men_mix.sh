@@ -76,7 +76,11 @@ if [[ "$LINE" == done* ]]; then
 import json,sys
 r=json.load(sys.stdin).get('report',{})
 print(f\"\n🎙️ Narration = 100% the journalist · sound = {int(r.get('her_share',0)*100)}% her + {100-int(r.get('her_share',0)*100)}% the other girl\")
-for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\")"
+for x in r.get('tries',[]):
+    lk = x.get('like') or {}
+    top = max(lk.values()) if lk else 0
+    flag = '✅ a new person' if top and top < 75 else ('⚠️ still sounds like ' + max(lk, key=lk.get) if lk else '')
+    print(f\"   {x['name']}: AI {x['clear_pct']}% clear · sounds like: \" + ', '.join(f'{k} {v}%' for k, v in lk.items()) + f'  {flag}')"
   echo
   SITE=hehulab-kids-staging-807954077262
   mkdir -p /tmp/girls_$JID && cd /tmp/girls_$JID
