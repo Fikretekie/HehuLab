@@ -2377,6 +2377,19 @@ def do_remix(jobs, jid, job, work):
     return keys, ""
 
 
+def fresh_helpers(jobs):
+    """🔄 Dec 22 (men test failed twice: the machine was still ON with the code from before the deploy): before every job
+    the helper programs (voice_job.py, blend_try.py, img_job.py …) are copied again from S3, so a deploy counts at once.
+    worker.py itself only changes when the machine starts again."""
+    try:
+        for o in s3.list_objects_v2(Bucket=jobs.b, Prefix=f"{jobs.p}worker/").get("Contents", []):
+            name = o["Key"].rsplit("/", 1)[-1]
+            if name.endswith(".py") and name != "worker.py":
+                s3.download_file(jobs.b, o["Key"], str(HERE / name))
+    except Exception as e:
+        log(f"⚠️ fresh helpers: {str(e)[:200]}")
+
+
 def process(jobs, jid, root):
     work = root / jid
     work.mkdir(parents=True, exist_ok=True)
@@ -2481,6 +2494,7 @@ def main(bucket, prefix):
         if jid:
             live_for(jobs, jid)
             log(f"🎬 job {jid}")
+            fresh_helpers(jobs)
             safety_off(720)  # 🛡️ Dec 17: a long video (Ebed-Melech, 132 scenes in 4K) must not be cut off by the 4-hour switch-off
             try:
                 process(jobs, jid, root)
