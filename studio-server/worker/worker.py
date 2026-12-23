@@ -1118,9 +1118,26 @@ def gfx_events(g, text, seconds, look):
                 ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{hs}\\pos({cx},{y + 26})\\fad(200,200)\\3c{box}\\4c{box}}}{hl}")
     elif kind == "place":
         name = esc(g.get("name") or "")
-        if name:
+        when = esc(g.get("when") or "")
+        if name or when:  # 📅 Dec 23 (Fik, RSF): the date pops up with the place, top right, on a frosted card
             t0 = say_time(text, g.get("say"), seconds, 0.5)
             r, py = int(H * 0.03), int(H * 0.16)
+            ds = int(H * (0.034 if name else 0.05))  # a date alone is bigger
+            if when:
+                py += int(ds * 1.5)
+            nm_size, nm_lines = fit_text(name, int(H * 0.055), pw - r * 3, 2) if name else (0, "")
+            card_h = int((ds * 1.5 if when else 0) + (nm_size * 1.3 * (nm_lines.count("\\N") + 1) if name else 0)
+                         + (H * 0.045 if g.get("sub") else 0) + 40)
+            px, py0 = x0 - 24, int(H * 0.16) - 22
+            from_x = -pw - 60 if side else W + 10
+            PANELS.append((px, py0 - 14, pw + 48, card_h + 14, t0 + 0.45, end))
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0},{px},{py0},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
+                      f"m 0 0 l {pw + 48} 0 {pw + 48} {card_h} 0 {card_h}{{\\p0}}")
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0 - 14},{px},{py0 - 14},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
+                      f"m 0 0 l {pw + 48} 0 {pw + 48} 14 0 14{{\\p0}}")
+            if when:
+                ev.append(f"Dialogue: 2,{ts(t0 + 0.3)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{ds}\\pos({x0},{int(H * 0.16)})\\c{ass_color(th['main'])}\\fad(250,250)\\3c{box}\\4c{box}}}{typed(when)}")
+        if name:
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0},{py})\\c{ass_color(th['main'])}\\move({x0},{py - 40},{x0},{py},0,350)\\fad(200,200)\\p1}}"
                       f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
                       f"b {int(r * 0.7)} {-int(r * 0.15)} {int(r * 1.3)} {-int(r * 0.15)} {int(r * 1.75)} {int(r * 0.3)} "
@@ -1623,7 +1640,7 @@ def make_ai_music(ai, seconds, work, seed=7):
         return None
 
 
-def make_thumbs(video, scenes, dur, title, logo, work):
+def make_thumbs(video, scenes, dur, title, logo, work, subs_in=False):
     """🖼️ 4 thumbnail choices (1280x720 JPG): 4 different moments of the video, the title in 4 different layouts,
     plus the logo in the corner. The creator downloads the one they like for YouTube / TikTok."""
     t0, mids = 0.0, []
@@ -1638,6 +1655,8 @@ def make_thumbs(video, scenes, dur, title, logo, work):
     text = " ".join(words[:7])
     layouts = [  # (align, size, box): bottom band · big top · middle · bottom-left
         (2, 96, True), (8, 104, False), (5, 100, True), (1, 88, True)]
+    if subs_in:  # 🖼️ Dec 23 (Fik: "the words are written twice"): the subtitles sit at the bottom — the title goes above them
+        layouts = [(8, 96, True), (8, 104, False), (5, 100, True), (7, 88, True)]
     outs = []
     for n, (at, (align, size, box)) in enumerate(zip(picks, layouts), 1):
         frame = work / f"thumb_{n}_raw.jpg"
@@ -2154,6 +2173,7 @@ def do_video(jobs, jid, job, work):
             status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
+    thumb_src = clean if clean else hd_final  # 🖼️ Dec 23 (Fik, RSF): the copy WITHOUT subtitles when there is one
     if job.get("quality") == "4k":  # 📺 Dec 14: 4K for every video kind
         jobs.status(jid, progress=96, message="Making it 4K (AI sharpening every frame)")
         uhd = upscale_4k(final, work, jobs, jid, limit=15 if job.get("delivery") == "fast" else None)  # 🚀 Fast: shorter 4K
@@ -2184,7 +2204,7 @@ def do_video(jobs, jid, job, work):
             keys.append(k)
     # 🖼️ 4 thumbnail choices for every video kind (news, story, ad, docu, animation)
     jobs.status(jid, progress=98, message="Making 4 thumbnails")
-    for th in make_thumbs(hd_final, scenes, dur, job.get("title", ""), logo, work):
+    for th in make_thumbs(thumb_src, scenes, dur, job.get("title", ""), logo, work, subs_in=not clean and bool(job.get("subtitles", True))):
         k = f"{jobs.p}jobs/{jid}/out/{th.name}"
         s3.upload_file(str(th), jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
         keys.append(k)

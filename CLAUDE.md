@@ -162,6 +162,16 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 afternoon (built + build/tests pass, NOT live-tested yet)** — all of the Dec 23 13:00–14:08 notes below:
+  Easy chat order 1 script (an instruction line like "use this… documentary, Tigrinya" is taken off the story and sets kind +
+  language) · 2 👩/👨 narrator chips · 3 logo (use / upload / none) · 4 graphics: the AI reads the script, the chat shows
+  preview cards, ✅ all / 📅 only dates & places / ◀ left / right ▶ / 🚫 none · 5 draw. Place graphic + "when" (date) on a
+  frosted card at the top corner (worker gfx_events place; API gfx_clean place.when; gfx_start "only" types; Editor
+  "📅 Only dates & places" button). Easy panel: wider (380px), big pictures when ≤5, 2 columns ≤12, 4 small + hover zoom
+  when more, 👁️ one-by-one viewer (components/PictureViewer.jsx, also in the Editor), "⏳ Waiting for you" + ✅ Yes button,
+  ETA. Chat never hangs (35 s, server deadline 24 s). Draw message says right/below by screen width. Make is blocked while
+  pictures draw / wait for the sample OK / any scene has no picture; Make box + Make screen show kind · language · voice
+  big (+ change kind). Thumbnails: no title on top of burned subtitles (clean copy when there is one).
 - 🐞🔴 **NEXT push BIG bug (Fik, Dec 23 14:02, RSF test, order 1223-185655-7b6873):** after swapping the story to Tigrinya (7 scenes) while the 12-scene English picture set was still drawing, ✨ Make it went through and the video came out with NO pictures (plain blue backgrounds, 1:19, our cost $2.83). Also subtitles drawn twice / overlapping on the thumbnails. Fix: Make it must be blocked unless every scene has a finished picture for THIS exact story (or the customer picks "no pictures" on purpose), with a clear message; never pay for a blue video; check the double subtitles. Easy + Editor.
 - 🐞 **NEXT push bug (Fik, Dec 23 14:00, RSF test):** pasted story with the words "documentary" + Tigrinya, but the video started as "Story / movie" (Hehu did not set_kind docu). For movies GFX_RULES allows only lower + place → no date/timeline graphics. Fix: Hehu must set_kind when the message names a kind (documentary/news/ad/cartoon, any language), and the ✨ Make it box must show the kind in big letters ("🎞️ Documentary · Tigrinya") with a change chip before paying. Easy + Editor.
 - 🐞 **NEXT push bug (Fik, Dec 23 13:56):** HehuChat froze ("…" never answered) after "Yes, draw the rest", then gave no reply to "how long will the pictures take?". Fix: (1) chat must never hang — timeout + "Sorry, try again" + unlock the box; (2) Hehu knows the picture status (done/drawing/waiting for OK, N left) and answers with an ETA (≈ pictures left × seconds per picture ÷ PREVIEW_AT_ONCE); also show the ETA on the pictures panel. Easy + Editor.

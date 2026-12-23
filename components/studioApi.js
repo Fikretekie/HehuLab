@@ -191,7 +191,7 @@ export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
 export const askHehu = (messages, state, chatLang) => call("/studio/hehu", { method: "POST", body: { messages, state, chat_lang: chatLang } }); // 💬 Dec 19
-export const startGraphics = (lang, kind, scenes) => call("/studio/graphics", { method: "POST", body: { lang, kind, scenes } }); // 📊 Dec 19
+export const startGraphics = (lang, kind, scenes, only = null) => call("/studio/graphics", { method: "POST", body: { lang, kind, scenes, ...(only ? { only } : {}) } }); // 📊 Dec 19
 export const getGraphics = (id) => call(`/studio/graphics/${id}`);
 // 📊 Dec 19: the 6 ready-made screen graphics and the color themes (the worker draws them the same way)
 export const GFX_KINDS = [
@@ -199,7 +199,7 @@ export const GFX_KINDS = [
   { id: "count", icon: "🔢", name: "Counting number", note: "1,000,000 → 2,000,000" },
   { id: "bar", icon: "📊", name: "Bar chart", note: "compare up to 6 numbers" },
   { id: "timeline", icon: "📅", name: "Timeline", note: "years along a line" },
-  { id: "place", icon: "📍", name: "Place pin", note: "where it happens" },
+  { id: "place", icon: "📍", name: "Place + date", note: "where (and when) it happens — top corner" },
   { id: "quote", icon: "💬", name: "Big quote", note: "words someone said" },
   { id: "lower", icon: "🏷️", name: "Name strip", note: "the TV name tag at the bottom (lower third)" },
 ];
@@ -218,7 +218,7 @@ export function gfxSummary(g) {
   if (g.type === "count") return `${Number(g.from || 0).toLocaleString()} → ${Number(g.to || 0).toLocaleString()} ${g.unit || ""} ${g.label ? "· " + g.label : ""}`.trim();
   if (g.type === "bar") return `${g.title ? g.title + ": " : ""}${(g.bars || []).map((b) => `${b.label} ${Number(b.value).toLocaleString()}`).join(" · ")}`;
   if (g.type === "timeline") return (g.items || []).map((x) => `${x.when} ${x.what}`.trim()).join(" → ");
-  if (g.type === "place") return `${g.name}${g.sub ? ", " + g.sub : ""}`;
+  if (g.type === "place") return `${g.when ? g.when + " · " : ""}${g.name || ""}${g.sub ? ", " + g.sub : ""}`;
   if (g.type === "quote") return `“${g.text}”${g.who ? " — " + g.who : ""}`;
   if (g.type === "lower") return `${g.name}${g.role ? " · " + g.role : ""}`;
   return "";

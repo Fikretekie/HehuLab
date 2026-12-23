@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
+import PictureViewer from "../../../components/PictureViewer";
 import StudioShowcase from "../../../components/StudioShowcase";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
@@ -475,6 +476,8 @@ export default function StudioCreate() {
   const [hehuChat, setHehuChat] = useState([]);
   const [hehuReady, setHehuReady] = useState(false);
   const actRef = useRef(null);
+  const kindRef = useRef(null); // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
+  const gfxFound = useRef([]); // 📊 Dec 23: the graphics the chat found and showed as a preview
   const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
   useEffect(() => { langRef.current = lang; }, [lang]);
   const [myPresets, setMyPresets] = useState([]); // ⭐ the customer's own saved choices (this browser)
@@ -496,11 +499,11 @@ export default function StudioCreate() {
   // 📊 Dec 19 (Fik): ready-made screen graphics — the AI proposes, the customer keeps or removes (scene field "gfx")
   const [gfxLook, setGfxLook] = useState({ theme: "ocean", colors: [], side: "auto", glass: "medium", sound: true }); // (draft field "gfxLook")
   const [gfxRun, setGfxRun] = useState(null); // {busy, error, found, kinds: [...]} while the AI reads the story
-  const runGfx = async () => {
+  const runGfx = async (only = null) => { // (only: the graphic types the customer wants, e.g. dates & places)
     const off = gfxRun?.off || [];
     setGfxRun({ off, busy: true });
     try {
-      const r = await startGraphics(lang, kind, scenes.map((x) => ({ text: x.text || "" })));
+      const r = await startGraphics(lang, kind, scenes.map((x) => ({ text: x.text || "" })), only);
       let st = r;
       for (let k = 0; k < 60 && st.status === "working"; k++) {
         await new Promise((res) => setTimeout(res, 3000));
@@ -510,7 +513,7 @@ export default function StudioCreate() {
       const use = (st.graphics || []).filter((g) => !off.includes(g.gfx.type));
       setScenes((list) => list.map((x, i) => {
         const g = use.find((y) => y.n === i + 1);
-        return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x;
+        return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : only ? { ...x, gfx: null, gfxAsk: "" } : x;
       }));
       setGfxRun({ off, busy: false, found: use.length });
     } catch (e) {
@@ -944,6 +947,7 @@ export default function StudioCreate() {
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
   const [sampleZoom, setSampleZoom] = useState(null);
+  const [lookAt, setLookAt] = useState(null); // 👁️ Dec 23: the picture viewer (Editor)
   const [samplePop, setSamplePop] = useState(false); // 🪟 Dec 21: the samples pop-up // 🔍 Dec 21: the sample picture shown big (index in pv.samples)
   const [tierAsk, setTierAsk] = useState(true); // 🎬 the 4 motion plans are open (Dec 20, Fik: open by default — our selling point)
   const [gfxOpen, setGfxOpen] = useState(false); // 📊 Dec 20 (Fik): screen graphics folded by default
@@ -1151,6 +1155,8 @@ export default function StudioCreate() {
   const pvNow = pv?.scenes ? pv.scenes.map((x, k) => ({ ...x, k })).filter((x) => x.draw && !(pv.approved === false && !(pv.samples || []).includes(x.k))) : [];
   const pvNowTotal = pvNow.length + (pv?.characters || []).length;
   const pvNowReady = pvNow.filter((x) => ["done", "failed"].includes(x.status)).length + (pv?.characters || []).filter((c) => ["done", "failed"].includes(c.status)).length;
+  // 🖼️ Dec 23 (Fik, RSF: the video came out with NO pictures): scenes without any picture for THIS story
+  const noPicture = isVoice || editBase ? 0 : scenes.filter((x) => (x.pic === null || x.pic === undefined) && !x.pv?.key && !(x.draw || "").trim()).length;
   const pvWorking = Boolean(pv) && pvFor === storySig && (pv.stage === "describing" || (pv.stage === "drawing" && !pvDone(pv)));
   // 🧁 Dec 21 (Fik): the sample pictures in one place (box on the storyboard + the pop-up that opens by itself)
   async function approveSamples() {
@@ -1192,7 +1198,11 @@ export default function StudioCreate() {
         <p className="text-lg font-extrabold">👥 Your characters <span className="text-sm font-bold text-muted">· every picture is drawn from them, so they look the same in every scene</span></p>
         {pv && pvFor !== storySig && <button className="btn-brand py-2" onClick={() => makePreview()}>🎨 Draw the pictures for my new story</button>}
         {!pv && <button className="btn-brand py-2" onClick={() => makePreview()}>🎨 Draw my pictures</button>}
+        {scenes.some((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) && ( // 👁️ Dec 23: every picture big, one by one
+          <button className="btn-line py-2" onClick={() => setLookAt(scenes.findIndex((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) + 1)}>👁️ View pictures one by one</button>
+        )}
       </div>
+      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null }))} at={lookAt} setAt={setLookAt} />
       {pv?.stage === "describing" && <p className="text-muted"><span className="inline-block animate-spin">⏳</span> Our AI is reading your story and meeting your characters…</p>}
       {pv?.characters?.length > 0 && (
         <div className="flex flex-wrap gap-4">
@@ -1221,7 +1231,7 @@ export default function StudioCreate() {
       )}
       {pv?.stage === "drawing" && pv.characters?.length === 0 && <p className="text-sm text-muted">No repeating characters in this story — each scene is drawn on its own.</p>}
       {pv?.stage === "drawing" && (
-        <p className="mt-3 text-sm font-bold text-muted">{pvDone(pv) ? (pv.approved === false ? "✅ The sample pictures are drawn — check them, then press ✅ Yes below to draw the rest." : "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it.")
+        <p className={`mt-3 font-bold ${pvDone(pv) && pv.approved === false ? "rounded-xl border-2 border-sun bg-sun/10 p-3 text-base text-ink" : "text-sm text-muted"}`}>{pvDone(pv) ? (pv.approved === false ? `⏳ Waiting for you — confirm the ${(pv.samples || []).length} sample pictures below (✅ Yes), so we draw the other ${Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.samples || []).length)}.` : "✅ All pictures are drawn — check each scene below. Not right? Press 🔄 Fix the picture under it.")
           : `🎨 Drawing your pictures… ${pvReady} of ${pvTotal} ready (about ${Math.max(1, Math.ceil(((pvTotal - pvReady) / 5) * 0.7))} more minute(s) — you can leave this page and come back)`}
           {owner && pv.cost_usd !== undefined ? <span className="ml-2">👑 our picture cost so far ${pv.cost_usd.toFixed(2)}</span> : null}</p>
       )}
@@ -1313,6 +1323,24 @@ export default function StudioCreate() {
   ) : null;
 
   function buildPlan(keepLong = noSplit) {
+    const { parts, drawsNow, nSplit, np } = planParts(keepLong);
+    setNextPart(np);
+    setSplitCount(nSplit);
+    const motion = motionPlan(parts.length, kind);
+    const aiDraw = (i) => drawsNow[i] || "";
+    setScenes(parts.map((t, i) => ({
+      text: t,
+      pic: pics.length ? i % pics.length : null,
+      draw: pics.length ? "" : aiDraw(i), // 🎨 no pictures of their own: our AI draws this one
+      motion: motion[i] && (pics.length > 0 || Boolean(aiDraw(i))),
+      prompt: "",
+      seconds: 5,
+      headline: kind === "news" ? autoHeadline(t) : "",
+      sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
+    })));
+    setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText);
+  }
+  function planParts(keepLong = noSplit) { // 📏 the scenes the story becomes (Dec 23: the chat's graphics use the same ones)
     const all = splitScenes(text);
     let cut = all.length; // 📏 Dec 22: stop at 40 minutes — the rest is kept for the next part
     for (let i = 0, acc = 0; i < all.length; i++) {
@@ -1320,7 +1348,7 @@ export default function StudioCreate() {
       if (acc > PART_SECONDS && i > 0) { cut = i; break; }
     }
     const subAll = splitScenes(subText || "");
-    setNextPart(cut < all.length ? { text: all.slice(cut).join("\n\n"), draws: draws.length === all.length ? draws.slice(cut) : [],
+    const np = (cut < all.length ? { text: all.slice(cut).join("\n\n"), draws: draws.length === all.length ? draws.slice(cut) : [],
       sub: subAll.length === all.length ? subAll.slice(cut).join("\n\n") : "", from: cut + 1, total: all.length } : null);
     let parts = all.slice(0, cut);
     let drawsNow = draws.length === all.length ? draws.slice(0, cut) : [];
@@ -1340,20 +1368,58 @@ export default function StudioCreate() {
       });
       parts = p2; drawsNow = draws.length ? d2 : [];
     }
-    setSplitCount(nSplit);
-    const motion = motionPlan(parts.length, kind);
-    const aiDraw = (i) => drawsNow[i] || "";
-    setScenes(parts.map((t, i) => ({
-      text: t,
-      pic: pics.length ? i % pics.length : null,
-      draw: pics.length ? "" : aiDraw(i), // 🎨 no pictures of their own: our AI draws this one
-      motion: motion[i] && (pics.length > 0 || Boolean(aiDraw(i))),
-      prompt: "",
-      seconds: 5,
-      headline: kind === "news" ? autoHeadline(t) : "",
-      sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
-    })));
-    setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText);
+    return { parts, drawsNow, nSplit, np };
+  }
+
+  // 💬 Dec 23 (Fik): the Easy chat asks, one by one: 1 the script · 2 a woman or a man narrates · 3 the logo ·
+  // 4 the graphics it found (a preview, left/right) · 5 draw the pictures. Every step is a tap; nothing pays by itself.
+  const KIND_WORDS = [["docu", /documentar|ዶክመንታሪ|ዶኩመንታሪ|ዘጋቢ/i], ["news", /\bnews\b|ዜና/i], ["anim", /cartoon|animation|ካርቱን|ኣኒሜሽን/i],
+    ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
+  const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
+  const drawAsk = () => {
+    const nPics = planParts().parts.length + 3; // the scenes + about 3 character / place cards
+    const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
+    return { text: old + (owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
+        ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
+        : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`),
+      chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } }, { label: "✏️ Change something first", act: { do: "none" } }] };
+  };
+  const voiceAsk = (lg) => {
+    const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
+    const men = list.filter((v) => v.langs);
+    return { text: men.length ? "Who should narrate — 👩 a woman or 👨 a man?" : "Which voice should narrate?",
+      chips: list.map((v) => ({ label: `${v.langs ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } })) };
+  };
+  const logoAsk = () => (brand.logo
+    ? { text: "Shall I put your logo on this video?", chips: [{ label: "✅ Yes, my logo", act: { do: "logo_choice", on: true } },
+      { label: "⬆️ A new logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] }
+    : { text: "Do you want to add your logo?", chips: [{ label: "⬆️ Upload my logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] });
+  const gfxAskNow = (side) => ({ text: `Shall I put these graphics on your video? They pop up when the narrator says it — on the ${side === "left" ? "left" : side === "right" ? "right" : "side without faces (auto)"}.`,
+    chips: [{ label: "✅ Yes, add these", act: { do: "gfx_choice", pick: "all" } }, { label: "📅 Only dates & places", act: { do: "gfx_choice", pick: "dp" } },
+      { label: "◀ Left side", act: { do: "gfx_side", side: "left" } }, { label: "Right side ▶", act: { do: "gfx_side", side: "right" } },
+      { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] });
+  async function gfxStep() { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
+    const kd = kindRef.current || kind;
+    if (!POINT_KINDS.includes(kd)) return drawAsk();
+    buildPlan(); // the same scenes the pictures will use
+    const { parts } = planParts();
+    autoGfx.current = true; // the chat decides — no second automatic run
+    setGfxRun({ off: [], busy: true });
+    try {
+      const r = await startGraphics(langRef.current || lang, kd, parts.map((t) => ({ text: t })), null);
+      let st = r;
+      for (let k = 0; k < 40 && st.status === "working"; k++) { await new Promise((res) => setTimeout(res, 3000)); st = await getGraphics(r.id); }
+      if (st.status !== "done") throw new Error(st.error || "no graphics");
+      const found = st.graphics || [];
+      gfxFound.current = found;
+      setScenes((list) => list.map((x, i) => { const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
+      setGfxRun({ off: [], busy: false, found: found.length });
+      if (!found.length) return { note: "No dates, places or numbers to show as graphics", ask: drawAsk() };
+      return { note: `Found ${found.length} graphics in your script`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side) };
+    } catch (e) {
+      setGfxRun({ off: [], busy: false, error: e.message });
+      return { note: "Graphics: the AI could not read them right now — you can add them later in the Editor", ask: drawAsk() };
+    }
   }
 
   // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
@@ -1363,7 +1429,7 @@ export default function StudioCreate() {
     try {
       switch (a.do) {
         case "set_kind": {
-          if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { setKind(a.kind); if (a.kind === "anim") setAnimType("story"); if (step === 0) setStep(1); }
+          if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { setKind(a.kind); kindRef.current = a.kind; if (a.kind === "anim") setAnimType("story"); if (step === 0) setStep(1); }
           return `Video kind: ${PRICES[a.kind]?.label || a.kind}`;
         }
         case "set_lang":
@@ -1372,33 +1438,50 @@ export default function StudioCreate() {
         case "use_story": {
           const t = String(a.text || "").trim();
           if (!t) return "";
-          setText(t);
-          if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
-          const nPics = splitScenes(t).length + 3;
-          return { note: `Story saved (${splitScenes(t).length} scenes)`, // 📝 Dec 22: then ask before drawing (it costs)
-            ask: { text: owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
-                ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
-                : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`,
-              chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } }, { label: "✏️ Change something first", act: { do: "none" } }] } };
+          setText(t); setDraws([]);
+          // 🎞️ Dec 23 (Fik, RSF: "documentary" + "Tigrinya" were written, the video came out a Story in English)
+          const said = String(a.said || "");
+          const kd = (KIND_WORDS.find(([, re]) => re.test(said)) || [])[0];
+          const lg = (LANG_WORDS.find(([, re]) => re.test(said)) || [])[0];
+          const notes = [];
+          if (kd) { setKind(kd); kindRef.current = kd; if (kd === "anim") setAnimType("story"); notes.push(`Video kind: ${PRICES[kd]?.label || kd}`); }
+          else if (!kind) { setKind("movie"); kindRef.current = "movie"; }
+          if (lg) { setLang(lg); langRef.current = lg; notes.push(`Voice language: ${LANGS.find((x) => x.id === lg)?.name}`); }
+          if (step === 0) setStep(1);
+          return { note: [`Story saved (${splitScenes(t).length} parts)`, ...notes].join(" · "), // then the narrator, logo, graphics, pictures
+            ask: voiceAsk(lg || langRef.current || lang) };
         }
         case "write_script": {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
           if (r.title) setTitle(r.title);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
-          const nPics = r.scenes.length + 3; // the scenes + about 3 character / place cards
           return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
             story: (r.title ? `📖 ${r.title}\n\n` : "") + r.scenes.map((x, i) => `${i + 1}. ${x.text}`).join("\n"),
-            ask: { text: owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
-                ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
-                : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`,
-              chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } },
-                { label: "✏️ Change something first", act: { do: "none" } }] } };
+            ask: voiceAsk(langNow) }; // 📝 Dec 23: then the narrator, logo, graphics, pictures
         }
         case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
           const v = voicesNow.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
-          if (v) { setBrandState((b) => ({ ...b, voice: v.id })); return `Voice: ${v.name}`; }
+          if (v) {
+            setBrandState((b) => ({ ...b, voice: v.id }));
+            if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: logoAsk() };
+            return `Voice: ${v.name}`;
+          }
           return "";
+        }
+        case "logo_choice": // 🏷️ Dec 23: the logo question in the chat
+          setNoLogo(!a.on);
+          { const g = await gfxStep(); return { ...g, note: [a.on ? "Your logo is on the video" : "No logo on this video", g.note].filter(Boolean).join(" · ") }; }
+        case "after_logo": { const g = await gfxStep(); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
+        case "gfx_choice": {
+          if (a.pick === "none") { setScenes((l) => l.map((x) => ({ ...x, gfx: null, gfxAsk: "" }))); return { note: "No graphics", ask: drawAsk() }; }
+          if (a.pick === "dp") setScenes((l) => l.map((x) => (x.gfx && !["place", "timeline"].includes(x.gfx.type) ? { ...x, gfx: null, gfxAsk: "" } : x)));
+          return { note: a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${gfxFound.current.length} on the video`, ask: drawAsk() };
+        }
+        case "gfx_side": {
+          const side = a.side === "left" ? "left" : "right";
+          setGfxLook((g) => ({ ...g, side }));
+          return { note: `Graphics on the ${side}`, preview: gfxFound.current, side, ask: gfxAskNow(side) };
         }
         case "set_style":
           if (["photo", "cartoon", "bible", "book"].includes(a.look)) { setPicLook(a.look); return `Picture style: ${a.look}`; }
@@ -1407,7 +1490,9 @@ export default function StudioCreate() {
           if (!text.trim()) return "First the story, then the pictures.";
           if (!signedIn()) { openGate("draw"); return "Please make a free account first, so our AI can draw your pictures."; }
           goPlan();
-          return "Drawing your pictures — they appear on the right";
+          // 📐 Dec 23 (Fik): on a split / narrow screen the pictures are BELOW the chat, not on the right
+          return typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
+            ? "Drawing your pictures — they appear on the right" : "Drawing your pictures — scroll down to see them below the chat";
         case "approve_samples":
           if (pv?.id && pv.approved === false) { await approvePreview(pv.id); setPv((o) => ({ ...o, approved: true, scenes: [...o.scenes] })); return "Drawing the rest of the pictures"; }
           return "";
@@ -1425,7 +1510,8 @@ export default function StudioCreate() {
           setScene(n, { text: r.text, ...(sc.pic === null ? { draw: r.draw } : {}), ...((subs === "en" || subs === "both") && r.sub ? { sub: r.sub } : {}) });
           return `New words for scene ${n + 1}`;
         }
-        case "add_graphics": if (kind === "anim") return "Screen graphics are not used in animation"; runGfx(); return "Adding screen graphics (points, numbers, charts)";
+        case "add_graphics": if (kind === "anim") return "Screen graphics are not used in animation"; runGfx(Array.isArray(a.only) ? a.only : null);
+          return Array.isArray(a.only) && a.only.length ? `Adding screen graphics (${a.only.join(", ")})` : "Adding screen graphics (points, numbers, charts)";
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
         case "set_quality": if (["hd", "4k"].includes(a.quality)) { setQuality(a.quality); return a.quality === "4k" ? "Quality: 4K" : "Quality: HD"; } return "";
         case "ready": setHehuReady(true); return "";
@@ -1441,7 +1527,10 @@ export default function StudioCreate() {
     title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
     style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), voice: brand.voice, graphics: scenes.filter((x) => x.gfx).length,
     signed_in: signedIn(), drawing: Boolean(pv && !(pv.stage === "drawing" && pvDone(pv))), drawn: pvReady, total: pvTotal,
-    pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv)), samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv)),
+    pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv) && pvFor === storySig && pv.approved !== false && !noPicture),
+    samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig),
+    waiting_for_ok: pv?.approved === false ? Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.samples || []).length) : 0,
+    eta_minutes: pv && pv.stage === "drawing" && !pvDone(pv) ? Math.max(1, Math.ceil(((pvNowTotal - pvNowReady) / 5) * 0.7)) : 0,
     ready: hehuReady,
   };
   function startNextPart() { // 📏 Dec 22: the rest of the story opens as the next part (same language, voice and look)
@@ -1479,6 +1568,9 @@ export default function StudioCreate() {
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
     if (!signedIn()) return openGate("make");
     if (account && !account.can_order) return setError("You are on the waiting list. We will email you when your account can make videos.");
+    if (!isVoice && !editBase && pvWorking) return setError("⏳ Your pictures are still being drawn — wait until every picture is ready, then press Make.");
+    if (!isVoice && !editBase && pv?.approved === false && pvFor === storySig) return setError("⏳ Waiting for you: say ✅ Yes to the sample pictures first, so the other pictures are drawn.");
+    if (noPicture) return setError(`🖼️ ${noPicture} scene${noPicture === 1 ? " has" : "s have"} no picture for this story yet — press 🎨 Draw my pictures (or upload your own) first. We never make a video without pictures.`);
     if (brand.save) {
       const { save, ...b } = brand;
       setBrand(b);
@@ -1673,10 +1765,13 @@ export default function StudioCreate() {
               </div>
             )} chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
             ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
-            pictures={scenes.map((x, i) => ({ n: i + 1, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i) }))}
+            pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i),
+              wait: pvBusyFor(i) && pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(x.text)) }))}
+            onApproveSamples={approveSamples}
+            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo"].join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}
-            showMake={hehuReady || hehuSummary.pictures_done} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
+            showMake={(hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
         )}
         {prevDraft && !draftNote && step === 0 && (
@@ -2121,8 +2216,11 @@ export default function StudioCreate() {
                       </button>
                       {gfxOpen && <p className="text-sm text-muted">Points, numbers that count up, charts, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>}
                     </div>
-                    {gfxOpen && <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={runGfx}>
+                    {gfxOpen && <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={() => runGfx()}>
                       {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>}
+                    {gfxOpen && !gfxRun?.busy && ( // 📅 Dec 23 (Fik, RSF): only the dates and places (no name strips, no charts)
+                      <button type="button" className="btn-line" onClick={() => runGfx(["place", "timeline"])}>📅 Only dates & places</button>
+                    )}
                   </div>
                   {gfxOpen && !editor && <p className="mt-3 text-xs font-bold text-muted">Colors: {GFX_THEMES.find((t) => t.id === gfxLook.theme)?.name} · {gfxLook.side === "auto" ? "away from faces" : `${gfxLook.side} side`} · {gfxLook.glass || "medium"} box · {gfxLook.sound !== false ? "soft whoosh" : "no sound"} · <button type="button" className="text-brand" onClick={() => setUiMode("editor")}>change in 🎛️ Editor mode</button></p>}
                   {gfxOpen && editor && (<>
@@ -2263,7 +2361,7 @@ export default function StudioCreate() {
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : s.pv?.url ? <img src={s.pv.url} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : pvBusyFor(i) ? (pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text)) // ⏸️ Dec 21: not a sample = waits for the OK
-                          ? <span className="p-2 text-center text-sm font-bold text-muted">⏸️ Waits for your OK above</span>
+                          ? <span className="p-2 text-center text-sm font-bold text-sun">⏳ Waiting for you — say ✅ Yes to the sample pictures above</span>
                           : <span className="p-2 text-center text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Drawing…</span>)
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
@@ -2714,6 +2812,17 @@ export default function StudioCreate() {
             <div>
               <h1 className="mb-2 text-4xl font-bold">Make it</h1>
               <p className="mb-6 text-lg text-muted">Check the price, pick when you need it, and press Make.</p>
+              {!job && !isVoice && ( // 🎞️ Dec 23 (Fik, RSF: it was made as a Story by mistake): the kind, language and voice in big letters
+                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-brand bg-soft p-4">
+                  <p className="font-geez text-2xl font-extrabold">{PRICES[kind]?.label || "Video"} · {LANGS.find((x) => x.id === lang)?.name} · 🎙️ {voices.find((v) => v.id === brand.voice)?.name || "Hana"}</p>
+                  {!editBase && (
+                    <select value={kind || "movie"} onChange={(e) => setKind(e.target.value)} className="ml-auto rounded-full border border-line bg-transparent px-3 py-1 text-sm font-bold">
+                      {["movie", "docu", "news", "ad", "anim"].map((k) => <option key={k} value={k}>Change kind: {PRICES[k]?.label}</option>)}
+                    </select>
+                  )}
+                  {(noPicture > 0 || pvWorking) && <p className="w-full text-sm font-extrabold text-accent">{pvWorking ? "⏳ Your pictures are still being drawn — Make works when every picture is ready." : `🖼️ ${noPicture} scene(s) have no picture yet — go back and draw them first.`}</p>}
+                </div>
+              )}
               {!job && (
                 <div className="card p-6">
                   <p className="mb-3 font-extrabold">When do you need it?</p>

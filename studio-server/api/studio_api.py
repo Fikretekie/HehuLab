@@ -448,9 +448,9 @@ def gfx_clean(g):
                  for x in (g.get("items") or []) if isinstance(x, dict)][:5]
         items = [x for x in items if x["when"] or x["what"]]
         return {"type": t, "items": items} if len(items) >= 2 else None
-    if t == "place":
-        name = _gtxt(g.get("name"), 50)
-        return {"type": t, "name": name, "sub": _gtxt(g.get("sub"), 50), "say": _gtxt(g.get("say"), 60)} if name else None
+    if t == "place":  # 📅 Dec 23 (Fik, RSF): + "when" — the date pops up with the place, top right
+        name, when = _gtxt(g.get("name"), 50), _gtxt(g.get("when"), 30)
+        return {"type": t, "name": name, "sub": _gtxt(g.get("sub"), 50), "when": when, "say": _gtxt(g.get("say"), 60)} if name or when else None
     if t == "lower":  # 📺 Dec 23: a name strip at the bottom left when a person is introduced
         name = _gtxt(g.get("name"), 40)
         return {"type": t, "name": name, "role": _gtxt(g.get("role"), 60), "say": _gtxt(g.get("say"), 60)} if name else None
@@ -477,7 +477,9 @@ Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place
 - count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls
 - bar: {"title": "...", "bars": [{"label": "...", "value": number}], "say": "..."} (2-6 bars)
 - timeline: {"items": [{"when": "year/date", "what": "≤4 words", "say": "..."}]} (2-5 items)
-- place: {"name": "place name", "sub": "country/region or empty", "say": "..."}
+- place: {"name": "place name", "sub": "country/region or empty", "when": "the date/year the narration ties to it, or empty", "say": "..."}
+  — a small card at the top right; when the narration says something happened ON A DATE IN A PLACE ("in 2013 in Darfur"),
+  use ONE place card with both name and when (name may be empty when only a date is said)
 - quote: {"text": "a short sentence someone says in the narration", "who": "who says it", "say": "..."}
 - lower: {"name": "the person's name", "role": "who they are, ≤6 words", "say": "..."} — the classic TV name strip, ONLY the
   first time a REAL, named person is introduced (news, documentaries); in movies, series and stories use only lower (for a
@@ -487,15 +489,17 @@ not give, still add the graphic with that value as null and add "ask": "one shor
 "say" must be copied exactly from that scene's narration (2-5 words)."""
 
 
-def gfx_suggest(scenes, lang, kind):
-    """🤖 The AI reads the narration and proposes graphics (one call per 40 scenes)."""
+def gfx_suggest(scenes, lang, kind, only=None):
+    """🤖 The AI reads the narration and proposes graphics (one call per 40 scenes). only = the types the customer wants
+    (Dec 23, Fik: "📅 dates & places only, no name strip")."""
+    only = [t for t in (only or []) if t in GFX_TYPES] or None
     out = []
     for start in range(0, len(scenes), 40):
         part = scenes[start:start + 40]
         body = "\n".join(f"{start + i + 1}. {str(sc.get('text') or '')[:500]}" for i, sc in enumerate(part))
         res = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": GFX_RULES % LANG_NAMES.get(lang, "the narration's language")},
-                                   {"role": "user", "content": f"Video kind: {kind}.\n\n{body}"}]}, timeout=150)
+                                   {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=150)
         for g in (json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []):
             try:
                 n = int(g.get("n") or 0)
@@ -511,6 +515,8 @@ def gfx_suggest(scenes, lang, kind):
             if g.get("type") == "count" and _gnum(g.get("to")) is None:
                 g["to"], ask = 0, ask or "What number should this count up to?"
             c = gfx_clean(g)
+            if c and only and c["type"] not in only:
+                continue
             if c:
                 out.append({"n": n, "gfx": c, **({"ask": ask} if ask else {})})
     return out
@@ -524,7 +530,7 @@ def gfx_start(data, user):
     lang = data.get("lang") if data.get("lang") in LANG_NAMES else "en"
     gid = uuid.uuid4().hex[:12]
     _put(f"{P}gfx/{gid}.json", {"owner": user["sub"], "status": "working", "lang": lang, "kind": str(data.get("kind") or "docu")[:10],
-                                "scenes": scenes, "created": _now().isoformat()})
+                                "only": [t for t in (data.get("only") or []) if t in GFX_TYPES], "scenes": scenes, "created": _now().isoformat()})
     _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_gfx": {"id": gid}}).encode())
     return _json(200, {"id": gid, "status": "working"})
 
@@ -535,7 +541,7 @@ def gfx_task(task):
     if not st:
         return {"ok": False}
     try:
-        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"]))
+        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"], st.get("only")))
     except Exception as e:
         st.update(status="failed", error=str(e)[:200])
     st.pop("scenes", None)
@@ -1390,13 +1396,18 @@ HEHU_OPENAI = [x.strip() for x in os.environ.get("STUDIO_CHAT_OPENAI", "gpt-6-lu
 HEHU_PICKED = {}  # the OpenAI model that answered last (this Lambda run)
 
 
-def _gpt_text(system, msgs, models):
-    """One chat answer from OpenAI, trying the models in order (a model the account doesn't have is skipped)."""
+def _gpt_text(system, msgs, models, deadline=None):
+    """One chat answer from OpenAI, trying the models in order (a model the account doesn't have is skipped).
+    ⏱️ Dec 23 (Fik: "the chat froze"): never past the deadline (the website gives up at 29 s)."""
     errors = []
     for mdl in models:
+        left = (deadline - time.time()) if deadline else 25
+        if left < 4:
+            errors.append(f"{mdl}: no time left")
+            break
         try:
             out = _openai("/v1/chat/completions", {"model": mdl, "messages": ([{"role": "system", "content": system}] if system else []) + msgs},
-                          timeout=25)
+                          timeout=min(25, left))
             HEHU_PICKED["model"] = mdl
             return out["choices"][0]["message"]["content"] or ""
         except Exception as e:
@@ -1423,14 +1434,20 @@ Actions you may ask the page to do (only these, only when the customer wants it)
 - {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
 - {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
 - {{"do": "change_words", "n": scene number, "how": "how to change the spoken words, in English"}}
-- {{"do": "add_graphics"}} — points / numbers / charts on the screen (good for documentaries, news, ads)
+- {{"do": "add_graphics", "only": ["place", "timeline"]}} — screen graphics; "only" = the types the customer wants
+  (dates & places = ["place", "timeline"]; leave it out for all kinds). Never a name strip if the customer says no.
 - {{"do": "set_subtitles", "subs": "spoken|en|both|none"}}
 - {{"do": "set_quality", "quality": "hd|4k"}} (suggest HD first as a quick draft)
 - {{"do": "ask_logo"}} — show the logo upload button
 - {{"do": "approve_samples"}} — ONLY after the customer said the first sample pictures look right (state "samples_waiting")
 - {{"do": "ready"}} — when the pictures are done and the customer is happy: the page shows the price and "Make it"
-Order: 1 what kind of video · 2 language · 3 story (paste or idea) · 4 style · 5 draw pictures · 6 fixes ·
-7 logo (optional) · 8 ready. Skip what is already set. If the customer pastes a long text, that is the story.
+Order: 1 what kind of video · 2 language · 3 story (paste or idea) · 4 narrator (woman or man) · 5 graphics (documentary,
+news, ad: dates & places / all / none) · 6 style · 7 draw pictures · 8 fixes · 9 logo (optional) · 10 ready.
+When the customer NAMES a kind anywhere (documentary, news, ad, cartoon, story — any language, e.g. ዶክመንታሪ, ዜና), ALWAYS
+add set_kind for it, even in the same answer as the story. Same for a named language (set_lang).
+Narrator: ask once "a woman or a man?" (men only for Tigrinya) unless the customer already picked; then set_voice.
+Pictures (state "drawing", "drawn", "total", "eta_minutes", "samples_waiting"): when asked how long, answer with
+eta_minutes; when samples_waiting is true, tell them the first sample pictures are ready and wait for their yes. Skip what is already set. If the customer pastes a long text, that is the story.
 Never invent actions; never put "ready" before the pictures are done."""
 
 
@@ -1460,10 +1477,13 @@ def hehu_chat(data, user):
         msgs = [{"role": "user", "content": "Hello"}]
     sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state)
     raw, errors = None, []
-    for who in HEHU_ORDER:  # 💬 Dec 21: OpenAI first (Fik), Claude Haiku as the back-up (or the other way round)
+    deadline = time.time() + 24
+    for who in HEHU_ORDER:
+        if time.time() > deadline - 4:
+            break  # 💬 Dec 21: OpenAI first (Fik), Claude Haiku as the back-up (or the other way round)
         try:
             if who == "openai":
-                raw = _gpt_text(sysp, msgs, HEHU_OPENAI)
+                raw = _gpt_text(sysp, msgs, HEHU_OPENAI, deadline)
             elif who == "claude":
                 raw = _claude_text("", 900, system=sysp, messages=msgs, model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
             if raw is not None:

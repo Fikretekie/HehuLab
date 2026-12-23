@@ -5,6 +5,7 @@
 // "✨ Make it" opens the normal Make screen (price + payment). Hehu can only ask the page for actions from a fixed
 // list (HEHU_ACTIONS on the server); everything else is the same Create page and the same draft (rule 11).
 import { useEffect, useRef, useState } from "react";
+import PictureViewer from "./PictureViewer";
 
 export const CHAT_LANGS = [
   ["en", "English"], ["ti", "ትግርኛ"], ["so", "Soomaali"], ["am", "አማርኛ"], ["sw", "Kiswahili"],
@@ -17,11 +18,37 @@ const HELLO = {
   so: "Salaan! 👋 Waxaan ahay Hehu. Halkan ku dheji sheekadaada, ama ii sheeg fikraddaada — si wadajir ah ayaan u samaynaynaa fiidiyowga.",
 };
 const START_CHIPS = ["📖 A story", "📣 An ad", "🎞️ A documentary", "📰 News", "🎨 A cartoon"];
+const CHAT_WAIT = 35000; // ⏱️ Dec 23 (Fik: "the chat froze"): never wait longer than this for Hehu
+const withTime = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
+// 📋 Dec 23 (Fik, RSF): "use this story word for word, documentary, Tigrinya" + the script in ONE paste → the first line is
+// an instruction for Hehu, not part of the story
+const ASK_LINE = /use this|word for word|make (a|me|it|this)|documentar|\bnews\b|cartoon|animation|tigrinya|english|amharic|somali|swahili|please|ዶክመንታሪ|ብትግርኛ/i;
+
+// 📊 a small look of one screen graphic, like it pops up on the video (the chat shows them before anything is made)
+function GfxCard({ g, side }) {
+  const x = g.gfx || {};
+  const body = x.type === "place" ? <>{x.when && <p className="text-xs font-extrabold text-sun">{x.when}</p>}{x.name && <p className="font-extrabold">📍 {x.name}</p>}{x.sub && <p className="text-xs text-sun">{x.sub}</p>}</>
+    : x.type === "timeline" ? <p className="text-sm font-bold">{(x.items || []).map((i) => `${i.when} ${i.what}`).join("  →  ")}</p>
+    : x.type === "points" ? (x.items || []).map((i, k) => <p key={k} className="text-sm font-bold">● {i.text}</p>)
+    : x.type === "count" ? <p className="font-extrabold">{x.to}{x.unit ? ` ${x.unit}` : ""} <span className="text-xs font-bold">{x.label}</span></p>
+    : x.type === "bar" ? <p className="text-sm font-bold">📊 {x.title || (x.bars || []).map((b) => b.label).join(" · ")}</p>
+    : x.type === "quote" ? <p className="text-sm font-bold">“{x.text}” {x.who ? `— ${x.who}` : ""}</p>
+    : x.type === "lower" ? <p className="text-sm font-bold">🏷️ {x.name}{x.role ? ` · ${x.role}` : ""}</p> : null;
+  return (
+    <div className="relative aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-700 to-slate-900">
+      <div className={`absolute top-2 w-[62%] rounded border-t-4 border-sun bg-[#0b1a33]/85 px-2 py-1 font-geez text-white ${side === "left" ? "left-2" : "right-2"}`}>{body}</div>
+      <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] font-bold text-white">Scene {g.n}</span>
+    </div>
+  );
+}
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
-  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch }) {
+  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyText, setBusyText] = useState("");
+  const [look, setLook] = useState(null); // 👁️ the picture shown big
+  const logoNext = useRef(false); // the logo was picked from the chat's question: go on with the next question after it
   const [err, setErr] = useState("");
   const [logoAsk, setLogoAsk] = useState(false);
   const listRef = useRef(null);
@@ -29,16 +56,28 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
+  const answer = (list, note) => { // a page action's answer → the next chat message (its question + tap answers)
+    const o = note && typeof note === "object" ? note : { note };
+    const a = o.ask;
+    setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note ? "" : "OK")].filter(Boolean).join("\n\n"),
+      preview: o.preview || null, side: o.side, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+  };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
+    if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
     const list = [...messages, { role: "user", content: label }];
     setMessages(list);
-    setBusy(true);
+    setBusy(true); setErr("");
+    setBusyText(["logo_choice", "after_logo"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…" : "");
     try {
-      const note = await onAction(act);
-      const say = typeof note === "object" ? note?.note : note;
-      setMessages([...list, { role: "assistant", content: say || "OK", chips: [] }]);
+      answer(list, await withTime(Promise.resolve(onAction(act)), 150000, "That took too long — please tap it again."));
     } catch (e) { setErr(e.message); }
-    setBusy(false);
+    setBusy(false); setBusyText("");
+  }
+  async function logoPicked(f) {
+    await onLogo(f);
+    if (!logoNext.current) return;
+    logoNext.current = false;
+    await tapLocal("⬆️ My logo", { do: "after_logo" });
   }
 
   async function send(text) {
@@ -48,19 +87,24 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
     const pasted = t.length > 280 || t.split(/\n\s*\n/).length > 2;
-    let pasteAsk = null;
+    let pasteAsk = null, pasteNote = "";
     if (pasted) {
-      const pn = await onAction({ do: "use_story", text: t });
-      if (pn && typeof pn === "object") pasteAsk = pn.ask || null;
-      toAI = `[The customer pasted their whole story: ${t.split(/\n\s*\n/).filter(Boolean).length} parts, ${t.length} letters. It is saved on the page. First words: "${t.slice(0, 120)}"]`;
+      const lines = t.split("\n");
+      const first = lines[0].trim();
+      const said = lines.length > 1 && first.length < 200 && ASK_LINE.test(first) ? first : "";
+      const story = said ? lines.slice(1).join("\n").trim() : t;
+      const pn = await onAction({ do: "use_story", text: story, said });
+      if (pn && typeof pn === "object") { pasteAsk = pn.ask || null; pasteNote = pn.note || ""; }
+      toAI = `[The customer pasted their whole story: ${story.split(/\n\s*\n/).filter(Boolean).length} parts, ${story.length} letters. It is saved on the page. First words: "${story.slice(0, 120)}"${said ? ` They also wrote: "${said}"` : ""}. The page now asks the narrator, the logo and the graphics by itself — do NOT ask those; answer in ONE short sentence.]`;
     }
     const mine = { role: "user", content: t, ai: toAI };
     const list = [...messages, mine];
     setMessages(list);
     setBusy(true);
     try {
-      const r = await ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), summary);
-      const notes = [];
+      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), summary), CHAT_WAIT,
+        "Hehu took too long to answer — please send your message again.");
+      const notes = pasteNote ? [pasteNote] : [];
       let story = "", ask2 = pasteAsk; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
       const acts = r.actions || [];
       const wrote = Boolean(pasteAsk) || acts.some((a) => a.do === "write_script" || a.do === "use_story");
@@ -75,10 +119,11 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         } else if (note) notes.push(note);
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: (r.say ? r.say + "\n\n" : "") + story + "\n\n" + ask2.text, chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes }
+        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes }
         : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
+      if (pasteAsk) setMessages([...list, { role: "assistant", content: pasteAsk.text, chips: pasteAsk.chips.map((c) => c.label), acts: Object.fromEntries(pasteAsk.chips.map((c) => [c.label, c.act])), notes: pasteNote ? [pasteNote] : [] }]);
     }
     setBusy(false);
   }
@@ -98,7 +143,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     return () => { window.removeEventListener("resize", fit); clearTimeout(t); };
   }, []);
   return (
-    <section className="grid gap-5 lg:grid-cols-[1fr_300px]">
+    <section className="grid gap-5 lg:grid-cols-[1fr_380px]">
       <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="card flex h-[calc(100dvh-230px)] min-h-[440px] flex-col overflow-hidden p-0">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
           <p className="flex items-center gap-2 text-sm font-extrabold">
@@ -123,6 +168,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                     {m.role === "user" && m.content.length > 400 ? `${m.content.slice(0, 400)}… (your whole story is saved)` : m.content}
                     {(m.notes || []).map((n, i) => <p key={i} className="mt-2 text-xs font-bold text-muted">✓ {n}</p>)}
                   </div>
+                  {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
+                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} />)}</div>
+                  )}
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {m.chips.map((c) => <button key={c} type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
@@ -132,7 +180,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 </div>
               </div>
             ))}
-            {busy && <p className="flex items-center gap-3 text-sm font-semibold text-muted"><span className="h-7 w-7 animate-pulse rounded-full bg-brand/40" /> Hehu is thinking…</p>}
+            {busy && <p className="flex items-center gap-3 text-sm font-semibold text-muted"><span className="h-7 w-7 animate-pulse rounded-full bg-brand/40" /> {busyText || "Hehu is thinking…"}</p>}
             {err && <p className="rounded-xl border border-accent px-3 py-2 text-sm font-semibold">⚠️ {err}</p>}
             {(logoAsk || logoUrl) && (
               <div className="flex items-center gap-3 rounded-2xl border border-line px-3 py-2 text-sm">
@@ -148,7 +196,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
             <div className="flex items-end gap-2 rounded-3xl border border-line bg-soft px-3 py-2 shadow-lg focus-within:border-brand">
               <button type="button" title="Add your logo" className="mb-1 rounded-full px-2 py-1 text-lg text-muted hover:text-brand" onClick={() => fileRef.current?.click()}>📎</button>
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
-                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) onLogo(f); }} />
+                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus
                 className="max-h-[220px] flex-1 resize-none bg-transparent py-2 font-geez outline-none placeholder:text-muted"
                 placeholder="Paste your story, or tell Hehu your idea…"
@@ -166,28 +214,41 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         <div className="card p-4">
           <p className="mb-1 text-sm font-extrabold">🎬 Your video</p>
           <p className="text-sm text-muted">{summary.kind ? summary.kind_name : "Not started yet"}{summary.scenes ? ` · ${summary.scenes} scenes` : ""}{summary.kind && summary.lang_name ? ` · ${summary.lang_name}` : ""}</p>
-          {pictures.length > 0 && (
-            <div className="mt-3 grid max-h-[40vh] grid-cols-3 gap-1.5 overflow-y-auto">
+          {summary.samples_waiting && ( // ⏳ Dec 23 (Fik: "it looked stuck"): the other pictures wait for the customer's yes
+            <div className="mt-3 rounded-xl border-2 border-sun bg-sun/10 p-3">
+              <p className="text-sm font-extrabold">⏳ Waiting for you</p>
+              <p className="text-xs font-semibold text-muted">The sample pictures are ready. Look at them — say yes and we draw the other {summary.waiting_for_ok}.</p>
+              <button type="button" className="btn-brand mt-2 w-full py-2" onClick={onApproveSamples}>✅ Yes, draw the rest</button>
+            </div>
+          )}
+          {pictures.length > 0 && ( // 🖼️ Dec 23 (Fik: "too tiny"): few pictures = big; many = small, bigger on hover; 👁️ one by one
+            <div className={`mt-3 grid max-h-[55vh] gap-2 overflow-y-auto ${pictures.length <= 5 ? "grid-cols-1" : pictures.length <= 12 ? "grid-cols-2" : "grid-cols-4"}`}>
               {pictures.map((p) => (
-                <a key={p.n} href={`#scene-${p.n}`} onClick={(e) => e.preventDefault()} title={`Scene ${p.n}`}
-                  className="relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-soft text-xs font-bold text-muted">
-                  {p.url ? <img src={p.url} alt="" className="h-full w-full object-cover" /> : p.busy ? <span className="animate-pulse">🎨</span> : p.n}
+                <button key={p.n} type="button" onClick={() => p.url && setLook(p.n)} title={`Scene ${p.n}`}
+                  className={`group relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-soft text-xs font-bold text-muted ${p.url ? "cursor-zoom-in" : "cursor-default"}`}>
+                  {p.url ? <img src={p.url} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-125" />
+                    : p.wait ? <span className="px-1 text-center text-[11px] leading-tight">⏳ waits for your yes</span>
+                    : p.busy ? <span className="animate-pulse">🎨 drawing…</span> : p.n}
                   <span className="absolute left-1 top-1 rounded bg-ink/70 px-1 text-[10px] text-white">{p.n}</span>
-                </a>
+                </button>
               ))}
             </div>
           )}
-          {summary.drawing && <p className="mt-2 text-xs font-bold text-brand">⏳ Drawing {summary.drawn} of {summary.total} pictures…</p>}
+          {pictures.some((p) => p.url) && <button type="button" className="mt-2 text-xs font-extrabold text-brand" onClick={() => setLook(pictures.find((p) => p.url).n)}>👁️ View pictures one by one</button>}
+          {summary.drawing && !summary.samples_waiting && <p className="mt-2 text-xs font-bold text-brand">⏳ Drawing {summary.drawn} of {summary.total} pictures{summary.eta_minutes ? ` · about ${summary.eta_minutes} min left` : ""}…</p>}
         </div>
         {(showMake || summary.ready) && (
           <div className="card border-2 border-brand p-4">
             <p className="text-sm font-extrabold">✅ Ready to make</p>
+            <p className="mt-1 font-geez text-lg font-extrabold">{summary.kind_name || "Video"} · {summary.lang_name}</p>
+            {makeNote && <p className="text-xs font-bold text-muted">{makeNote}</p>}
             <p className="text-xs text-muted">{owner ? `👑 our cost about ${cost} · customers pay ${price}` : `Price: ${price} — you see everything before paying.`}</p>
             <button type="button" className="btn-brand mt-3 w-full" onClick={onMake}>✨ Make it · {price}</button>
           </div>
         )}
         <button type="button" className="text-left text-xs font-bold text-muted underline hover:text-brand" onClick={onOpenEditor}>🎛️ Open in Editor mode (every button)</button>
       </aside>
+      <PictureViewer pictures={pictures} at={look} setAt={setLook} />
     </section>
   );
 }
