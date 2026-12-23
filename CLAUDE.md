@@ -365,3 +365,12 @@ session, not here.
   Dec 23 (Fik: "too big"): panel 28% wide, points text 3.4% of the height; lower third 32% wide, name 4.2% / role 2.8%;
   lower third ALWAYS at the bottom — bottom-left, or bottom-right when the person stands on the left (look `_faces`).
 
+- 📷 **Sample pictures (Dec 23, Fik: RSF soldiers looked Indian / Pakistani):** BUILT + tested with fake AWS / a fake server in
+  a browser, NOT live-tested yet. `POST /studio/guides` (fast chat model) lists at most 3 real people-groups / places / leaders →
+  components/SamplePictures.jsx (Easy chat after the graphics question; Editor storyboard before the first drawing; Skip always
+  warns first). Page state `guides` {sig, status, items} (draft field `guides`), preview field `guides`, saved per video name in
+  studio/guides/<owner>/<cast>.json (next parts have them). people / place = private reference photos only in the scenes that show
+  them (`guide_refs`, SAMPLE_JOB: new faces). leader = the customer's REAL photo (key uploads/real-…, `is_real_photo`): never
+  drawn, fixed, animated or color-synced; no photo = the scene shows the place. Samples first: one test scene per sample.
+  Pictures drawn already: "📷 People or places look wrong?" → `POST /studio/preview/<id>/guides` → `guide_fix` list with ticks →
+  only those are drawn again. (Started in Fik's "Soldier's picture" chat; the handoff patch file is no longer needed.)

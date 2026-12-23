@@ -1971,25 +1971,26 @@ def do_video(jobs, jid, job, work):
     # 2c) 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → ✨ quality sync (GPU, light repaint)
     #     and 🎨 color sync (free) for every picture, so the whole movie has one look
     sync = job.get("look_sync") or {}
-    if sync.get("key") and full:
+    paint = [i for i in sorted(full) if not Path(str(scenes[i].get("image") or "")).name.startswith("real-")]  # 🙋 a real leader's photo stays as it is
+    if sync.get("key") and paint:
         ref = work / f"look{Path(sync['key']).suffix}"
         try:
             s3.download_file(jobs.b, sync["key"], str(ref))
             if sync.get("refine"):
                 jobs.status(jid, progress=27, message="Making every picture as rich as your look picture")
                 done = refine_pictures([{"init": str(full[i]), "prompt": str(scenes[i].get("draw") or scenes[i].get("prompt") or ""),
-                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in sorted(full)], work, picture_look(job))
-                for i in sorted(full):
+                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in paint], work, picture_look(job))
+                for i in paint:
                     if str(work / f"pic_{i}_rich.jpg") in done:
                         full[i] = work / f"pic_{i}_rich.jpg"
             synced = 0
             if sync.get("color", True):
-                for i in sorted(full):
+                for i in paint:
                     out = work / f"pic_{i}_col.jpg"
                     if color_sync(full[i], ref, out):
                         full[i] = out
                         synced += 1
-                for i in sorted(full):  # the AI-video pictures get the same look
+                for i in paint:  # the AI-video pictures get the same look
                     if pics[i]:
                         sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(full[i]), "-vf",
                             f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(pics[i])])

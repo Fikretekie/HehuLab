@@ -610,7 +610,7 @@ def validate(job):
         if image and not (str(image).startswith(P + "uploads/") or str(image).startswith(P + "library/photos/")):
             raise ValueError(f"scene {i + 1}: picture must be an uploaded file")
         draw = "" if image else str(sc.get("draw") or "").strip()[:700]  # 🎨 no picture: our AI draws this one
-        motion = bool(sc.get("motion", True))
+        motion = bool(sc.get("motion", True)) and not is_real_photo(image)  # 🙋 a real person's photo is never AI video
         if motion and not (prompt or image or draw):
             raise ValueError(f"scene {i + 1}: AI motion needs a picture or a description")
         total += len(text)
@@ -620,7 +620,7 @@ def validate(job):
                       "sub": re.sub(r"\s+", " ", str(sc.get("sub") or "")).strip()[:600],  # 🔤 the English subtitle line
                       "moment": bool(sc.get("moment")),  # ⚡ Dec 17: a special moment — its own music over this scene
                       "mood": sc.get("mood") if sc.get("mood") in MOODS else None,  # 🤖 the AI's mood for this scene
-                      "gentle": bool(sc.get("gentle")) and bool(sc.get("motion")),  # 🌿 small, safe motion
+                      "gentle": bool(sc.get("gentle")) and motion,  # 🌿 small, safe motion
                       "what_moves": re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip()[:240],  # 🎥 Dec 22: what moves in the AI clip
                       "gfx": gfx_clean(sc.get("gfx")),  # 📊 Dec 19: a ready-made screen graphic
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture
@@ -1445,6 +1445,7 @@ Order: 1 what kind of video · 2 language · 3 story (paste or idea) · 4 narrat
 news, ad: dates & places / all / none) · 6 style · 7 draw pictures · 8 fixes · 9 logo (optional) · 10 ready.
 When the customer NAMES a kind anywhere (documentary, news, ad, cartoon, story — any language, e.g. ዶክመንታሪ, ዜና), ALWAYS
 add set_kind for it, even in the same answer as the story. Same for a named language (set_lang).
+Sample pictures of real groups, places and leaders: the page asks for them by itself — never ask for them.
 Narrator: ask once "a woman or a man?" (men only for Tigrinya) unless the customer already picked; then set_voice.
 Pictures (state "drawing", "drawn", "total", "eta_minutes", "samples_waiting"): when asked how long, answer with
 eta_minutes; when samples_waiting is true, tell them the first sample pictures are ready and wait for their yes. Skip what is already set. If the customer pastes a long text, that is the story.
@@ -3500,6 +3501,189 @@ def glossary():
 MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 camera moves (worker.MOVES)
 
 
+# 📷 Dec 23 (Fik, RSF documentary: the soldiers came out like Indian / Pakistani soldiers): SAMPLE PICTURES. When a story
+# names a real group, a real place or a real leader, the Studio asks for a sample picture (3 questions at most, each can be
+# skipped after a warning). people / place = a private guide for the painter (never shown in the video, new invented
+# faces). leader = the customer's REAL photo is shown as it is — our AI never draws, repaints or animates a real person.
+# Kept per video name (studio/guides/<owner>/<cast>.json), so the next part / episode already has them.
+GUIDE_TYPES = ("people", "place", "leader")
+GUIDES_MAX = 3
+GUIDE_KEYS = 2          # pictures per question (1 is enough)
+GUIDE_ASKS_PER_DAY = 60
+GUIDE_RULES = """You prepare the pictures of a narrated video. An AI painter draws the scenes, and it draws real things it does not
+know WRONG (for example soldiers of one country in another country's uniform). Read the story and list what the customer
+should give a sample photo of. At most 3 items in total, the most important first:
+- "people": a real, named GROUP whose clothes, uniform, headwear or vehicles matter (an army, a militia, a people, a church order).
+- "place": a real town or region the painter may get wrong. Only the most important one. Never these (we know them): {known}.
+- "leader": ONE real person named in the story who lived after about 1900 (a president, commander, singer...).
+Bible people, people from before 1900, invented people, animals, folk tales and general things (a farmer, a city, a war) are
+NEVER items. An invented story or a kids' story = an empty list. Do not list the same thing twice.
+name = the short English name ("RSF soldiers", "Darfur", "Hemedti"). q = ONE short friendly question in {chat_lang}, e.g.
+"Who are the RSF soldiers? Add a picture." / "What does Darfur look like? Add a picture." / "Do you have a real photo of Hemedti?"
+{names}
+Answer ONLY with JSON: {{"items": [{{"type": "people", "name": "...", "q": "..."}}]}}"""
+SAMPLE_JOB = {
+    "people": "a SAMPLE PHOTO of {name}: copy only their uniform or clothes, headwear, gear, vehicles and colors — never this photo's faces",
+    "place": "a SAMPLE PHOTO of {name}: the real land, buildings, plants and light there — draw a new view of the same kind of place"}
+REAL_PHOTO = "This is a real photo of a real person, so our AI never changes it. Use 📷 Upload my own picture to show another one."
+SAMPLE_KEEP = (" For every SAMPLE PHOTO copy only what its job says: the people in it must NOT appear, invent new, different "
+               "faces, and never copy its composition or any words, logos or watermarks in it.")
+
+
+def is_real_photo(key):
+    """🙋 A customer's real photo of a real leader (uploads/real-…): shown as it is, never repainted, never AI video."""
+    return str(key or "").rsplit("/", 1)[-1].startswith("real-")
+
+
+def guides_key(owner, cid):
+    return f"{P}guides/{owner}/{cid}.json"
+
+
+def guides_saved(owner, cid):
+    return ((_get(guides_key(owner, cid), {}) or {}).get("guides") or []) if cid else []
+
+
+def guides_clean(raw, pid):
+    """The customer's answers -> [{id, type, name, keys, credit}] (only our own uploaded pictures)."""
+    out = []
+    for g in (raw if isinstance(raw, list) else [])[:GUIDES_MAX]:
+        if not isinstance(g, dict) or g.get("type") not in GUIDE_TYPES:
+            continue
+        name = re.sub(r"\s+", " ", str(g.get("name") or "")).strip()[:60]
+        if not name:
+            continue
+        keys = [k for k in (g.get("keys") or []) if isinstance(k, str) and k.startswith(f"{P}uploads/") and ".." not in k and _exists(k)]
+        keys = keys[:1 if g["type"] == "leader" else GUIDE_KEYS]
+        gid = f"g{len(out) + 1}"
+        if g["type"] == "leader" and keys and not is_real_photo(keys[0]):  # its name says "real photo" everywhere (worker, edits, fixes)
+            new = f"{P}uploads/real-{pid}-{gid}.{keys[0].rsplit('.', 1)[-1]}"
+            s3.copy_object(Bucket=BUCKET, Key=new, CopySource={"Bucket": BUCKET, "Key": keys[0]})
+            keys = [new]
+        out.append({"id": gid, "type": g["type"], "name": name, "keys": keys,
+                    "credit": re.sub(r"\s+", " ", str(g.get("credit") or "")).strip()[:30]})
+    return out
+
+
+def guides_ask(data, user):
+    """POST /studio/guides {title, lang, kind, chat_lang, cast, scenes: [text]} -> {items: [{type, name, q, pics}]}."""
+    ck = f"{P}guides/_count/{user['sub']}/{_now():%Y%m%d}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= GUIDE_ASKS_PER_DAY and not user.get("admin"):
+        return _json(200, {"items": []})
+    _put(ck, {"n": used + 1})
+    scenes = [str(t or "").strip() for t in (data.get("scenes") or [])][:MAX_SCENES]
+    story = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(scenes))[:14000]
+    if not any(scenes):
+        return _json(200, {"items": []})
+    saved = guides_saved(user["sub"], cast_id(data.get("cast")))
+    names = ("The customer gave sample pictures before; when one of these is in the story again use its EXACT name: "
+             + ", ".join(f"{g['name']} ({g['type']})" for g in saved)) if saved else ""
+    sysp = GUIDE_RULES.format(known=", ".join(real_places()), chat_lang=LANG_NAMES.get(data.get("chat_lang"), "English"), names=names)
+    msgs = [{"role": "user", "content": f"Title: {str(data.get('title') or '')[:120]}\nKind: {str(data.get('kind') or '')[:10]}\n{story}"}]
+    raw, deadline = None, time.time() + 24
+    try:
+        raw = _gpt_text(sysp, msgs, HEHU_OPENAI, deadline)
+    except Exception as e:
+        print("guides: openai failed", str(e)[:200])
+    if raw is None and time.time() < deadline - 6:
+        try:
+            raw = _claude_text("", 700, system=sysp, messages=msgs, model=HEHU_MODEL, bedrock_model=HEHU_BEDROCK)
+        except Exception as e:
+            print("guides: claude failed", str(e)[:200])
+    if raw is None:
+        return _json(503, {"error": "Our AI could not read your story for sample pictures right now."})
+    try:
+        found = json.loads(re.search(r"\{.*\}", raw, re.S).group(0)).get("items") or []
+    except (AttributeError, ValueError):
+        found = []
+    out, seen = [], set()
+    for x in found:
+        if not isinstance(x, dict) or x.get("type") not in GUIDE_TYPES:
+            continue
+        name = re.sub(r"\s+", " ", str(x.get("name") or "")).strip()[:60]
+        if not name or name.lower() in seen or len(out) >= GUIDES_MAX:
+            continue
+        seen.add(name.lower())
+        old = next((g for g in saved if g["type"] == x["type"] and g["name"].lower() == name.lower()), None)
+        out.append({"type": x["type"], "name": name, "q": str(x.get("q") or "").strip()[:160], "credit": (old or {}).get("credit", ""),
+                    "pics": [{"key": k, "url": _link(k)} for k in (old or {}).get("keys", []) if _exists(k)]})
+    return _json(200, {"items": out})
+
+
+def _link(k):
+    return s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
+
+
+def guides_text(guides, looks=None):
+    """What the planner must know about the sample pictures and the real people of this story."""
+    ppl = [g for g in guides if g["type"] != "leader" and g["keys"]]
+    led = [g for g in guides if g["type"] == "leader"]
+    out = ""
+    if ppl:
+        out += ("\n\nSAMPLE PHOTOS FROM THE CUSTOMER (real; they come after the story, each with its id). Look at them carefully:\n"
+                + "\n".join(f"  {g['id']} = {g['name']} ({g['type']})" + (f": {looks[g['id']]}" if (looks or {}).get(g["id"]) else "") for g in ppl)
+                + "\n- Add \"guides\" to the JSON: {\"g1\": \"<one English sentence: exactly how it looks — for people: uniform colors and "
+                "pattern, how the headwear is worn, gear, vehicles, skin and general appearance; for a place: land, soil color, "
+                "buildings, plants, light>\"}. Never describe one person's face.\n"
+                "- Every scene also has \"guides\": the ids really SEEN in that picture (e.g. [\"g1\"]), [] when none is seen. A quiet village "
+                "scene has no soldiers; a city scene does not use the sample of a desert.\n"
+                "- In those scenes write the look from the photo into draw, never another country's uniform or turban.\n"
+                "- A character or place card that belongs to a sample gets \"guide\": \"g1\".")
+    if led:
+        have = [g for g in led if g["keys"]]
+        out += ("\n\nREAL PEOPLE OF THIS STORY — NEVER DRAWN: " + ", ".join(f"{g['id']} = {g['name']}" for g in led)
+                + ". They are never a character card and never in any draw: show the place, the people around or an object instead.")
+        if have:
+            out += (" We have a REAL photo of " + ", ".join(f"{g['id']} ({g['name']})" for g in have)
+                    + ": put \"photo\": \"<that id>\" on the scene that introduces or is mainly about this person (at most 2 scenes), "
+                    "and still write a draw without the person.")
+    return out
+
+
+def guides_images(guides):
+    """The sample photos themselves, for an AI that reads pictures (not the leaders' photos: those are only shown)."""
+    out = []
+    for g in guides:
+        for k in (g["keys"] if g["type"] != "leader" else []):
+            try:
+                raw = s3.get_object(Bucket=BUCKET, Key=k)["Body"].read()
+            except Exception:
+                continue
+            out += [{"type": "text", "text": f"Sample photo {g['id']} = {g['name']}:"},
+                    {"type": "image_url", "image_url": {"url": f"data:{_mime(raw)};base64," + base64.b64encode(raw).decode()}}]
+    return out
+
+
+def scene_guides(x, guides, used):
+    """A planned scene's sample ids + the leader's photo (at most 2 scenes per leader)."""
+    ok = {g["id"] for g in guides if g["type"] != "leader" and g["keys"]}
+    led = {g["id"] for g in guides if g["type"] == "leader" and g["keys"]}
+    ids = [w for w in (x.get("guides") or []) if w in ok] if isinstance(x.get("guides"), list) else []
+    ph = x.get("photo") if isinstance(x.get("photo"), str) and x.get("photo") in led else None
+    if ph and used.get(ph, 0) >= 2:
+        ph = None
+    if ph:
+        used[ph] = used.get(ph, 0) + 1
+    return {**({"guides": ids} if ids else {}), **({"photo": ph} if ph else {})}
+
+
+def guide_refs(st, ids, room):
+    """(pictures, jobs, look words) of these samples for the painter — at most `room` pictures, one of each sample first."""
+    plan_looks = (st.get("plan") or {}).get("guides") or {}
+    gs = [g for g in st.get("guides") or [] if g["id"] in ids and g["type"] != "leader" and g["keys"]]
+    words = "".join(f" {g['name']} look exactly like this: {plan_looks[g['id']]}." for g in gs if plan_looks.get(g["id"]))
+    refs, jobs = [], []
+    for k in range(GUIDE_KEYS):
+        for g in gs:
+            if k < len(g["keys"]) and len(refs) < room:
+                try:
+                    refs.append(s3.get_object(Bucket=BUCKET, Key=g["keys"][k])["Body"].read())
+                    jobs.append(SAMPLE_JOB[g["type"]].format(name=g["name"]))
+                except Exception as e:
+                    print("ERROR sample photo", g["name"], str(e)[:120])
+    return refs, jobs, words
+
+
 DESCRIBE_CHUNK = 60  # 📏 Dec 22 (40-minute videos = up to 400 scenes): the planner writes 60 scenes per call
 
 
@@ -3566,7 +3750,12 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         "- closing: one English sentence for a calm happy ending picture.\n"
         f"- lesson: the story's lesson in ONE short sentence in {lang} (empty if there is none).\n"
         "- moment: the number (1-based) of the most exciting scene.\n"
-        "- Never put text, letters or logos in pictures. Never use existing famous cartoon characters.")
+        "- Never put text, letters or logos in pictures. Never use existing famous cartoon characters.\n"
+        "- 🙋 REAL PEOPLE who lived after about 1900 (presidents, commanders, politicians, stars) are NEVER drawn and never a "
+        "character card, even when the story names them: show the place, the people around them or an object instead.")
+    guides = story.get("guides") or []
+    rules += guides_text(guides, story.get("guide_looks"))
+    samples = guides_images(guides)
     n_all = len(story["scenes"])
     hi = n_all if hi is None else min(hi, n_all)
     if known is not None:  # 📏 a later part: the cards exist already — same ids, nothing new
@@ -3584,18 +3773,19 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                   "same_as and moment still use the scene numbers of the whole story.")
     out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
-                                                        {"role": "user", "content": "Title: " + story.get("title", "") + "\n" + scenes}]},
+                                                        {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples)
+                                                         if samples else "Title: " + story.get("title", "") + "\n" + scenes}]},
                   timeout=120)
     plan = json.loads(out["choices"][0]["message"]["content"])
     n = hi - lo
-    chars = list(known) if known is not None else [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200]}
+    chars = list(known) if known is not None else [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200], **_guide_of(c, guides)}
              for i, c in enumerate((plan.get("characters") or [])[:4]) if c.get("look")]
     # 📍🧺 Dec 18 (Fik: "the pit is smaller in the next picture"): places and things that come back get a card too
     for kind, key, most in (() if known is not None else (("place", "places", 3), ("thing", "things", 2))):
         for i, c in enumerate((plan.get(key) or [])[:most]):
             if c.get("look"):
                 chars.append({"id": str(c.get("id") or f"{kind[0]}{i + 1}")[:8], "name": str(c.get("name") or "")[:40],
-                              "look": str(c.get("look") or "")[:200], "kind": kind})
+                              "look": str(c.get("look") or "")[:200], "kind": kind, **_guide_of(c, guides)})
     if reuse and known is None:  # 🎭 the old cards first (they keep their pictures), then the new ones
         old = {c["id"] for c in reuse}
         chars = [dict(c) for c in reuse] + [c for c in chars if c["id"] not in old]
@@ -3604,8 +3794,11 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
     sc = (plan.get("scenes") or [])[:n]
     sc += [{"draw": "", "who": []}] * (n - len(sc))
     mom = plan.get("moment")
+    looks = plan.get("guides") if isinstance(plan.get("guides"), dict) else {}
+    used = dict(story.get("photo_used") or {})
     return {"characters": chars,
-            "scenes": [{"draw": str(x.get("draw") or "")[:700], "who": [w for w in (x.get("who") or []) if w in ids],
+            **({"guides": {g["id"]: re.sub(r"\s+", " ", str(looks.get(g["id"]) or "")).strip()[:300] for g in guides if looks.get(g["id"])}} if guides else {}),
+            "scenes": [{**scene_guides(x, guides, used), "draw": str(x.get("draw") or "")[:700], "who": [w for w in (x.get("who") or []) if w in ids],
                         "mood": x.get("mood") if x.get("mood") in MOODS else None,
                         "move": x.get("move") if x.get("move") in MOVES else None,  # 🎥 Dec 18
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
@@ -3620,6 +3813,10 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
             "moment": int(mom) - 1 if isinstance(mom, (int, float)) and 1 <= int(mom) <= n_all else None}
 
 
+def _guide_of(c, guides):
+    return {"guide": c["guide"]} if c.get("guide") in {g["id"] for g in guides if g["type"] != "leader" and g["keys"]} else {}
+
+
 def draw_one(prompt, style, refs=(), jobs=None):
     """One picture (Seedream first since Dec 21, OpenAI as the back-up; 3:2 / 1536x1024). refs = PNG bytes of reference pictures; jobs = what each one is for, in the same
     order (🔢 Dec 18, from the research: give every reference ONE numbered job, e.g. 'look only — colors, light and
@@ -3630,7 +3827,8 @@ def draw_one(prompt, style, refs=(), jobs=None):
     # 🌙 Dec 18 (Ebed-Melech scene 13 "only darkness" came out sunny): the scene's own light and time of day always win
     full = look + prompt.strip() + " Follow this scene's own light and time of day exactly: dark or night scenes stay dark." \
         + ((" Reference pictures: " + " ".join(f"Image {k + 1} = {j}." for k, j in enumerate(jobs)) +
-            " Keep every character, place and object EXACTLY as in its image (same face, kind, size, clothes and colors).")
+            " Keep every character, place and object EXACTLY as in its image (same face, kind, size, clothes and colors)."
+            + (SAMPLE_KEEP if any("SAMPLE PHOTO" in j for j in jobs) else ""))
            if refs and jobs else
            (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "")) \
         + "".join(f" Real place, draw it like this: {x}." for x in place_looks(prompt) if x.split(" = ", 1)[1][:60] not in prompt) \
@@ -3692,6 +3890,8 @@ def picfix_start(data, user):  # (look_ref: optional picture whose colors/light 
     fix = re.sub(r"\s+", " ", str(data.get("fix") or "")).strip()[:300]
     if not key.startswith(f"{P}uploads/") or ".." in key or not fix:
         return _json(400, {"error": "Pick a picture and say what to change."})
+    if is_real_photo(key):
+        return _json(400, {"error": REAL_PHOTO})
     if not _exists(key):
         return _json(404, {"error": "That picture is gone. Upload a picture instead."})
     if is_trial(user) and not free_take(user["sub"]):  # 🆓 Dec 21: a fix is a new picture too
@@ -3705,6 +3905,7 @@ def picfix_start(data, user):  # (look_ref: optional picture whose colors/light 
           "style": data.get("style") if isinstance(data.get("style"), str) and data.get("style") in PICTURE_STYLE else "photo",
           "status": "drawing", "started": _now().isoformat(),
           "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
+          "cast": cast_id(data.get("cast")),  # 📷 Dec 23: the sample pictures of this video help a fix too (edit mode as well)
           "fresh": bool(data.get("fresh"))}  # 🆕 Dec 19: draw it NEW from the story (the old picture is completely wrong)
     _put(f"{P}picfix/{user['sub']}/{day}/{fid}.json", {"id": fid})
     _put(f"{P}picfix/jobs/{fid}.json", st)
@@ -3751,6 +3952,13 @@ def picfix_task(task):
         if look_png:
             refs.append(look_png)
             jobs.append("the LOOK only: copy its colors, light and painting richness — not its people or place")
+        said = (st["fix"] + " " + words).lower()
+        gs = [g for g in guides_saved(st["owner"], st.get("cast")) if g["type"] != "leader" and g["keys"]
+              and any(w.rstrip("s") in said for w in g["name"].lower().split() if len(w) > 2)]
+        if gs:  # 📷 the customer's samples, when the fix is about that group / place
+            r2, j2, _ = guide_refs({"guides": gs}, [g["id"] for g in gs], 3)
+            refs += r2
+            jobs += j2
         png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs or None))
         key = f"{P}uploads/fix-{fid}.png"
         s3.put_object(Bucket=BUCKET, Key=key, Body=png, ContentType=_mime(png))
@@ -3903,24 +4111,49 @@ def preview_start(data, user):
           "trial": trial,  # 🆓 counted against the 12 free pictures
           "cast": cast_id(data.get("cast"))}
     st["cast_cards"] = cast_cards(user["sub"], st["cast"]) if not data.get("new_cast") else []
+    guides = guides_clean(data.get("guides"), pid)
+    if guides:  # 📷 Dec 23: the customer's sample pictures
+        st["guides"] = guides
+        if any(g["type"] != "leader" and g["keys"] for g in guides):
+            if [g["keys"] for g in guides if g["type"] != "leader"] != [g["keys"] for g in guides_saved(user["sub"], st["cast"]) if g["type"] != "leader"]:
+                st["cast_cards"] = []  # the old cards were drawn without these samples (the wrong soldiers)
+            if data.get("samples", True) and len(scenes) > 2:
+                st["approved"] = False  # one test picture per sample first, then the rest
+        guides_save(st)
     _put(_pv(pid, "state.json"), st)
     boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
                                                       Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "describe"}}).encode())
     return _json(200, {"id": pid})
 
 
+def guides_save(st):
+    if st.get("cast") and any(g["keys"] for g in st.get("guides") or []):
+        _put(guides_key(st["owner"], st["cast"]), {"guides": st["guides"], "at": _now().isoformat()})
+
+
 SAMPLE_SCENES = 6  # ✅ scenes drawn first so the customer can approve the look before the rest are drawn
 
 
-def sample_scenes(n_scenes, skip):
-    """The sample scenes: spread over the story (beginning, middle, end)."""
+def sample_scenes(n_scenes, skip, planned=()):
+    """The sample scenes: spread over the story (beginning, middle, end). 📷 With sample pictures: the first scene of
+    every sample is always there (a short story: only those — one test picture per sample)."""
     ok = [i for i in range(n_scenes) if not (i < len(skip) and skip[i])]
+    first = {}
+    for i in ok:
+        for g in (planned[i].get("guides") or []) if i < len(planned) and not planned[i].get("photo") else []:
+            first.setdefault(g, i)
+    if first and n_scenes <= SAMPLE_SCENES + 2:
+        return sorted(set(first.values()))
     if len(ok) <= SAMPLE_SCENES:
         return ok
+    if first:
+        must = sorted(set(first.values()))
+        rest = [i for i in (ok[round(k * (len(ok) - 1) / (SAMPLE_SCENES - 1))] for k in range(SAMPLE_SCENES)) if i not in must]
+        return sorted((must + rest)[:SAMPLE_SCENES])
     return sorted({ok[round(k * (len(ok) - 1) / (SAMPLE_SCENES - 1))] for k in range(SAMPLE_SCENES)})
 
 
-def check_picture(png, scene_text, draw, cards=()):
+def check_picture(png, scene_text, draw, cards=(), samples=()):
     """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
     -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
     try:
@@ -3932,12 +4165,18 @@ def check_picture(png, scene_text, draw, cards=()):
                                     "🎭 When character cards come after the picture: each person in the picture who is one of "
                                     "them must clearly be the SAME person as on their card (same face, age, skin, hair, beard, "
                                     "clothes); a different-looking person is a mistake — say who and what is different. Style "
-                                    "does not count. Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
+                                    "does not count. "
+                                    + ("📷 SAMPLE photos of a real group or place come last: uniform, headwear and land in the picture "
+                                       "must match them; another country's uniform or turban is a mistake (different faces are right). " if samples else "") +
+                                    "Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
                                    {"role": "user", "content": [
                                        {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},
                                        {"type": "image_url", "image_url": {"url": f"data:{_mime(png)};base64," + base64.b64encode(png).decode()}}]
                                        + [y for name, img in list(cards)[:4] for y in (
                                            {"type": "text", "text": f"Card of {name}:"},
+                                           {"type": "image_url", "image_url": {"url": f"data:{_mime(img)};base64," + base64.b64encode(img).decode(), "detail": "low"}})]
+                                       + [y for name, img in list(samples)[:3] for y in (
+                                           {"type": "text", "text": f"SAMPLE photo of {name}:"},
                                            {"type": "image_url", "image_url": {"url": f"data:{_mime(img)};base64," + base64.b64encode(img).decode(), "detail": "low"}})]}]},
                       timeout=40)
         res = json.loads(out["choices"][0]["message"]["content"])
@@ -4013,6 +4252,7 @@ def _plan_own(st, plan):
     for i, own in enumerate(st.get("own") or []):
         if own and i < len(plan["scenes"]):  # the customer's own description wins
             plan["scenes"][i]["draw"] = own
+            plan["scenes"][i].pop("photo", None)
     if st.get("own_open"):
         plan["opening"] = st["own_open"]
     if st.get("own_close"):
@@ -4076,16 +4316,23 @@ def preview_task(task):
             k = int(item.split("_")[1])
             plan = st["plan"]
             lo = k * DESCRIBE_CHUNK
-            more = describe_pictures(st["story"], lo, lo + DESCRIBE_CHUNK, known=plan["characters"])
+            used = {}
+            for x in plan["scenes"][:lo]:
+                if x.get("photo"):
+                    used[x["photo"]] = used.get(x["photo"], 0) + 1
+            more = describe_pictures({**st["story"], "guides": st.get("guides") or [], "guide_looks": plan.get("guides"), "photo_used": used}, lo, lo + DESCRIBE_CHUNK, known=plan["characters"])
             plan["scenes"] = plan["scenes"][:lo] + more["scenes"]
             _plan_done_or_next(pid, st, plan, k + 1)
         except Exception as e:
             print("ERROR preview describe part", str(e)[:300])
             _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
         return
+    if item == "guides":  # 📷 samples added to pictures that exist already: which scenes need them?
+        guides_match(pid, st)
+        return
     if item == "describe":
         try:
-            plan = describe_pictures(st["story"], 0, DESCRIBE_CHUNK, reuse=st.get("cast_cards") or None)
+            plan = describe_pictures({**st["story"], "guides": st.get("guides") or []}, 0, DESCRIBE_CHUNK, reuse=st.get("cast_cards") or None)
             if len(st["story"]["scenes"]) > DESCRIBE_CHUNK:
                 _plan_done_or_next(pid, st, plan, 1)
                 return
@@ -4108,8 +4355,12 @@ def preview_task(task):
                 prompt = (f"Character card of {c['name']}: {c['look']}. Full body, standing, facing us, friendly expression, "
                           "plain soft light background, nothing else in the picture.")
             look_png = _look_png(st)
-            png = _with_retry(lambda: draw_one(prompt, st["style"], [look_png] if look_png else (),
-                                               ["the LOOK only: copy its colors, light, painting detail and richness — not its people or place"] if look_png else None))
+            refs = [look_png] if look_png else []
+            jobs = ["the LOOK only: copy its colors, light, painting detail and richness — not its people or place"] if look_png else []
+            if c.get("guide"):  # 📷 a card of a sampled group / place is drawn from the customer's sample photos
+                r2, j2, words = guide_refs(st, [c["guide"]], 2)
+                refs, jobs, prompt = refs + r2, jobs + j2, prompt + words
+            png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs or None))
         else:
             if item == "open":
                 prompt, who = plan["opening"], []
@@ -4118,6 +4369,7 @@ def preview_task(task):
             else:
                 sc = plan["scenes"][int(item[4:])]
                 prompt, who = sc["draw"], sc["who"]
+            gids = (sc.get("guides") or []) if item.startswith("pic_") else []
             refs, jobs = [], []
             look_png = _look_png(st)
             if look_png:
@@ -4132,10 +4384,13 @@ def preview_task(task):
                         if not c.get("kind"):
                             faces.append((c["name"], refs[-1]))
                         jobs.append({"place": f"the place {c['name']}", "thing": f"the object {c['name']}"}.get(c.get("kind"), f"{c['name']} (keep this exact person)"))
+            r2, j2, words = guide_refs(st, gids, 3)  # 📷 only the samples seen in THIS scene
+            samples = [(j.split(":")[0].replace("a SAMPLE PHOTO of ", ""), r) for r, j in zip(r2, j2)]
+            refs, jobs, prompt = refs + r2, jobs + j2, prompt + words
             png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))  # (look + people + 📍 place + 🧺 things)
             if item.startswith("pic_") and not task.get("checked"):  # 🔍 the AI checks it; one free redraw if it's wrong
                 i = int(item[4:])
-                ok, why = check_picture(png, st["story"]["scenes"][i], prompt, faces)
+                ok, why = check_picture(png, st["story"]["scenes"][i], prompt, faces, **({"samples": samples} if samples else {}))
                 if not ok and why:
                     print("check", pid, item, why)
                     png = _with_retry(lambda: draw_one(prompt + " IMPORTANT FIX: " + why, st["style"], refs, jobs))
@@ -4147,6 +4402,83 @@ def preview_task(task):
     except Exception as e:
         print("ERROR preview", item, str(e)[:300])
         _put(_pv(pid, f"items/{item}.json"), {"status": "failed", "error": str(e)[:200], "try": task.get("try", 0), "retries": task.get("retries", 0)})
+
+
+def guides_match(pid, st):
+    """📷 Dec 23 (Fik: "some of the pictures we can repurpose"): new samples for a set that is drawn already — the AI says
+    which scenes show them; ONLY those are offered to be drawn again (guides_redraw), the good pictures stay."""
+    try:
+        plan, guides = st["plan"], st.get("guides") or []
+        rows = "\n".join(f"{i + 1}. {st['story']['scenes'][i]}\n   picture now: {x['draw'][:300]}" for i, x in enumerate(plan["scenes"]))
+        sysp = ("The pictures of a video are drawn already. The customer now gave sample photos. Say which scenes show them, and "
+                "write a corrected picture description only for those scenes (50-90 English words, the same moment)."
+                + guides_text(guides) + "\nAnswer ONLY JSON {\"guides\": {\"g1\": \"...\"}, \"scenes\": [{\"n\": 2, \"guides\": [\"g1\"], \"photo\": \"\", "
+                "\"draw\": \"...\"}]} with only the scenes that change (a sample is seen, or the leader's photo goes there, or a real leader is drawn now).")
+        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content": sysp},
+                                   {"role": "user", "content": [{"type": "text", "text": rows}] + guides_images(guides)}]}, timeout=150)
+        res = json.loads(out["choices"][0]["message"]["content"])
+        looks = res.get("guides") if isinstance(res.get("guides"), dict) else {}
+        used, rows = {}, []
+        for x in res.get("scenes") or []:
+            n = x.get("n") if isinstance(x, dict) else None
+            if not isinstance(n, (int, float)) or not 1 <= int(n) <= len(plan["scenes"]) or any(r["n"] == int(n) for r in rows):
+                continue
+            rows.append({"n": int(n), "draw": str(x.get("draw") or "")[:700], **scene_guides(x, guides, used)})
+        st = {**(_get(_pv(pid, "state.json")) or st)}
+        st["plan"] = {**st["plan"], "guides": {g["id"]: str(looks.get(g["id"]) or "")[:300] for g in guides if looks.get(g["id"])}}
+        _put(_pv(pid, "state.json"), {**st, "guide_fix": {"status": "ready", "scenes": sorted(rows, key=lambda r: r["n"])}})
+    except Exception as e:
+        print("ERROR guides match", str(e)[:300])
+        _put(_pv(pid, "state.json"), {**(_get(_pv(pid, "state.json")) or st), "guide_fix": {"status": "failed"}})
+
+
+def guides_add(pid, data, user):
+    """POST /studio/preview/<id>/guides {guides} -> the AI looks for the scenes that show them (poll GET: guide_fix);
+    {redraw: [scene numbers]} -> only those scenes are drawn again (each drawing is paid, like every drawing)."""
+    st = _get(_pv(pid, "state.json"))
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")) or st.get("stage") != "drawing":
+        return _json(404, {"error": "not found"})
+    if data.get("redraw") is None:
+        guides = guides_clean(data.get("guides"), pid)
+        if not any(g["keys"] for g in guides):
+            return _json(400, {"error": "Add a sample picture first."})
+        st = {**st, "guides": guides, "guide_fix": {"status": "looking", "started": _now().isoformat()}}
+        _put(_pv(pid, "state.json"), st)
+        guides_save(st)
+        boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
+                                                          Payload=json.dumps({"hehu_preview": {"pid": pid, "item": "guides"}}).encode())
+        return _json(200, {"ok": True})
+    fix = st.get("guide_fix") or {}
+    pick = {int(n) for n in data["redraw"] if isinstance(n, (int, float))} if isinstance(data["redraw"], list) else set()
+    plan, go = st["plan"], []
+    sampled = {c["id"] for c in plan["characters"] if not c.get("kind") or c.get("kind") == "place"}
+    for r in fix.get("scenes") or []:
+        i = r["n"] - 1
+        if r["n"] not in pick:
+            continue
+        sc = plan["scenes"][i]
+        it = _get(_pv(pid, f"items/pic_{i}.json"), {}) or {}
+        nxt = int(it.get("try", 0)) + 1
+        if not r.get("photo") and nxt > REDRAWS_PER_PICTURE and not user.get("admin"):
+            continue
+        sc.update({"guides": r.get("guides") or [], "same_as": None})
+        sc.pop("photo", None)
+        if r.get("photo"):
+            sc["photo"] = r["photo"]
+        if r.get("draw"):
+            sc["draw"] = r["draw"]
+        if sc["guides"]:
+            sc["who"] = [w for w in sc.get("who") or [] if w not in sampled]  # the old cards show the wrong soldiers / place
+        go.append((i, nxt, r.get("photo")))
+    _put(_pv(pid, "state.json"), {**st, "plan": plan, "guide_fix": None})
+    keys = {g["id"]: g["keys"][0] for g in st.get("guides") or [] if g["keys"]}
+    for i, nxt, ph in go:
+        if ph:
+            _put(_pv(pid, f"items/pic_{i}.json"), {"status": "done", "key": keys[ph], "photo": True, "try": nxt - 1})
+        else:
+            _kick(pid, f"pic_{i}", nxt)
+    return _json(200, {"ok": True, "scenes": [i + 1 for i, _, _ in go]})
 
 
 def _look_png(st):
@@ -4202,13 +4534,18 @@ def preview_get(pid, user):
         if v.get("status") == "drawing" and (v.get("started") or "9") < stale:
             v.update({"status": "failed", "error": "stopped (time out)"})
             _put(_pv(pid, f"items/{name}.json"), v)
+    photos = {g["id"]: g for g in st.get("guides") or [] if g["type"] == "leader" and g["keys"]}
+    for i, sc in enumerate(plan["scenes"]):  # 🙋 a real leader's scene shows the customer's own photo: nothing to draw or pay
+        if sc.get("photo") in photos and f"pic_{i}" not in items and not (i < len(st.get("skip") or []) and st["skip"][i]):
+            items[f"pic_{i}"] = {"status": "done", "key": photos[sc["photo"]]["keys"][0], "photo": True, "try": 0}
+            _put(_pv(pid, f"items/pic_{i}.json"), items[f"pic_{i}"])
     chars_ready = all(items.get(f"char_{i}", {}).get("status") in ("done", "failed") for i in range(len(plan["characters"])))
     if chars_ready:  # 👥 the characters are drawn: now the scenes, drawn from them — PREVIEW_AT_ONCE at a time
         todo = []
         if st.get("bookends"):
             todo += [b for b in ("open", "close") if plan.get("opening" if b == "open" else "closing")]
         skip = st.get("skip") or []
-        allowed = None if st.get("approved", True) else set(sample_scenes(len(plan["scenes"]), skip))
+        allowed = None if st.get("approved", True) else set(sample_scenes(len(plan["scenes"]), skip, plan["scenes"]))
         todo += [f"pic_{i}" for i in range(len(plan["scenes"])) if not (i < len(skip) and skip[i]) and plan["scenes"][i]["draw"]
                  and (allowed is None or i in allowed)]
         old = (_now() - timedelta(minutes=6)).isoformat()  # a run that died (timeout) no longer blocks the line
@@ -4237,16 +4574,22 @@ def preview_get(pid, user):
         it = items.get(name) or {}
         return {"status": it.get("status", "waiting"), "key": it.get("key"), "url": link(it["key"]) if it.get("key") else None,
                 **({"reused": int(it["reused"][4:]) + 1} if str(it.get("reused") or "").startswith("pic_") else {}),
+                **({"photo": True} if it.get("photo") else {}),
                 "redraws_left": REDRAWS_PER_PICTURE - int(it.get("try", 0))}
+    credit = lambda sc: (f"📷 {photos[sc['photo']]['credit']}"[:40] if sc.get("photo") in photos and photos[sc["photo"]]["credit"] else "")
+    gf = st.get("guide_fix")
+    if gf and gf.get("status") == "looking" and gf.get("started", "9") < stale:
+        gf = {"status": "failed"}
     out.update({
+        "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
-        "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or []),
+        "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),
         "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
         "reused": sum(1 for v in items.values() if v.get("reused")),
-        "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values() if not v.get("reused") or int(v.get("try", 0))) * OPENAI_PICTURE, 2)})
+        "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values() if not v.get("photo") and (not v.get("reused") or int(v.get("try", 0)))) * OPENAI_PICTURE, 2)})
     return _json(200, out)
 
 
@@ -4277,6 +4620,8 @@ def preview_redraw(pid, data, user):
     if not re.fullmatch(r"(char|pic)_\d{1,3}|open|close", item):
         return _json(400, {"error": "bad picture"})
     it = _get(_pv(pid, f"items/{item}.json"), {})
+    if it.get("photo"):
+        return _json(400, {"error": REAL_PHOTO})
     nxt = int(it.get("try", 0)) + 1
     if nxt > REDRAWS_PER_PICTURE and not user.get("admin"):
         return _json(429, {"error": "This picture was drawn again 3 times already. Change its words, or upload your own picture."})
@@ -4419,6 +4764,11 @@ def handler(event, context=None):
                 print("ERROR write", str(e)[:300])
                 why = f" (owner only: {str(e)[:200]})" if user.get("admin") else ""  # 👑 the real reason, not just "busy"
                 return _json(503, {"error": "The AI writer is busy right now. Please try again in a minute." + why})
+        if path == "/studio/guides" and method == "POST":  # 📷 Dec 23: "Who are the RSF soldiers? Add a picture"
+            return guides_ask(body(event), user)
+        m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/guides", path)
+        if m and method == "POST":
+            return guides_add(m.group(1), body(event), user)
         if path == "/studio/preview" and method == "POST":  # 🎨 Dec 17: picture previews with locked characters
             return preview_start(body(event), user)
         if path == "/studio/picture/fixes" and method == "GET":  # ♻️ Dec 19: my picture fixes of the last 2 days (to bring them back)

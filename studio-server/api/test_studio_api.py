@@ -1427,3 +1427,115 @@ def test_men_speak_tigrinya_only(api):
     import pytest
     with pytest.raises(ValueError):
         api.validate({"kind": "voice", "text": "Hello", "voice": "omari", "lang": "en"})
+
+
+# ---------- 📷 Dec 23: sample pictures (RSF soldiers, Darfur, Hemedti) ----------
+def _samples_world(api, monkeypatch, plan):
+    """Fake OpenAI + Lambda runs that happen right away. -> {"edits": [(prompt, n pictures)], "chat": [payloads]}"""
+    png = base64.b64encode(b"\x89PNG fake").decode()
+    seen = {"edits": [], "plain": [], "chat": []}
+
+    def fake(path, payload=None, files=None, timeout=0):
+        if path == "/v1/models":
+            return {"data": [{"id": "gpt-5.5"}, {"id": "gpt-image-2.6-flare"}]}
+        if path == "/v1/chat/completions":
+            seen["chat"].append(payload)
+            sysm = payload["messages"][0]["content"]
+            res = {"ok": True} if "You check one picture" in sysm else plan(sysm)
+            return {"choices": [{"message": {"content": json.dumps(res)}}]}
+        seen["edits" if path == "/v1/images/edits" else "plain"].append((payload["prompt"], len(files or [])))
+        return {"data": [{"b64_json": png}]}
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            api.preview_task(json.loads(Payload)["hehu_preview"])
+    monkeypatch.setattr(api, "_openai", fake)
+    monkeypatch.setattr(api, "secret", lambda n: "sk-test")
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: L() if svc == "lambda" else real(svc, **kw))
+    for k in ("soldier.jpg", "darfur.jpg", "hemedti.jpg"):
+        api.s3.put_object(Bucket=api.BUCKET, Key=f"studio/uploads/{k}", Body=b"\xff\xd8\xff" + k.encode())
+    return seen
+
+
+GUIDES = [{"type": "people", "name": "RSF soldiers", "keys": ["studio/uploads/soldier.jpg"]},
+          {"type": "place", "name": "Darfur", "keys": ["studio/uploads/darfur.jpg"]},
+          {"type": "leader", "name": "Hemedti", "keys": ["studio/uploads/hemedti.jpg"], "credit": "Reuters"}]
+RSF_STORY = ["ዳርፉር።", "ወተሃደራት።", "ሄመድቲ።", "ካርቱም።"]
+
+
+def _rsf_plan(sysm):
+    return {"characters": [], "guides": {"g1": "sand camouflage and a loose desert scarf", "g2": "dry sandy plain"},
+            "scenes": [{"draw": "A dry plain", "guides": ["g2"]}, {"draw": "Soldiers on a truck", "guides": ["g1", "g2", "g9"]},
+                       {"draw": "An office", "photo": "g3"}, {"draw": "A city on the Nile", "guides": []}]}
+
+
+def test_sample_pictures_guide_the_painter(api, monkeypatch):
+    seen = _samples_world(api, monkeypatch, _rsf_plan)
+    code, b = call(api, "POST", "/studio/preview", {"title": "RSF · Part 1", "cast": "rsf", "lang": "ti", "kind": "docu", "scenes": RSF_STORY, "guides": GUIDES})
+    assert code == 200, b
+    ask = seen["chat"][0]["messages"]
+    assert "SAMPLE PHOTOS" in ask[0]["content"] and "NEVER DRAWN: g3 = Hemedti" in ask[0]["content"]
+    assert sum(1 for x in ask[1]["content"] if x["type"] == "image_url") == 2  # the leader's photo is not sent to be drawn
+    path = f"/studio/preview/{b['id']}"
+    call(api, "GET", path)
+    code, v = call(api, "GET", path)
+    assert v["approved"] is False and v["samples"] == [0, 1]  # one test picture per sample first
+    assert [s["status"] for s in v["scenes"]] == ["done", "done", "done", "waiting"]
+    assert v["scenes"][2]["photo"] and "/real-" in v["scenes"][2]["key"] and v["scenes"][2]["credit"] == "📷 Reuters"
+    assert v["drawn"] == 2  # the real photo is not drawn and not paid
+    soldiers = next(p for p in seen["edits"] if "Soldiers on a truck" in p[0])
+    assert soldiers[1] == 2 and "SAMPLE PHOTO of RSF soldiers" in soldiers[0] and "loose desert scarf" in soldiers[0] and "invent new" in soldiers[0]
+    call(api, "POST", path + "/approve", {})
+    call(api, "GET", path)
+    assert any("Nile" in p[0] for p in seen["plain"])  # a city scene is drawn without the desert sample
+    # a real person's photo is never redrawn, fixed or animated
+    assert call(api, "POST", path + "/redraw", {"item": "pic_2"})[0] == 400
+    assert call(api, "POST", "/studio/picture/fix", {"key": v["scenes"][2]["key"], "fix": "smile"})[0] == 400
+    job = api.validate({"kind": "video", "style": "docu", "scenes": [{"text": "x", "image": v["scenes"][2]["key"], "motion": True}]})
+    assert job["scenes"][0]["motion"] is False
+    assert [g["name"] for g in api.guides_saved(api._get(api._pv(b["id"], "state.json"))["owner"], "rsf")] == ["RSF soldiers", "Darfur", "Hemedti"]
+
+
+def test_the_ai_asks_for_samples(api, monkeypatch):
+    items = [{"type": "people", "name": "RSF soldiers", "q": "Who are the RSF soldiers?"}, {"type": "x", "name": "bad"},
+             {"type": "place", "name": "Darfur", "q": "q"}, {"type": "leader", "name": "Hemedti", "q": "q"}, {"type": "place", "name": "Khartoum", "q": "q"}]
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: json.dumps({"items": items}))
+    code, r = call(api, "POST", "/studio/guides", {"title": "RSF", "lang": "ti", "scenes": RSF_STORY})
+    assert code == 200 and [x["name"] for x in r["items"]] == ["RSF soldiers", "Darfur", "Hemedti"]  # 3 at most
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: "no idea")
+    assert call(api, "POST", "/studio/guides", {"scenes": ["x"]})[1]["items"] == []
+
+
+def test_skipped_samples_draw_like_before(api, monkeypatch):
+    seen = _samples_world(api, monkeypatch, lambda s: {"characters": [], "scenes": [{"draw": "A"}, {"draw": "B", "photo": "g2"}, {"draw": "C"}]})
+    code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "docu", "scenes": ["ሀ", "ለ", "ሐ"],
+                   "guides": [{"type": "people", "name": "RSF soldiers", "keys": []}, {"type": "leader", "name": "Hemedti", "keys": ["studio/uploads/not-there.jpg"]}]})
+    call(api, "GET", f"/studio/preview/{b['id']}")
+    code, v = call(api, "GET", f"/studio/preview/{b['id']}")
+    assert all(s["status"] == "done" and not s.get("photo") for s in v["scenes"]) and v["approved"] is True
+    assert "NEVER DRAWN" in seen["chat"][0]["messages"][0]["content"]  # no photo: the leader is still never drawn
+
+
+def test_samples_for_pictures_already_drawn(api, monkeypatch):
+    def plan(sysm):
+        if "are drawn already" in sysm:
+            return {"guides": {"g1": "sand camouflage"}, "scenes": [{"n": 2, "guides": ["g1"], "draw": "RSF men on a truck"}, {"n": 3, "photo": "g3", "draw": "An office"}, {"n": 77}]}
+        return {"characters": [{"id": "c1", "name": "Soldier", "look": "a soldier in a turban"}],
+                "scenes": [{"draw": "A plain"}, {"draw": "Soldiers", "who": ["c1"]}, {"draw": "A man"}, {"draw": "A city"}]}
+    seen = _samples_world(api, monkeypatch, plan)
+    code, b = call(api, "POST", "/studio/preview", {"title": "RSF", "lang": "ti", "kind": "docu", "scenes": RSF_STORY})
+    path = f"/studio/preview/{b['id']}"
+    call(api, "GET", path)
+    before = call(api, "GET", path)[1]
+    assert call(api, "POST", path + "/guides", {"guides": []})[0] == 400
+    assert call(api, "POST", path + "/guides", {"guides": GUIDES})[0] == 200
+    v = call(api, "GET", path)[1]
+    assert v["guide_fix"]["status"] == "ready" and [r["n"] for r in v["guide_fix"]["scenes"]] == [2, 3] and v["drawn"] == before["drawn"]  # nothing drawn yet
+    seen["edits"].clear()
+    code, r = call(api, "POST", path + "/guides", {"redraw": [2, 3, 4]})
+    assert r["scenes"] == [2, 3]
+    after = call(api, "GET", path)[1]
+    assert [after["scenes"][i]["key"] == before["scenes"][i]["key"] for i in range(4)] == [True, False, False, True]  # the good ones stay
+    assert after["scenes"][2]["photo"] and after["guide_fix"] is None and after["drawn"] == before["drawn"] + 1
+    assert len(seen["edits"]) == 1 and seen["edits"][0][1] == 1  # drawn from the sample only, not from the old turban card

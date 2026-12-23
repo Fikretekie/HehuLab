@@ -43,7 +43,7 @@ function GfxCard({ g, side }) {
 }
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
-  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote }) {
+  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote, guidesUI, sideExtra }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
@@ -60,14 +60,15 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     const o = note && typeof note === "object" ? note : { note };
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note ? "" : "OK")].filter(Boolean).join("\n\n"),
-      preview: o.preview || null, side: o.side, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
     const list = [...messages, { role: "user", content: label }];
     setMessages(list);
     setBusy(true); setErr("");
-    setBusyText(["logo_choice", "after_logo"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…" : "");
+    setBusyText(["logo_choice", "after_logo"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
+      : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
       answer(list, await withTime(Promise.resolve(onAction(act)), 150000, "That took too long — please tap it again."));
     } catch (e) { setErr(e.message); }
@@ -105,7 +106,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), summary), CHAT_WAIT,
         "Hehu took too long to answer — please send your message again.");
       const notes = pasteNote ? [pasteNote] : [];
-      let story = "", ask2 = pasteAsk; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
+      let story = "", ask2 = pasteAsk, guides = false; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
       const acts = r.actions || [];
       const wrote = Boolean(pasteAsk) || acts.some((a) => a.do === "write_script" || a.do === "use_story");
       for (const a of acts) {
@@ -116,10 +117,11 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
           if (note.note) notes.push(note.note);
           if (note.story) story = note.story;
           if (note.ask) ask2 = note.ask;
+          if (note.guides) guides = true;
         } else if (note) notes.push(note);
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes }
+        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes, guides }
         : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
@@ -170,6 +172,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   </div>
                   {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
                     <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} />)}</div>
+                  )}
+                  {m.guides && k === shown.length - 1 && !busy && ( // 📷 Dec 23: the sample pictures, inside the chat
+                    <div className="mt-3">{guidesUI(() => tapLocal("✅ Go on", { do: "guides_done" }))}</div>
                   )}
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -235,6 +240,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
             </div>
           )}
           {pictures.some((p) => p.url) && <button type="button" className="mt-2 text-xs font-extrabold text-brand" onClick={() => setLook(pictures.find((p) => p.url).n)}>👁️ View pictures one by one</button>}
+          {sideExtra}
           {summary.drawing && !summary.samples_waiting && <p className="mt-2 text-xs font-bold text-brand">⏳ Drawing {summary.drawn} of {summary.total} pictures{summary.eta_minutes ? ` · about ${summary.eta_minutes} min left` : ""}…</p>}
         </div>
         {(showMake || summary.ready) && (
