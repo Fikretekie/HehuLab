@@ -1214,7 +1214,7 @@ STING_SECONDS = 1.5
 
 # 👩 Dec 21 (Fik): our 3 voices Hana, Zuri, Ayana. The customer picks the GIRL, the kind of video picks the STYLE
 # (no style box): news → news card · ads + kids animation → lively · documentary, movie, series, story, voice → story.
-GIRLS = ("hana", "zuri", "ayana")
+GIRLS = ("hana", "zuri", "ayana", "liban", "dawit", "omari")  # 👨 Dec 23: + the 3 men (Tigrinya)
 STYLE_CARD = {"news": "news", "ad": "lively", "anim": "lively"}
 
 

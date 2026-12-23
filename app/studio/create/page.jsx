@@ -85,6 +85,10 @@ const VOICES = [
   { id: "hana", name: "Hana", note: "Warm and clear — the style follows your video (news, story, ad)" },
   { id: "zuri", name: "Zuri", note: "Deep and strong — the style follows your video (news, story, ad)" },
   { id: "ayana", name: "Ayana", note: "Soft and light — the style follows your video (news, story, ad)" },
+  // 👨 Dec 23 (Fik): three men, Tigrinya only for now
+  { id: "liban", name: "Liban", note: "A man's voice — Tigrinya", langs: ["ti"] },
+  { id: "dawit", name: "Dawit", note: "A man's voice — Tigrinya", langs: ["ti"] },
+  { id: "omari", name: "Omari", note: "A man's voice, very clear — Tigrinya", langs: ["ti"] },
   // more voices (and the owner's new ones to test) come from the server: Owner page → 🎙️ Voices
 ];
 
@@ -622,6 +626,11 @@ export default function StudioCreate() {
   const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
   useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
   const [voices, setVoices] = useState(VOICES.map((v) => ({ ...v, public: true }))); // 🎙️ from Owner page → Voices
+  const voicesNow = voices.filter((v) => !v.langs || v.langs.includes(lang)); // 👨 the men show only for Tigrinya
+  useEffect(() => { // a man picked, then the language changed → Hana
+    const v = voices.find((x) => x.id === brand.voice);
+    if (v?.langs && !v.langs.includes(lang)) setBrandState((b) => ({ ...b, voice: "hana" }));
+  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { voicesList().then((r) => r.voices?.length && setVoices(r.voices)); }, []);
   const [tracks, setTracks] = useState([]); // 🎵 the music library
   useEffect(() => { // 🎵 the library + 📤 my own songs (Dec 21)
@@ -1386,7 +1395,7 @@ export default function StudioCreate() {
                 { label: "✏️ Change something first", act: { do: "none" } }] } };
         }
         case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
-          const v = voices.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
+          const v = voicesNow.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
           if (v) { setBrandState((b) => ({ ...b, voice: v.id })); return `Voice: ${v.name}`; }
           return "";
         }
@@ -1600,7 +1609,7 @@ export default function StudioCreate() {
             <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold">
               🎙️ Voice:
-              {[...voices.filter((v) => !OLD_VOICES.includes(v.id)), ...(OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "the old voice" }] : [])].map((v) => (
+              {[...voicesNow.filter((v) => !OLD_VOICES.includes(v.id)), ...(OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "the old voice" }] : [])].map((v) => (
                 <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
                   className={`rounded-full border-2 px-3 py-1 ${(brand.voice || editBase.job.voice) === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
               ))}
@@ -2665,7 +2674,7 @@ export default function StudioCreate() {
               <div className="card p-6">
                 <p className="mb-3 font-extrabold">Voice</p>
                 <div className="grid gap-3">
-                  {voices.map((v) => (
+                  {voicesNow.map((v) => (
                     <label key={v.id} className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${brand.voice === v.id ? "border-brand bg-soft" : "border-line"}`}>
                       <input type="radio" name="voice" checked={brand.voice === v.id} onChange={() => setBrandState({ ...brand, voice: v.id })} />
                       <span><b>🎙️ {v.name}</b>{!v.public && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
@@ -2781,7 +2790,7 @@ export default function StudioCreate() {
                 <li>⏱️ about {minutesText(q.seconds)}</li>
                 <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || (OLD_VOICES.includes(brand.voice) ? "the old voice" : brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
                   <span className="mt-1 flex flex-wrap gap-1">{/* 👩 Dec 21: change the voice right here — every kind, Easy and Editor, new or edit */}
-                    {[...voices.filter((v) => !OLD_VOICES.includes(v.id)), ...(editBase && OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "old voice" }] : [])].map((v) => (
+                    {[...voicesNow.filter((v) => !OLD_VOICES.includes(v.id)), ...(editBase && OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "old voice" }] : [])].map((v) => (
                       <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
                         className={`rounded-full border-2 px-2 py-0.5 text-xs font-bold ${brand.voice === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
                     ))}

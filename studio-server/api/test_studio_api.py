@@ -633,7 +633,7 @@ def test_voices_owner_approves(acc):
     assert "news_blend" not in [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]]  # retired: never listed
     assert ucall(acc, "POST", "/studio/jobs", t, body)[0] == 200  # …but still allowed (old videos keep their voice in edits)
     assert ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም", "voice": "studio_same"})[0] == 200
-    for v in ("studio_same", "studiolively_same", "news_blend", "hana", "zuri"):
+    for v in ("studio_same", "studiolively_same", "news_blend", "hana", "zuri", "liban", "dawit", "omari"):
         call(acc, "POST", "/studio/admin/voices", {"id": v, "public": False})
     assert call(acc, "POST", "/studio/admin/voices", {"id": "ayana", "public": False})[0] == 400  # keep one on
 
@@ -1419,3 +1419,11 @@ def test_cast_name_and_politics(api):
     """🎭 Dec 22: one cast per video name · 🏛️ politics only outside kids' videos."""
     assert api.cast_id("ሰለስተ ወቕቲ") == "ሰለስተ-ወቕቲ" and api.cast_id("The Goat!") == "the-goat"
     assert "neutral" in api.politics_rule("news") and "children" in api.politics_rule("anim")
+
+
+def test_men_speak_tigrinya_only(api):
+    """👨 Dec 23 (Fik): Liban, Dawit, Omari — Tigrinya only for now."""
+    assert api.validate({"kind": "voice", "text": "ሰላም", "voice": "omari", "lang": "ti"})["voice"] == "omari"
+    import pytest
+    with pytest.raises(ValueError):
+        api.validate({"kind": "voice", "text": "Hello", "voice": "omari", "lang": "en"})

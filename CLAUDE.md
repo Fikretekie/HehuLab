@@ -329,4 +329,11 @@ session, not here.
   anim · ✂️ auto-split scenes >12 s at sentences into ≤3 (buildPlan, `noSplit`/`splitCount`, "↺ Keep my long scenes";
   not when an English text is given). Still open: 📷 news photos per box + only-my-photos + "AI illustration" mark, the
   storyboard-vs-order cost mismatch.
+- 👨 **Liban · Dawit · Omari (Dec 23, Fik) — TIGRINYA ONLY:** made with the VoicePrivacy method (men_pool.sh: LibriTTS-R
+  men farthest from Fik/Tesfit, averaged into a pseudo-speaker; journalist's story-1 rhythm; order 1223-163623-eef48a):
+  Liban = Man P (jb_story1_manp), Dawit = Man Q (manq), Omari = Man R (manr, 100% clear). Same style system as the girls
+  (worker GIRLS → jb_<news|story|lively>_<man>, made once by deploy/men_cards.sh). API MEN_VOICES + `langs: ["ti"]`
+  (validate refuses another language), Create `voicesNow` (men listed only for Tigrinya; switching language → Hana),
+  Hehu set_voice. Girls untouched. Likeness note: approved girls score 83–91% vs Ruth/Adiam/Aki on the encoder, so
+  the number is relative; the men score ~70% vs Fik ≈ the same as vs a woman (Ruth) = generic.
 

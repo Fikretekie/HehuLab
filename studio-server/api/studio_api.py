@@ -115,8 +115,9 @@ MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU ma
 #  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
-          "news_blend", "hana", "zuri", "ayana"}  # 👩 Dec 21: Hana, Zuri, Ayana (the worker picks each one's card per style)
-GIRL_VOICES = ("hana", "zuri", "ayana")
+          "news_blend", "hana", "zuri", "ayana", "liban", "dawit", "omari"}  # 👩 Dec 21: Hana, Zuri, Ayana · 👨 Dec 23: Liban, Dawit, Omari
+GIRL_VOICES = ("hana", "zuri", "ayana", "liban", "dawit", "omari")
+MEN_VOICES = ("liban", "dawit", "omari")  # 👨 Dec 23 (Fik): Tigrinya only for now (made from a pool of men far from Fik/Tesfit)
 RETIRED_VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower",
                   "studiolively_higher", "news_blend"}  # 👩 Dec 21 (Fik): hidden from customers; old videos keep them in edits
 DEFAULT_VOICE = "hana"  # 🧪 news_blend: the news reader blend (Dec 10), shown only to the owner until approved
@@ -330,6 +331,12 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
 BUILTIN_VOICES = [
     {"id": "hana", "name": "Hana", "note": "Warm and clear — the style follows your video (news, story, ad)", "public": True,
      "sample": "studio/jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3"},
+    {"id": "liban", "name": "Liban", "note": "A man's voice — Tigrinya · the style follows your video", "public": True, "langs": ["ti"],
+     "sample": "studio/jobs/1223-163623-eef48a/out/blend_story1_manp.mp3"},
+    {"id": "dawit", "name": "Dawit", "note": "A man's voice — Tigrinya · the style follows your video", "public": True, "langs": ["ti"],
+     "sample": "studio/jobs/1223-163623-eef48a/out/blend_story1_manq.mp3"},
+    {"id": "omari", "name": "Omari", "note": "A man's voice, very clear — Tigrinya · the style follows your video", "public": True, "langs": ["ti"],
+     "sample": "studio/jobs/1223-163623-eef48a/out/blend_story1_manr.mp3"},
     {"id": "zuri", "name": "Zuri", "note": "Deep and strong — the style follows your video (news, story, ad)", "public": True,
      "sample": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl2deep.mp3"},
     {"id": "ayana", "name": "Ayana", "note": "Soft and light — the style follows your video (news, story, ad)", "public": True,
@@ -367,7 +374,7 @@ def voices_list(admin=False):
         if v.get("sample"):
             url = s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": v["sample"]}, ExpiresIn=7200)
         out.append({"id": v["id"], "name": v.get("name") or v["id"], "note": v.get("note", ""),
-                    "public": bool(v.get("public")), "sample_url": url})
+                    "public": bool(v.get("public")), "sample_url": url, "langs": v.get("langs") or None})
     return _json(200, {"voices": out})
 
 
@@ -545,6 +552,8 @@ def validate(job):
     if kind not in ("voice", "video"):
         raise ValueError("kind must be voice or video")
     voice = job.setdefault("voice", DEFAULT_VOICE)
+    if voice in MEN_VOICES and lang_of(job) != "ti":  # 👨 the men speak Tigrinya only for now
+        raise ValueError("Liban, Dawit and Omari speak Tigrinya only for now — please pick Hana, Zuri or Ayana for this language.")
     if not known_voice(voice):
         raise ValueError("unknown voice")
     if kind == "voice":
@@ -1400,7 +1409,8 @@ Actions you may ask the page to do (only these, only when the customer wants it)
 - {{"do": "use_story", "text": "..."}} — the customer pasted a finished story/script: pass it EXACTLY as written
 - {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
 - {{"do": "set_style", "look": "photo|cartoon|bible|book"}}
-- {{"do": "set_voice", "voice": "hana|zuri|ayana"}} — the narrator: Hana (warm, clear), Zuri (deep), Ayana (soft, light).
+- {{"do": "set_voice", "voice": "hana|zuri|ayana|liban|dawit|omari"}} — the narrator: Hana (warm, clear), Zuri (deep), Ayana
+  (soft, light); men (TIGRINYA ONLY): Liban, Dawit, Omari (very clear).
   Default Hana. The kind of video sets the reading style by itself (news, story, lively) — never ask about style.
 - {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
 - {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
