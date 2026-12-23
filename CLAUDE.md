@@ -33,6 +33,18 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
     must never start by itself on an old draft; the server must refuse to redo paid work unless the customer asks.
     Prefer small batches; after each deploy, test Continue on an old draft BEFORE starting a paid video.
 
+## ▶️ START HERE — Dec 23 morning (Fik asked: "remember where to start tomorrow")
+1. 👨 Men test (Hana → man): order **1223-033129-b3b997** ran overnight on a fresh machine. If the listening page didn't
+   print, run `listen_page.sh 1223-033129-b3b997` (curl from commit 0da97ed). Fik picks Man 1/2/3 (or none → real men's
+   recordings via speakers_list.sh). Then: make that man's news/story/lively cards (like style_cards.sh) + add him as
+   a 4th voice everywhere (Create, Your order, edit banner, Hehu set_voice, voice list).
+2. 🧪 Test everything deployed Dec 22 (all built, none tested live): goat story in Easy chat (Tigrinya + "🎨 Yes, draw my
+   pictures") · Part 2 of the same title (🎭 same characters) · 📚 Book → audio (2 chapters with "ምዕራፍ 1") · one
+   Animation card · ✂️ long scenes split · AI clips really move.
+3. Then build what's still open: 📷 news photos per box (+ only-my-photos, "AI illustration" mark) · storyboard vs order
+   cost mismatch · small Studio cards design (mockup https://claude.ai/artifact/KDdriZEsAear47Xw7ktPFj, waiting for
+   Fik's go / ChatGPT compare) · $5 vs $3 minimum (Fik to decide) · ready-made machine (ami_build.sh).
+
 ## This repo (the kids' website)
 - Next.js 14 (App Router), React 18, Tailwind 3. Static export (`output: "export"`, `trailingSlash: true`) so it can
   be hosted on **S3 + CloudFront** (not set up yet; CI/CD with GitHub Actions later).
