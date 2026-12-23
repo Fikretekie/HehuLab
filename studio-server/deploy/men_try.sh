@@ -49,9 +49,9 @@ job = {"id": JID, "kind": "blendtry", "owner": "admin", "email": "", "style": "v
        "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0},
        "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3", "story2": f"{P}jobs/{SRC}/out/her_story_2.mp3"},
        "girls": girls, "her_share": float(os.environ["SHARE"]), "card_prefix": "jb_", "only_styles": ["story1"],
-       "variants": [{"tag": "man1", "clip_from": "Ruth", "throat": 0.80, "shift": -2.0, "own_print": True},
-                    {"tag": "man2", "clip_from": "Ruth", "throat": 0.74, "shift": -3.0, "own_print": True},
-                    {"tag": "man3", "blend_clip": True, "throat": 0.76, "shift": -3.0, "own_print": True}],
+       "variants": [{"tag": "man1c", "clip_from": "Ruth", "throat": 0.80, "shift": -2.0, "own_print": True, "ref_clean": True, "polish": True},
+                    {"tag": "man2c", "clip_from": "Ruth", "throat": 0.74, "shift": -3.0, "own_print": True, "ref_clean": True, "polish": True},
+                    {"tag": "man3c", "blend_clip": True, "throat": 0.76, "shift": -3.0, "own_print": True, "ref_clean": True, "polish": True}],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"}
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{JID}/job.json", job)
@@ -84,13 +84,15 @@ for x in r.get('tries',[]): print(f\"   {x['name']}: AI {x['clear_pct']}% clear\
   python3 - "$JID" <<'PY2'
 import os, sys
 files = sorted(f for f in os.listdir(".") if f.endswith(".mp3"))
-name = {"blend_story1_mix.mp3": "👩 Hana (as she is now)", "blend_story1_man1.mp3": "👨 Man 1 — Hana made deeper (light man)",
-        "blend_story1_man2.mp3": "👨 Man 2 — Hana made much deeper (deep man)", "blend_story1_man3.mp3": "👨 Man 3 — all girls mixed, deep"}
+name = {"blend_story1_mix.mp3": "👩 Hana (as she is now)",
+        "blend_story1_man1c.mp3": "👨 Man 1 — clean sample", "blend_story1_man1c_polish.mp3": "👨 Man 1 — clean sample + polish",
+        "blend_story1_man2c.mp3": "👨 Man 2 — clean sample", "blend_story1_man2c_polish.mp3": "👨 Man 2 — clean sample + polish",
+        "blend_story1_man3c.mp3": "👨 Man 3 — clean sample", "blend_story1_man3c_polish.mp3": "👨 Man 3 — clean sample + polish"}
 rows = "\n".join(f'<div class="r"><b>{name.get(f, f)}</b><audio controls preload="none" src="{f}"></audio></div>' for f in files)
 open("index.html", "w").write(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HehuLab new voices</title><style>body{{font-family:sans-serif;background:#0b1a33;color:#fff;max-width:720px;margin:30px auto;padding:0 16px}}
 .r{{background:#13284d;border-radius:14px;padding:14px;margin:10px 0}}audio{{width:100%;margin-top:8px}}</style>
-<h1>👨 HehuLab — Hana as a man (test)</h1><p>Same story and storyteller style. Which one sounds like a real man?</p>{rows}""")
+<h1>👨 HehuLab — the 3 men, clearer (try 2)</h1><p>Each man twice: from a cleaned sample, and the same + polish. Which is clearest?</p>{rows}""")
 PY2
   aws s3 cp . s3://$SITE/listen/$JID/ --recursive --exclude "*" --include "*.mp3" --content-type audio/mpeg --only-show-errors
   aws s3 cp index.html s3://$SITE/listen/$JID/index.html --content-type "text/html; charset=utf-8" --only-show-errors

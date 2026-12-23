@@ -119,17 +119,37 @@ if job.get("variants"):
         if abs(t - 1.0) > 0.001:
             src_clip = librosa.resample(src_clip, orig_sr=SR, target_sr=int(SR / t))
         sh = float(v.get("shift", 0))
-        clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh) if abs(sh) > 0.01 else src_clip
+        if abs(sh) > 0.01 and v.get("ref_clean"):  # 🧽 finer pitch change (bigger windows, best resampling) = less "static"
+            try:
+                clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh, n_fft=4096, hop_length=256, res_type="soxr_vhq")
+            except TypeError:
+                clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh)
+        else:
+            clip = librosa.effects.pitch_shift(src_clip, sr=SR, n_steps=sh) if abs(sh) > 0.01 else src_clip
         clip = (clip / (np.max(np.abs(clip)) + 1e-6) * 0.9).astype(np.float32)  # (float32: the voice encoder refuses float64)
+        if v.get("ref_clean"):
+            clip = ffclean(clip, REF_CLEAN)
         if v.get("own_print"):  # 👨 Dec 22 (Fik: "turn Hana into a man"): the fingerprint comes from the CHANGED clip itself
             # (a girls' fingerprint would pull the sound back to a woman)
             c16 = librosa.resample(clip, orig_sr=SR, target_sr=S16).astype(np.float32)
             own_emb = torch.from_numpy(np.asarray(vj.ve.embeds_from_wavs([c16], sample_rate=S16))).float().mean(0, keepdim=True)
             own_xv = vj.s3gen.embed_ref(clip[: 10 * SR], SR, device=vj.dev)["embedding"].detach().cpu()
-            made.append({"name": v["tag"], "emb": own_emb, "xv": own_xv, "clip": clip, "share": v.get("share", 0.0001)})
+            made.append({"name": v["tag"], "emb": own_emb, "xv": own_xv, "clip": clip, "share": v.get("share", 0.0001), "polish": v.get("polish")})
             continue
         made.append({"name": v["tag"], "emb": by["Mix"]["emb"], "xv": mix_xv, "clip": clip, "share": v.get("share")})
     girls = made
+
+def ffclean(wav, chain):
+    """🧽 Dec 23 (Fik: the men sound 'static'): clean a clip with ffmpeg filters (hum, hiss, harsh highs)."""
+    a, b = TMP / "c_in.wav", TMP / "c_out.wav"
+    import soundfile as sf
+    sf.write(str(a), wav, SR)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(a), "-af", chain, str(b)], check=True)
+    return librosa.load(str(b), sr=SR)[0].astype(np.float32)
+
+
+REF_CLEAN = "highpass=f=70,lowpass=f=7000,afftdn=nf=-28"
+OUT_POLISH = "highpass=f=70,afftdn=nf=-30,lowpass=f=9500,equalizer=f=3000:t=q:w=1:g=2"
 
 plen = vj.t3.hp.speech_cond_prompt_len
 report = {"her_share": HER, "tries": []}
@@ -153,6 +173,11 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
         key = f"{job['out']}blend_{tag}.mp3"
         vj.s3.upload_file(str(out), vj.BUCKET, key, ExtraArgs={"ContentType": "audio/mpeg"})
         print(f"SAMPLE {key}", flush=True)
+        if g.get("polish"):  # 🧽 the same voice, cleaned after it was made (we hear what the clean-up adds)
+            pol = vj.OUT / f"blend_{tag}_polish.mp3"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), "-af", OUT_POLISH, "-b:a", "128k", str(pol)], check=True)
+            vj.s3.upload_file(str(pol), vj.BUCKET, f"{job['out']}blend_{tag}_polish.mp3", ExtraArgs={"ContentType": "audio/mpeg"})
+            print(f"SAMPLE {job['out']}blend_{tag}_polish.mp3", flush=True)
         # the voice card, ready for step 3 (not shown to customers until Fik switches it on)
         cname = f"{job.get('card_prefix', 'jb_')}{tag}"
         card = {"voice": cname, "pitch": "normal", "speaker_emb": spk.cpu(), "prompt_tokens": tok, "emotion": 0.6,
