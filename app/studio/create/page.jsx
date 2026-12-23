@@ -71,12 +71,12 @@ const KINDS = [
   { id: "voice", title: "Voice only", text: "Type the words, get an MP3 in our AI voice.", example: "A voice-over for your own video" },
 ];
 
-const LANGS = [
-  { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
-  { id: "am", name: "አማርኛ · Amharic", ready: true },
-  { id: "so", name: "Soomaali · Somali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
-  { id: "sw", name: "Kiswahili · Swahili", ready: true },
+const LANGS = [ // 🌍 Dec 22 (Fik): English first (default), then Tigrinya, Somali, Amharic, Swahili
   { id: "en", name: "English", ready: true }, // Dec 15: our model's English (from its base); first test with voice_try
+  { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
+  { id: "so", name: "Soomaali · Somali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
+  { id: "am", name: "አማርኛ · Amharic", ready: true },
+  { id: "sw", name: "Kiswahili · Swahili", ready: true },
 ];
 
 // 👩 Dec 21 (Fik): Hana, Zuri, Ayana. The customer picks the girl; the kind of video picks the style (news → news
@@ -395,7 +395,7 @@ export default function StudioCreate() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState(null);
   const [animType, setAnimType] = useState("story"); // 🎨 animation: "story" or "lesson"
-  const [lang, setLang] = useState("ti");
+  const [lang, setLang] = useState("en"); // 🌍 Dec 22 (Fik): English is the default
   // ✍️ the AI writer: an idea in any language → the script in `lang`, plus a picture description per scene
   const [idea, setIdea] = useState("");
   const [ideaMin, setIdeaMin] = useState(1);

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export const CHAT_LANGS = [
-  ["en", "English"], ["ti", "ትግርኛ"], ["am", "አማርኛ"], ["sw", "Kiswahili"], ["so", "Soomaali"],
+  ["en", "English"], ["ti", "ትግርኛ"], ["so", "Soomaali"], ["am", "አማርኛ"], ["sw", "Kiswahili"],
 ];
 const HELLO = {
   en: "Selam! 👋 I'm Hehu. Paste your story here, or tell me your idea — I'll make the video with you.",

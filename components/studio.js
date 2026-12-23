@@ -39,9 +39,10 @@ export const PACKS = [
 ];
 
 export const STUDIO_LANGS = [ // soon: true = under construction (Fik, Dec 13): shown, but can't be picked yet
+  { id: "en", name: "English", native: "English", voice: "Hana · Zuri · Ayana (AI voices)" }, // 🌍 Dec 22: English first
   { id: "ti", name: "Tigrinya", native: "ትግርኛ", voice: "Hana · Zuri · Ayana (AI voices)" },
-  { id: "am", name: "Amharic", native: "አማርኛ", voice: "Hana · Zuri · Ayana (AI voices)" },
   { id: "so", name: "Somali", native: "Soomaali", voice: "Hana · Zuri · Ayana (AI voices)" },
+  { id: "am", name: "Amharic", native: "አማርኛ", voice: "Hana · Zuri · Ayana (AI voices)" },
   { id: "sw", name: "Swahili", native: "Kiswahili", voice: "Hana · Zuri · Ayana (AI voices)" },
   { id: "tig", name: "Tigre", native: "ትግሬ", voice: "🚧 Coming soon", soon: true },
   { id: "byn", name: "Bilen", native: "ብሊን", voice: "🚧 Coming soon", soon: true },
