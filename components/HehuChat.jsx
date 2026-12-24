@@ -54,22 +54,6 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const [fixN, setFixN] = useState(null); // ✏️ the sample picture the customer wants fixed
   const [fixing, setFixing] = useState([]);
   const [skipNext, setSkipNext] = useState(false);
-  // 🔔 Dec 23 (Fik): the customer looked away while the samples were drawn → the tab says so, with a soft sound
-  useEffect(() => {
-    if (!sampleCard?.ready || typeof document === "undefined") return undefined;
-    const old = document.title;
-    if (document.hidden) {
-      document.title = "✅ Your pictures are ready — HehuLab";
-      try {
-        const ac = new (window.AudioContext || window.webkitAudioContext)();
-        [660, 880].forEach((f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.06;
-          o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + k * 0.18); o.stop(ac.currentTime + k * 0.18 + 0.15); });
-      } catch (e) { /* no sound: fine */ }
-    }
-    const back = () => { if (!document.hidden) document.title = old; };
-    document.addEventListener("visibilitychange", back);
-    return () => { document.removeEventListener("visibilitychange", back); document.title = old; };
-  }, [sampleCard?.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const yesSamples = () => {
     try { if (skipNext) localStorage.setItem("hehu-skip-samples", "1"); } catch (e) { /* fine */ }
     setFixN(null);

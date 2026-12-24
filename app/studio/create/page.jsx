@@ -347,6 +347,10 @@ const MOTION_TIERS = [
   { id: "best", icon: "🏆", label: "Best", pct: 50, note: "AI video on half the scenes, the rest camera moves" },
 ];
 const realPic = (s) => Boolean(s.pic === null ? /\/real-/.test(s.pv?.key || "") : s.real); // 🙋 Dec 23: a real leader's own photo — never AI video, never redrawn
+// ✏️ Dec 23 (Fik: the sample check must be a piece of cake): the one-tap reasons to redraw a picture (Easy chat + Editor)
+const FIX_REASONS = [["🙂 Wrong face", "the people's faces are wrong — they must look like the people of the story's real place"],
+  ["🏞️ Wrong place", "the place is wrong — it must look like the real place in the story"],
+  ["👕 Wrong clothes", "the clothes and uniforms are wrong — they must fit the story's real people and time"]];
 function sceneValue(s) { // how much a scene gains from AI video (the AI's 1–5, or a guess from its mood)
   if (s.value) return s.value + (s.moment ? 1 : 0);
   return (s.moment ? 5 : 0) || { action: 4, suspense: 3, sad: 2, happy: 2 }[s.mood] || 1;
@@ -1300,12 +1304,36 @@ export default function StudioCreate() {
               <p className="mt-1 line-clamp-2 font-geez text-xs"><b>Scene {j + 1}</b> · {sc?.text}</p>
               {i >= 0 && url && <button type="button" className="mt-1 text-xs font-extrabold text-brand"
                 onClick={() => { setSampleZoom(null); setSamplePop(false); setScene(i, { fixOpen: true }); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }}>🔄 Fix this one</button>}
+              {i >= 0 && url && sc.pic === null && sc.pv?.key && ( // ✏️ Dec 23 (Easy + Editor): what is wrong — one tap, only this picture is redrawn
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {FIX_REASONS.map(([label, why]) => (
+                    <button key={label} type="button" className="rounded-full border border-line px-2 py-0.5 text-[11px] font-bold hover:border-brand" onClick={() => redrawScene(i, why)}>{label}</button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
     );
   }
+  // 🔔 Dec 23 (Fik): samples ready while the customer looks at another tab → the tab title says so + a soft sound (Easy + Editor)
+  const samplesReady = Boolean(pv?.id && pv.approved === false && pvFor === storySig && pvDone(pv));
+  useEffect(() => {
+    if (!samplesReady || typeof document === "undefined") return undefined;
+    const old = document.title;
+    if (document.hidden) {
+      document.title = "✅ Your pictures are ready — HehuLab";
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        [660, 880].forEach((f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.06;
+          o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + k * 0.18); o.stop(ac.currentTime + k * 0.18 + 0.15); });
+      } catch (e) { /* no sound: fine */ }
+    }
+    const back = () => { if (!document.hidden) document.title = old; };
+    document.addEventListener("visibilitychange", back);
+    return () => { document.removeEventListener("visibilitychange", back); document.title = old; };
+  }, [samplesReady]);
   // 🪟 Dec 21 (Fik: "a first-time user must SEE the first step"): when the samples are ready, they open by themselves once
   const samplePopShown = useRef({});
   useEffect(() => {
