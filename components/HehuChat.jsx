@@ -44,12 +44,43 @@ function GfxCard({ g, side }) {
 }
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
-  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote, guidesUI, sideExtra }) {
+  price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
+  steps = [], sampleCard = null, onFixPicture, guidesUI, sideExtra }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
   const [look, setLook] = useState(null); // 👁️ the picture shown big
-  const logoNext = useRef(false); // the logo was picked from the chat's question: go on with the next question after it
+  const logoNext = useRef(false);
+  const [fixN, setFixN] = useState(null); // ✏️ the sample picture the customer wants fixed
+  const [fixing, setFixing] = useState([]);
+  const [skipNext, setSkipNext] = useState(false);
+  // 🔔 Dec 23 (Fik): the customer looked away while the samples were drawn → the tab says so, with a soft sound
+  useEffect(() => {
+    if (!sampleCard?.ready || typeof document === "undefined") return undefined;
+    const old = document.title;
+    if (document.hidden) {
+      document.title = "✅ Your pictures are ready — HehuLab";
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        [660, 880].forEach((f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.06;
+          o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + k * 0.18); o.stop(ac.currentTime + k * 0.18 + 0.15); });
+      } catch (e) { /* no sound: fine */ }
+    }
+    const back = () => { if (!document.hidden) document.title = old; };
+    document.addEventListener("visibilitychange", back);
+    return () => { document.removeEventListener("visibilitychange", back); document.title = old; };
+  }, [sampleCard?.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const yesSamples = () => {
+    try { if (skipNext) localStorage.setItem("hehu-skip-samples", "1"); } catch (e) { /* fine */ }
+    setFixN(null);
+    onApproveSamples();
+  };
+  const fixOne = async (why) => {
+    const n = fixN;
+    setFixN(null); setFixing((l) => [...l, n]);
+    try { await onFixPicture(n, why); } catch (e) { setErr(e.message); }
+    setTimeout(() => setFixing((l) => l.filter((x) => x !== n)), 4000);
+  }; // the logo was picked from the chat's question: go on with the next question after it
   const [err, setErr] = useState("");
   const [logoAsk, setLogoAsk] = useState(false);
   const listRef = useRef(null);
@@ -166,6 +197,14 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
             {modeSwitch}
           </div>
         </div>
+        {steps.length > 0 && steps[0].done && ( // 🪜 Dec 23: where am I — and what comes next
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-xs font-bold">
+            {(() => { const cur = steps.findIndex((x) => !x.done); return steps.map((x, k) => (
+              <span key={x.id} className={`rounded-full px-2.5 py-1 ${x.done ? "bg-good/15 text-good" : k === cur ? "bg-sun/20 text-ink ring-2 ring-sun" : "text-muted"}`}>
+                {x.done ? "✓ " : k === cur ? "👉 " : ""}{x.label}
+              </span>)); })()}
+          </div>
+        )}
         <div ref={listRef} className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-5 px-5 py-6">
             {shown.map((m, k) => (
@@ -206,6 +245,55 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 </div>
               </div>
             ))}
+            {sampleCard && ( // ✅ Dec 23 (Fik: "approve the pictures is very confusing"): the check, right here in the chat
+              <div className="flex gap-3">
+                <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-extrabold text-white">H</span>
+                <div className="min-w-0 flex-1 rounded-2xl border-2 border-sun bg-sun/5 p-4">
+                  {sampleCard.ready ? <>
+                    <p className="text-lg font-extrabold">Your first {sampleCard.pics.length} pictures are ready. Do they look right?</p>
+                    <p className="text-sm text-muted">If yes, I draw the other {sampleCard.rest}. Nothing is paid until you press ✨ Make it.</p>
+                  </> : <>
+                    <p className="text-lg font-extrabold">🎨 Drawing your first {sampleCard.pics.length} pictures… about {sampleCard.eta} min</p>
+                    <p className="text-sm text-muted">You check them first, so you never pay for wrong pictures. You can leave this tab — it tells you when they are ready.</p>
+                  </>}
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {sampleCard.pics.map((p) => (
+                      <button key={p.n} type="button" onClick={() => p.url && (fixN !== null ? setFixN(p.n) : setLook(p.n))}
+                        className={`relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-soft text-xs font-bold text-muted ${fixN === p.n ? "ring-4 ring-accent" : ""}`}>
+                        {p.url && !fixing.includes(p.n) ? <img src={p.url} alt="" className="h-full w-full object-cover" /> : <span className="animate-pulse">{fixing.includes(p.n) ? "🔄 redrawing…" : "🎨 drawing…"}</span>}
+                        <span className="absolute left-1 top-1 rounded bg-ink/70 px-1 text-[10px] text-white">Scene {p.n}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {sampleCard.ready && fixN === null && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button type="button" className="btn-brand flex-[2] py-3 text-base" onClick={yesSamples}>✅ Yes, draw the other {sampleCard.rest}</button>
+                      <button type="button" className="btn-line flex-1 py-3 text-base" onClick={() => setFixN(sampleCard.pics.find((p) => p.url)?.n ?? null)}>✏️ Fix one</button>
+                    </div>
+                  )}
+                  {sampleCard.ready && fixN !== null && (
+                    <div className="mt-4">
+                      <p className="text-sm font-extrabold">Tap the picture to fix (now: scene {fixN}), then what is wrong?</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {[["🙂 Wrong face", "the people's faces are wrong — they must look like the people of the story's real place"],
+                          ["🏞️ Wrong place", "the place is wrong — it must look like the real place in the story"],
+                          ["👕 Wrong clothes", "the clothes and uniforms are wrong — they must fit the story's real people and time"],
+                          ["✏️ Something else", ""]].map(([label, why]) => (
+                          <button key={label} type="button" className="rounded-full border border-line px-3 py-1 text-sm font-semibold hover:border-brand"
+                            onClick={() => (why ? fixOne(why) : (setInput(`Fix the picture of scene ${fixN}: `), setFixN(null)))}>{label}</button>
+                        ))}
+                        <button type="button" className="text-sm font-bold text-muted underline" onClick={() => setFixN(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                  {sampleCard.ready && (
+                    <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-muted">
+                      <input type="checkbox" checked={skipNext} onChange={(e) => setSkipNext(e.target.checked)} /> Skip this check next time (draw all pictures at once)
+                    </label>
+                  )}
+                </div>
+              </div>
+            )}
             {busy && <p className="flex items-center gap-3 text-sm font-semibold text-muted"><span className="h-7 w-7 animate-pulse rounded-full bg-brand/40" /> {busyText || "Hehu is thinking…"}</p>}
             {err && <p className="rounded-xl border border-accent px-3 py-2 text-sm font-semibold">⚠️ {err}</p>}
             {(logoAsk || logoUrl) && (

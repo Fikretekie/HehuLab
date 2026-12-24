@@ -474,6 +474,7 @@ export default function StudioCreate() {
   const editor = uiMode === "editor";
   // 💬 Dec 19 (Fik): ⚡ Easy mode = the chat with Hehu (draft fields "hehuChat" + "chatLang"); English first
   const [chatLang, setChatLang] = useState("en");
+  const [voiceSaid, setVoiceSaid] = useState(false); // 🪜 Dec 23: the step bar — the narrator was picked in the chat
   useEffect(() => { if (uiMode === "easy" && !kind && !text) setLang(chatLang); }, [uiMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [hehuChat, setHehuChat] = useState([]);
   const [hehuReady, setHehuReady] = useState(false);
@@ -1096,7 +1097,9 @@ export default function StudioCreate() {
     pvApplied.current = { moment: false, lesson: false };
     const texts = scenes.map((x) => x.text);
     try {
-      const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null),
+      let skipCheck = false; // ✅ Dec 23 (Fik): a returning customer can skip the sample check ("Skip the check next time")
+      try { skipCheck = localStorage.getItem("hehu-skip-samples") === "1"; } catch (e) { /* fine */ }
+      const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null), samples: !skipCheck,
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
         opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "",
         guides: guidesRef.current.sig === guideSig ? guideBody() : [],
@@ -1372,6 +1375,11 @@ export default function StudioCreate() {
                   <button className="btn-brand py-2" onClick={approveSamples}>✅ Yes, these look right — draw the rest</button>
                   <button className="btn-line bg-white py-2" onClick={() => setSamplePop(false)}>I'll check them on the page first</button>
                 </div>
+                <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-white/70">
+                  <input type="checkbox" defaultChecked={(() => { try { return localStorage.getItem("hehu-skip-samples") === "1"; } catch (e) { return false; } })()}
+                    onChange={(e) => { try { localStorage.setItem("hehu-skip-samples", e.target.checked ? "1" : "0"); } catch (x) { /* fine */ } }} />
+                  Skip this check next time (draw all pictures at once)
+                </label>
               </div>
             </div>
           )}
@@ -1615,6 +1623,7 @@ export default function StudioCreate() {
           const v = voicesNow.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
           if (v) {
             setBrandState((b) => ({ ...b, voice: v.id }));
+            setVoiceSaid(true);
             if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: logoAsk() };
             return `Voice: ${v.name}`;
           }
@@ -1966,7 +1975,21 @@ export default function StudioCreate() {
             ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
             pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i),
               wait: pvBusyFor(i) && pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(x.text)) }))}
-            onApproveSamples={approveSamples} sideExtra={guidesPanel()}
+            onApproveSamples={approveSamples}
+            steps={[ // 🪜 Dec 23 (Fik: "make it a piece of cake"): where am I, what comes next
+              { id: "script", label: "Script", done: Boolean(text.trim()) },
+              { id: "voice", label: "Voice", done: voiceSaid || Boolean(pv) },
+              { id: "music", label: "Music", done: askedRef.current.music || Boolean(pv) },
+              { id: "check", label: "Check 3 pictures", done: Boolean(pv && pvFor === storySig && pv.approved !== false) },
+              { id: "draw", label: "Draw the rest", done: hehuSummary.pictures_done },
+              { id: "make", label: "Make video", done: false }]}
+            sampleCard={(() => { // ✅ the sample check, in the chat itself
+              if (!pv || pvFor !== storySig || pv.approved !== false) return null;
+              const idx = scenes.map((x, i) => ((pv.samples || []).includes((pv.texts || []).indexOf(x.text)) ? i : -1)).filter((i) => i >= 0);
+              const pics = idx.map((i) => ({ n: i + 1, url: scenes[i].pv?.url || null, busy: pvBusyFor(i) }));
+              return { ready: hehuSummary.samples_waiting, pics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(pics.filter((p) => !p.url).length * 0.4)) };
+            })()}
+            onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })} sideExtra={guidesPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={guides.items} change={changeGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo"].join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}

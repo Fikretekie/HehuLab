@@ -162,6 +162,11 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 21:10 (build passes, not click-tested):** ✅ sample check "piece of cake" (Fik's mockup OK): step bar in the
+  Easy chat (Script · Voice · Music · Check 3 pictures · Draw the rest · Make video), the check card IN the chat ("Drawing your
+  first 3 pictures… about N min" → "Do they look right?" + big ✅ Yes, draw the other N / ✏️ Fix one → wrong face / place /
+  clothes / something else), tab title "✅ Your pictures are ready" + soft sound when the tab is hidden, "Skip this check next
+  time" (localStorage hehu-skip-samples → startPreview samples:false; also in the Editor's sample pop-up).
 - 🏗️ **BUILT Dec 23 20:15 (rendered on test videos + 19 worker tests pass):** 📺 broadcast motion for EVERY screen graphic
   (worker motion_polish): panels wipe in with ease-out (\\clip + \\t accel), gold line draws itself, wipe out at the end;
   every caption line rises 12 px and its letters fade in out of a blur, 40 ms apart (typed()); years count up (count_up:
