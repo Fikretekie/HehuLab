@@ -961,19 +961,72 @@ def ts(t):
     return "%d:%02d:%05.2f" % (int(t // 3600), int(t % 3600 // 60), t % 60)
 
 
-def typed(lines, start=380, total=900):
-    """📺 Dec 23 (Al Jazeera style): the words appear letter by letter (ASS alpha per letter), then stay."""
+def typed(lines, start=380, total=None):
+    """📺 Dec 23 (Fik: "one letter at a time, like the big news companies"): each letter softly fades in out of a blur,
+    one after another (40 ms apart, at most 1.2 s for the whole line), then stays."""
     chars = [c for c in lines.replace("\\N", "\n")]
     n = max(1, sum(1 for c in chars if c != "\n"))
+    total = min(1200, 40 * n) if total is None else total
     out, k = [], 0
     for c in chars:
         if c == "\n":
             out.append("\\N")
             continue
         a = start + int(total * k / n)
-        out.append(f"{{\\alpha&HFF&\\t({a},{a + 1},\\alpha&H00&)}}{c}")
+        out.append(f"{{\\alpha&HFF&\\blur5\\t({a},{a + 200},\\alpha&H00&\\blur0)}}{c}" if c.strip() else c)
         k += 1
     return "".join(out)
+
+
+def _tms(t):  # "0:00:03.40" → seconds
+    h, m, x = t.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(x)
+
+
+def count_up(layer, t0, end, tags, when):
+    """📺 Dec 23: a year counts up to itself (1962 → 1974 in half a second), like TV documentaries; other dates type in."""
+    m = re.search(r"(1[5-9]\d\d|20\d\d)", when or "")
+    if not m:
+        return [f"Dialogue: {layer},{ts(t0)},{ts(end)},G,,0,0,0,,{{{tags}}}{typed(when, 0)}"]
+    y, out, steps = int(m.group(1)), [], 12
+    for k in range(steps):
+        a, b = t0 + k * 0.042, t0 + (k + 1) * 0.042
+        val = when[:m.start()] + str(y - steps + k + 1) + when[m.end():]
+        out.append(f"Dialogue: {layer},{ts(a)},{ts(b)},G,,0,0,0,,{{{tags.replace(chr(92) + 'fad(', chr(92) + 'xfad(')}}}{val}")
+    out.append(f"Dialogue: {layer},{ts(t0 + steps * 0.042)},{ts(end)},G,,0,0,0,,{{{tags}}}{when}")
+    return [o.replace(chr(92) + "xfad(400,700)", "").replace(chr(92) + "xfad(250,250)", "") for o in out]
+
+
+def motion_polish(ev):
+    """📺 Dec 23 (broadcast motion): every panel WIPES in fast and slows down at the end (ease-out), the gold line draws
+    itself, and at the end it wipes out again; every plain caption line rises a little and its letters fade in one by one."""
+    out = []
+    pat = re.compile(r"^(Dialogue: \d+),([^,]+),([^,]+),(\w),(.*?)\{(.*?)\}(.*)$")
+    for e in ev:
+        m = pat.match(e)
+        if not m:
+            out.append(e)
+            continue
+        head, a, b, style, mid, tags, rest = m.groups()
+        dur = int((_tms(b) - _tms(a)) * 1000)
+        mv = re.search(r"\\move\((-?\d+),(-?\d+),(-?\d+),(-?\d+),0,(\d+)\)", tags)
+        shape = re.match(r"m 0 0 l (\d+) 0 \d+ (\d+) 0 \d+", rest.strip())
+        if style == "D" and mv and shape and "\\clip" not in tags and dur > 900:
+            fx, fy, x, y, _ = (int(v) for v in mv.groups())
+            w_, h_ = int(shape.group(1)), int(shape.group(2))
+            x1 = x if fx < x else x + w_  # the side it comes from
+            box = lambda xa, xb: f"\\clip({xa},{y - 2},{xb},{y + h_ + 2})"
+            tags = (tags.replace(mv.group(0), f"\\pos({x},{y})") + box(x1, x1)
+                    + f"\\t(0,520,0.35,{box(x, x + w_)})" + f"\\t({dur - 480},{dur},2.4,{box(x1, x1)})")
+            tags = re.sub(r"\\fad\((\d+),(\d+)\)", r"\\fad(120,250)", tags)
+        elif style == "G" and "\\move" not in tags and "\\p1" not in tags and "{" not in rest and 0 < len(rest) <= 160 and dur > 900:
+            pm = re.search(r"\\pos\((-?\d+),(-?\d+)\)", tags)
+            if pm:
+                x, y = int(pm.group(1)), int(pm.group(2))
+                tags = tags.replace(pm.group(0), f"\\move({x},{y + 12},{x},{y},0,450)")
+            rest = typed(rest, 120)
+        out.append(f"{head},{a},{b},{style},{mid}{{{tags}}}{rest}")
+    return out
 
 
 BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\fad(400,700)"),
@@ -1088,7 +1141,7 @@ def gfx_events(g, text, seconds, look):
                           f"m {r} 0 b {r * 1.55} 0 {r * 2} {r * 0.45} {r * 2} {r} b {r * 2} {r * 1.55} {r * 1.55} {r * 2} {r} {r * 2} "
                           f"b {r * 0.45} {r * 2} 0 {r * 1.55} 0 {r} b 0 {r * 0.45} {r * 0.45} 0 {r} 0{{\\p0}}")
                 ws, wl = fit_text(esc(it.get("when") or ""), int(H * 0.036), step - 10, 1)
-                ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an2\\fs{ws}\\pos({cx},{y - 26})\\c{ass_color(col(k))}\\fad(200,200)\\3c{box}\\4c{box}}}{wl}")
+                ev += count_up(2, t0, end, f"\\an2\\fs{ws}\\pos({cx},{y - 26})\\c{ass_color(col(k))}\\fad(0,250)\\3c{box}\\4c{box}", wl)
                 hs, hl = fit_text(esc(it.get("what") or ""), int(H * 0.028), step - 10, 2)
                 ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{hs}\\pos({cx},{y + 26})\\fad(200,200)\\3c{box}\\4c{box}}}{hl}")
     elif kind == "place":
@@ -1110,8 +1163,8 @@ def gfx_events(g, text, seconds, look):
                       f"m 0 0 l {pw + 48} 0 {pw + 48} {card_h} 0 {card_h}{{\\p0}}")
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0 - 14},{px},{py0 - 14},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
                       f"m 0 0 l {pw + 48} 0 {pw + 48} 14 0 14{{\\p0}}")
-            if when:
-                ev.append(f"Dialogue: 2,{ts(t0 + 0.3)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{ds}\\pos({x0},{int(H * 0.16)})\\c{ass_color(th['main'])}\\fad(250,250)\\3c{box}\\4c{box}}}{typed(when)}")
+            if when:  # 📺 the year counts up to itself
+                ev += count_up(2, t0 + 0.35, end, f"\\an7\\fs{ds}\\pos({x0},{int(H * 0.16)})\\c{ass_color(th['main'])}\\fad(0,250)\\3c{box}\\4c{box}", when)
         if name:
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0},{py})\\c{ass_color(th['main'])}\\move({x0},{py - 40},{x0},{py},0,350)\\fad(200,200)\\p1}}"
                       f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
@@ -1175,7 +1228,7 @@ def gfx_events(g, text, seconds, look):
         # ASS: \c takes NO alpha (an alpha byte there broke the box) — the see-through part goes in \1a
         ev = [e.replace("\\c" + old, f"\\c&H{bgr}&\\1a&H{alpha:02X}&").replace("\\3c" + old, f"\\3c&H{bgr}&")
                .replace("\\4c" + old, f"\\4c&H{bgr}&") for e in ev]
-    return ev
+    return motion_polish(ev)
 
 
 def add_gfx(seg, g, text, seconds, look, out):
@@ -1218,15 +1271,20 @@ def add_gfx(seg, g, text, seconds, look, out):
                          f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0:.2f},{t1:.2f})'[v{k}]")
             last = f"v{k}"
     chain.append(f"[{last}]subtitles='{ass}'[vout]")
-    # 🔊 a soft whoosh when the first box slides in (made here, no music license), very quiet under the voice
-    first_t = min([p[4] for p in PANELS] or [None] if PANELS else [None])
-    use_snd = look.get("sound") is not False and first_t is not None
+    # 🔊 Dec 23 (Fik: "the noise is not there"): a clear whoosh when EACH box arrives + soft ticks while its letters appear
+    # (made here, no music license), under the voice — was one very quiet whoosh (0.22)
+    starts = sorted({round(max(0.0, p[4] - 0.45), 2) for p in PANELS})[:4]
+    use_snd = look.get("sound") is not False and bool(starts)
     if use_snd:
         wz = Path(str(out) + ".whoosh.wav")
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.6:r=24000",
-            "-af", "highpass=f=350,lowpass=f=3800,afade=t=in:d=0.3,afade=t=out:st=0.35:d=0.35,volume=0.22", str(wz)])
-        dl = max(0, int((first_t - 0.45) * 1000))
-        chain.append(f"[1:a]adelay={dl}|{dl}[wz];[0:a][wz]amix=inputs=2:duration=first:normalize=0[aout]")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.7:r=48000",
+            "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*2600*t)*exp(-mod(t,0.06)*260)*lt(t,0.6)':s=48000:d=0.7",
+            "-filter_complex", "[0:a]highpass=f=300,lowpass=f=4200,afade=t=in:d=0.25,afade=t=out:st=0.3:d=0.4,volume=0.55[w];"
+            "[1:a]adelay=380,volume=0.16[k];[w][k]amix=inputs=2:duration=longest:normalize=0,aformat=channel_layouts=mono", str(wz)])
+        n_s = len(starts)
+        chain.append(f"[1:a]asplit={n_s}" + "".join(f"[s{k}]" for k in range(n_s)) + ";"
+                     + "".join(f"[s{k}]adelay={int(t * 1000)}|{int(t * 1000)}[z{k}];" for k, t in enumerate(starts))
+                     + "[0:a]" + "".join(f"[z{k}]" for k in range(n_s)) + f"amix=inputs={n_s + 1}:duration=first:normalize=0[aout]")
     try:
         sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []),
             "-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "[aout]" if use_snd else "0:a?", *ENC, str(out)])

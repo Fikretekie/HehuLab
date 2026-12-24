@@ -162,6 +162,11 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 20:15 (rendered on test videos + 19 worker tests pass):** 📺 broadcast motion for EVERY screen graphic
+  (worker motion_polish): panels wipe in with ease-out (\\clip + \\t accel), gold line draws itself, wipe out at the end;
+  every caption line rises 12 px and its letters fade in out of a blur, 40 ms apart (typed()); years count up (count_up:
+  1962 → 1974 in 0.5 s, place + timeline); 🔊 a clear whoosh at EACH panel + soft ticks while letters appear (was one
+  whoosh at 0.22). The existing 🔊/🔇 chip switches it (Easy + Editor).
 - 🏗️ **BUILT Dec 23 18:55 (build + 86 tests pass, not live-tested):** 👥 picture planner + script writer: people look like the
   people of the story's real place (Sudan = Black African Sudanese, dark brown skin; never South Asian) · 📅 the old plain
   place/time caption (top left) is sent as the new sliding place + date card (every kind except 🎨 animation; real-photo
