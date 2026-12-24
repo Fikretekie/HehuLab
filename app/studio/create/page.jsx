@@ -12,7 +12,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, AI_CLIP_PRICE, startPreview, askGuides, reportGuide, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, AI_CLIP_PRICE, startPreview, askGuides, reportGuide, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -478,14 +478,15 @@ export default function StudioCreate() {
   const editor = uiMode === "editor";
   // 💬 Dec 19 (Fik): ⚡ Easy mode = the chat with Hehu (draft fields "hehuChat" + "chatLang"); English first
   const [chatLang, setChatLang] = useState("en");
-  const [voiceSaid, setVoiceSaid] = useState(false); // 🪜 Dec 23: the step bar — the narrator was picked in the chat
+  const [voiceSaid, setVoiceSaid] = useState(false);
+  const [musicBreaths, setMusicBreaths] = useState(true); // 🎵 Dec 24: music pauses after the title + between parts // 🪜 Dec 23: the step bar — the narrator was picked in the chat
   useEffect(() => { if (uiMode === "easy" && !kind && !text) setLang(chatLang); }, [uiMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [hehuChat, setHehuChat] = useState([]);
   const [hehuReady, setHehuReady] = useState(false);
   const actRef = useRef(null);
   const kindRef = useRef(null);
   const motionWant = useRef(null); // 🎬 Dec 23: how many scenes the customer wants as AI video (null = our AI picks)
-  const askedRef = useRef({ motion: false, music: false }); // the chat asked these already for this story // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
+  const askedRef = useRef({ motion: false, music: false, subs: false }); // the chat asked these already for this story // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
   const gfxFound = useRef([]); // 📊 Dec 23: the graphics the chat found and showed as a preview
   const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
   useEffect(() => { langRef.current = lang; }, [lang]);
@@ -1320,6 +1321,9 @@ export default function StudioCreate() {
                   {FIX_REASONS.map(([label, why]) => (
                     <button key={label} type="button" className="rounded-full border border-line px-2 py-0.5 text-[11px] font-bold hover:border-brand" onClick={() => redrawScene(i, why)}>{label}</button>
                   ))}
+                  <label className="cursor-pointer rounded-full border border-line px-2 py-0.5 text-[11px] font-bold hover:border-brand">📷 My own picture
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; ownPicture(i, f); }} />
+                  </label>
                 </div>
               )}
             </div>
@@ -1544,7 +1548,14 @@ export default function StudioCreate() {
     ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
-  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : drawAskNow());
+  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : !askedRef.current.subs ? subsAsk() : drawAskNow());
+  const subsAsk = () => { // 🔤 Dec 24 (Fik: "it never asked about subtitles")
+    const sp = LANGS.find((x) => x.id === (langRef.current || lang))?.name || "the spoken language";
+    return { text: "Which subtitles on the video?", chips: [
+      { label: `🔤 ${sp}`, act: { do: "subs_choice", subs: "spoken" } }, ...((langRef.current || lang) !== "en" ? [
+        { label: "🇬🇧 English", act: { do: "subs_choice", subs: "en" } }, { label: `🔤 Both (${sp} + English)`, act: { do: "subs_choice", subs: "both" } }] : []),
+      { label: "🚫 No subtitles", act: { do: "subs_choice", subs: "none" } }] };
+  };
   const clipCost = AI_CLIP_PRICE / 1.3;
   const motionAsk = () => {
     const n = planParts().parts.length;
@@ -1556,6 +1567,8 @@ export default function StudioCreate() {
   const musicAsk = () => ({ text: "Which background music?",
     chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
       { label: "🎼 New AI music", act: { do: "music_choice", mode: "ai" } }, { label: "🚫 No music", act: { do: "music_choice", mode: "none" } }] });
+  const breathNote = () => (["docu", "movie", "series", "anim"].includes(kindRef.current || kind) && musicBreaths
+    ? " · 🎵 with music pauses after the title and between parts, like documentaries" : "");
   const endsAsk = () => ({ text: "And the opening and ending songs (intro / outro)?",
     chips: [{ label: "🤖 Let AI pick them", act: { do: "ends_choice", pick: false } }, { label: "🎵 I'll pick them", act: { do: "ends_choice", pick: true } }] });
   const trackPick = (part) => {
@@ -1642,7 +1655,7 @@ export default function StudioCreate() {
           const t = String(a.text || "").trim();
           if (!t) return "";
           setText(t); setDraws([]);
-          askedRef.current = { motion: false, music: false }; motionWant.current = null; recApplied.current = null;
+          askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           // 🎞️ Dec 23 (Fik, RSF: "documentary" + "Tigrinya" were written, the video came out a Story in English)
           const said = String(a.said || "");
           const kd = (KIND_WORDS.find(([, re]) => re.test(said)) || [])[0];
@@ -1658,7 +1671,7 @@ export default function StudioCreate() {
         case "write_script": {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
-          askedRef.current = { motion: false, music: false }; motionWant.current = null; recApplied.current = null;
+          askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           if (r.title) setTitle(r.title);
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
           return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
@@ -1700,6 +1713,11 @@ export default function StudioCreate() {
           setGfxLook((g) => ({ ...g, side }));
           return { note: `Graphics on the ${side}`, preview: gfxFound.current, side, ask: gfxAskNow(side) };
         }
+        case "subs_choice":
+          askedRef.current.subs = true;
+          if (["spoken", "en", "both", "none"].includes(a.subs)) setSubs(a.subs);
+          return { note: a.subs === "none" ? "No subtitles" : a.subs === "spoken" ? "Subtitles in the spoken language"
+            : a.subs === "en" ? "English subtitles — our AI writes the English lines (you can fix them in the Editor)" : "Both subtitles — the English lines are written by our AI", ask: drawAsk() };
         case "motion_choice": {
           const k = Math.max(0, Number(a.k) || 0);
           motionWant.current = k; askedRef.current.motion = true;
@@ -1714,7 +1732,7 @@ export default function StudioCreate() {
           if (a.mode === "ai") { setBrandState((b) => ({ ...b, music: "ai", pick_intro: "", pick_outro: "" })); return { note: "New AI music, made for this video", ask: drawAsk() }; }
           if (a.mode === "one") return { note: "", ...trackPick("bg") };
           setBrandState((b) => ({ ...b, music: "auto" }));
-          return { note: "Music: AI picks it by the mood", ask: hasEnds ? endsAsk() : drawAsk() };
+          return { note: "Music: AI picks it by the mood" + breathNote(), ask: hasEnds ? endsAsk() : drawAsk() };
         }
         case "ends_choice":
           if (!a.pick) { setBrandState((b) => ({ ...b, pick_intro: "", pick_outro: "" })); return { note: "AI picks the intro and outro songs", ask: drawAsk() }; }
@@ -1722,7 +1740,7 @@ export default function StudioCreate() {
         case "set_music": {
           const t = tracks.find((x) => x.id === a.id);
           if (!t) return "";
-          if (a.part === "bg") { setBrandState((b) => ({ ...b, music: t.id })); return { note: `Music: ${t.title}`, ask: hasEnds ? endsAsk() : drawAsk() }; }
+          if (a.part === "bg") { setBrandState((b) => ({ ...b, music: t.id })); return { note: `Music: ${t.title}` + breathNote(), ask: hasEnds ? endsAsk() : drawAsk() }; }
           if (a.part === "intro") { setBrandState((b) => ({ ...b, pick_intro: t.id })); return { note: `Opening song: ${t.title}`, ...trackPick("outro") }; }
           setBrandState((b) => ({ ...b, pick_outro: t.id }));
           return { note: `Ending song: ${t.title}`, ask: drawAsk() };
@@ -1820,6 +1838,27 @@ export default function StudioCreate() {
     const name = parts.filter((x) => !/\d/.test(x)).join(", ");
     return { type: "place", name, sub: "", when, say: "" };
   }
+  // 📷 Dec 18 / Dec 24 (Fik: "an edit, Google or upload before approve"): the customer's own picture for one scene —
+  // the storyboard, the Editor's sample check and the Easy chat's check card all use this
+  async function ownPicture(i, f) {
+    if (!f || !String(f.type || "").startsWith("image/")) return;
+    const url = await fileToDataUrl(f);
+    const at = picsRef.current.length;
+    picsRef.current = [...picsRef.current, url];
+    setPics((p) => [...p, url]);
+    setScene(i, { pic: at, fixOpen: false, real: false });
+    if (editBase) { // 💾 Dec 19: in an edit the picture goes to our server right away, so the edit can be saved
+      try { const key = await uploadPicture(url); setLibKeys((m) => ({ ...m, [url]: key })); } catch (e2) { setPvErr(e2.message); }
+    }
+  }
+  async function fillEnglish() { // 🔤 the English line of every scene that has none yet (Easy + Editor)
+    const need = scenes.map((x, i) => (!(x.sub || "").trim() && (x.text || "").trim() ? i : -1)).filter((i) => i >= 0);
+    if (!need.length) return {};
+    const r = await translateLines(lang, need.map((i) => scenes[i].text));
+    const fix = Object.fromEntries(need.map((i, k) => [i, r.lines[k] || ""]));
+    setScenes((l) => l.map((x, i) => (fix[i] ? { ...x, sub: fix[i] } : x)));
+    return fix;
+  }
   async function make() {
     // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = our AI picks
     const musicPicks = { ...(brand.pick_intro ? { pick_intro: brand.pick_intro } : {}), ...(brand.pick_outro ? { pick_outro: brand.pick_outro } : {}) };
@@ -1828,6 +1867,10 @@ export default function StudioCreate() {
     if (!signedIn()) return openGate("make");
     if (account && !account.can_order) return setError("You are on the waiting list. We will email you when your account can make videos.");
     if (!isVoice && !editBase && pvWorking) return setError("⏳ Your pictures are still being drawn — wait until every picture is ready, then press Make.");
+    let subFix = {}; // 🔤 Dec 24: English subtitles asked for but not written → our AI writes them now (one quick call)
+    if (!isVoice && (subs === "en" || subs === "both") && scenes.some((x) => !(x.sub || "").trim() && (x.text || "").trim())) {
+      try { subFix = await fillEnglish(); } catch (e) { return setError(e.message); }
+    }
     if (!isVoice && !editBase && pv?.approved === false && pvFor === storySig) return setError("⏳ Waiting for you: say ✅ Yes to the sample pictures first, so the other pictures are drawn.");
     if (noPicture) return setError(`🖼️ ${noPicture} scene${noPicture === 1 ? " has" : "s have"} no picture for this story yet — press 🎨 Draw my pictures (or upload your own) first. We never make a video without pictures.`);
     if (brand.save) {
@@ -1876,16 +1919,19 @@ export default function StudioCreate() {
                 : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null, ...musicPicks })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low", ...musicPicks } : null,
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
-          scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
+          scenes: scenes.map((s, i) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
-            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || "").trim() : "",
+            headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || subFix[i] || "").trim() : "",
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle), what_moves: s.motion ? s.whatMoves || "" : "",
             move: s.motion ? null : s.move || null, // 🎥 Dec 18: camera move on the still picture
             ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
-            ...(DATE_KINDS.includes(kind) ? { date: capCard(s) ? "" : (s.date || "").trim() } : {}),
+            // 📅 Dec 24 (Fik: the old "ዳርፉር · 2017" box still showed next to the new card): a scene with a screen graphic
+            // never gets the old caption too (a real photo keeps its credit line)
+            ...(DATE_KINDS.includes(kind) ? { date: capCard(s) || (s.gfx && kind !== "anim" && !realPic(s)) ? "" : (s.date || "").trim() } : {}),
             ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           youtube_copy: ytCopy,
+          music_breaths: musicBreaths && ["docu", "movie", "series", "anim"].includes(kind),
           look: lookNow,
           opening: await bookend(opening, title),
           closing: await bookend(closing, ""),
@@ -2037,10 +2083,12 @@ export default function StudioCreate() {
             sampleCard={(() => { // ✅ the sample check, in the chat itself
               if (!pv || pvFor !== storySig || pv.approved !== false) return null;
               const idx = scenes.map((x, i) => ((pv.samples || []).includes((pv.texts || []).indexOf(x.text)) ? i : -1)).filter((i) => i >= 0);
-              const pics = idx.map((i) => ({ n: i + 1, url: scenes[i].pv?.url || null, busy: pvBusyFor(i) }));
-              return { ready: hehuSummary.samples_waiting, pics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(pics.filter((p) => !p.url).length * 0.4)) };
+              const cardPics = idx.map((i) => ({ n: i + 1, url: scenes[i].pic !== null && scenes[i].pic !== undefined ? pics[scenes[i].pic] : scenes[i].pv?.url || null,
+                busy: pvBusyFor(i), q: [title, (scenes[i].pv?.draw || scenes[i].text || "").split(/[,.]/)[0]].filter(Boolean).join(" ").slice(0, 90) }));
+              return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
-            onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })} sideExtra={guidesPanel()}
+            onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={guidesPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={guides.items} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo"].join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
@@ -2318,7 +2366,8 @@ export default function StudioCreate() {
                     <>
                       <textarea className="input mt-2 min-h-[120px] text-sm" value={subText} onChange={(e) => setSubText(e.target.value)}
                         placeholder={"Paste the English lines: one per scene, with an empty line between them (the same order as your text)."} />
-                      <p className="mt-1 text-xs text-muted">You can also type or fix each English line on the storyboard.</p>
+                      <p className="mt-1 text-xs text-muted">You can also type or fix each English line on the storyboard — or leave them empty: our AI writes them when you press Make.</p>
+                      {scenes.length > 0 && <button type="button" className="btn-line mt-2 py-1.5 text-sm" onClick={() => fillEnglish().catch((e) => setError(e.message))}>🤖 Write the English lines for me</button>}
                     </>
                   )}
                 </div>
@@ -2693,17 +2742,9 @@ export default function StudioCreate() {
                     <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
                       onClick={(e) => { if (!signedIn()) { e.preventDefault(); openGate("upload"); } }}
                       title="Not right after the redraws? Use your own picture for this scene">📷 Upload my own picture
-                      <input type="file" accept="image/*" className="hidden" onChange={async (e) => { // 📷 Dec 18 (Fik)
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => { // 📷 Dec 18 (Fik)
                         const f = e.target.files[0]; e.target.value = "";
-                        if (!f || !f.type.startsWith("image/")) return;
-                        const url = await fileToDataUrl(f);
-                        const at = picsRef.current.length;
-                        picsRef.current = [...picsRef.current, url];
-                        setPics((p) => [...p, url]);
-                        setScene(i, { pic: at, fixOpen: false, real: false });
-                        if (editBase) { // 💾 Dec 19: in an edit the picture goes to our server right away, so the edit can be saved
-                          try { const key = await uploadPicture(url); setLibKeys((m) => ({ ...m, [url]: key })); } catch (e2) { setPvErr(e2.message); }
-                        }
+                        ownPicture(i, f);
                       }} /></label>
                   </div>
                   <div>
@@ -3049,6 +3090,12 @@ export default function StudioCreate() {
                             </div>
                           ))}
                         </div>
+                      )}
+                      {brand.music && ["docu", "movie", "series", "anim"].includes(kind) && ( // 🎵 Dec 24 (Fik: "like movies and documentaries do")
+                        <label className="flex items-center gap-2 text-sm font-bold">
+                          <input type="checkbox" checked={musicBreaths} onChange={(e) => setMusicBreaths(e.target.checked)} />
+                          🎵 Music pauses — the voice stops and the music comes up: 4 s after the title, 2–3 s between parts
+                        </label>
                       )}
                       {brand.music && (
                         <div className="flex gap-4 text-sm font-bold">

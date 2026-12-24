@@ -1000,7 +1000,8 @@ def count_up(layer, t0, end, tags, when):
 def motion_polish(ev):
     """📺 Dec 23 (broadcast motion): every panel WIPES in fast and slows down at the end (ease-out), the gold line draws
     itself, and at the end it wipes out again; every plain caption line rises a little and its letters fade in one by one."""
-    out = []
+    out, rects = [], []
+    PANEL_STARTS.clear()
     pat = re.compile(r"^(Dialogue: \d+),([^,]+),([^,]+),(\w),(.*?)\{(.*?)\}(.*)$")
     for e in ev:
         m = pat.match(e)
@@ -1019,6 +1020,9 @@ def motion_polish(ev):
             tags = (tags.replace(mv.group(0), f"\\pos({x},{y})") + box(x1, x1)
                     + f"\\t(0,520,0.35,{box(x, x + w_)})" + f"\\t({dur - 480},{dur},2.4,{box(x1, x1)})")
             tags = re.sub(r"\\fad\((\d+),(\d+)\)", r"\\fad(120,250)", tags)
+            if h_ > 30:  # the box itself (not its thin gold line): the words inside go out WITH it
+                rects.append((x, y, w_, h_, x1, _tms(b)))
+                PANEL_STARTS.append(_tms(a))
         elif style == "G" and "\\move" not in tags and "\\p1" not in tags and "{" not in rest and 0 < len(rest) <= 160 and dur > 900:
             pm = re.search(r"\\pos\((-?\d+),(-?\d+)\)", tags)
             if pm:
@@ -1026,7 +1030,26 @@ def motion_polish(ev):
                 tags = tags.replace(pm.group(0), f"\\move({x},{y + 12},{x},{y},0,450)")
             rest = typed(rest, 120)
         out.append(f"{head},{a},{b},{style},{mid}{{{tags}}}{rest}")
-    return out
+    # 📺 Dec 24 (Fik: "the words stayed when the box went"): every word inside a box is cut by the same wipe at the end
+    synced = []
+    for e in out:
+        m = pat.match(e)
+        if m and m.group(4) == "G" and "\\clip" not in m.group(6):
+            head, a, b, style, mid, tags, rest = m.groups()
+            pm = re.search(r"\\(?:pos|move)\((-?\d+),(-?\d+)(?:,(-?\d+),(-?\d+))?", tags)
+            if pm:
+                px_ = int(pm.group(3) or pm.group(1)); py_ = int(pm.group(4) or pm.group(2))
+                for x, y, w_, h_, x1, pend in rects:
+                    if x - 30 <= px_ <= x + w_ + 30 and y - 30 <= py_ <= y + h_ + 30 and abs(pend - _tms(b)) < 0.3:
+                        dur = int((_tms(b) - _tms(a)) * 1000)
+                        if dur > 600:
+                            full_ = f"\\clip({x - 40},{y - 60},{x + w_ + 40},{y + h_ + 60})"
+                            gone = f"\\clip({x1},{y - 60},{x1},{y + h_ + 60})"
+                            tags = tags + full_ + f"\\t({dur - 480},{dur},2.4,{gone})"
+                            e = f"{head},{a},{b},{style},{mid}{{{tags}}}{rest}"
+                        break
+        synced.append(e)
+    return synced
 
 
 BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\fad(400,700)"),
@@ -1034,6 +1057,7 @@ BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\f
 
 
 GLASS = {"light": 0x80, "medium": 0x66, "solid": 0x26}  # 📺 Dec 23: box strength (ASS alpha: 0x80 ≈ 50%, 0x66 ≈ 60%, 0x26 ≈ 85% solid)
+PANEL_STARTS = []  # 🔊 Dec 24: the moment each box starts to wipe in (the whoosh plays exactly then)
 PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
 
 
@@ -1148,12 +1172,20 @@ def gfx_events(g, text, seconds, look):
         name = esc(g.get("name") or "")
         when = esc(g.get("when") or "")
         if name or when:  # 📅 Dec 23 (Fik, RSF): the date pops up with the place, top right, on a frosted card
-            t0 = say_time(text, g.get("say"), seconds, 0.5)
+            t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.4, seconds - 4.5))  # ⏱️ Dec 24: at least ~4 s on screen
             r, py = int(H * 0.03), int(H * 0.16)
             ds = int(H * (0.034 if name else 0.05))  # a date alone is bigger
             if when:
                 py += int(ds * 1.5)
             nm_size, nm_lines = fit_text(name, int(H * 0.055), pw - r * 3, 2) if name else (0, "")
+            # 📐 Dec 24 (Fik: "the box should align with the text"): the card is as wide as its words, not always 28%
+            sub_ = esc(g.get("sub") or "")
+            cw = max([text_width(x, nm_size) + r * 3 for x in nm_lines.split("\\N") if x] + [text_width(when, ds) if when else 0]
+                     + [text_width(sub_, int(H * 0.032)) + r * 3 if sub_ and name else 0])
+            pwc = int(max(W * 0.10, min(pw, cw + 16)))
+            x0c = x0 if side else int(W * 0.95) - pwc - 24
+            pw_, x0_ = pw, x0
+            pw, x0 = pwc, x0c
             card_h = int((ds * 1.5 if when else 0) + (nm_size * 1.3 * (nm_lines.count("\\N") + 1) if name else 0)
                          + (H * 0.045 if g.get("sub") else 0) + 40)
             px, py0 = x0 - 24, int(H * 0.16) - 22
@@ -1177,6 +1209,7 @@ def gfx_events(g, text, seconds, look):
                 ss, sl = fit_text(sub, int(H * 0.032), pw - r * 3, 2)
                 ev.append(f"Dialogue: 2,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{ss}\\pos({x0 + r * 3},{py + int(size * 1.3 * (lines.count(chr(92) + 'N') + 1)) + 6})"
                           f"\\c{ass_color(th['main'])}\\fad(250,250)\\3c{box}\\4c{box}}}{sl}")
+            pw, x0 = pw_, x0_
     elif kind == "quote":
         q = esc(g.get("text") or "")
         if q:
@@ -1268,19 +1301,19 @@ def add_gfx(seg, g, text, seconds, look, out):
             x, y = max(0, int(x)), max(0, int(y))
             w_, h_ = max(16, min(int(w_), W - x) // 2 * 2), max(16, min(int(h_), H - y) // 2 * 2)
             chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
-                         f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0:.2f},{t1:.2f})'[v{k}]")
+                         f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0 + 0.1:.2f},{max(t0 + 0.2, t1 - 0.5):.2f})'[v{k}]")  # (gone before the box wipes out)
             last = f"v{k}"
     chain.append(f"[{last}]subtitles='{ass}'[vout]")
     # 🔊 Dec 23 (Fik: "the noise is not there"): a clear whoosh when EACH box arrives + soft ticks while its letters appear
     # (made here, no music license), under the voice — was one very quiet whoosh (0.22)
-    starts = sorted({round(max(0.0, p[4] - 0.45), 2) for p in PANELS})[:4]
+    starts = sorted({round(t, 2) for t in PANEL_STARTS} or {round(max(0.0, p[4] - 0.45), 2) for p in PANELS})[:4]
     use_snd = look.get("sound") is not False and bool(starts)
     if use_snd:
         wz = Path(str(out) + ".whoosh.wav")
         sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.7:r=48000",
             "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*2600*t)*exp(-mod(t,0.06)*260)*lt(t,0.6)':s=48000:d=0.7",
-            "-filter_complex", "[0:a]highpass=f=300,lowpass=f=4200,afade=t=in:d=0.25,afade=t=out:st=0.3:d=0.4,volume=0.55[w];"
-            "[1:a]adelay=380,volume=0.16[k];[w][k]amix=inputs=2:duration=longest:normalize=0,aformat=channel_layouts=mono", str(wz)])
+            "-filter_complex", "[0:a]highpass=f=300,lowpass=f=4200,afade=t=in:d=0.12,afade=t=out:st=0.25:d=0.4,volume=0.32[w];"
+            "[1:a]adelay=300,volume=0.07[k];[w][k]amix=inputs=2:duration=longest:normalize=0,aformat=channel_layouts=mono", str(wz)])
         n_s = len(starts)
         chain.append(f"[1:a]asplit={n_s}" + "".join(f"[s{k}]" for k in range(n_s)) + ";"
                      + "".join(f"[s{k}]adelay={int(t * 1000)}|{int(t * 1000)}[z{k}];" for k, t in enumerate(starts))
@@ -1535,7 +1568,8 @@ def make_srt(scenes, durations, mode="spoken"):
     🔤 Dec 15 (Fik: Tigrinya voice, English subtitles for the church screen): mode "spoken" = the spoken words,
     "en" = the scene's English line ("sub"), "both" = the spoken words with the English under them."""
     lines, t, n = [], 0.0, 1
-    for sc, d in zip(scenes, durations):
+    for k_, (sc, d) in enumerate(zip(scenes, durations)):
+        full_d, d = d, max(1.0, d - PADS.get(k_, 0.0))  # 🎵 no subtitle during a music breath
         spoken = (sc.get("text") or "").split()
         english = (sc.get("sub") or "").split()
         words = english if mode == "en" and english else spoken
@@ -1552,7 +1586,7 @@ def make_srt(scenes, durations, mode="spoken"):
                 a, b = t + k * step, t + (k + 1) * step - 0.05
                 lines.append(f"{n}\n{srt_time(a)} --> {srt_time(b)}\n{p}\n")
                 n += 1
-        t += d
+        t += full_d
     return "\n".join(lines)
 
 
@@ -1755,6 +1789,9 @@ def music_files(jobs, parts, work, made=None):
     return files
 
 
+BREATH_KINDS = ("docu", "movie", "series", "anim")  # 🎵 Dec 24: kinds that get music breaths (never news or ads)
+BREATH_TITLE, BREATH_EVERY, BREATH_EVERY_PAD = 4.0, 4, 2.5
+PADS = {}  # scene → seconds of music breath at its end (subtitles and graphics follow the voice, not the breath)
 JOIN = 4.0  # seconds two songs (or a song and itself) fade into each other when a part is longer than its song
 
 
@@ -1966,6 +2003,19 @@ def do_video(jobs, jid, job, work):
             dur.append(round(max(sc["seconds"], min(read, 25.0), voiced[p] + tune["pad"], 2.0), 3))
         else:
             dur.append(round(max(sc["seconds"], min(read, 25.0), 2.0), 3))
+    # 1a) 🎵 Dec 24 (Fik: "music after the title, and music in between like movies and documentaries do"): a music
+    # BREATH — the voice pauses, the music comes up (the ducking lets go): 4 s after the title line, 2.5 s every 4 scenes
+    global PADS
+    PADS = {}
+    if job.get("music") and job.get("music_breaths", job.get("style") in BREATH_KINDS):
+        spoken = [i for i, sc in enumerate(scenes) if not sc.get("card") and narr[i] and i not in reuse]
+        for k, i in enumerate(spoken[:-1]):
+            pad = BREATH_TITLE if k == 0 else BREATH_EVERY_PAD if k % BREATH_EVERY == 0 else 0.0
+            if pad and not scenes[i].get("motion"):  # (an AI video scene would freeze on its last frame)
+                PADS[i] = pad
+                dur[i] = round(dur[i] + pad, 3)
+        if PADS:
+            log(f"   🎵 music breaths after scene(s) {', '.join(str(i + 1) for i in PADS)}")
     # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
     talk = {}
     pres_mask = None
@@ -2146,7 +2196,7 @@ def do_video(jobs, jid, job, work):
             seg = add_points(seg, sc.get("points"), sc.get("date"), dur[i], work / f"seg_{i:03d}_p.mp4")
         if not sc.get("card") and sc.get("gfx"):  # 📊 Dec 19: a ready-made screen graphic (points, number, chart...)
             try:
-                seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i], job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4")
+                seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i] - PADS.get(i, 0.0) * 0.5, job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4")
             except Exception as e:
                 log(f"⚠️ screen graphic on scene {i + 1} skipped: {str(e)[-200:]}")
         if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box

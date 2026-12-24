@@ -1613,3 +1613,12 @@ def test_guide_library(api):
     for sub in ("u2", "u3"):
         api.library_report({"type": "place", "name": "Darfur"}, {"sub": sub})
     assert api.library_find("place", "Darfur") is None  # 2 reports → back to the owner
+
+
+def test_translate_lines(api, monkeypatch):
+    """🔤 Dec 24: English subtitle lines, one per scene (and an honest error when the count is wrong)."""
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: '["In 2003, war breaks out.", "Hemedti became its commander."]')
+    code, b = call(api, "POST", "/studio/translate", {"lang": "ti", "lines": ["ብ2003 ኲናት ይውላዕ።", "ሄመድቲ ኣዛዚኡ ኮነ።"]})
+    assert code == 200 and b["lines"][1] == "Hemedti became its commander."
+    code, b = call(api, "POST", "/studio/translate", {"lang": "ti", "lines": ["ሓደ", "ክልተ", "ሰለስተ"]})
+    assert code == 503

@@ -45,7 +45,7 @@ function GfxCard({ g, side }) {
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, guidesUI, sideExtra }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
@@ -268,6 +268,28 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                         ))}
                         <button type="button" className="text-sm font-bold text-muted underline" onClick={() => setFixN(null)}>Cancel</button>
                       </div>
+                      {onOwnPicture && ( // 📷 Dec 24 (Fik): or use a real picture for this scene — Google, paste or upload
+                        <div className="mt-3 rounded-xl bg-soft p-3">
+                          <p className="text-sm font-extrabold">…or use your own picture for scene {fixN}:</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <a className="btn-line py-1.5 text-sm" target="_blank" rel="noreferrer"
+                              href={`https://www.google.com/search?udm=2&q=${encodeURIComponent(sampleCard.pics.find((p) => p.n === fixN)?.q || "")}`}>🔍 Find it on Google</a>
+                            <button type="button" className="btn-line py-1.5 text-sm" onClick={async () => {
+                              try {
+                                for (const it of await navigator.clipboard.read()) {
+                                  const t = it.types.find((x) => x.startsWith("image/"));
+                                  if (t) { const b = await it.getType(t); await onOwnPicture(fixN, new File([b], "paste.png", { type: t })); setFixN(null); return; }
+                                }
+                                setErr("No picture copied yet. On Google: right-click a picture → Copy image, then press 📋 Paste.");
+                              } catch (e) { setErr("Your browser blocked pasting — use ⬆️ Upload instead."); }
+                            }}>📋 Paste the picture</button>
+                            <label className="btn-line cursor-pointer py-1.5 text-sm">⬆️ Upload
+                              <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { await onOwnPicture(fixN, f); setFixN(null); } }} />
+                            </label>
+                          </div>
+                          <p className="mt-1 text-xs text-muted">Use only a picture you have the right to use — it is shown in your video.</p>
+                        </div>
+                      )}
                     </div>
                   )}
                   {sampleCard.ready && (

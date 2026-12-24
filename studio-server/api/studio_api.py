@@ -686,6 +686,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
+            "music_breaths": job.get("music_breaths") is not False,  # 🎵 Dec 24: music pauses (after the title + every 4 scenes)
             "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
             "look_sync": look_sync_clean(job.get("look_sync")),
             "gfx_look": gfx_look_clean(job.get("gfx_look")),  # 📊 Dec 19: the customer's graphics colors + side  # 🎨 Dec 18: one look picture for color + quality sync
@@ -1398,6 +1399,27 @@ HEHU_PER_DAY = 300
 HEHU_ORDER = [x.strip() for x in os.environ.get("STUDIO_CHAT_ORDER", "openai,claude").split(",") if x.strip()]
 HEHU_OPENAI = [x.strip() for x in os.environ.get("STUDIO_CHAT_OPENAI", "gpt-6-luna,gpt-5.4-mini,gpt-5.5").split(",") if x.strip()]
 HEHU_PICKED = {}  # the OpenAI model that answered last (this Lambda run)
+
+
+def translate_lines(data, user):
+    """POST /studio/translate {lang, lines}: 🔤 Dec 24 (Fik: "English subtitles in the Easy chat") — every scene's line
+    in plain English, the same number of lines, for subtitles. One AI call (at most 80 lines), never past 24 s."""
+    lines = [re.sub(r"\s+", " ", str(x or "")).strip()[:600] for x in (data.get("lines") or [])][:80]
+    if not lines:
+        return _json(200, {"lines": []})
+    lang = {"ti": "Tigrinya", "am": "Amharic", "so": "Somali", "sw": "Swahili"}.get(str(data.get("lang") or "ti"), "Tigrinya")
+    sysp = (f"You translate {lang} video narration into natural, simple English subtitles. Keep names and places "
+            "(e.g. Darfur, Hemedti, RSF), numbers and dates. Answer ONLY a JSON list of strings — exactly one English line "
+            "per input line, in the same order, nothing else.")
+    try:
+        raw = _gpt_text(sysp, [{"role": "user", "content": json.dumps(lines, ensure_ascii=False)}], HEHU_OPENAI, time.time() + 24)
+        out = json.loads(re.search(r"\[.*\]", raw or "", re.S).group(0))
+        out = [re.sub(r"\s+", " ", str(x or "")).strip()[:600] for x in out]
+    except Exception:
+        out = []
+    if len(out) != len(lines):
+        return _json(503, {"error": "The English subtitles could not be made right now — try again, or type them on the storyboard."})
+    return _json(200, {"lines": out})
 
 
 def _gpt_text(system, msgs, models, deadline=None):
@@ -3969,7 +3991,8 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                         "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
-                        "same_as": int(x["same_as"]) - 1 if isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= lo + k and lo + k - int(x["same_as"]) < 3 else None}
+                        # 🖼️ Dec 24 (Fik: "check the repeated pictures"): documentaries and news never show one picture twice
+                        "same_as": int(x["same_as"]) - 1 if story.get("kind") not in ("docu", "news") and isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= lo + k and lo + k - int(x["same_as"]) < 3 else None}
                        for k, x in enumerate(sc)],
             "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
             "lesson": str(plan.get("lesson") or "")[:160],
@@ -4262,7 +4285,7 @@ def preview_start(data, user):
           "style": data.get("look") if isinstance(data.get("look"), str) and data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
                     "wish": re.sub(r"\s+", " ", str(data.get("wish") or "")).strip()[:300],  # 🗣️ Dec 19: one sentence for ALL pictures
-                    "kind_name": PRICES[kind]["label"]},
+                    "kind_name": PRICES[kind]["label"], "kind": kind},
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
           "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
           "own_open": str(data.get("opening") or "")[:300], "own_close": str(data.get("closing") or "")[:300],
@@ -5040,6 +5063,8 @@ def handler(event, context=None):
             return guides_find(body(event), user)
         if path == "/studio/guides/take" and method == "POST":
             return guides_take(body(event), user)
+        if path == "/studio/translate" and method == "POST":  # 🔤 Dec 24: English subtitle lines for the story
+            return translate_lines(body(event), user)
         if path == "/studio/guides/report" and method == "POST":  # 👎 Dec 23: a library guide picture is wrong
             return library_report(body(event), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/guides", path)

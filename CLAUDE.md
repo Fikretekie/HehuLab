@@ -162,6 +162,17 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 24 (88 API + 20 worker tests, build pass, graphics rendered on test video; not live-tested):** Fik's RSF test:
+  📐 place card as wide as its words · words + frosted blur leave WITH the box (wipe-out clip; blur ends 0.5 s before) ·
+  🔊 whoosh exactly at the box start (PANEL_STARTS), quieter (0.32 / ticks 0.07) · card ≥ ~4 s on screen · old top-left
+  caption never next to a graphic · ✏️ Fix one → also 🔍 Google / 📋 Paste / ⬆️ Upload own picture (chat card) and 📷 My
+  own picture (Editor sample pop-up) — ownPicture() · 🎵 music breaths (worker PADS: 4 s after the title line, 2.5 s every
+  4 scenes, not on AI-video scenes; subtitles + graphics follow the voice; Editor checkbox, job music_breaths) · 🔤 Easy
+  asks subtitles (spoken / English / both / none); English lines by POST /studio/translate (also Editor "🤖 Write the
+  English lines for me" and automatically at Make) · 🖼️ no same_as (repeated picture) in documentaries + news ·
+  deploy/motion_check.sh (why fewer AI videos moved) · 👁️ picture viewer got a big ✕ Close (Fik, Dec 24).
+- 🐞 **NEXT push (Fik, Dec 24 00:42):** the 👁️ picture viewer (components/PictureViewer.jsx, Easy + Editor + the chat's check
+  card) has no visible ✕ — only Esc / click outside. Add a big ✕ Close button (top right) + "← Back" so it's obvious.
 - 🏗️ **BUILT Dec 23 21:40 (87 API tests incl. test_guide_library + build pass, not live-tested):** 📚 HehuLab Guide Library
   (API library_offer / library_find / library_report / library_admin, S3 studio/guides_shared/): a customer's sample pictures
   teach the library (Wikimedia = shared at once; uploads / Google pastes wait for the owner's ✅ on Owner → 📚 Guide library;

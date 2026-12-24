@@ -218,6 +218,7 @@ def test_background_music_parts_and_change(env):
                      "sections": [{"from": 0, "to": 1, "id": "a", "key": k("a.mp3"), "title": "A"},
                                   {"from": 2, "to": 3, "id": "b", "key": k("b.mp3"), "title": "B"}]},
            "scenes": [{"text": "ሰላም", "prompt": "", "image": None, "motion": False, "seconds": 4}] * 4}
+    job["music_breaths"] = False  # (this test measures the song parts; breaths are tested on their own)
     add_job(s3, "1209-090000-cccccc", job)
     jobs = worker.Jobs("bkt", "studio/")
     worker.process(jobs, jobs.claim(), tmp / "work")
@@ -446,3 +447,14 @@ def test_ai_clip_moves_the_subject():
     w = worker.motion_words({"what_moves": "the steam train drives from left to right"})
     assert w.startswith("Movement: the steam train drives from left to right") and "vehicles drive" in w
     assert worker.motion_words({}).startswith("Clear, natural")
+
+
+def test_music_breaths_and_subtitles_follow_the_voice():
+    """🎵 Dec 24 (Fik): a music breath after the title line + every 4 scenes; the subtitles never run into the breath."""
+    import worker
+    worker.PADS = {0: 4.0}
+    srt = worker.make_srt([{"text": "ሓደ ክልተ ሰለስተ"}, {"text": "ኣርባዕተ ሓሙሽተ"}], [7.0, 3.0])
+    worker.PADS = {}
+    first_end = srt.split("\n")[1].split(" --> ")[1]
+    assert first_end.startswith("00:00:02,9")  # the first line ends with its voice (3 s), not at 7 s
+    assert "00:00:07,000 -->" in srt  # the second line starts after the breath
