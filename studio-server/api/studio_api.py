@@ -3314,6 +3314,9 @@ def admin_route(path, method, event, user):
         need(user, "promos")
         n = promo_reports(only=str(body(event).get("code") or "").upper() or None)
         return _json(200, {"sent": n, "to": owner_emails()})
+    if path == "/studio/admin/library":  # 📚 Dec 23: the Guide Library — ✅ the customers' sample pictures before they are shared
+        need(user, "orders")
+        return library_admin(body(event) if post else None)
     if path == "/studio/admin/samples":
         need(user, "orders")
         return samples_set(body(event)) if post else samples_list()
@@ -3570,11 +3573,12 @@ def guides_clean(raw, pid):
         name = re.sub(r"\s+", " ", str(g.get("name") or "")).strip()[:60]
         if not name:
             continue
-        keys = [k for k in (g.get("keys") or []) if isinstance(k, str) and k.startswith(f"{P}uploads/") and ".." not in k and _exists(k)]
+        keys = [k for k in (g.get("keys") or []) if isinstance(k, str) and (k.startswith(f"{P}uploads/") or k.startswith(f"{P}guides_shared/pics/"))
+                and ".." not in k and _exists(k)]  # (📚 Dec 23: or a Guide Library picture)
         keys = keys[:min(GUIDE_TYPE_KEYS[g["type"]], GUIDE_PICS - sum(len(x["keys"]) for x in out))]
         gid = f"g{len(out) + 1}"
         if g["type"] == "leader" and keys and not is_real_photo(keys[0]):  # its name says "real photo" everywhere (worker, edits, fixes)
-            new = f"{P}uploads/real-{pid}-{gid}.{keys[0].rsplit('.', 1)[-1]}"
+            new = f"{P}uploads/real-{'wm-' if '/uploads/wm-' in keys[0] else ''}{pid}-{gid}.{keys[0].rsplit('.', 1)[-1]}"
             s3.copy_object(Bucket=BUCKET, Key=new, CopySource={"Bucket": BUCKET, "Key": keys[0]})
             keys = [new]
         out.append({"id": gid, "type": g["type"], "name": name, "keys": keys,
@@ -3596,6 +3600,10 @@ def guides_ask(data, user):
     saved = guides_saved(user["sub"], cast_id(data.get("cast")))
     names = ("The customer gave sample pictures before; when one of these is in the story again use its EXACT name: "
              + ", ".join(f"{g['name']} ({g['type']})" for g in saved)) if saved else ""
+    lib = [x for x in (_get(LIB + "index.json", {}) or {}).get("items", []) if x.get("status") == "live"][-120:]
+    if lib:  # 📚 Dec 23: the HehuLab Guide Library — the same name means the library's pictures are used, no question
+        names += (" " if names else "") + ("The HehuLab Guide Library already knows these; when the story is about the SAME thing use its EXACT name: "
+                                          + ", ".join(f"{x['name']} ({x['type']})" for x in lib))
     sysp = GUIDE_RULES.format(known=", ".join(real_places()), chat_lang=LANG_NAMES.get(data.get("chat_lang"), "English"), names=names)
     msgs = [{"role": "user", "content": f"Title: {str(data.get('title') or '')[:120]}\nKind: {str(data.get('kind') or '')[:10]}\n{story}"}]
     raw, deadline = None, time.time() + 24
@@ -3623,9 +3631,13 @@ def guides_ask(data, user):
             continue
         seen.add(name.lower())
         old = next((g for g in saved if g["type"] == x["type"] and g["name"].lower() == name.lower()), None)
+        pics = [{"key": k, "url": _link(k)} for k in (old or {}).get("keys", []) if _exists(k)]
+        lib = None if pics else library_find(x["type"], name)  # 📚 Dec 23: the Guide Library knows it → no question
+        if lib:
+            pics = [{"key": k, "url": _link(k)} for k in lib.get("keys", []) if _exists(k)]
         out.append({"type": x["type"], "name": name, "q": str(x.get("q") or "").strip()[:160],
-                    "search": re.sub(r"\s+", " ", str(x.get("search") or "")).strip()[:80], "credit": (old or {}).get("credit", ""),
-                    "pics": [{"key": k, "url": _link(k)} for k in (old or {}).get("keys", []) if _exists(k)]})
+                    "search": re.sub(r"\s+", " ", str(x.get("search") or "")).strip()[:80],
+                    "credit": (old or {}).get("credit", "") or (lib or {}).get("credit", ""), "pics": pics, "library": bool(lib and pics)})
     return _json(200, {"items": out})
 
 
@@ -4263,6 +4275,7 @@ def preview_start(data, user):
           "cast": cast_id(data.get("cast"))}
     st["cast_cards"] = cast_cards(user["sub"], st["cast"]) if not data.get("new_cast") else []
     guides = guides_clean(data.get("guides"), pid)
+    st["share_guides"] = data.get("share_guides", True) is not False  # 📚 the customer may keep their samples out of the library
     if guides:  # 📷 Dec 23: the customer's sample pictures
         st["guides"] = guides
         if any(g["type"] != "leader" and g["keys"] for g in guides):
@@ -4280,6 +4293,112 @@ def preview_start(data, user):
 def guides_save(st):
     if st.get("cast") and any(g["keys"] for g in st.get("guides") or []):
         _put(guides_key(st["owner"], st["cast"]), {"guides": st["guides"], "at": _now().isoformat()})
+    if st.get("share_guides", True):
+        for g in st.get("guides") or []:
+            try:
+                library_offer(g, st["owner"])
+            except Exception as e:  # the library never stops a drawing
+                print("guide library:", str(e)[:150])
+
+
+# ---------- 📚 Dec 23 (Fik): the HehuLab Guide Library — sample pictures every customer can use as a GUIDE ----------
+# The first customer who adds sample pictures of a real group, place or leader (RSF fighters, Darfur, Hemedti) teaches the
+# library; the next customer's story with the same name is drawn from it without a question. Only a GUIDE: every video gets
+# NEW drawings. Wikimedia photos (free licence) are shared at once; a customer's own upload / Google paste waits for the
+# owner's one-tap ✅ on the Owner page (a wrong first picture would spoil it for everyone); 2 × 👎 "wrong" → back to the owner.
+LIB = P + "guides_shared/"
+LIB_REPORTS = 2
+
+
+def lib_name(name):
+    return re.sub(r"[^\w]+", " ", str(name or "").lower()).strip()
+
+
+def lib_key(gtype, name):
+    return f"{LIB}items/{gtype}-{hashlib.sha1(lib_name(name).encode()).hexdigest()[:16]}.json"
+
+
+def library_find(gtype, name):
+    """The live library entry for this group / place / leader (same type, same name or one of its other names)."""
+    e = _get(lib_key(gtype, name))
+    if e and e.get("status") == "live" and e.get("keys"):
+        return e
+    want = lib_name(name)
+    for x in (_get(LIB + "index.json", {}) or {}).get("items", []):
+        if x.get("type") == gtype and x.get("status") == "live" and want in [lib_name(a) for a in x.get("aliases") or []]:
+            return _get(x["key"])
+    return None
+
+
+def lib_index(entry):
+    idx = _get(LIB + "index.json", {}) or {}
+    items = [x for x in idx.get("items", []) if x.get("key") != entry["key"]]
+    items.append({k: entry.get(k) for k in ("key", "type", "name", "aliases", "status", "source", "at")})
+    _put(LIB + "index.json", {"items": items[-2000:]})
+
+
+def library_offer(g, owner):
+    """A customer's sample pictures → the library (shared at once when they are free-licence Wikimedia photos)."""
+    keys = [k for k in g.get("keys") or [] if not k.startswith(LIB) and _exists(k)]  # (library pictures are in already)
+    if not keys or g.get("type") not in GUIDE_TYPES:
+        return
+    key = lib_key(g["type"], g["name"])
+    old = _get(key)
+    if old and old.get("status") == "live":
+        return  # the library knows it already: the first good one stays
+    wm = all(k.rsplit("/", 1)[-1].startswith(("wm-", "real-wm-")) for k in keys)  # free-licence Wikimedia photos
+    copies = []
+    for k in keys[:GUIDE_TYPE_KEYS[g["type"]]]:
+        new = f"{LIB}pics/{uuid.uuid4().hex[:16]}.{k.rsplit('.', 1)[-1]}"
+        s3.copy_object(Bucket=BUCKET, Key=new, CopySource={"Bucket": BUCKET, "Key": k})
+        copies.append(new)
+    entry = {"key": key, "type": g["type"], "name": g["name"], "aliases": [g["name"]], "keys": copies,
+             "credit": g.get("credit") or "", "source": "wikimedia" if wm else "customer", "status": "live" if wm else "pending",
+             "by": owner, "reports": [], "at": _now().isoformat()}
+    _put(key, entry)
+    lib_index(entry)
+
+
+def library_report(data, user):
+    """POST /studio/guides/report {type, name}: 👎 this guide picture is wrong → after 2 reports it goes back to the owner."""
+    gtype, name = str(data.get("type") or ""), str(data.get("name") or "")[:60]
+    e = _get(lib_key(gtype, name)) if gtype in GUIDE_TYPES else None
+    if not e:
+        return _json(200, {"ok": True})
+    if user["sub"] not in e.get("reports", []):
+        e["reports"] = (e.get("reports") or []) + [user["sub"]]
+    if len(e["reports"]) >= LIB_REPORTS or user.get("admin"):
+        e["status"] = "pending"
+    _put(e["key"], e)
+    lib_index(e)
+    return _json(200, {"ok": True, "status": e["status"]})
+
+
+def library_admin(data):
+    """GET/POST /studio/admin/library: the owner's list (waiting first) · {key, action: approve|reject|alias, alias}."""
+    if data:
+        key = str(data.get("key") or "")
+        e = _get(key) if key.startswith(LIB + "items/") else None
+        if not e:
+            return _json(404, {"error": "not found"})
+        act = data.get("action")
+        if act == "approve":
+            e.update(status="live", reports=[])
+        elif act == "reject":
+            e["status"] = "rejected"
+        elif act == "alias" and str(data.get("alias") or "").strip():
+            e["aliases"] = list(dict.fromkeys((e.get("aliases") or []) + [str(data["alias"]).strip()[:60]]))[:12]
+        _put(key, e)
+        lib_index(e)
+    items = []
+    for x in (_get(LIB + "index.json", {}) or {}).get("items", []):
+        e = _get(x["key"]) or {}
+        if e.get("status") == "rejected":
+            continue
+        items.append({**{k: e.get(k) for k in ("key", "type", "name", "aliases", "status", "source", "credit", "at")},
+                      "reports": len(e.get("reports") or []), "pics": [_link(k) for k in e.get("keys") or []]})
+    items.sort(key=lambda x: (x["status"] != "pending", x.get("at") or ""), reverse=False)
+    return _json(200, {"items": items})
 
 
 SAMPLE_SCENES = 6  # ✅ scenes drawn first so the customer can approve the look before the rest are drawn
@@ -4921,6 +5040,8 @@ def handler(event, context=None):
             return guides_find(body(event), user)
         if path == "/studio/guides/take" and method == "POST":
             return guides_take(body(event), user)
+        if path == "/studio/guides/report" and method == "POST":  # 👎 Dec 23: a library guide picture is wrong
+            return library_report(body(event), user)
         m = re.fullmatch(r"/studio/preview/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/guides", path)
         if m and method == "POST":
             return guides_add(m.group(1), body(event), user)

@@ -21,6 +21,7 @@ const TABS = [
   { id: "presenters", name: "Presenters", icon: "🎤" },
   { id: "music", name: "Music", icon: "🎵", area: "presenters" },
   { id: "examples", name: "Examples", icon: "⭐", area: "orders" },
+  { id: "library", name: "Guide library", icon: "📚", area: "orders" },
   { id: "voices", name: "Voices", icon: "🎙️", area: "presenters" },
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
@@ -384,6 +385,45 @@ function Presenters() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// 📚 Dec 23 (Fik): the HehuLab Guide Library — sample pictures customers gave for real groups, places and leaders. Wikimedia
+// photos are shared at once; a customer's upload / Google paste is used by others only after your ✅ here. 2 × 👎 → back here.
+function GuideLibrary() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const load = () => adminGet("library").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  const act = async (data) => { setErr(""); try { setD(await adminPost("library", data)); } catch (e) { setErr(e.message); } };
+  const TYPE = { people: "👥 People", place: "📍 Place", leader: "🙋 Real leader (photo shown)" };
+  return (
+    <div>
+      <p className="mb-4 text-muted">When a customer's story names one of these, our AI uses these pictures as a guide (new drawings, never the same picture)
+        and does not ask them. ⏳ Waiting = only that customer uses it until you press ✅. Wrong pictures spoil every later video — check the uniform, the land, the person.</p>
+      {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+      {!d ? <p className="text-muted">Loading…</p> : !d.items.length ? <div className="card p-6 text-muted">Empty for now — it fills up when customers add sample pictures.</div> : (
+        <div className="card p-0">
+          {d.items.map((g) => (
+            <div key={g.key} className={`flex flex-wrap items-center gap-4 border-b border-line p-4 last:border-0 ${g.status === "pending" ? "bg-sun/10" : ""}`}>
+              <div className="flex gap-2">{g.pics.map((u, i) => <img key={i} src={u} alt="" className="h-20 w-32 rounded-lg object-cover" />)}</div>
+              <div className="min-w-[14rem] flex-1">
+                <p className="font-geez text-lg font-extrabold">{g.name}</p>
+                <p className="text-sm text-muted">{TYPE[g.type]} · {g.source === "wikimedia" ? "Wikimedia (free licence)" : "a customer's picture"}{g.credit ? ` · ${g.credit}` : ""}{g.reports ? ` · 👎 ${g.reports}` : ""}</p>
+                <p className="text-xs text-muted">Other names: {(g.aliases || []).join(", ")}</p>
+                <input className="input mt-1 py-1 text-sm" placeholder="Add another name (e.g. Janjaweed, ሓይልታት ቅልጡፍ ደገፍ) + Enter" maxLength={60}
+                  onKeyDown={(e) => { if (e.key === "Enter" && e.target.value.trim()) { act({ key: g.key, action: "alias", alias: e.target.value.trim() }); e.target.value = ""; } }} />
+              </div>
+              <span className={`rounded-full px-3 py-1 text-sm font-extrabold ${g.status === "live" ? "bg-good text-white" : "bg-sun text-ink"}`}>{g.status === "live" ? "✅ Shared" : "⏳ Waiting for you"}</span>
+              <div className="flex gap-2">
+                {g.status !== "live" && <button className="btn-brand py-1.5" onClick={() => act({ key: g.key, action: "approve" })}>✅ Share it</button>}
+                <button className="btn-line py-1.5" onClick={() => act({ key: g.key, action: "reject" })}>🗑️ Remove</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -851,6 +891,7 @@ export default function OwnerPage() {
               {tab === "music" && <Music />}
               {tab === "examples" && <Examples />}
               {tab === "voices" && <Voices />}
+              {tab === "library" && <GuideLibrary />}
               {tab === "health" && <Health />}
               {TABS.find((t) => t.id === tab)?.soon && (
                 <div className="card p-8 text-lg text-muted">

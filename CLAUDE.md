@@ -162,6 +162,12 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 23 21:40 (87 API tests incl. test_guide_library + build pass, not live-tested):** 📚 HehuLab Guide Library
+  (API library_offer / library_find / library_report / library_admin, S3 studio/guides_shared/): a customer's sample pictures
+  teach the library (Wikimedia = shared at once; uploads / Google pastes wait for the owner's ✅ on Owner → 📚 Guide library;
+  2 × 👎 → back to the owner; other names = aliases). guides_ask returns library pictures (library: true) → when every name
+  is known the chat skips the question ("📚 Using our guide pictures for …" + 👎 Wrong picture chips); Editor shows the same
+  line. Checkbox "Let my sample pictures help other creators" (share_guides). Only a GUIDE — new drawings every time.
 - 🏗️ **BUILT Dec 23 21:10 (build passes, not click-tested):** ✅ sample check "piece of cake" (Fik's mockup OK): step bar in the
   Easy chat (Script · Voice · Music · Check 3 pictures · Draw the rest · Make video), the check card IN the chat ("Drawing your
   first 3 pictures… about N min" → "Do they look right?" + big ✅ Yes, draw the other N / ✏️ Fix one → wrong face / place /

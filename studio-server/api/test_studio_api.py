@@ -1591,3 +1591,25 @@ def test_five_sample_pictures_in_total(api):
     k = lambda *n: [f"studio/uploads/p{i}.jpg" for i in n]
     g = api.guides_clean([{"type": "people", "name": "A", "keys": k(0, 1, 2, 3)}, {"type": "place", "name": "B", "keys": k(4, 5, 6)}, {"type": "leader", "name": "C", "keys": k(7)}], "x")
     assert [len(x["keys"]) for x in g] == [2, 2, 1]
+
+
+def test_guide_library(api):
+    """📚 Dec 23: Wikimedia samples are shared at once; a customer's upload waits for the owner; 2 × 👎 → back to the owner."""
+    s3 = boto3.client("s3")
+    for k in ("wm-aaa.jpg", "up-bbb.jpg"):
+        s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/uploads/{k}", Body=b"\xff\xd8\xffx")
+    api.library_offer({"type": "people", "name": "RSF fighters", "keys": ["studio/uploads/wm-aaa.jpg"], "credit": "A · CC BY"}, "u1")
+    e = api.library_find("people", "rsf  Fighters")
+    assert e and e["status"] == "live" and e["keys"][0].startswith("studio/guides_shared/pics/")
+    api.library_offer({"type": "place", "name": "Darfur", "keys": ["studio/uploads/up-bbb.jpg"]}, "u1")
+    assert api.library_find("place", "Darfur") is None  # waits for the owner
+    items = json.loads(api.library_admin(None)["body"])["items"]
+    pend = [x for x in items if x["status"] == "pending"]
+    assert pend and pend[0]["name"] == "Darfur"
+    api.library_admin({"key": pend[0]["key"], "action": "approve"})
+    assert api.library_find("place", "darfur")
+    api.library_admin({"key": pend[0]["key"], "action": "alias", "alias": "Western Sudan"})
+    assert api.library_find("place", "western sudan")
+    for sub in ("u2", "u3"):
+        api.library_report({"type": "place", "name": "Darfur"}, {"sub": sub})
+    assert api.library_find("place", "Darfur") is None  # 2 reports → back to the owner

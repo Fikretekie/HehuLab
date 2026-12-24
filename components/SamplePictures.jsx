@@ -6,7 +6,7 @@
 // shows a warning first. Soldiers and places = a private guide for our AI; a real leader = the photo itself is shown.
 // The same card is used in the Easy chat, on the Editor storyboard and for pictures that are drawn already.
 import { useEffect, useRef, useState } from "react";
-import { uploadPicture, findSamples, takeSample } from "./studioApi";
+import { uploadPicture, findSamples, takeSample, reportGuide } from "./studioApi";
 
 const ICON = { people: "👥", place: "📍", leader: "🙋" };
 const HELP = {
@@ -32,7 +32,7 @@ async function shrink(file) { // a phone photo → at most 1600 px (quick to upl
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("Please try another picture."))), "image/jpeg", 0.9));
 }
 
-export default function SamplePictures({ items, change, onDone, doneLabel, busy, canAdd, videoTitle }) {
+export default function SamplePictures({ items, change, onDone, doneLabel, busy, canAdd, videoTitle, share, setShare }) {
   const [up, setUp] = useState("");    // the name of the question a picture is being added to
   const [err, setErr] = useState("");
   const [name, setName] = useState("");
@@ -120,6 +120,12 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
           <div key={`${g.type}-${g.name}`} className="rounded-xl bg-soft p-3">
             <p className="font-geez font-bold">{ICON[g.type]} {g.q || g.name}</p>
             <p className="text-xs text-muted">{HELP[g.type]}</p>
+            {g.library && (g.pics || []).length > 0 && ( // 📚 Dec 23: another customer taught HehuLab this one — checked by HehuLab
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold text-good">📚 From the HehuLab Guide Library
+                <button type="button" className="rounded-full border border-line px-2 py-0.5 text-xs font-bold text-muted hover:border-accent hover:text-accent"
+                  onClick={() => { reportGuide(g.type, g.name).catch(() => {}); set(g.name, { library: false, pics: [], found: undefined }); asked.current[g.name] = false; }}>👎 Wrong picture</button>
+              </p>
+            )}
             {!g.found && !answered(g) && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Searching for photos of {g.name}…</p>}
             {(g.found || []).length > 0 && (
               <>
@@ -189,6 +195,12 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
             ))}
           </div>
         </div>
+      )}
+      {setShare && ( // 📚 Dec 23: the customer decides whether their samples may teach the HehuLab Guide Library
+        <label className="flex items-start gap-2 text-xs font-semibold text-muted">
+          <input type="checkbox" className="mt-0.5" checked={share !== false} onChange={(e) => setShare(e.target.checked)} />
+          <span>📚 Let my sample pictures help other HehuLab creators as a guide (never shown in their videos; HehuLab checks them first). Family photos and my own photos are never shared.</span>
+        </label>
       )}
       {err && <p className="text-sm font-bold text-accent">⚠️ {err}</p>}
       <button type="button" className="btn-brand py-2 disabled:opacity-40" disabled={busy || Boolean(up) || left > 0 || (canAdd && !total)} onClick={onDone}>
