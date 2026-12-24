@@ -356,7 +356,9 @@ function sceneValue(s) { // how much a scene gains from AI video (the AI's 1–5
   return (s.moment ? 5 : 0) || { action: 4, suspense: 3, sad: 2, happy: 2 }[s.mood] || 1;
 }
 function tierFlags(list, pct, count = null) { // the pct% (or count) of scenes with a picture that gain most → AI video
-  const ok = list.map((s, i) => ({ i, v: sceneValue(s), can: !realPic(s) && Boolean(s.pic !== null || s.pv?.key || (s.draw || "").trim() || (s.prompt || "").trim()) }));
+  // 🎥 Dec 24 (Fik: "a close portrait is not good for AI video"): close-ups / portraits and real photos never move
+  const close = (s) => s.shot === "close" || /\b(close-?up|portrait|headshot|head and shoulders)\b/i.test(s.pv?.draw || s.draw || "");
+  const ok = list.map((s, i) => ({ i, v: sceneValue(s), can: !realPic(s) && !close(s) && Boolean(s.pic !== null || s.pv?.key || (s.draw || "").trim() || (s.prompt || "").trim()) }));
   const want = count !== null ? count : Math.round((list.length * pct) / 100);
   const pick = new Set(ok.filter((x) => x.can).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, want).map((x) => x.i));
   return list.map((_, i) => pick.has(i));
@@ -737,6 +739,11 @@ export default function StudioCreate() {
     if (motionWant.current !== null) { // 🎬 Dec 23 (Fik): the customer said how many scenes move — not our AI's pick
       const f = tierFlags(scenes, 0, Math.min(scenes.length, motionWant.current));
       setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] })));
+      const picked = scenes.map((x, i) => (f[i] ? `${i + 1}${x.whatMoves || x.pickWhy ? ` (${(x.whatMoves || x.pickWhy).split(/[,.;]/)[0].slice(0, 40)})` : ""}` : null)).filter(Boolean);
+      if (uiMode === "easy" && picked.length) { // 🎥 Dec 24 (Fik): say which scenes move, so the customer can change it
+        setHehuChat((m) => [...m, { role: "assistant", content: `🎥 These scenes will move: ${picked.join(" · ")}. Close-ups and real photos stay still pictures.`,
+          chips: ["✏️ Choose them myself"], acts: { "✏️ Choose them myself": { do: "open_editor_motion" } } }]);
+      }
     } else applyTier(rec.pct);
   }, [pv?.id, rec?.id, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const useAllPicks = () => setScenes((cur) => cur.map((x, i) => ({ ...x, move: x.aiMove || x.move, motion: recFlags ? recFlags[i] : x.motion })));
@@ -1136,6 +1143,7 @@ export default function StudioCreate() {
         move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
         aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
         whatMoves: x.whatMoves || ps.what_moves || "", // 🎥 Dec 22: what really moves in this scene's AI video
+        shot: ps.shot || x.shot || "", pickWhy: ps.pick_why || x.pickWhy || "", // 🎥 Dec 24: close-ups never get AI video
         date: x.date || (DATE_KINDS.includes(kind) ? ps.credit || ps.caption || "" : ""),
         ...(ps.photo && x.pic === null ? { motion: false } : {}),
         // 📷 the photographer's name must be seen: news and ads have no date line, so it goes on the name strip
@@ -1559,7 +1567,7 @@ export default function StudioCreate() {
   const clipCost = AI_CLIP_PRICE / 1.3;
   const motionAsk = () => {
     const n = planParts().parts.length;
-    const opts = [...new Set([0, 1, 3, 6, n].filter((k) => k <= n))];
+    const opts = [...new Set([0, 1, 2, 3, 4, 5, 6, n].filter((k) => k <= n))];
     return { text: `How many scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick 3.`,
       chips: opts.map((k) => ({ label: k === 0 ? "🚫 None · free" : `${k === n ? `🎬 All ${n}` : `🎥 ${k}`} · ${owner ? `👑 ${money(k * clipCost)}` : money(k * AI_CLIP_PRICE)}`,
         act: { do: "motion_choice", k } })) };
@@ -1713,6 +1721,10 @@ export default function StudioCreate() {
           setGfxLook((g) => ({ ...g, side }));
           return { note: `Graphics on the ${side}`, preview: gfxFound.current, side, ask: gfxAskNow(side) };
         }
+        case "open_editor_motion": // 🎥 the Editor's storyboard: each scene has its own 🎥 AI video switch
+          setUiMode("editor");
+          setTimeout(() => document.getElementById("scene-1")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200);
+          return "The Editor is open — switch 🎥 AI video on or off under each scene";
         case "subs_choice":
           askedRef.current.subs = true;
           if (["spoken", "en", "both", "none"].includes(a.subs)) setSubs(a.subs);

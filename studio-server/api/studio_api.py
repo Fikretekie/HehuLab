@@ -3878,7 +3878,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
         "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"what_moves\": \"...\", \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"what_moves\": \"...\", \"shot\": \"wide\", \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
@@ -3919,6 +3919,9 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         "e.g. 'the steam train drives from left to right along the track, steam puffing from its chimney, wheels turning', "
         "'waves roll onto the beach and palm leaves sway in the wind', 'the boy runs toward the house'. Real, natural "
         "movement of the main subject (never a face changing, never new people).\n"
+                "- shot = close | medium | wide. 🎥 Dec 24 (Fik: a close portrait was picked for AI video): a CLOSE shot (one face, "
+                "head and shoulders, a portrait) never gets AI video — give it value 1 and an empty what_moves; the best AI-video "
+                "scenes are medium / wide shots where something really moves (riders, trucks, crowds, animals walking, smoke).\n"
                 "- pick_why = ONE short plain English reason (max 8 words) for this scene's choice, e.g. 'a wide view of the land', "
         "'a close look at the cathedral', 'the waves are moving', 'people running — needs real movement'.\n"
         "- same_as = 💰 to save drawings: if this scene shows EXACTLY the same place, the same people and nothing new "
@@ -3989,6 +3992,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
                         "pick_why": str(x.get("pick_why") or "").strip()[:60],  # 🤖 Dec 21: "Our pick" reason
                         "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
+                        "shot": x.get("shot") if x.get("shot") in ("close", "medium", "wide") else "",
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
                         # 🖼️ Dec 24 (Fik: "check the repeated pictures"): documentaries and news never show one picture twice
@@ -4876,7 +4880,7 @@ def preview_get(pid, user):
     out.update({
         "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),

@@ -162,6 +162,10 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 24 10:00 (tests + build pass):** 🎥 AI-video picks: planner field `shot` (close | medium | wide; close = value 1,
+  no what_moves) + tierFlags never picks close-ups / portraits / real photos · worker clip_motion(): a clip that hardly
+  moves (< STILL_CLIP) is made once more with STRONG_MOVE, the one that moves more is kept · Easy: 0·1·2·3·4·5·6·All
+  moving scenes, and after the pictures "🎥 These scenes will move: 5 (riders…) · …" + ✏️ Choose them myself (Editor).
 - 🏗️ **BUILT Dec 24 (88 API + 20 worker tests, build pass, graphics rendered on test video; not live-tested):** Fik's RSF test:
   📐 place card as wide as its words · words + frosted blur leave WITH the box (wipe-out clip; blur ends 0.5 s before) ·
   🔊 whoosh exactly at the box start (PANEL_STARTS), quieter (0.32 / ticks 0.07) · card ≥ ~4 s on screen · old top-left

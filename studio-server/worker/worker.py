@@ -304,6 +304,26 @@ VOICE_ERROR = [""]
 LTX_ERROR = [""]  # 👑 why AI video was skipped (shown to the owner)
 
 
+STILL_CLIP = 1.2  # 🎥 mean pixel change per frame (0–255, small gray copy): below this a clip looks like a still picture
+STRONG_MOVE = ("STRONG, CLEARLY VISIBLE MOTION of the main subject from the first to the last frame (walking, riding, driving, "
+               "smoke and dust moving, flags and cloth blowing); not a still picture. ")
+
+
+def clip_motion(path):
+    """🎥 How much an AI clip really moves: the average change between frames of a tiny gray copy (0 = frozen)."""
+    try:
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", "scale=64:36,format=gray,fps=8",
+                              "-f", "rawvideo", "-"], capture_output=True, timeout=60).stdout
+        n = len(raw) // (64 * 36)
+        if n < 3:
+            return 0.0
+        fr = [raw[k * 2304:(k + 1) * 2304] for k in range(n)]
+        diffs = [sum(abs(a - b) for a, b in zip(fr[k], fr[k + 1])) / 2304 for k in range(n - 1)]
+        return round(sum(diffs) / len(diffs), 2)
+    except Exception:
+        return 99.0  # can't measure → keep it
+
+
 def run_ltx(clips, work):
     """clips: [{"prompt", "image"|None, "seconds", "out"}] -> set of outs made. Model loaded once (ltx_batch.py);
     if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
@@ -2133,6 +2153,16 @@ def do_video(jobs, jid, job, work):
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
     made = run_ltx(clips, work)
+    # 🎥 Dec 24 (Fik: "I picked 3 AI videos, only 2 moved"): a clip that came out almost STILL is made once more with a
+    # stronger "move" prompt; the one that moves more is kept (no extra cost to the customer)
+    still = [c for c in clips if c["out"] in made and clip_motion(c["out"]) < STILL_CLIP]
+    if still:
+        log(f"   🎥 {len(still)} AI clip(s) hardly moved — making them once more with stronger movement")
+        again = [{**c, "prompt": STRONG_MOVE + c["prompt"], "out": c["out"].replace(".mp4", "_b.mp4")} for c in still]
+        made2 = run_ltx(again, work)
+        for c, c2 in zip(still, again):
+            if c2["out"] in made2 and clip_motion(c2["out"]) > clip_motion(c["out"]):
+                shutil.move(c2["out"], c["out"])
     # 🎥 Dec 20: scenes that should move but got no AI clip — marked, so a later try makes them again
     nomo = {i for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse and str(work / f"clip_{i}.mp4") not in made}
     if nomo:
