@@ -61,7 +61,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     const o = note && typeof note === "object" ? note : { note };
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note ? "" : "OK")].filter(Boolean).join("\n\n"),
-      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || null, q: a?.text || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
@@ -104,7 +104,10 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     setMessages(list);
     setBusy(true);
     try {
-      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), summary), CHAT_WAIT,
+      // ⏳ Dec 23 (Fik: "I'm still waiting"): a question the page asked is still open → Hehu knows it, and its buttons come back
+      const open = [...messages].reverse().find((m) => m.role === "assistant" && m.acts && (m.chips || []).length);
+      const openQ = open && messages.indexOf(open) === messages.map((m) => Boolean(m.acts && (m.chips || []).length)).lastIndexOf(true) ? open : null;
+      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), { ...summary, waiting_for: openQ?.q || "" }), CHAT_WAIT,
         "Hehu took too long to answer — please send your message again.");
       const notes = pasteNote ? [pasteNote] : [];
       let story = "", ask2 = pasteAsk, guides = false; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
@@ -123,7 +126,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       }
       setMessages([...list, ask2
         ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes, guides }
-        : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
+        : openQ && !(r.chips || []).length && !(r.actions || []).length
+          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, pick: openQ.pick, notes }
+          : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
       if (pasteAsk) setMessages([...list, { role: "assistant", content: pasteAsk.text, chips: pasteAsk.chips.map((c) => c.label), acts: Object.fromEntries(pasteAsk.chips.map((c) => [c.label, c.act])), notes: pasteNote ? [pasteNote] : [] }]);
@@ -171,6 +176,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                     {m.role === "user" && m.content.length > 400 ? `${m.content.slice(0, 400)}… (your whole story is saved)` : m.content}
                     {(m.notes || []).map((n, i) => <p key={i} className="mt-2 text-xs font-bold text-muted">✓ {n}</p>)}
                   </div>
+                  {m.thumbs?.length > 0 && ( // 📷 the sample pictures the customer gave (a guide for the drawing — not in the video)
+                    <div className="mt-2 flex flex-wrap gap-2">{m.thumbs.map((u, i) => <img key={i} src={u} alt="" className="h-16 w-24 rounded-md object-cover" />)}</div>
+                  )}
                   {m.pick?.tracks?.length > 0 && ( // 🎵 Dec 23 (Fik): listen and pick the song in the chat
                     <div className="mt-3 grid gap-2">
                       {m.pick.tracks.map((t) => (

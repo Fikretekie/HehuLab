@@ -1632,7 +1632,8 @@ export default function StudioCreate() {
         case "guides_done": {
           guidesDone();
           const n = guidesRef.current.items.reduce((k, g) => k + (g.pics || []).length, 0);
-          return { note: n ? `${n} sample picture${n === 1 ? "" : "s"} saved` : "No sample pictures", ask: drawAsk() };
+          return { note: n ? `${n} sample picture${n === 1 ? "" : "s"} saved — a guide for the drawing (they are not shown in the video). Nothing is drawn yet: first two quick questions.` : "No sample pictures",
+            thumbs: guidesRef.current.items.flatMap((g) => (g.pics || []).map((p) => p.url)).filter(Boolean).slice(0, 8), ask: drawAsk() };
         }
         case "gfx_side": {
           const side = a.side === "left" ? "left" : "right";
