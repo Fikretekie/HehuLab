@@ -166,6 +166,16 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 25 02:00 (27 worker tests + browser clicks, NOT live-tested) — Fik: "a 30 sec video to share" + "the thumbnail looks very ordinary":**
+  worker/promo.py (called by worker `share_kit`, every video kind, new + edit, no question asked, never stops a video): 📱 `short.mp4` 1080x1920, ≤ 30 s
+  (OpenAI picks the strongest whole sentences, cut at the voice's own pauses; whip / zoom / flash cuts with whoosh, docu calmer; big captions
+  always on; music; last card = logo + title + "watch the full video" + channel) · 🖼️ 4 designed thumbnails from the ORIGINAL pictures (dark cinema ·
+  slanted color panel · two pictures · title in boxes; color per kind, brand colors win; "Part N" label; old simple ones = back-up). Video page
+  has the Short with its own player. OPEN: Fik's reference Short (link not known yet) · he checks FULL / TAGS / PART words (am / so / sw) in promo.py ·
+  🎵 Change music makes no new Short.
+- 🏗️ **BUILT Dec 25 01:20 — Fik: "same logo + same intro: only ask me, no uploading over and over":** the logo, own intro / outro and channel name are
+  kept on the account the moment they are given (saveLookNow / keepLogo, never in an edit); the chat asks ONE question "Use the same logo and
+  intro as last time?" with the logo + ▶ player (sameAsk → action same_look); ✏️ Change them = the separate questions; "My usual settings" too.
 - 🏗️ **BUILT Dec 25 01:00 (tests + browser clicks, not live-tested) — Fik: "Google or upload should be in the FINAL pictures too":** components/
   PictureFix.jsx = the ONE box to change a picture (🔍 Google · 📋 paste / Ctrl+V · ⬆️ upload free · 🎨 draw again), opens from every picture:
   Easy "Your video" (✏️ Change), the big viewer, Editor pictures + every scene card. A refused redraw gives the old picture back.

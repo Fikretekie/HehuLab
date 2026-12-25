@@ -1670,9 +1670,10 @@ export default function StudioCreate() {
       { label: brand.name.trim() ? "✏️ Another channel name" : "✅ Yes, with my channel name", act: { do: "bell_name_ask" } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }] });
   const openCloseAsk = () => { // 🎬 Dec 24: the ready-made opening + ending, or the customer's own videos
     const cards = BOOKEND_KINDS.includes(kindRef.current || kind);
-    const saved = [ownIntro && "intro", ownOutro && "outro"].filter(Boolean).join(" + ");
-    return { text: `How should the video open and close?\nOnly upload a video you made or have the rights to use (up to 1 minute; 5–10 seconds works best).`,
-      chips: [...(saved ? [{ label: `📼 My own ${saved} (uploaded)`, act: { do: "open_close", pick: "own" } }] : []),
+    const si = savedClip("intro"), so = savedClip("outro");
+    const saved = [si && "intro", so && "outro"].filter(Boolean).join(" and ");
+    return { text: `${saved ? `Use the same ${saved} as last time?` : "How should the video open and close?"}\nOnly upload a video you made or have the rights to use (up to 1 minute; 5–10 seconds works best).`, ...(saved ? { clip: { play: (si || so).play, name: (si || so).name } } : {}),
+      chips: [...(saved ? [{ label: `✅ Yes, the same ${saved}`, act: { do: "open_close", pick: "own" } }] : []),
         { label: cards ? "✨ Ready-made opening + thank-you ending" : "✨ Start right away", act: { do: "open_close", pick: "ready" } },
         { label: "📼 Upload my own intro (it's mine)", act: { do: "pick_clip", part: "intro" } }, { label: "📼 Upload my own outro (it's mine)", act: { do: "pick_clip", part: "outro" } },
         ...(cards ? [{ label: "🚫 No opening, no ending", act: { do: "open_close", pick: "none" } }] : [])] };
@@ -1741,7 +1742,39 @@ export default function StudioCreate() {
       chips: [...(usualOf(kindRef.current || kind, lg) ? [{ label: `⚡ My usual settings: ${usualWords(usualOf(kindRef.current || kind, lg))}`, act: { do: "use_usual" } }] : []),
         ...list.map((v) => ({ label: `${v.langs ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } }))] };
   };
-  const logoAsk = () => (brand.logo
+  // 💾 Dec 25 (Fik: "the same logo and the same intro: just ask me, I say yes — no uploading over and over"): the logo, the own intro /
+  // outro and the channel name are kept on the account the moment they are given, not only after "Make"
+  const lookSaved = useRef(null);
+  const saveLookNow = (over) => {
+    if (!signedIn() || !account || editBase) return;
+    const base = lookSaved.current || account.brand || { name: brand.name, voice: brand.voice, intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro,
+      use_sting: brand.use_sting, presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume };
+    lookSaved.current = { ...base, ...over };
+    setAccount((a) => (a ? { ...a, brand: { ...(a.brand || {}), ...lookSaved.current } } : a));
+    saveMyLook(lookSaved.current).catch(() => {});
+  };
+  const keepLogo = async (url) => { // (uploaded once, right away)
+    if (!signedIn() || editBase) return;
+    try {
+      const key = await uploadPicture(url);
+      setLibKeys((k) => ({ ...k, [url]: key })); setAccountLogo({ url, key });
+      saveLookNow({ logo: key, logo_url: url });
+    } catch (e) { /* it is uploaded again at Make */ }
+  };
+  const savedClip = (part) => {
+    const now = part === "intro" ? ownIntro : ownOutro;
+    const acc = account?.brand?.[`own_${part}`];
+    return (acc?.key && (!now || now.key === acc.key) ? acc : now) || keptClips.current[part] || null; // (the account's one has a fresh ▶ link)
+  };
+  const sameAsk = () => { // one question for all of it
+    const vi = savedClip("intro"), vo = savedClip("outro");
+    const what = ["logo", vi && "intro", vo && "outro"].filter(Boolean);
+    const words = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
+    return { text: `Use the same ${words} as last time?`, thumbs: [brand.logo], clip: { play: (vi || vo).play, name: (vi || vo).name },
+      chips: [{ label: `✅ Yes, the same ${words}`, act: { do: "same_look", on: true } }, { label: "🏷️ Only the logo", act: { do: "logo_choice", on: true } },
+        { label: "✏️ Change them", act: { do: "same_look", on: false } }, { label: "🚫 No logo, no intro", act: { do: "same_look", none: true } }] };
+  };
+  const logoAsk = (one = false) => (!one && brand.logo && (savedClip("intro") || savedClip("outro")) ? sameAsk() : brand.logo
     ? { text: "Shall I put your logo on this video?", chips: [{ label: "✅ Yes, my logo", act: { do: "logo_choice", on: true } },
       { label: "⬆️ A new logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] }
     : { text: "Do you want to add your logo?", chips: [{ label: "⬆️ Upload my logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] });
@@ -1828,6 +1861,8 @@ export default function StudioCreate() {
           const u = usualOf(kindRef.current || kind, langNow);
           if (!u) return { note: "", ask: voiceAsk(langNow) };
           applyUsual(u);
+          if (savedClip("intro")) setOwnIntro(savedClip("intro"));
+          if (savedClip("outro")) setOwnOutroOn(savedClip("outro"));
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
@@ -1837,7 +1872,7 @@ export default function StudioCreate() {
             chips: [{ label: brand.name.trim() ? `Keep “${brand.name.trim()}”` : "Go on without a name", act: { do: "bell_choice", on: true } }] } };
         case "bell_name": {
           const nm = String(a.text || "").replace(/\s+/g, " ").trim().slice(0, 40);
-          askedRef.current.bell = true; setYtSub(true); setBrandState((b) => ({ ...b, name: nm }));
+          askedRef.current.bell = true; setYtSub(true); setBrandState((b) => ({ ...b, name: nm })); saveLookNow({ name: nm });
           return { note: `🔔 Subscribe graphic with “${nm}”`, ask: drawAsk() };
         }
         case "bell_choice": { // 🔔 Dec 24
@@ -1846,8 +1881,19 @@ export default function StudioCreate() {
           return { note: a.on ? "🔔 Subscribe graphic: on" : "No Subscribe graphic", ask: drawAsk() };
         }
         case "set_subscribe": setYtSub(a.on !== false); return a.on !== false ? "🔔 Subscribe graphic: on" : "No Subscribe graphic";
+        case "same_look": { // 💾 Dec 25: one tap = my logo + my own intro / outro
+          if (!a.on && !a.none) return { note: "", ask: logoAsk(true) }; // ✏️ change: the separate questions
+          setNoLogo(Boolean(a.none));
+          askedRef.current.openClose = !a.none;
+          const vi = a.none ? null : savedClip("intro"), vo = a.none ? null : savedClip("outro");
+          if (a.none) keptClips.current = { intro: savedClip("intro"), outro: savedClip("outro") };
+          setOwnIntro(vi); setOwnOutroOn(vo);
+          const g = await gfxStep();
+          return { ...g, note: [a.none ? "No logo, no own intro" : `Your logo${vi ? " and your intro" : ""}${vo ? " and your outro" : ""} are on the video${vo ? "" : " · it ends with our thank-you card"}`, g.note].filter(Boolean).join(" · ") };
+        }
         case "open_close": // 🎬 Dec 24
           askedRef.current.openClose = true;
+          if (a.pick === "own") { if (savedClip("intro")) setOwnIntro(savedClip("intro")); if (savedClip("outro")) setOwnOutroOn(savedClip("outro")); }
           if (a.pick === "ready" || a.pick === "none") keptClips.current = { intro: ownIntro || keptClips.current.intro, outro: ownOutro || keptClips.current.outro };
           if (a.pick === "ready") { setOwnIntro(null); setOwnOutroOn(null); }
           if (a.pick === "none") { setOwnIntroState(null); setOwnOutro(null); setOpening((o) => ({ ...o, on: false })); setClosing((o) => ({ ...o, on: false })); }
@@ -1856,6 +1902,7 @@ export default function StudioCreate() {
           let v;
           try { v = await uploadOwnClip(a.file, a.onProgress); } catch (e) { return { warn: e.message, ask: openCloseAsk() }; }
           if (a.part === "intro") setOwnIntro(v); else setOwnOutroOn(v);
+          keptClips.current[a.part] = v; saveLookNow({ [`own_${a.part}`]: v });
           const both = a.part === "intro" ? ownOutro : ownIntro;
           if (both) askedRef.current.openClose = true;
           return { note: `Your own ${a.part} is saved (${v.seconds} s, plays with its own sound)${v.cut ? ` — it is ${v.cut} s long, so we use its first minute` : ""}`, clip: { play: v.play, name: v.name }, ask: both ? drawAsk()
@@ -2142,7 +2189,7 @@ export default function StudioCreate() {
           presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume,
           // 📼🔔⚡ Dec 24 (an edit of an old video never changes what I usually use)
           ...(editBase || isVoice ? { own_intro: account.brand?.own_intro || null, own_outro: account.brand?.own_outro || null, yt_sub: Boolean(account.brand?.yt_sub) }
-            : { own_intro: ownIntro || keptClips.current.intro || null, own_outro: ownOutro || keptClips.current.outro || null, yt_sub: ytSub,
+            : { own_intro: ownIntro || savedClip("intro"), own_outro: ownOutro || savedClip("outro"), yt_sub: ytSub,
               usual: usualNow }) }).catch(() => {});
       }
       const r = await createJob(body);
@@ -2294,7 +2341,7 @@ export default function StudioCreate() {
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
-            onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}
+            onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
             showMake={(hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
         )}
@@ -3182,7 +3229,7 @@ export default function StudioCreate() {
                     <label className="btn-line cursor-pointer py-2">
                       ⬆️ {brand.logo ? "Change logo" : "Upload logo"}
                       <input type="file" accept="image/*" className="hidden"
-                        onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setBrandState({ ...brand, logo: await fileToDataUrl(f) }); }} />
+                        onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); keepLogo(url); } }} />
                     </label>
                   </div>
                   {brand.logo && (
@@ -3211,7 +3258,7 @@ export default function StudioCreate() {
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
-                  <EndClips intro={ownIntro} outro={ownOutro} setIntro={(v) => { keptClips.current.intro = null; setOwnIntro(v); }} setOutro={(v) => { keptClips.current.outro = null; setOwnOutroOn(v); }} bell={ytSub} setBell={setYtSub} channel={brand.name.trim()} />
+                  <EndClips intro={ownIntro} outro={ownOutro} saved={{ intro: savedClip("intro"), outro: savedClip("outro") }} setIntro={(v) => { if (v) keptClips.current.intro = v; else keptClips.current.intro = savedClip("intro"); setOwnIntro(v); if (v) saveLookNow({ own_intro: v }); }} setOutro={(v) => { if (v) keptClips.current.outro = v; else keptClips.current.outro = savedClip("outro"); setOwnOutroOn(v); if (v) saveLookNow({ own_outro: v }); }} bell={ytSub} setBell={setYtSub} channel={brand.name.trim()} />
                   {presenters.length > 0 && kind === "news" && (
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎤 AI presenter <span className="text-sm font-semibold text-muted">(she says your intro and outro, her lips move with the voice)</span></p>

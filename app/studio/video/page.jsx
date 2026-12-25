@@ -47,10 +47,11 @@ export default function VideoPage() {
   }, []);
 
   const kind = job ? PRICES[job.kind === "voice" ? "voice" : job.style] || PRICES.news : null;
-  const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name)) || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
+  const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name) && d.name !== "short.mp4") || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
   const thumbs = (job?.downloads || []).filter((d) => /^thumb_\d\.jpg$/.test(d.name));
   const photos = (job?.downloads || []).filter((d) => /\.(jpg|png)$/.test(d.name) && !thumbs.includes(d)); // test pictures, presenter photos
   const sounds = (job?.downloads || []).filter((d) => /\.mp3$/.test(d.name) && d !== media);
+  const short = (job?.downloads || []).find((d) => d.name === "short.mp4"); // 📱 Dec 25: the 30-second Short to share
   const making = job && ["queued", "running"].includes(job.status);
 
   return (
@@ -146,6 +147,17 @@ export default function VideoPage() {
                   ))}
                 </div>
               )}
+              {short && ( // 📱 Dec 25 (Fik): share it on YouTube Shorts, TikTok, Facebook
+                <div className="mt-6 flex flex-wrap items-center gap-5 rounded-2xl border-2 border-sun p-4">
+                  <video controls playsInline preload="metadata" src={(short.play || short.url) + "#t=1.5"} className="w-44 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />
+                  <div className="min-w-[14rem] flex-1">
+                    <p className="text-lg font-extrabold">📱 Your 30-second Short — ready to share</p>
+                    <p className="mt-1 text-sm text-muted">The strongest moments of your video, upright, for YouTube Shorts, TikTok, Facebook and WhatsApp. It ends with your logo and “watch the full video”.</p>
+                    <a href={short.url} download className="btn-brand mt-3 inline-block">⬇️ Download the Short</a>
+                    <p className="mt-2 text-xs text-muted">Tip: on YouTube, choose your full video as the Short’s “Related video”.</p>
+                  </div>
+                </div>
+              )}
               {thumbs.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-2 text-lg font-extrabold">🖼️ Pick a thumbnail <span className="text-sm font-semibold text-muted">(the picture people see before they press play)</span></p>
@@ -171,7 +183,7 @@ export default function VideoPage() {
                 </div>
               )}
               <div className="mt-5 flex flex-wrap gap-3">
-                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
+                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d) && d !== short).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
                 {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-brand">✏️ Edit my video</Link>}
                 {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
                 <Link href="/studio/create/" className="btn-line">✨ Make another</Link>

@@ -518,5 +518,11 @@ def test_robot_video_every_kind(env, style):
     assert abs(worker.media_seconds(out) - sum(p["dur"] for p in idx["pieces"])) < 1.0
     assert jobs.get(f"studio/jobs/{jid}/master/times.json")["quiet"][0][0] == 0.0  # no library music under the own intro
     s3.download_file("bkt", f"studio/jobs/{jid}/out/video_youtube.mp4", str(out))
+    # 📱🖼️ Dec 25: the upright Short (30 seconds at most) + 4 designed thumbnails, for every kind
+    names = [k.rsplit("/", 1)[-1] for k in st["outputs"]]
+    assert names[0] == "video.mp4" and "short.mp4" in names and [n for n in names if n.startswith("thumb_")] == [f"thumb_{k}.jpg" for k in range(1, 5)]
+    s3.download_file("bkt", f"studio/jobs/{jid}/out/short.mp4", str(out))
+    assert worker.pic_size(out) == (1080, 1920) and 5 < worker.media_seconds(out) <= 30.05
+    assert "Short could not" not in (st.get("message") or "")
     # an edit that changes nothing reuses every piece (also the cards and the own intro)
     assert [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)] == [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)]

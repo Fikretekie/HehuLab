@@ -5,7 +5,7 @@ import { uploadOwnClip, VIDEO_ACCEPT } from "./studioApi";
 
 // 📼🔔 Dec 24 (Fik): my own intro / outro VIDEO (YouTubers already have one) and the small Subscribe graphic.
 // Used in the Editor (every video kind, new videos and edits); the Easy chat asks the same things as questions.
-function OwnClip({ part, value, onChange }) {
+function OwnClip({ part, value, onChange, saved }) {
   const intro = part === "intro";
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,10 +24,11 @@ function OwnClip({ part, value, onChange }) {
         <div className="mt-2">
           {value.play && <video src={value.play} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black" />}
           <p className="mt-1 truncate text-xs text-muted">✅ {value.name || "my video"} · {value.seconds} s{value.cut ? ` · it is ${value.cut} s long, so we use its first minute` : ""}</p>
-          <button type="button" className="mt-1 text-sm font-extrabold text-accent" onClick={() => onChange(null)}>Remove</button>
+          <button type="button" className="mt-1 text-sm font-extrabold text-accent" onClick={() => onChange(null)}>Not on this video</button>
         </div>
       ) : (
         <>
+          {saved?.key && <button type="button" className="btn-brand mt-2 block py-1.5 text-sm" onClick={() => onChange(saved)}>✅ Use my same {part} ({saved.seconds} s)</button>}
           <label className="mt-2 flex items-start gap-2 text-xs font-bold">
             <input type="checkbox" checked={ok} onChange={(e) => { setOk(e.target.checked); setErr(""); }} /> I made this video, or I have the rights to use it
           </label>
@@ -44,13 +45,13 @@ function OwnClip({ part, value, onChange }) {
   );
 }
 
-export default function EndClips({ intro, outro, setIntro, setOutro, bell, setBell, channel }) {
+export default function EndClips({ intro, outro, setIntro, setOutro, bell, setBell, channel, saved = {} }) {
   return (
     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
       <p className="font-extrabold">📼 Your own intro and outro video <span className="text-sm font-semibold text-muted">(plays first / last, with its own sound · free)</span></p>
       <div className="grid gap-2 md:grid-cols-2">
-        <OwnClip part="intro" value={intro} onChange={setIntro} />
-        <OwnClip part="outro" value={outro} onChange={setOutro} />
+        <OwnClip part="intro" value={intro} onChange={setIntro} saved={saved.intro} />
+        <OwnClip part="outro" value={outro} onChange={setOutro} saved={saved.outro} />
       </div>
       <label className="flex items-start gap-2 text-sm font-bold">
         <input type="checkbox" className="mt-1" checked={bell} onChange={(e) => setBell(e.target.checked)} />

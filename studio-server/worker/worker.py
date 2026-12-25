@@ -2075,6 +2075,52 @@ def make_thumbs(video, scenes, dur, title, logo, work, subs_in=False):
     return outs
 
 
+def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video, logo, mix, work):
+    """📱🖼️ Dec 25 (Fik: "a 30 sec video to share with our audience" + "the thumbnail looks very ordinary"): promo.py makes
+    4 designed thumbnails and one upright 30-second Short. → (thumbnails, short or None, note). Never stops a video."""
+    try:
+        import promo
+        me = sys.modules[__name__]
+        starts, at, rows = [], 0.0, {}
+        for d in dur:
+            starts.append(at)
+            at += d
+
+        def picture(i):  # the scene's own picture file — only fetched when it is needed
+            if i not in rows:
+                sc, src, frame = scenes[i], full.get(i), False
+                if not src and sc.get("image"):  # ✏️ a kept scene of an edit
+                    try:
+                        src = work / f"share_{i}{Path(sc['image']).suffix}"
+                        s3.download_file(jobs.b, sc["image"], str(src))
+                    except Exception:
+                        src = None
+                if not src:  # a scene without a picture file: a moment of the video
+                    src, frame = work / f"share_{i}.jpg", True
+                    sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{starts[i] + dur[i] * 0.5:.2f}", "-i", str(video), "-frames:v", "1", "-q:v", "2", str(src)])
+                rows[i] = {"path": src, "scene": i, "frame": frame, "strong": bool(sc.get("motion") or sc.get("moment"))}
+            return rows[i]
+
+        ids = [i for i, sc in enumerate(scenes) if not sc.get("card")]
+    except Exception as e:
+        log(f"⚠️ share kit: {str(e)[-300:]}")
+        return [], None, ""
+    thumbs, short, note = [], None, ""
+    try:
+        thumbs = promo.make_thumbs(me, picture, ids, job, scenes, logo, work)
+    except Exception as e:
+        log(f"⚠️ designed thumbnails: {str(e)[-300:]}")
+    try:
+        jobs.status(jid, progress=98, message="Making your 30-second Short")
+        clips = {i: work / f"clip_{i}.mp4" for i in range(len(scenes)) if str(work / f"clip_{i}.mp4") in made}
+        songs = [(p["start"], mix[1][p["key"]]) for p in mix[0]] if mix else []  # (in the order they play)
+        short = promo.make_short(me, scenes, dur, segs, {i: n for i, n in enumerate(narr) if n}, picture, clips, job, logo, songs, work)
+    except Exception as e:
+        log(f"⚠️ Short: {str(e)[-300:]}")
+        note = "The 30-second Short could not be made this time (your video is complete)."
+    return thumbs, short, note
+
+
 def music_files(jobs, parts, work, made=None):
     files = dict(made or {})
     for t in parts:
@@ -2686,9 +2732,16 @@ def do_video(jobs, jid, job, work):
             k = f"{jobs.p}jobs/{jid}/out/captions_{code}.srt"
             s3.put_object(Bucket=jobs.b, Key=k, Body=text.encode(), ContentType="text/plain; charset=utf-8")
             keys.append(k)
-    # 🖼️ 4 thumbnail choices for every video kind (news, story, ad, docu, animation)
-    jobs.status(jid, progress=98, message="Making 4 thumbnails")
-    for th in make_thumbs(thumb_src, scenes, dur, job.get("title", ""), logo, work, subs_in=not clean and bool(job.get("subtitles", True))):
+    # 🖼️ 4 thumbnail choices + 📱 a 30-second Short, for every video kind (news, story, ad, docu, animation, series)
+    jobs.status(jid, progress=97, message="Designing 4 thumbnails")
+    thumbs, short, short_note = share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, thumb_src, logo, mix, work)
+    if not thumbs:  # the designs could not be made: the simple ones
+        thumbs = make_thumbs(thumb_src, scenes, dur, job.get("title", ""), logo, work, subs_in=not clean and bool(job.get("subtitles", True)))
+    if short:
+        k = f"{jobs.p}jobs/{jid}/out/short.mp4"
+        s3.upload_file(str(short), jobs.b, k, ExtraArgs={"ContentType": "video/mp4"})
+        keys.append(k)
+    for th in thumbs:
         k = f"{jobs.p}jobs/{jid}/out/{th.name}"
         s3.upload_file(str(th), jobs.b, k, ExtraArgs={"ContentType": "image/jpeg"})
         keys.append(k)
@@ -2704,6 +2757,8 @@ def do_video(jobs, jid, job, work):
         notes.append(pres["note"])
     if bell_note:
         notes.append(bell_note)
+    if short_note:
+        notes.append(short_note)
     jobs.status(jid, ai_clips_made=len(made), ai_drawn=len(want))  # 👑 for the owner's real cost
     if status_extra:
         jobs.status(jid, **status_extra)

@@ -29,7 +29,7 @@ cd $W/studio-server
 echo "   ✓ $(git log -1 --format='%h · %s' | cut -c1-80)"
 
 echo "2. Copying the GPU worker programs to S3..."
-for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/style_cards.py; do
+for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/style_cards.py worker/promo.py; do
   aws s3 cp $f s3://$B/${P}worker/$(basename $f) --only-show-errors && echo "   ⬆️  $(basename $f)"
 done
 
