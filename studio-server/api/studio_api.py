@@ -4011,7 +4011,54 @@ def guide_refs(st, ids, room):
     return refs, jobs, words
 
 
-DESCRIBE_CHUNK = 60  # 📏 Dec 22 (40-minute videos = up to 400 scenes): the planner writes 60 scenes per call
+# 📏 Dec 22: long stories are planned in parts. 🐞 Dec 25 (Fik's 93-scene film: "could not plan the pictures"): 60 rich scene
+# descriptions in ONE call can take longer than the call may last → the first run writes the cards + 20 scenes, every later
+# run writes up to 96 scenes as small parts at the same time. A part that fails is asked once more.
+DESCRIBE_FIRST = 20
+DESCRIBE_PART = 16
+DESCRIBE_CHUNK = 96   # scenes per later run (6 parts at the same time)
+DESCRIBE_TIMEOUT = 105  # seconds per AI call: two tries fit in one 240-second run
+
+
+def describe_try(story, lo, hi, known=None, reuse=None):
+    """One part of the plan, with one more try (too slow, cut off, or a scene left out)."""
+    best, last = None, None
+    for _ in range(2):
+        try:
+            out = _with_retry(lambda: describe_pictures(story, lo, hi, known=known, reuse=reuse), tries=1)
+        except Exception as e:
+            last = e
+            print(f"ERROR plan scenes {lo + 1}-{hi}:", str(e)[:200])
+            if isinstance(e, RuntimeError):  # OpenAI said "too many at once" or was busy: a short breath first
+                time.sleep(8)
+            continue
+        gaps = sum(1 for x in out["scenes"] if not x["draw"])
+        if best is None or gaps < best[0]:
+            best = (gaps, out)
+        if not gaps:
+            break
+    if best is None:
+        raise last
+    return best[1]
+
+
+def describe_many(story, lo, hi, known, on_part=None):
+    """Scenes lo..hi in small parts at the same time -> the planned scenes, in order."""
+    starts, got = list(range(lo, hi, DESCRIBE_PART)), {}
+    with ThreadPoolExecutor(6) as ex:
+        runs = {ex.submit(describe_try, story, a, min(a + DESCRIBE_PART, hi), known): a for a in starts}
+        for f in as_completed(runs):
+            got[runs[f]] = f.result()["scenes"]
+            if on_part:
+                on_part(sum(len(x) for x in got.values()))
+    out = [x for a in starts for x in got[a]]
+    used = dict(story.get("photo_used") or {})  # 🙋 the parts don't see each other: still at most 2 scenes per leader's photo
+    for x in out:
+        if x.get("photo"):
+            used[x["photo"]] = used.get(x["photo"], 0) + 1
+            if used[x["photo"]] > 2:
+                x.pop("photo")
+    return out
 
 
 def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
@@ -4111,7 +4158,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                                            "messages": [{"role": "system", "content": rules},
                                                         {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples)
                                                          if samples else "Title: " + story.get("title", "") + "\n" + scenes}]},
-                  timeout=120)
+                  timeout=DESCRIBE_TIMEOUT)
     plan = json.loads(out["choices"][0]["message"]["content"])
     n = hi - lo
     chars = list(known) if known is not None else [{"id": str(c.get("id") or f"c{i + 1}")[:8], "name": str(c.get("name") or "")[:40], "look": str(c.get("look") or "")[:200], **_guide_of(c, guides)}
@@ -4747,12 +4794,12 @@ def _plan_own(st, plan):
     return plan
 
 
-def _plan_done_or_next(pid, st, plan, k):
+def _plan_done_or_next(pid, st, plan):
     """📏 Dec 22: after one part of the plan — the next part (its own Lambda run), or start drawing when all are planned."""
-    if k * DESCRIBE_CHUNK < len(st["story"]["scenes"]):
-        _put(_pv(pid, "state.json"), {**st, "stage": "describing", "plan": plan})
+    if len(plan["scenes"]) < len(st["story"]["scenes"]):
+        _put(_pv(pid, "state.json"), {**st, "stage": "describing", "plan": plan, "planned": len(plan["scenes"]), "beat": _now().isoformat()})
         boto3.client("lambda", region_name=REGION).invoke(FunctionName=FN_NAME, InvocationType="Event",
-                                                          Payload=json.dumps({"hehu_preview": {"pid": pid, "item": f"describe_{k}"}}).encode())
+                                                          Payload=json.dumps({"hehu_preview": {"pid": pid, "item": f"describe_{len(plan['scenes'])}"}}).encode())
         return
     plan = _plan_own(st, plan)
     _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
@@ -4800,16 +4847,19 @@ def preview_task(task):
         return
     if item.startswith("describe_"):  # 📏 Dec 22: a later part of a long story (60 scenes per run, one after another)
         try:
-            k = int(item.split("_")[1])
             plan = st["plan"]
-            lo = k * DESCRIBE_CHUNK
+            lo = int(item.split("_")[1])  # the first scene of this run
+            if len(plan["scenes"]) != lo or st["stage"] != "describing":  # AWS may start a run twice
+                return
+            hi = min(lo + DESCRIBE_CHUNK, len(st["story"]["scenes"]))
             used = {}
             for x in plan["scenes"][:lo]:
                 if x.get("photo"):
                     used[x["photo"]] = used.get(x["photo"], 0) + 1
-            more = describe_pictures({**st["story"], "guides": st.get("guides") or [], "guide_looks": plan.get("guides"), "photo_used": used}, lo, lo + DESCRIBE_CHUNK, known=plan["characters"])
-            plan["scenes"] = plan["scenes"][:lo] + more["scenes"]
-            _plan_done_or_next(pid, st, plan, k + 1)
+            plan["scenes"] = plan["scenes"] + describe_many(
+                {**st["story"], "guides": st.get("guides") or [], "guide_looks": plan.get("guides"), "photo_used": used}, lo, hi, plan["characters"],
+                on_part=lambda n: _put(_pv(pid, "state.json"), {**st, "planned": lo + n, "beat": _now().isoformat()}))
+            _plan_done_or_next(pid, st, plan)
         except Exception as e:
             print("ERROR preview describe part", str(e)[:300])
             _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
@@ -4819,13 +4869,10 @@ def preview_task(task):
         return
     if item == "describe":
         try:
-            plan = describe_pictures({**st["story"], "guides": st.get("guides") or []}, 0, DESCRIBE_CHUNK, reuse=st.get("cast_cards") or None)
-            if len(st["story"]["scenes"]) > DESCRIBE_CHUNK:
-                _plan_done_or_next(pid, st, plan, 1)
-                return
-            plan = _plan_own(st, plan)
-            _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
-            _start_cards(pid, plan)
+            n = len(st["story"]["scenes"])
+            plan = describe_try({**st["story"], "guides": st.get("guides") or []}, 0, n if n <= DESCRIBE_FIRST + 4 else DESCRIBE_FIRST,
+                                reuse=st.get("cast_cards") or None)
+            _plan_done_or_next(pid, st, plan)
         except Exception as e:
             print("ERROR preview describe", str(e)[:300])
             _put(_pv(pid, "state.json"), {**st, "stage": "failed", "error": str(e)[:300]})
@@ -5002,7 +5049,12 @@ def preview_get(pid, user):
     st = _get(_pv(pid, "state.json"))
     if not st or (st["owner"] != user["sub"] and not user.get("admin")):
         return _json(404, {"error": "not found"})
+    if st["stage"] == "describing" and (st.get("beat") or st.get("created") or "9") < (_now() - timedelta(minutes=5)).isoformat():
+        st = {**st, "stage": "failed", "error": "the reading stopped (time out)"}  # 🐞 Dec 25: a run that died never spins forever
+        _put(_pv(pid, "state.json"), st)
     out = {"id": pid, "stage": st["stage"], "error": st.get("error"), "look": st.get("style")}
+    if st["stage"] == "describing":  # 📊 the percent while our AI reads a long story
+        out.update({"planned": st.get("planned") or 0, "plan_total": len(st["story"]["scenes"])})
     if st["stage"] != "drawing":
         return _json(200, {**out, "drawn": preview_drawn(pid)})
     plan = st["plan"]

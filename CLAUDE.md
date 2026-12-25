@@ -168,6 +168,10 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🐞 **FIXED Dec 25 (Fik's 93-scene film: "could not plan the pictures"; tests + browser clicks, not live-tested):** the picture planner asked 60 scenes in
+  one AI call (120 s limit) → 20 scenes + cards first, then 16 at a time, 6 at once, each part tried twice (describe_try / describe_many); percent; a dead
+  run = failed after 5 min; chat shows a red box + 🔁 Try again (it kept spinning, and "draw" again did nothing); Editor "🎨 Draw the pictures again".
+- 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
   a lost part never loses the rest), the chat shows a percent, waits up to 4 min, survives a short lost connection, tap again = the same reading.

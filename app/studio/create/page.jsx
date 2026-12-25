@@ -1260,7 +1260,7 @@ export default function StudioCreate() {
   useEffect(() => { // 🎨 Dec 23: "Yes, draw my pictures" in the chat for a new story, while an older story's pictures are still here
     if (!wantDraw.current || step !== 4 || !scenes.length || pvRestoring.current) return;
     wantDraw.current = false;
-    if (!pv || pvFor !== storySig) startDrawing();
+    if (!pv || pvFor !== storySig || pv.stage === "failed") startDrawing(); // 🐞 Dec 25: "draw" after a failed reading did nothing
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const autoGfx = useRef(false); // ⚡ Dec 19: in Easy mode the AI adds screen graphics by itself (text only, about 1 cent) — once
   useEffect(() => {
@@ -1277,7 +1277,7 @@ export default function StudioCreate() {
         const v = await getPreview(pv.id);
         setPvErr((m) => (m.endsWith("still trying…") ? "" : m));
         setPv((old) => ({ ...v, texts: old?.texts || [] }));
-        if (v.stage === "failed") setPvErr("Our AI could not plan the pictures this time. Press 🎨 Draw the pictures again, or add your own pictures.");
+        if (v.stage === "failed") setPvErr(`Our AI could not plan the pictures this time. Nothing was drawn. ${uiMode === "easy" ? "Tap 🔁 Try again" : "Press 🎨 Draw the pictures again, or add your own pictures"}.${owner && v.error ? ` (👑 ${v.error})` : ""}`);
         if (v.stage === "drawing") applyPreview(v, pv.texts || []);
       } catch (e) { // 🔁 Dec 18: one failed check stopped the checking forever (stuck at 105) — keep checking
         setPvErr(`${e.message} — still trying…`);
@@ -1470,6 +1470,7 @@ export default function StudioCreate() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-lg font-extrabold">👥 Your characters <span className="text-sm font-bold text-muted">· every picture is drawn from them, so they look the same in every scene</span></p>
         {pv && pvFor !== storySig && <button className="btn-brand py-2" onClick={() => startDrawing()}>🎨 Draw the pictures for my new story</button>}
+        {pv?.stage === "failed" && pvFor === storySig && <button className="btn-brand py-2" onClick={() => startDrawing()}>🎨 Draw the pictures again</button>}
         {!pv && !(guides.sig === guideSig && ["ask", "reading"].includes(guides.status)) && <button className="btn-brand py-2" onClick={() => startDrawing()}>🎨 Draw my pictures</button>}
         {scenes.some((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) && ( // 👁️ Dec 23: every picture big, one by one
           <button className="btn-line py-2" onClick={() => setLookAt(scenes.findIndex((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) + 1)}>👁️ View pictures one by one</button>
@@ -2046,7 +2047,8 @@ export default function StudioCreate() {
     kind, kind_name: kind ? PRICES[kind]?.label : "", lang, lang_name: LANGS.find((x) => x.id === lang)?.name || "",
     title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
     style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), voice: brand.voice, graphics: scenes.filter((x) => x.gfx).length,
-    signed_in: signedIn(), drawing: Boolean(pv && !(pv.stage === "drawing" && pvDone(pv))), drawn: pvReady, total: pvTotal,
+    signed_in: signedIn(), drawing: Boolean(pv && pv.stage !== "failed" && !(pv.stage === "drawing" && pvDone(pv))),
+    plan_failed: Boolean(pv?.stage === "failed" && pvFor === storySig), plan_percent: pv?.stage === "describing" && pv.plan_total ? Math.round((100 * (pv.planned || 0)) / pv.plan_total) : 0, drawn: pvReady, total: pvTotal,
     pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv) && pvFor === storySig && pv.approved !== false && !noPicture),
     samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig),
     waiting_for_ok: pv?.approved === false ? Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.samples || []).length) : 0,
@@ -2662,7 +2664,7 @@ export default function StudioCreate() {
                   <div className="fixed inset-x-0 top-0 z-40 border-b-2 border-brand bg-[#0b1a33] px-6 py-3 shadow-xl">
                     <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4">
                       <span className="inline-block animate-spin text-xl">⏳</span>
-                      <p className="font-extrabold text-white">{pv.stage === "describing" ? "🧠 Our AI is reading your story and planning the pictures…"
+                      <p className="font-extrabold text-white">{pv.stage === "describing" ? "🧠 Our AI is reading your story and planning the pictures…" + (pv.planned ? ` ${pv.planned} of ${pv.plan_total} scenes` : "")
                         : `🎨 Drawing your pictures… ${pvNowReady} of ${pvNowTotal} ready`}
                         <span className="ml-2 text-sm font-semibold text-white/70">Keep this page open · about {Math.max(1, Math.ceil(((pvNowTotal - pvNowReady) / 5) * 0.8))} min</span></p>
                       {pv.stage === "drawing" && <div className="h-2 min-w-[200px] flex-1 overflow-hidden rounded-full bg-white/20">

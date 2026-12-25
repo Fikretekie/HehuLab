@@ -415,8 +415,15 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
               <div role="status" className="flex items-center gap-3 rounded-2xl border-2 border-sun bg-sun/10 px-4 py-3">
                 <span className="h-7 w-7 shrink-0 animate-spin rounded-full border-4 border-sun border-t-transparent" />
                 <span><b className="block">{changing.length ? `🎨 Drawing the new picture of scene ${changing.map((p) => p.n).join(", ")}…`
-                  : summary.total ? `🎨 Drawing your pictures: ${summary.drawn} of ${summary.total} ready` : "🎨 Our AI is reading your story, then it draws your pictures…"}</b>
+                  : summary.total ? `🎨 Drawing your pictures: ${summary.drawn} of ${summary.total} ready` : `🎨 Our AI is reading your story, then it draws your pictures…${summary.plan_percent ? ` ${summary.plan_percent}%` : ""}`}</b>
                   <span className="text-sm font-semibold text-muted">{changing.length ? "About 1 minute. You see it on the picture, and I tell you here when it is ready." : `${summary.eta_minutes ? `About ${summary.eta_minutes} min. ` : ""}Please keep this page open.`}</span></span>
+              </div>
+            )}
+            {!busy && summary.plan_failed && ( // 🐞 Dec 25 (Fik): the reading failed but the chat kept spinning → say it here, with the button
+              <div role="alert" className="rounded-2xl border-2 border-accent bg-accent/15 px-4 py-3">
+                <b className="block">⚠️ Our AI could not finish reading your story. Nothing was drawn.</b>
+                <span className="text-sm font-semibold text-muted">Your story and your answers are saved.</span>
+                <button type="button" className="mt-3 block rounded-full bg-sun px-6 py-3 text-base font-extrabold text-[#102542]" onClick={() => { onPicErr?.(); tapLocal("🔁 Try again", { do: "draw_pictures" }); }}>🔁 Try again</button>
               </div>
             )}
             {busy && ( // ⏳ Dec 24 (Fik: "there should be a loading, please wait")

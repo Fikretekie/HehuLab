@@ -1717,3 +1717,45 @@ def test_samples_are_never_asked_twice(api, monkeypatch):
     assert api.library_find("place", "Darfur") and api.library_find("leader", "Hemedti") is None and api.library_find("leader", "Hemedti", "boss")
     api.library_offer({"type": "people", "name": "RSF soldiers", "keys": ["studio/uploads/up-d.jpg"]}, "u9")
     assert api._get(api.lib_key("people", "RSF soldiers"))["by"] == "u1"  # a waiting picture is not replaced by a stranger's
+
+
+# ---------- 🐞 Dec 25: Fik's 93-scene film "could not plan the pictures" ----------
+def _long_plan_world(api, monkeypatch, bad=lambda lo, k: False):
+    calls = {}
+
+    def plan(sysm):
+        import re
+        m = re.search(r"for scenes (\d+) to (\d+)", sysm)
+        lo, hi = (int(m[1]), int(m[2])) if m else (1, 4)
+        calls[(lo, hi)] = calls.get((lo, hi), 0) + 1
+        if bad(lo, calls[(lo, hi)]):
+            raise TimeoutError("The read operation timed out")
+        return {"characters": [{"id": "c1", "name": "A", "look": "a man"}], "moment": 3,
+                "scenes": [{"draw": f"scene {n}", "who": ["c1"], "photo": "g3"} for n in range(lo, hi + 1)]}
+    _samples_world(api, monkeypatch, plan)
+    code, b = call(api, "POST", "/studio/preview", {"title": "RSF", "lang": "ti", "kind": "docu", "scenes": [f"ሰላም {i}" for i in range(1, 94)], "guides": GUIDES})
+    assert code == 200, b
+    return b["id"], calls
+
+
+def test_a_93_scene_film_is_planned_in_small_parts(api, monkeypatch):
+    pid, calls = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo in (1, 37) and k == 1)  # two parts fail once
+    st = api._get(api._pv(pid, "state.json"))
+    assert st["stage"] == "drawing", st.get("error")
+    assert [x["draw"] for x in st["plan"]["scenes"]] == [f"scene {n}" for n in range(1, 94)]  # every scene, in order
+    assert max(hi - lo + 1 for lo, hi in calls) <= 20 and calls[(37, 52)] == 2
+    assert sum(1 for x in st["plan"]["scenes"] if x.get("photo")) == 2  # a leader's real photo: 2 scenes at most
+    assert all(x["who"] == ["c1"] for x in st["plan"]["scenes"])
+
+
+def test_a_failed_or_dead_plan_says_so(api, monkeypatch):
+    pid, _ = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo == 37)
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["stage"] == "failed" and "timed out" in v["error"]
+    st = api._get(api._pv(pid, "state.json"))
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "describing", "error": None, "planned": 20, "beat": api._now().isoformat()})
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["stage"] == "describing" and (v["planned"], v["plan_total"]) == (20, 93)
+    api._put(api._pv(pid, "state.json"), {**st, "stage": "describing", "beat": "2026-01-01T00:00:00+00:00"})
+    code, v = call(api, "GET", f"/studio/preview/{pid}")
+    assert v["stage"] == "failed"
