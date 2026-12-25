@@ -43,6 +43,23 @@ function GfxCard({ g, side }) {
   );
 }
 
+// 💬 Dec 24 (Fik: typed "no subtitle" → the chat stopped): a typed answer = the button it means, at once and without the AI
+const plain = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const YES = ["yes", "yeah", "yep", "ok", "okay", "sure", "እወ", "ሕራይ", "አዎ", "እሺ", "haa", "ndiyo"];
+const NO = ["no", "none", "nope", "no thanks", "ኣይፋል", "ኣይፋሉን", "የለን", "አይ", "የለም", "maya", "hapana"];
+function typedChip(text, acts) {
+  const t = plain(text), labels = Object.keys(acts || {});
+  if (!t || t.length > 40 || !labels.length) return null;
+  const one = (list) => (list.length === 1 ? list[0] : null);
+  const same = one(labels.filter((l) => plain(l) === t));
+  if (same) return same;
+  if (NO.includes(t)) return one(labels.filter((l) => l.startsWith("🚫")));
+  if (YES.includes(t)) return labels.find((l) => l.startsWith("✅")) || null;
+  if (/^\d+$/.test(t)) return one(labels.filter((l) => acts[l].k === Number(t)));
+  return t.length >= 3 ? one(labels.filter((l) => ` ${plain(l)}`.includes(` ${t}`))) : null;
+}
+const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do); // (a file window opens only from a real tap)
+
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
   steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra }) {
@@ -83,14 +100,23 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
     if (act.do === "pick_clip") { clipPart.current = act.part; clipRef.current?.click(); return; }
-    const list = [...messages, { role: "user", content: label }];
+    const list = [...messages, { role: "user", content: label, tap: true }]; // (tap = the open question is answered)
     setMessages(list);
     setBusy(true); setErr("");
     setBusyText(act.do === "clip_done" ? "Uploading your video…" : ["logo_choice", "after_logo", "use_usual"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
       : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
-      answer(list, await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 600000 : 150000, "That took too long — please tap it again."));
-    } catch (e) { setErr(e.message); }
+      let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 600000 : 150000, "That took too long — please tap it again.");
+      if (!(o && typeof o === "object" && (o.ask || o.guides)) && !["draw_pictures", "open_editor_motion", "approve_samples"].includes(act.do)) { // 💬 never a silent chat
+        const nx = await onAction({ do: "next_step" });
+        if (nx?.ask) o = { ...nx, note: typeof o === "string" ? o : o?.note };
+      }
+      answer(list, o);
+    } catch (e) { // the question comes back with its buttons, so nobody is stuck
+      setErr(e.message);
+      const q = [...messages].reverse().find((m) => m.role === "assistant" && (m.acts || m.guides || m.pick));
+      if (q) setMessages([...messages, { ...q, notes: [] }]);
+    }
     setBusy(false); setBusyText("");
   }
   async function logoPicked(f) {
@@ -103,7 +129,12 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   async function send(text) {
     const t = String(text || "").trim();
     if (!t || busy) return;
-    setInput(""); setErr("");
+    // ⏳ the question that is still open: the page asked it and nobody tapped an answer yet (buttons, a song list or the sample card)
+    const lastQ = messages.map((m) => m.role === "assistant" && ((m.acts && (m.chips || []).length > 0) || m.guides || m.pick)).lastIndexOf(true);
+    const openQ = lastQ >= 0 && !messages.slice(lastQ + 1).some((m) => m.tap) ? messages[lastQ] : null;
+    const hit = openQ ? typedChip(t, openQ.acts) : null;
+    if (hit && !needsFile(openQ.acts[hit])) { setInput(""); await tapLocal(t, openQ.acts[hit]); return; }
+    setInput(""); setErr(""); setBusyText("Hehu is reading your message…");
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
     const pasted = t.length > 280 || t.split(/\n\s*\n/).length > 2;
@@ -122,14 +153,28 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     setMessages(list);
     setBusy(true);
     try {
-      // ⏳ Dec 23 (Fik: "I'm still waiting"): a question the page asked is still open → Hehu knows it, and its buttons come back
-      const open = [...messages].reverse().find((m) => m.role === "assistant" && m.acts && (m.chips || []).length);
-      const openQ = open && messages.indexOf(open) === messages.map((m) => Boolean(m.acts && (m.chips || []).length)).lastIndexOf(true) ? open : null;
-      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), { ...summary, waiting_for: openQ?.q || "" }), CHAT_WAIT,
+      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), { ...summary, waiting_for: openQ?.q || "", waiting_buttons: Object.keys(openQ?.acts || {}) }), CHAT_WAIT,
         "Hehu took too long to answer — please send your message again.");
       const notes = pasteNote ? [pasteNote] : [];
       let story = "", ask2 = pasteAsk, guides = false; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing
-      const acts = r.actions || [];
+      let acts = r.actions || [], extra = {}, moved = Boolean(pasteAsk);
+      if (openQ && !pasted) { // a typed answer the AI understood = that button; "set_subtitles" etc. answer the same question
+        const at = Object.entries(openQ.acts || {});
+        const byDo = (d, f = () => true) => at.find(([, x]) => x.do === d && f(x));
+        const find = (a) => (a.do === "tap" ? at.find(([l]) => plain(l) === plain(a.label)) || at.find(([l]) => l === typedChip(a.label, openQ.acts))
+          : a.do === "set_subtitles" ? byDo("subs_choice", (x) => x.subs === a.subs) : a.do === "set_voice" ? byDo("set_voice", (x) => x.voice === String(a.voice || "").toLowerCase())
+            : a.do === "set_subscribe" ? byDo("bell_choice", (x) => x.on === (a.on !== false)) : null);
+        const got = acts.map(find).find((x) => x && !needsFile(x[1]));
+        if (got) {
+          setBusyText("Working on it…");
+          mine.tap = true;
+          const o = await onAction(got[1]);
+          answer([...list.slice(0, -1), mine], o);
+          setBusy(false); setBusyText("");
+          return;
+        }
+      }
+      acts = acts.filter((a) => a.do !== "tap");
       const wrote = Boolean(pasteAsk) || acts.some((a) => a.do === "write_script" || a.do === "use_story");
       for (const a of acts) {
         if (a.do === "ask_logo") setLogoAsk(true);
@@ -140,18 +185,26 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
           if (note.story) story = note.story;
           if (note.ask) ask2 = note.ask;
           if (note.guides) guides = true;
+          extra = { preview: note.preview || null, side: note.side, pick: note.pick || null };
         } else if (note) notes.push(note);
+        if (["draw_pictures", "approve_samples", "ready"].includes(a.do) && !guides) moved = true; // (the page goes on by itself)
+      }
+      if (ask2) moved = true;
+      if (!moved && !openQ && !(r.chips || []).length) { // 💬 never a silent chat: the page asks what comes next
+        const nx = await onAction({ do: "next_step" });
+        if (nx?.ask) { ask2 = nx.ask; extra = { preview: nx.preview || null, side: nx.side, pick: nx.pick || null }; }
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), notes, guides }
-        : openQ && !(r.chips || []).length && !(r.actions || []).length
-          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, pick: openQ.pick, notes }
+        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, notes, guides, ...extra }
+        : openQ && !moved // the open question comes back with its buttons (or its song list / sample card)
+          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
           : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
+      if (!pasteAsk && openQ) setMessages([...list, { ...openQ, role: "assistant", content: `👉 ${openQ.q || "Please tap one:"}`, notes: [] }]); // (the question stays, also when the AI is busy)
       if (pasteAsk) setMessages([...list, { role: "assistant", content: pasteAsk.text, chips: pasteAsk.chips.map((c) => c.label), acts: Object.fromEntries(pasteAsk.chips.map((c) => [c.label, c.act])), notes: pasteNote ? [pasteNote] : [] }]);
     }
-    setBusy(false);
+    setBusy(false); setBusyText("");
   }
 
   // 🧁 Dec 20 (Fik: "the text box is hidden under the bottom — make it like Claude and ChatGPT"): the chat fills the
@@ -303,7 +356,12 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 </div>
               </div>
             )}
-            {busy && <p className="flex items-center gap-3 text-sm font-semibold text-muted"><span className="h-7 w-7 animate-pulse rounded-full bg-brand/40" /> {busyText || "Hehu is thinking…"}</p>}
+            {busy && ( // ⏳ Dec 24 (Fik: "there should be a loading, please wait")
+              <div role="status" className="flex items-center gap-3 rounded-2xl border-2 border-sun bg-sun/10 px-4 py-3">
+                <span className="h-6 w-6 shrink-0 animate-spin rounded-full border-4 border-sun border-t-transparent" />
+                <span><b className="block">Working, please wait…</b><span className="text-sm font-semibold text-muted">{busyText || "Hehu is thinking…"}</span></span>
+              </div>
+            )}
             {err && <p className="rounded-xl border border-accent px-3 py-2 text-sm font-semibold">⚠️ {err}</p>}
             {(logoAsk || logoUrl) && (
               <div className="flex items-center gap-3 rounded-2xl border border-line px-3 py-2 text-sm">

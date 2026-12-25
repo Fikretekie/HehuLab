@@ -162,6 +162,12 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 24 23:50 (91 API tests, build, every question answered by typing in a browser; NOT live-tested):** 💬 the Easy chat
+  NEVER stops without a next question: a typed answer = its button (HehuChat typedChip, no AI; else Hehu action `tap` {label} from
+  state waiting_buttons), an unrelated message / error brings the open question back (also sample card + song list), page action
+  `next_step` when nothing is open · ⏳ "Working, please wait…" box · 📚 samples never asked twice: guides_mine (studio/guides/<owner>/
+  _mine.json, all videos), lib_same (RSF soldiers = RSF fighters = Rapid Support Forces), own waiting pictures work for their owner,
+  the owner's groups + places are live at once (leader photos always wait for ✅), only unknown names are asked (item `ready`).
 - 🏗️ **BUILT Dec 24 night (90 API + 27 worker tests, build pass, clicked through in a browser with a pretend cloud, sample videos
   watched; NOT live-tested on the GPU):** 🏷️ corner logo fits 200×110 px (LOGO_BOX), right-side graphics start at CARD_TOP 0.20
   (never under the logo), logo hidden during opening / closing / own clips · 🔔 Subscribe graphic (job yt_sub {channel}; worker

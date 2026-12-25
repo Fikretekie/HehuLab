@@ -1508,7 +1508,7 @@ def _gpt_text(system, msgs, models, deadline=None):
         except Exception as e:
             errors.append(f"{mdl}: {str(e)[:160]}")
     raise RuntimeError(" | ".join(errors))
-HEHU_ACTIONS = ("set_kind", "set_lang", "set_voice", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
+HEHU_ACTIONS = ("tap", "set_kind", "set_lang", "set_voice", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
                 "change_words", "add_graphics", "set_subtitles", "set_subscribe", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
 NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
@@ -1545,8 +1545,10 @@ Sample pictures of real groups, places and leaders: the page asks for them by it
 Narrator: ask once "a woman or a man?" (men only for Tigrinya) unless the customer already picked; then set_voice.
 Pictures (state "drawing", "drawn", "total", "eta_minutes", "samples_waiting"): when asked how long, answer with
 eta_minutes; when samples_waiting is true, tell them the first sample pictures are ready and wait for their yes.
-When state "waiting_for" is not empty, the page asked that question and its buttons are shown under your answer: say in one
-short sentence that you are waiting for them to tap one (e.g. "Tap how many scenes should move — 3 is a good choice"); nothing
+When state "waiting_for" is not empty, the page asked that question; "waiting_buttons" are its buttons. When the customer
+TYPES an answer to it, in any language ("no subtitle", "ኣይፋል", "the first one", "2"), answer with exactly one action
+{{"do": "tap", "label": "<the exact text of that button>"}} and nothing else — the page then asks its next question.
+Only when their message is NOT an answer to it: help them, then say in one short sentence that you are waiting for them to tap one (e.g. "Tap how many scenes should move — 3 is a good choice"); nothing
 is drawn before that. NEVER invent where something is on the page or say pictures are drawing when state "drawing" is false. Skip what is already set. If the customer pastes a long text, that is the story.
 Never invent actions; never put "ready" before the pictures are done."""
 
@@ -3717,10 +3719,12 @@ def guides_ask(data, user):
     saved = guides_saved(user["sub"], cast_id(data.get("cast")))
     names = ("The customer gave sample pictures before; when one of these is in the story again use its EXACT name: "
              + ", ".join(f"{g['name']} ({g['type']})" for g in saved)) if saved else ""
-    lib = [x for x in (_get(LIB + "index.json", {}) or {}).get("items", []) if x.get("status") == "live"][-120:]
+    mine = guides_mine(user["sub"])
+    lib = [x for x in (_get(LIB + "index.json", {}) or {}).get("items", []) if x.get("status") == "live"][-120:] + mine
     if lib:  # 📚 Dec 23: the HehuLab Guide Library — the same name means the library's pictures are used, no question
-        names += (" " if names else "") + ("The HehuLab Guide Library already knows these; when the story is about the SAME thing use its EXACT name: "
-                                          + ", ".join(f"{x['name']} ({x['type']})" for x in lib))
+        names += (" " if names else "") + ("The HehuLab Guide Library already knows these; when the story is about the SAME thing use its EXACT name, "
+                                          "also when the story writes it in another language or another way: "
+                                          + ", ".join(f"{x['name']} ({x['type']}" + (f"; also {', '.join(a for a in x['aliases'][:5] if a != x['name'])}" if len(x.get('aliases') or []) > 1 else "") + ")" for x in lib))
     sysp = GUIDE_RULES.format(known=", ".join(real_places()), chat_lang=LANG_NAMES.get(data.get("chat_lang"), "English"), names=names)
     msgs = [{"role": "user", "content": f"Title: {str(data.get('title') or '')[:120]}\nKind: {str(data.get('kind') or '')[:10]}\n{story}"}]
     raw, deadline = None, time.time() + 24
@@ -3747,9 +3751,9 @@ def guides_ask(data, user):
         if not name or name.lower() in seen or len(out) >= GUIDES_ASK:
             continue
         seen.add(name.lower())
-        old = next((g for g in saved if g["type"] == x["type"] and g["name"].lower() == name.lower()), None)
+        old = next((g for g in saved + mine[::-1] if g["type"] == x["type"] and lib_same(g["name"], name) and any(_exists(k) for k in g.get("keys") or [])), None)
         pics = [{"key": k, "url": _link(k)} for k in (old or {}).get("keys", []) if _exists(k)]
-        lib = None if pics else library_find(x["type"], name)  # 📚 Dec 23: the Guide Library knows it → no question
+        lib = None if pics else library_find(x["type"], name, user["sub"])  # 📚 Dec 23: the Guide Library knows it → no question
         if lib:
             pics = [{"key": k, "url": _link(k)} for k in lib.get("keys", []) if _exists(k)]
         out.append({"type": x["type"], "name": name, "q": str(x.get("q") or "").strip()[:160],
@@ -4397,6 +4401,7 @@ def preview_start(data, user):
           "cast": cast_id(data.get("cast"))}
     st["cast_cards"] = cast_cards(user["sub"], st["cast"]) if not data.get("new_cast") else []
     guides = guides_clean(data.get("guides"), pid)
+    st["by_admin"] = bool(user.get("admin"))
     st["share_guides"] = data.get("share_guides", True) is not False  # 📚 the customer may keep their samples out of the library
     if guides:  # 📷 Dec 23: the customer's sample pictures
         st["guides"] = guides
@@ -4413,12 +4418,16 @@ def preview_start(data, user):
 
 
 def guides_save(st):
+    try:
+        mine_add(st["owner"], st.get("guides") or [])
+    except Exception as e:
+        print("my samples:", str(e)[:150])
     if st.get("cast") and any(g["keys"] for g in st.get("guides") or []):
         _put(guides_key(st["owner"], st["cast"]), {"guides": st["guides"], "at": _now().isoformat()})
     if st.get("share_guides", True):
         for g in st.get("guides") or []:
             try:
-                library_offer(g, st["owner"])
+                library_offer(g, st["owner"], bool(st.get("by_admin")))
             except Exception as e:  # the library never stops a drawing
                 print("guide library:", str(e)[:150])
 
@@ -4440,16 +4449,51 @@ def lib_key(gtype, name):
     return f"{LIB}items/{gtype}-{hashlib.sha1(lib_name(name).encode()).hexdigest()[:16]}.json"
 
 
-def library_find(gtype, name):
-    """The live library entry for this group / place / leader (same type, same name or one of its other names)."""
-    e = _get(lib_key(gtype, name))
-    if e and e.get("status") == "live" and e.get("keys"):
-        return e
-    want = lib_name(name)
-    for x in (_get(LIB + "index.json", {}) or {}).get("items", []):
-        if x.get("type") == gtype and x.get("status") == "live" and want in [lib_name(a) for a in x.get("aliases") or []]:
-            return _get(x["key"])
+LIB_COMMON = {"soldiers", "soldier", "fighters", "fighter", "troops", "militia", "militias", "men", "members", "forces", "force", "the", "of"}
+
+
+def lib_same(a, b):
+    """📚 Dec 24 (Fik: "it keeps asking me for the RSF soldiers"): two names of ONE thing — "RSF soldiers" = "RSF fighters" =
+    "Rapid Support Forces" (the first letters)."""
+    a, b = lib_name(a), lib_name(b)
+    if a == b:
+        return bool(a)
+    core = lambda x: " ".join(w for w in x.split() if w not in LIB_COMMON)
+    if core(a) and core(a) == core(b):
+        return True
+    short = lambda x: "".join(w[0] for w in x.split() if w not in ("the", "of", "soldiers", "fighters", "troops"))
+    return any(len(core(x)) >= 3 and " " not in core(x) and len(y.split()) >= 3 and core(x) == short(y) for x, y in ((a, b), (b, a)))
+
+
+def library_find(gtype, name, owner=None):
+    """The library entry for this group / place / leader: a live one — or this person's OWN one that still waits for the ✅."""
+    items = [x for x in (_get(LIB + "index.json", {}) or {}).get("items", []) if x.get("type") == gtype]
+    items.sort(key=lambda x: (x.get("status") != "live", lib_name(name) not in [lib_name(n) for n in x.get("aliases") or [x.get("name")]]))
+    for x in items:
+        if x.get("status") not in ("live", "pending") or not any(lib_same(n, name) for n in (x.get("aliases") or [x.get("name")])):
+            continue
+        e = _get(x["key"])
+        if e and e.get("keys") and (e.get("status") == "live" or (owner and e.get("status") == "pending" and e.get("by") == owner and not e.get("reports"))):
+            return e
     return None
+
+
+def mine_key(owner):
+    return f"{P}guides/{owner}/_mine.json"
+
+
+def guides_mine(owner):
+    """📷 Dec 24: every sample picture this person ever gave — used in ALL their videos, never asked again."""
+    return (_get(mine_key(owner), {}) or {}).get("guides") or []
+
+
+def mine_add(owner, guides):
+    old = guides_mine(owner)
+    for g in guides:
+        if g.get("keys"):
+            old = [x for x in old if not (x["type"] == g["type"] and lib_same(x["name"], g["name"]))]
+            old.append({k: g.get(k) for k in ("type", "name", "keys", "credit")})
+    _put(mine_key(owner), {"guides": old[-60:], "at": _now().isoformat()})
 
 
 def lib_index(entry):
@@ -4459,15 +4503,17 @@ def lib_index(entry):
     _put(LIB + "index.json", {"items": items[-2000:]})
 
 
-def library_offer(g, owner):
+def library_offer(g, owner, admin=False):
     """A customer's sample pictures → the library (shared at once when they are free-licence Wikimedia photos)."""
     keys = [k for k in g.get("keys") or [] if not k.startswith(LIB) and _exists(k)]  # (library pictures are in already)
     if not keys or g.get("type") not in GUIDE_TYPES:
         return
     key = lib_key(g["type"], g["name"])
     old = _get(key)
-    if old and old.get("status") == "live":
+    if old and (old.get("status") == "live" or (old.get("status") == "pending" and old.get("by") != owner and not admin)):
         return  # the library knows it already: the first good one stays
+    if library_find(g["type"], g["name"]):
+        return  # (also under another name)
     wm = all(k.rsplit("/", 1)[-1].startswith(("wm-", "real-wm-")) for k in keys)  # free-licence Wikimedia photos
     copies = []
     for k in keys[:GUIDE_TYPE_KEYS[g["type"]]]:
@@ -4475,7 +4521,7 @@ def library_offer(g, owner):
         s3.copy_object(Bucket=BUCKET, Key=new, CopySource={"Bucket": BUCKET, "Key": k})
         copies.append(new)
     entry = {"key": key, "type": g["type"], "name": g["name"], "aliases": [g["name"]], "keys": copies,
-             "credit": g.get("credit") or "", "source": "wikimedia" if wm else "customer", "status": "live" if wm else "pending",
+             "credit": g.get("credit") or "", "source": "wikimedia" if wm else "customer", "status": "live" if wm or (admin and g["type"] != "leader") else "pending",  # 👑 the owner's own groups + places need no ✅ (a leader's photo is SHOWN: always ✅)
              "by": owner, "reports": [], "at": _now().isoformat()}
     _put(key, entry)
     lib_index(entry)

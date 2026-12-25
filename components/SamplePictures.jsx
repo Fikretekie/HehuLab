@@ -123,7 +123,7 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
             {g.library && (g.pics || []).length > 0 && ( // 📚 Dec 23: another customer taught HehuLab this one — checked by HehuLab
               <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold text-good">📚 From the HehuLab Guide Library
                 <button type="button" className="rounded-full border border-line px-2 py-0.5 text-xs font-bold text-muted hover:border-accent hover:text-accent"
-                  onClick={() => { reportGuide(g.type, g.name).catch(() => {}); set(g.name, { library: false, pics: [], found: undefined }); asked.current[g.name] = false; }}>👎 Wrong picture</button>
+                  onClick={() => { reportGuide(g.type, g.name).catch(() => {}); set(g.name, { library: false, ready: false, pics: [], found: undefined }); asked.current[g.name] = false; }}>👎 Wrong picture</button>
               </p>
             )}
             {!g.found && !answered(g) && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Searching for photos of {g.name}…</p>}

@@ -1110,6 +1110,7 @@ export default function StudioCreate() {
       const had = old.items.find((x) => x.type === g.type && x.name.toLowerCase() === g.name.toLowerCase());
       return had && (had.pics || []).length ? { ...g, pics: had.pics, credit: had.credit } : g;
     });
+    items.forEach((g) => { g.ready = (g.pics || []).length > 0; }); // 📚 Dec 24 (Fik: "it keeps asking"): known already → never on the question card
     // 📚 Dec 23 (Fik): every name is known already (the Guide Library or this video's own samples) → no question at all
     const known = items.length > 0 && items.every((g) => (g.pics || []).length > 0);
     setGuides({ sig: guideSig, status: items.length && !known ? "ask" : "done", items, known });
@@ -1124,6 +1125,7 @@ export default function StudioCreate() {
     makePreview();
   }
   const guidesDone = () => setGuides((g) => ({ ...g, status: "done" }));
+  const askItems = guides.items.filter((g) => !g.ready); // only what we don't know yet
   const changeGuides = (fn) => setGuides((g) => ({ ...g, items: fn(g.items) }));
   async function samplesLater() { // pictures are drawn already: which scenes show these samples?
     setPvErr("");
@@ -1151,12 +1153,12 @@ export default function StudioCreate() {
     const drawn = pv?.stage === "drawing" && pvFor === storySig;
     if (mine && guides.status === "reading" && (step === 4 || guidesLater)) return <p className="mt-3 text-sm font-bold text-brand">⏳ Looking for real people and places in your story…</p>;
     if (guidesLater && drawn) return <div className="mt-3"><SamplePictures videoTitle={title} items={guides.items} change={changeGuides} share={shareGuides} setShare={setShareGuides} canAdd onDone={samplesLater} doneLabel="🔍 Find the scenes that need them" /></div>;
-    if (mine && guides.status === "ask" && step === 4 && !drawn && !(uiMode === "easy" && hehuChat[hehuChat.length - 1]?.guides)) return <div className="mt-3"><SamplePictures videoTitle={title} items={guides.items} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={() => { guidesDone(); makePreview(); }} doneLabel="🎨 Draw my pictures" /></div>;
+    if (mine && guides.status === "ask" && step === 4 && !drawn && !(uiMode === "easy" && hehuChat[hehuChat.length - 1]?.guides)) return <div className="mt-3"><SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={() => { guidesDone(); makePreview(); }} doneLabel="🎨 Draw my pictures" /></div>;
     if (mine && guides.known && guides.items.some((g) => g.library) && step === 4 && !drawn && uiMode !== "easy") return ( // 📚 Dec 23 (Editor)
       <p className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-soft px-3 py-2 text-sm font-bold">📚 Using HehuLab guide pictures for {guides.items.filter((g) => g.library).map((g) => g.name).join(", ")} — new drawings that look like them.
         {guides.items.filter((g) => g.library).map((g) => (
           <button key={g.name} type="button" className="rounded-full border border-line px-2 py-0.5 text-xs text-muted hover:border-accent hover:text-accent"
-            onClick={() => { reportGuide(g.type, g.name).catch(() => {}); setGuides((x) => ({ ...x, status: "ask", known: false, items: x.items.map((y) => (y.name === g.name ? { ...y, library: false, pics: [], found: undefined } : y)) })); }}>👎 Wrong: {g.name}</button>
+            onClick={() => { reportGuide(g.type, g.name).catch(() => {}); setGuides((x) => ({ ...x, status: "ask", known: false, items: x.items.map((y) => (y.name === g.name ? { ...y, library: false, ready: false, pics: [], found: undefined } : y)) })); }}>👎 Wrong: {g.name}</button>
         ))}
       </p>
     );
@@ -1710,7 +1712,8 @@ export default function StudioCreate() {
         ask: { ...ask, chips: [...ask.chips, ...lib.map((g) => ({ label: `👎 Wrong picture: ${g.name}`, act: { do: "guide_wrong", type: g.type, name: g.name } }))] } };
     }
     if (!items?.length || guidesRef.current.status === "done") return { ask: drawAsk() };
-    return { guides: true, ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so you avoid paying for wrong pictures.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
+    const have = items.filter((g) => g.ready).map((g) => g.name);
+    return { guides: true, note: have.length ? `📚 I already have pictures of ${have.join(", ")}` : "", ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so you avoid paying for wrong pictures.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
   }
   const voiceAsk = (lg) => {
     const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
@@ -1847,7 +1850,7 @@ export default function StudioCreate() {
         }
         case "guide_wrong": { // 📚 👎 a library picture is wrong → tell HehuLab, ask this one again
           reportGuide(a.type, a.name).catch(() => {});
-          setGuides((g) => ({ ...g, status: "ask", known: false, items: g.items.map((x) => (x.name === a.name ? { ...x, library: false, pics: [], found: undefined } : x)) }));
+          setGuides((g) => ({ ...g, status: "ask", known: false, items: g.items.map((x) => (x.name === a.name ? { ...x, library: false, ready: false, pics: [], found: undefined } : x)) }));
           return { note: `Thanks — I told HehuLab. Please add the right picture for ${a.name}.`, guides: true, ask: { text: "Pick or add the right picture:", chips: [] } };
         }
         case "guides_done": {
@@ -1930,6 +1933,9 @@ export default function StudioCreate() {
           return Array.isArray(a.only) && a.only.length ? `Adding screen graphics (${a.only.join(", ")})` : "Adding screen graphics (points, numbers, charts)";
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
         case "set_quality": if (["hd", "4k"].includes(a.quality)) { setQuality(a.quality); return a.quality === "4k" ? "Quality: 4K" : "Quality: HD"; } return "";
+        case "next_step": // 💬 Dec 24 (Fik: "how does the customer know the next step?"): the chat never stops without a next question
+          if (!text.trim() || step >= 5 || hehuSummary.drawing || pvReady > 0 || kind === "voice") return "";
+          return { note: "", ask: !voiceSaid ? voiceAsk(langNow) : drawAsk() };
         case "ready": setHehuReady(true); return "";
         default: return "";
       }
@@ -2255,7 +2261,7 @@ export default function StudioCreate() {
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
             onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={guidesPanel()}
-            guidesUI={(next) => <SamplePictures videoTitle={title} items={guides.items} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
+            guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}

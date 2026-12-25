@@ -1664,3 +1664,25 @@ def test_subscribe_own_clips_and_usual_settings(api):
     b = m["brand"]
     assert code == 200 and b["yt_sub"] and b["own_intro"]["play"].startswith("http") and b["own_outro"] is None
     assert list(b["usual"]) == ["docu"] and b["usual"]["docu"]["subs"] == "both"
+
+
+def test_samples_are_never_asked_twice(api, monkeypatch):
+    """📚 Dec 24 (Fik: "it keeps asking me for the RSF soldiers pictures"): what one person gave is used in all their videos,
+    under every name; the owner's groups + places are shared at once; a leader's photo always waits for the ✅."""
+    s3 = boto3.client("s3")
+    for k in ("up-a.jpg", "up-b.jpg", "up-c.jpg", "up-d.jpg"):
+        s3.put_object(Bucket="hehulab-voices-data", Key=f"studio/uploads/{k}", Body=b"\xff\xd8\xffx")
+    assert api.lib_same("RSF soldiers", "rsf fighters") and api.lib_same("Rapid Support Forces", "RSF soldiers") and api.lib_same("RSF", "Rapid Support Forces")
+    assert not api.lib_same("Sudanese army", "RSF soldiers") and not api.lib_same("Darfur", "Khartoum") and not api.lib_same("Eritrean soldiers", "Ethiopian soldiers")
+    st = {"owner": "u1", "cast": "one", "guides": [{"type": "people", "name": "RSF soldiers", "keys": ["studio/uploads/up-a.jpg"]}]}
+    api.guides_save(st)
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: json.dumps({"items": [{"type": "people", "name": "Rapid Support Forces", "q": "Who?"}, {"type": "place", "name": "Darfur", "q": "Where?"}]}))
+    ask = lambda sub: json.loads(api.guides_ask({"scenes": ["ዳርፉር"], "cast": "another video"}, {"sub": sub, "admin": False})["body"])["items"]
+    mine, other = ask("u1"), ask("u2")
+    assert mine[0]["pics"] and not mine[1]["pics"]   # only the new thing (Darfur) is asked
+    assert not other[0]["pics"]                      # another customer: not before the owner's ✅
+    api.guides_save({"owner": "boss", "by_admin": True, "cast": "x", "guides": [{"type": "place", "name": "Darfur", "keys": ["studio/uploads/up-b.jpg"]},
+                                                                              {"type": "leader", "name": "Hemedti", "keys": ["studio/uploads/up-c.jpg"]}]})
+    assert api.library_find("place", "Darfur") and api.library_find("leader", "Hemedti") is None and api.library_find("leader", "Hemedti", "boss")
+    api.library_offer({"type": "people", "name": "RSF soldiers", "keys": ["studio/uploads/up-d.jpg"]}, "u9")
+    assert api._get(api.lib_key("people", "RSF soldiers"))["by"] == "u1"  # a waiting picture is not replaced by a stranger's
