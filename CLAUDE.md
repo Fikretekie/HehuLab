@@ -208,6 +208,8 @@ session, not here.
      6 chat messages. Titles, translations, sample search, the Short: still gpt-6-luna.
      Seedream REAL (seedream_cost.sh, Dec 25 11:58): $5.46 that day, 105 pictures kept in the film ($3.68) + 14 in a test ($0.49) → ~$1.29 (~37 pictures) more:
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
+  8. ⏳ Making page: 30 silent minutes while the AI clips are made ("updated 14 min ago") → "clip 2 of 5" from ltx_batch CLIP_DONE lines as they come, a time limit
+     for a hanging clip run, and the harmless natten install warnings hidden (they frighten: whl.natten.org 404, then "installed without natten").
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
