@@ -21,6 +21,7 @@ def api(monkeypatch):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
     monkeypatch.setenv("STUDIO_KEY", "beta-123")
     monkeypatch.setenv("STUDIO_PAINTER", "openai")  # tests never call OpenRouter (the Seedream test switches it on)
+    monkeypatch.setenv("STUDIO_TEXT_AI", "openai")  # (the Qwen tests switch it on)
     monkeypatch.setenv("MAX_JOBS_PER_DAY", "3")
     monkeypatch.setenv("ASYNC_WAKE", "0")  # (tests start the machine directly)
     with mock_aws():
@@ -1739,17 +1740,17 @@ def _long_plan_world(api, monkeypatch, bad=lambda lo, k: False):
 
 
 def test_a_93_scene_film_is_planned_in_small_parts(api, monkeypatch):
-    pid, calls = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo in (1, 37) and k == 1)  # two parts fail once
+    pid, calls = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo in (1, 33) and k == 1)  # two parts fail once
     st = api._get(api._pv(pid, "state.json"))
     assert st["stage"] == "drawing", st.get("error")
     assert [x["draw"] for x in st["plan"]["scenes"]] == [f"scene {n}" for n in range(1, 94)]  # every scene, in order
-    assert max(hi - lo + 1 for lo, hi in calls) <= 20 and calls[(37, 52)] == 2
+    assert max(hi - lo + 1 for lo, hi in calls) <= 16 and calls[(33, 42)] == 2
     assert sum(1 for x in st["plan"]["scenes"] if x.get("photo")) == 2  # a leader's real photo: 2 scenes at most
     assert all(x["who"] == ["c1"] for x in st["plan"]["scenes"])
 
 
 def test_a_failed_or_dead_plan_says_so(api, monkeypatch):
-    pid, _ = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo == 37)
+    pid, _ = _long_plan_world(api, monkeypatch, bad=lambda lo, k: lo == 33)
     code, v = call(api, "GET", f"/studio/preview/{pid}")
     assert v["stage"] == "failed" and "timed out" in v["error"]
     st = api._get(api._pv(pid, "state.json"))
@@ -1759,3 +1760,60 @@ def test_a_failed_or_dead_plan_says_so(api, monkeypatch):
     api._put(api._pv(pid, "state.json"), {**st, "stage": "describing", "beat": "2026-01-01T00:00:00+00:00"})
     code, v = call(api, "GET", f"/studio/preview/{pid}")
     assert v["stage"] == "failed"
+
+
+# ---------- 💲 Dec 25: Qwen does the big text jobs, OpenAI is the back-up ----------
+def _two_ais(api, monkeypatch, qwen):
+    import io
+    asked = []
+
+    def fake(req, timeout=0):
+        body = json.loads(req.data)
+        who = "qwen" if "openrouter.ai" in req.full_url else "openai"
+        asked.append((who, body, timeout))
+        out = qwen(body) if who == "qwen" else {"choices": [{"message": {"content": '{"by": "openai"}'}, "finish_reason": "stop"}]}
+        return io.BytesIO(json.dumps(out).encode())
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(api, "secret", lambda n: n)
+    monkeypatch.setattr(api, "TEXT_AI", "qwen")
+    return asked
+
+
+def _say(text, why="stop"):
+    return {"choices": [{"message": {"content": text}, "finish_reason": why}], "usage": {"cost": 0.0002}}
+
+
+JOB = {"model": "gpt-5.5", "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": "x"}]}
+
+
+def test_qwen_does_the_big_text_jobs(api, monkeypatch):
+    asked = _two_ais(api, monkeypatch, lambda b: _say('```json\n{"by": "qwen"}\n```'))
+    out = api._openai("/v1/chat/completions", JOB, timeout=40)
+    assert json.loads(out["choices"][0]["message"]["content"]) == {"by": "qwen"} and [a[0] for a in asked] == ["qwen"]
+    assert asked[0][1]["model"].startswith("qwen/") and asked[0][1]["reasoning"] == {"enabled": False} and "_ai" not in asked[0][1]
+    api._openai("/v1/chat/completions", {k: v for k, v in JOB.items() if k != "response_format"})  # the chat stays on OpenAI's cheapest
+    assert asked[-1][0] == "openai"
+    monkeypatch.setattr(api, "TEXT_AI", "openai")
+    api._openai("/v1/chat/completions", JOB)
+    assert asked[-1][0] == "openai" and "_ai" not in asked[-1][1]
+
+
+@pytest.mark.parametrize("bad", [_say("Sorry, I cannot"), _say('{"scenes": [', "length"), _say("[1]"), _say(None), {"error": {"message": "no credit"}}])
+def test_openai_takes_over_when_qwen_fails(api, monkeypatch, bad):
+    asked = _two_ais(api, monkeypatch, lambda b: bad)
+    out = api._openai("/v1/chat/completions", JOB, timeout=40)
+    assert json.loads(out["choices"][0]["message"]["content"]) == {"by": "openai"}
+    assert [a[0] for a in asked] == ["qwen", "openai"] and asked[0][2] == 24 and asked[1][1]["model"] == "gpt-5.5"
+    with pytest.raises(Exception):
+        api._openai("/v1/chat/completions", {**JOB, "_ai": "qwen"})
+
+
+def test_planner_asks_qwen_then_openai(api, monkeypatch):
+    monkeypatch.setattr(api, "TEXT_AI", "qwen")
+    ais = []
+
+    def pics(story, lo, hi, known=None, reuse=None):
+        ais.append(story["ai"])
+        return {"scenes": [{"draw": "" if story["ai"] == "qwen" and n == 1 else "x"} for n in range(lo, hi)]}  # Qwen leaves a scene out
+    monkeypatch.setattr(api, "describe_pictures", pics)
+    assert all(x["draw"] for x in api.describe_try({}, 0, 4)["scenes"]) and ais == ["qwen", "openai"]

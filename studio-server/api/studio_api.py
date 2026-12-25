@@ -3645,8 +3645,56 @@ def _seedream(prompt, refs=()):
     raise RuntimeError("Seedream " + last)
 
 
+# 💲 Dec 25 (Fik: "Chinese (Qwen) for all, lets add it"): the big text jobs (scene planner, picture check, fixes, graphics, sample questions)
+# cost $9.58 of OpenAI on his 93-scene film → Alibaba's Qwen does them first (OpenRouter, the Seedream key; it sees pictures too), OpenAI is
+# the automatic back-up: no answer, too slow, cut off or no clean JSON → OpenAI does that one job. The chat, the titles and the Short already
+# use OpenAI's cheapest model (cents), so they stay. STUDIO_TEXT_AI=openai switches back.
+TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "qwen")
+QWEN_MODEL = os.environ.get("STUDIO_QWEN_MODEL", "qwen/qwen3.5-flash-02-23")
+TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
+
+
+def _qwen(payload, timeout):
+    """One JSON answer from Qwen, in OpenAI's shape. Raises when it isn't a clean, complete JSON object."""
+    body = {**payload, "model": QWEN_MODEL, "reasoning": {"enabled": False}}  # (its long thinking is slow and paid)
+    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(), headers={
+        "Authorization": f"Bearer {secret('openrouter_key')}", "Content-Type": "application/json",
+        "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            out = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:200]}") from e
+    if out.get("error"):
+        raise RuntimeError(str(out["error"])[:200])
+    ch = out["choices"][0]
+    if ch.get("finish_reason") not in (None, "stop"):
+        raise RuntimeError(f"not finished ({ch.get('finish_reason')})")
+    text = re.sub(r"^```\w*\s*|\s*```$", "", (ch["message"].get("content") or "").strip())
+    if not isinstance(json.loads(text), dict):
+        raise RuntimeError("no JSON object in the answer")
+    TEXT_SPENT["qwen"] += 1
+    TEXT_SPENT["qwen_usd"] += float((out.get("usage") or {}).get("cost") or 0)
+    return {**out, "choices": [{**ch, "message": {**ch["message"], "content": text}}]}
+
+
 def _openai(path, payload=None, files=None, timeout=170):
-    """Calls OpenAI (key in SSM /hehulab/openai_key). files = [(field, filename, bytes)] -> multipart/form-data."""
+    """Calls OpenAI (key in SSM /hehulab/openai_key). files = [(field, filename, bytes)] -> multipart/form-data.
+    💲 A text job that wants JSON goes to Qwen first (TEXT_AI); payload "_ai" = "qwen" / "openai" asks for one of them only."""
+    if payload is not None and path == "/v1/chat/completions":
+        payload = dict(payload)
+        only = payload.pop("_ai", None)
+        if payload.get("response_format") and only != "openai" and (TEXT_AI == "qwen" or only == "qwen"):
+            began = time.time()
+            try:
+                return _qwen(payload, timeout if only == "qwen" else max(5, timeout * 0.6))
+            except Exception as e:
+                TEXT_SPENT["last_error"] = str(e)[:300]
+                print(f"💲 Qwen failed after {time.time() - began:.0f} s{'' if only == 'qwen' else ', OpenAI does this job'}: {str(e)[:300]}")
+                if only == "qwen":
+                    raise
+                timeout = max(5, timeout - (time.time() - began))  # both together never take longer than one call before
+        TEXT_SPENT["openai"] += 1
     headers = {"Authorization": f"Bearer {secret('openai_key')}"}
     data = None
     if files is not None:
@@ -4012,20 +4060,20 @@ def guide_refs(st, ids, room):
 
 
 # 📏 Dec 22: long stories are planned in parts. 🐞 Dec 25 (Fik's 93-scene film: "could not plan the pictures"): 60 rich scene
-# descriptions in ONE call can take longer than the call may last → the first run writes the cards + 20 scenes, every later
-# run writes up to 96 scenes as small parts at the same time. A part that fails is asked once more.
-DESCRIBE_FIRST = 20
-DESCRIBE_PART = 16
-DESCRIBE_CHUNK = 96   # scenes per later run (6 parts at the same time)
+# descriptions in ONE call can take longer than the call may last → the first run writes the cards + a few scenes, every later
+# run writes up to 100 scenes as small parts at the same time. A part that fails is asked once more.
+DESCRIBE_FIRST = 12  # (Dec 25: 20 → 12 and 16 → 10, so Qwen, which writes a little slower, is always in time)
+DESCRIBE_PART = 10
+DESCRIBE_CHUNK = 100  # scenes per later run (10 parts at the same time)
 DESCRIBE_TIMEOUT = 105  # seconds per AI call: two tries fit in one 240-second run
 
 
 def describe_try(story, lo, hi, known=None, reuse=None):
     """One part of the plan, with one more try (too slow, cut off, or a scene left out)."""
     best, last = None, None
-    for _ in range(2):
+    for ai in (("qwen", "openai") if TEXT_AI == "qwen" else ("openai", "openai")):  # 💲 Qwen first, then OpenAI
         try:
-            out = _with_retry(lambda: describe_pictures(story, lo, hi, known=known, reuse=reuse), tries=1)
+            out = _with_retry(lambda: describe_pictures({**story, "ai": ai}, lo, hi, known=known, reuse=reuse), tries=1)
         except Exception as e:
             last = e
             print(f"ERROR plan scenes {lo + 1}-{hi}:", str(e)[:200])
@@ -4045,7 +4093,7 @@ def describe_try(story, lo, hi, known=None, reuse=None):
 def describe_many(story, lo, hi, known, on_part=None):
     """Scenes lo..hi in small parts at the same time -> the planned scenes, in order."""
     starts, got = list(range(lo, hi, DESCRIBE_PART)), {}
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(10) as ex:
         runs = {ex.submit(describe_try, story, a, min(a + DESCRIBE_PART, hi), known): a for a in starts}
         for f in as_completed(runs):
             got[runs[f]] = f.result()["scenes"]
@@ -4154,7 +4202,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         rules += (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
                   "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
                   "same_as and moment still use the scene numbers of the whole story.")
-    out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+    out = _openai("/v1/chat/completions", {"_ai": story.get("ai"), "model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
                                                         {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples)
                                                          if samples else "Title: " + story.get("title", "") + "\n" + scenes}]},

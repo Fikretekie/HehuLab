@@ -6,7 +6,7 @@ const CONTACT = "mesobinternational@gmail.com";
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 8, 2026">
+    <LegalPage title="Privacy Policy" updated="December 25, 2026">
       <p>
         HehuLab (hehulab.org) is run by <b>Mesob International</b>, Ohio, USA. It has two parts: <b>HehuLab Education</b>
         (language and math learning for children and adults) and <b>HehuLab Studio</b> (making videos and voices with AI).
@@ -35,8 +35,10 @@ export default function Privacy() {
 
       <h2>AI and your content</h2>
       <ul>
-        <li>Our AI voices and AI video run on <b>our own servers</b> (Amazon Web Services). Your words and pictures are not sent to
-          other AI companies to make your video.</li>
+        <li>Our AI voices and moving AI video run on <b>our own servers</b> (Amazon Web Services).</li>
+        <li>To plan, write, draw and check a Studio video, your script and the pictures for it (also sample pictures you add) are sent to
+          <b>other AI companies</b> that do this work for us: OpenAI (USA), Alibaba&apos;s Qwen and ByteDance&apos;s Seedream (China, through
+          OpenRouter, USA) and Anthropic&apos;s Claude (USA). Please don&apos;t put private information about people in a script.</li>
         <li>We do <b>not</b> use what you upload to train our AI unless you clearly agree to it first.</li>
         <li>Our AI teachers and AI presenters are made by AI — they are not real people. Every Studio video is marked “Made with AI”.</li>
       </ul>
