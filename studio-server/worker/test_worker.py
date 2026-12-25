@@ -458,3 +458,65 @@ def test_music_breaths_and_subtitles_follow_the_voice():
     first_end = srt.split("\n")[1].split(" --> ")[1]
     assert first_end.startswith("00:00:02,9")  # the first line ends with its voice (3 s), not at 7 s
     assert "00:00:07,000 -->" in srt  # the second line starts after the breath
+
+
+def test_cards_start_under_the_logo(env):
+    """🏷️ Dec 24 (Fik: "the logo covers the place card"): every right-side graphic starts below the corner logo's box."""
+    import re
+    worker, _, _ = env
+    logo_end = int(28 * worker.S) + worker.LOGO_BOX[1]
+    for g in ({"type": "place", "name": "ዳርፉር", "when": "2013", "sub": "ሱዳን"}, {"type": "place", "when": "2013"}, {"type": "points", "items": [{"text": "ሓደ ነጥቢ"}] * 5},
+              {"type": "count", "to": 5, "label": "ሰባት"}, {"type": "quote", "text": "ሰላም ንኹሉ", "who": "Abel"},
+              {"type": "bar", "title": "x", "bars": [{"label": "a", "value": 3}, {"label": "b", "value": 4}]}):
+        ev = worker.gfx_events(g, "ሰላም", 8, {})
+        assert ev and all(p[1] > logo_end for p in worker.PANELS), (g["type"], worker.PANELS)
+
+
+def test_subscribe_time(env):
+    """🔔 Dec 24: near 20 s, never on a card or a sad / death scene; the closing card when the whole story is sad."""
+    worker, _, _ = env
+    ok, sad = {"text": "ሰላም ንኹሉ"}, {"text": "ብዙሓት ሰባት ተቐቲሎም።"}
+    assert worker.subscribe_at([ok] * 10, [6.0] * 10) == 20.0
+    t = worker.subscribe_at([ok, sad, sad, sad, sad, ok, ok], [6.0] * 7)
+    assert t == 30.0 or t + worker.SUB_SECONDS <= 6.0
+    assert 24 < worker.subscribe_at([sad] * 4 + [{"card": "end"}], [6.0] * 5) < 25
+    assert worker.subscribe_at([sad] * 5, [6.0] * 5) is None
+    assert worker.subscribe_at([ok], [6.0]) is None
+
+
+@pytest.mark.parametrize("style", ["docu", "news", "movie", "ad", "anim"])
+def test_robot_video_every_kind(env, style):
+    """🤖 The robot test video: one small video of every kind with everything on — logo, own intro, cards, a graphic, the
+    Subscribe graphic, both subtitles, music, YouTube copy. Run before every push."""
+    worker, s3, tmp = env
+    own = tmp / "own.webm.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=25:d=2", "-pix_fmt", "yuv420p", str(own)], check=True)  # (upright, no sound)
+    s3.upload_file(str(own), "bkt", "studio/uploads/clip-0123456789ab.mp4")
+    song = tmp / "s.mp3"
+    tone(song, 5)
+    s3.upload_file(str(song), "bkt", "studio/music/a.mp3")
+    gfx = None if style == "anim" else {"type": "place", "name": "Asmara", "when": "1995", "sub": "", "say": ""}
+    job = {"kind": "video", "voice": "hana", "style": style, "lang": "ti", "subs": "both", "subtitles": True, "youtube_copy": True, "logo": "studio/uploads/logo.png",
+           "own_intro": {"key": "studio/uploads/clip-0123456789ab.mp4", "seconds": 2}, "yt_sub": {"channel": "Mesob"}, "transitions": style == "news",
+           "music": {"volume": "low", "intro": {"id": "a", "key": "studio/music/a.mp3", "title": "a"}, "outro": None,
+                     "sections": [{"from": 0, "to": 3, "id": "a", "key": "studio/music/a.mp3", "title": "a"}]},
+           "scenes": [{"text": "ሰላም ኩልኹም።", "sub": "Hello all.", "image": "studio/uploads/p.jpg", "motion": k == 1, "prompt": "x", "seconds": 5, "gfx": gfx if k == 0 else None} for k in range(4)]}
+    if style in ("docu", "movie", "anim"):
+        job["closing"] = {"big": "ስለ ዝተኸታተልኩምና ነመስግን", "small": "", "sources": "ምንጭታት፡ ሮይተርስ", "channel": "Mesob", "image": None, "seconds": 4}
+    else:
+        job["outro"] = {"text": "የቐንየልና", "name": "Mesob"}
+    jid = "1224-090000-eeeeee"
+    add_job(s3, jid, job)
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get(f"studio/jobs/{jid}/status.json")
+    assert st["status"] == "done", st
+    assert st["took_seconds"] >= 0 and "Subscribe" not in (st.get("message") or "")
+    idx = jobs.get(f"studio/jobs/{jid}/segs/index.json")
+    out = tmp / "v.mp4"
+    s3.download_file("bkt", f"studio/jobs/{jid}/out/video.mp4", str(out))
+    assert abs(worker.media_seconds(out) - sum(p["dur"] for p in idx["pieces"])) < 1.0
+    assert jobs.get(f"studio/jobs/{jid}/master/times.json")["quiet"][0][0] == 0.0  # no library music under the own intro
+    s3.download_file("bkt", f"studio/jobs/{jid}/out/video_youtube.mp4", str(out))
+    # an edit that changes nothing reuses every piece (also the cards and the own intro)
+    assert [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)] == [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)]

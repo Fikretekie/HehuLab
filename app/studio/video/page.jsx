@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import MakingCard from "../../../components/MakingCard";
-import { PRICES, money, getJob, signedIn, jobAgain } from "../../../components/studioApi";
+import { PRICES, money, cardFee, profitOf, signed, getJob, signedIn, jobAgain } from "../../../components/studioApi";
 
 // 🎞️ One video's own page (Fik, Dec 9): /studio/video/?id=<order>. Right after "Make" the creator lands here and
 // watches it being made, live (every 5 seconds). When it's ready: the player, the downloads and what to do next.
@@ -72,9 +72,10 @@ export default function VideoPage() {
                 {job.scenes ? ` · ${job.scenes} scenes${job.motion ? ` (${job.motion} with AI motion)` : ""}` : ""}
                 {job.price_usd ? ` · ${money(job.price_usd)}` : ""} · #{id}
               </p>
-              {job.cost_usd !== undefined && job.cost_usd !== null && ( // 👑 owner only: our cost + the profit
+              {job.cost_usd !== undefined && job.cost_usd !== null && ( // 👑 owner only: our cost + the profit (Dec 24: the real cost when it is done)
                 <p className="mt-1 text-sm font-bold text-muted">
-                  👑 our cost {money(job.cost_usd)}{job.price_usd ? ` · customer price ${money(job.price_usd)} · profit ${money(Math.max(0, job.price_usd - job.cost_usd))}` : ""}
+                  👑 {job.cost_real_usd != null ? `real cost ${money(job.cost_real_usd)} (${job.gpu_minutes} GPU minutes + pictures; we guessed ${money(job.cost_usd)})` : `our cost about ${money(job.cost_usd)}`}
+                  {job.price_usd ? ` · customer price ${money(job.price_usd)} · card fee ${money(cardFee(job.price_usd))} · profit ${signed(profitOf(job.price_usd, job.cost_real_usd ?? job.cost_usd))}` : ""}
                 </p>
               )}
             </div>

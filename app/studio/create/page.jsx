@@ -6,6 +6,7 @@ import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../co
 import MakingCard from "../../../components/MakingCard";
 import SamplePictures from "../../../components/SamplePictures";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
+import EndClips from "../../../components/EndClips";
 import PictureViewer from "../../../components/PictureViewer";
 import StudioShowcase from "../../../components/StudioShowcase";
 import SiteHeader from "../../../components/SiteHeader";
@@ -16,6 +17,7 @@ import {
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  profitOf, cardFee, signed, tooLong, uploadOwnClip,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
 
@@ -140,32 +142,47 @@ function SceneAsk({ scene, lang, kind, onChange, subsOn }) {
   );
 }
 
+// 🏁 Dec 24 (Fik approved the new ending): the words a closing card starts with, in the video's language
+const THANKS = { ti: "ስለ ዝተኸታተልኩምና ነመስግን", en: "Thank you for watching", am: "ስለተከታተሉን እናመሰግናለን", so: "Waad ku mahadsan tihiin daawashada", sw: "Asante kwa kutazama" };
+const THE_END = { ti: "መወዳእታ · The End", en: "The End", am: "ተፈጸመ · The End", so: "Dhammaad · The End", sw: "Mwisho · The End" };
+const MADE_WITH = "Made with HehuLab Studio · AI voices";
+const SOURCES_WORD = { ti: "ምንጭታት፡", en: "Sources:", am: "ምንጮች፡", so: "Ilaha:", sw: "Vyanzo:" };
+const endWords = (kind, lang) => (kind === "docu" ? { big: THANKS[lang] || THANKS.en, small: MADE_WITH }
+  : { big: THE_END[lang] || THE_END.en, small: `${THANKS[lang] || THANKS.en} · ${MADE_WITH}` });
+const AUTO_BIG = new Set([...Object.values(THANKS), ...Object.values(THE_END)]);
+const AUTO_SMALL = new Set([MADE_WITH, ...Object.values(THANKS).map((t) => `${t} · ${MADE_WITH}`)]);
+
 // a folded box (open on click) — keeps screen 2 calm: the storyboard first, the rest one click away
 // 🎬 Dec 17 (Fik): the film's Opening / Closing card on the storyboard — big words, a small line, a picture (upload one,
 // or describe it and our AI draws it), how long, and on/off. Its music is the 🎬 Intro / 🏁 Outro folder song.
-function BookendCard({ part, value, set, title, onRedraw }) {
+function BookendCard({ part, value, set, title, onRedraw, scenePics = [], kind, lang, channel, noDraw, seconds }) {
   const open = part === "opening";
   const [busy, setBusy] = useState(false);
   const pick = async (file) => {
     if (!file) return;
     setBusy(true);
-    try { const pic = await fileToDataUrl(file); const key = await uploadPicture(pic); set((v) => ({ ...v, pic, key, fromPv: false })); }
+    try { const pic = await fileToDataUrl(file); const key = await uploadPicture(pic); set((v) => ({ ...v, pic, key, fromPv: false, plain: false })); }
     catch { /* stays without a picture */ } finally { setBusy(false); }
   };
   const big = value.big || (open ? title : "");
+  const auto = open ? scenePics[0] : scenePics[scenePics.length - 1]; // 🖼️ no picture of its own: the first / last scene's
+  const back = value.plain ? null : value.pic || (!value.key && !value.draw ? auto?.url : null);
   return (
     <div className={`card grid gap-4 p-4 md:grid-cols-[300px_1fr] ${value.on ? "border-2 border-brand" : "opacity-60"}`}>
       <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-[#0b1a33] text-center">
-        {value.pic && <img src={value.pic} alt="" className="absolute inset-0 h-full w-full object-cover brightness-75" />}
+        {back && <img src={back} alt="" className={`absolute inset-0 h-full w-full object-cover ${open ? "brightness-[0.62]" : "blur-[2px] brightness-50"}`} />}
         <div className="relative px-3">
           <p className="text-2xl font-extrabold text-white drop-shadow">{big || (open ? "Your title" : "The End")}</p>
+          <span className="mx-auto mt-2 block h-0.5 w-16 bg-sun" />
           {value.small && <p className="mt-2 text-xs text-white/90 drop-shadow">{value.small}</p>}
+          {!open && value.sources && <p className="mt-1 text-[10px] text-white/80 drop-shadow">{value.sources}</p>}
+          {channel && <p className="mt-1 text-xs font-bold text-sun drop-shadow">{channel}{open ? ` · ${new Date().getFullYear()}` : ""}</p>}
         </div>
-        {!value.pic && <span className="absolute bottom-1 right-2 text-[10px] text-white/70">{value.key ? "📷 your picture" : value.draw ? "🎨 AI draws the picture" : "dark background"}</span>}
+        {!back && <span className="absolute bottom-1 right-2 text-[10px] text-white/70">{value.plain ? "plain dark blue" : value.key ? "📷 your picture" : value.draw ? "🎨 AI draws the picture" : "dark background"}</span>}
       </div>
       <div className="grid content-start gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-lg font-extrabold">{open ? "🎬 Opening" : "🏁 Closing"} <span className="text-sm font-bold text-muted">· plays the {open ? "🎬 Intro" : "🏁 Outro"} music · {value.seconds} s · no voice</span></p>
+          <p className="text-lg font-extrabold">{open ? "🎬 Opening" : "🏁 Closing"} <span className="text-sm font-bold text-muted">· plays the {open ? "🎬 Intro" : "🏁 Outro"} music · {seconds || value.seconds} s · no voice</span></p>
           <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={value.on} onChange={(e) => set((v) => ({ ...v, on: e.target.checked }))} /> Use it</label>
         </div>
         {value.on && (<>
@@ -174,16 +191,29 @@ function BookendCard({ part, value, set, title, onRedraw }) {
           <textarea className="input" rows={2} maxLength={300} value={value.small}
             placeholder={open ? "Small line under it, e.g. ኤርምያስ 38 · Jeremiah 38" : "The lesson and credits, e.g. ኣብ ኣምላኽ ተኣመን። · Made with HehuLab Studio"}
             onChange={(e) => set((v) => ({ ...v, small: e.target.value }))} />
+          {!open && kind === "docu" && ( // 📚 Dec 24: where the facts come from
+            <input className="input text-sm" maxLength={300} value={value.sources || ""} placeholder={`${SOURCES_WORD[lang] || SOURCES_WORD.en} … (optional: where your facts come from)`}
+              onBlur={() => { const t = (value.sources || "").trim(); if (t && !/^[^\s]{2,12}\s?[:፡]/.test(t)) set((v) => ({ ...v, sources: `${SOURCES_WORD[lang] || SOURCES_WORD.en} ${t}` })); }}
+              onChange={(e) => set((v) => ({ ...v, sources: e.target.value }))} />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="btn-line cursor-pointer py-1.5 text-sm">{busy ? "Uploading…" : value.key ? "📷 Change picture" : "📷 Upload a picture"}
               <input type="file" accept="image/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} /></label>
-            {value.key && <button className="btn-line py-1.5 text-sm" onClick={() => set((v) => ({ ...v, pic: null, key: null, fromPv: false }))}>Remove picture</button>}
+            {value.key && <button className="btn-line py-1.5 text-sm" onClick={() => set((v) => ({ ...v, pic: null, key: null, fromPv: false, draw: "" }))}>Remove picture</button>}
             {onRedraw && <button className="btn-line py-1.5 text-sm" onClick={onRedraw}>🔄 Draw again</button>}
-            <select className="input w-auto py-1.5 text-sm" value={value.seconds} onChange={(e) => set((v) => ({ ...v, seconds: Number(e.target.value) }))}>
-              {[4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n} seconds</option>)}
+            {scenePics.some((x) => x.key) && ( // 🖼️ Dec 24: a picture of one of the scenes (free)
+              <select className="input w-auto py-1.5 text-sm" value="" onChange={(e) => { const p = scenePics.find((x) => String(x.n) === e.target.value); if (p) set((v) => ({ ...v, pic: p.url, key: p.key, fromPv: false, plain: false })); }}>
+                <option value="">🖼️ Use a scene's picture…</option>
+                {scenePics.filter((x) => x.key).map((x) => <option key={x.n} value={x.n}>Scene {x.n}</option>)}
+              </select>
+            )}
+            <button type="button" className={`btn-line py-1.5 text-sm ${value.plain ? "border-brand bg-soft" : ""}`}
+              onClick={() => set((v) => (v.plain ? { ...v, plain: false } : { ...v, plain: true, pic: null, key: null, fromPv: false, draw: "" }))}>{value.plain ? "✓ " : ""}Plain dark blue</button>
+            <select className="input w-auto py-1.5 text-sm" value={seconds || value.seconds} onChange={(e) => set((v) => ({ ...v, seconds: Number(e.target.value), secTouched: true }))}>
+              {[3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n} seconds</option>)}
             </select>
           </div>
-          {!value.key && (
+          {!value.key && !value.plain && !noDraw && (
             <input className="input text-sm" maxLength={300} value={value.draw}
               placeholder="…or describe the picture and our AI draws it, e.g. an old palace in Jerusalem at sunset"
               onChange={(e) => set((v) => ({ ...v, draw: e.target.value }))} />
@@ -379,7 +409,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBac
           {kind && (
             <>
               <span className="font-display text-2xl font-bold">{owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
-              {owner && <span className="text-sm font-bold text-muted">our cost · not charged · customers pay {money(q.price)} · your profit {money(Math.max(0, q.price - q.cost))}</span>}
+              {owner && <span className="text-sm font-bold text-muted">our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</span>}
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               <span className="text-sm text-muted">
@@ -543,7 +573,7 @@ export default function StudioCreate() {
   // the lesson, credits — over a picture, its own ending music). Stories, series, documentaries, animations; not news / ads.
   const BOOKEND_KINDS = ["movie", "docu", "anim"];
   const hasBookends = BOOKEND_KINDS.includes(kind);
-  const [opening, setOpening] = useState({ on: true, big: "", small: "", draw: "", pic: null, seconds: 6 });
+  const [opening, setOpening] = useState({ on: true, big: "", small: "", draw: "", pic: null, seconds: 5 });
   // 🎨 Dec 17: picture previews (OpenAI): characters drawn once, every scene drawn from them, shown before paying
   const [pv, setPv] = useState(null);       // the preview from the server: {id, stage, characters, scenes, opening, closing…}
   const [pvFor, setPvFor] = useState("");    // which story text the preview was made for
@@ -557,7 +587,30 @@ export default function StudioCreate() {
   const [guideOff, setGuideOff] = useState({}); // scenes unticked in "draw these again"
   const wantDraw = useRef(false); // 🎨 the customer tapped "Yes, draw my pictures" for a NEW story in the chat
   const pvApplied = useRef({ moment: false, lesson: false });
-  const [closing, setClosing] = useState({ on: true, big: "መወዳእታ · The End", small: "Made with HehuLab Studio · AI voices", draw: "", pic: null, seconds: 8 });
+  const [closing, setClosing] = useState({ on: true, ...endWords("movie", "ti"), draw: "", pic: null, seconds: 6 });
+  useEffect(() => { // 🏁 Dec 24: the ready words follow the kind of video and its language (never words the customer wrote)
+    if (!hasBookends || editBase) return;
+    const w = endWords(kind, lang);
+    setClosing((c) => (AUTO_BIG.has(c.big) || AUTO_SMALL.has(c.small)
+      ? { ...c, big: AUTO_BIG.has(c.big) ? w.big : c.big, small: AUTO_SMALL.has(c.small) ? w.small : c.small } : c));
+  }, [kind, lang, closing.big, closing.small]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 📼🔔 Dec 24 (Fik): the customer's own intro / outro video and the Subscribe graphic — every kind, new + edit, Easy + Editor
+  const [ownIntro, setOwnIntroState] = useState(null); // {key, name, seconds, play, rights} (draft field "ownIntro")
+  const [ownOutro, setOwnOutro] = useState(null);
+  const [ytSub, setYtSub] = useState(false); // (draft field "ytSub")
+  const setOwnIntro = (v) => { setOwnIntroState(v); setOpening((o) => ({ ...o, on: !v })); }; // their video replaces our opening card (it can be switched on again)
+  const setOwnOutroOn = (v) => { setOwnOutro(v); setClosing((o) => ({ ...o, on: !v })); };
+  const lookLoaded = useRef(false);
+  const keptClips = useRef({}); // "ready-made" for this video only: my own videos stay saved in my look
+  const loadMyClips = (b) => { // from "my look" (once, never over a draft or an edit)
+    if (!b || lookLoaded.current) return;
+    lookLoaded.current = true;
+    if (b.own_intro?.key) setOwnIntro(b.own_intro);
+    if (b.own_outro?.key) setOwnOutroOn(b.own_outro);
+    setYtSub(Boolean(b.yt_sub));
+  };
+  const [usual, setUsual] = useState({}); // ⚡ Dec 24: my usual settings per kind {docu: {voice, music, subs, …}}
+  useEffect(() => { try { const u = JSON.parse(localStorage.getItem("hehu-usual") || "null"); if (u) setUsual((x) => ({ ...u, ...x })); } catch (e) { /* fine */ } }, []);
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
@@ -587,6 +640,12 @@ export default function StudioCreate() {
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
       setEditBase({ id: j.id, job: j });
+      lookLoaded.current = true; // 📼🔔 an edit starts with what that video had
+      setOwnIntroState(j.own_intro || null); setOwnOutro(j.own_outro || null); setYtSub(Boolean(j.yt_sub));
+      const card = (b, seconds) => ({ on: Boolean(b), big: b?.big || "", small: b?.small || "", sources: b?.sources || "", plain: Boolean(b?.plain), draw: b?.image ? "" : b?.draw || "", key: b?.image || null,
+        pic: null, fromPv: false, seconds: b?.seconds || seconds, secTouched: true });
+      setOpening(card(j.opening, 5)); setClosing(card(j.closing, 6));
+      if (j.music_breaths === false) setMusicBreaths(false);
       setPendingDraft(null);
       setStep(4);
       let saved = null;
@@ -611,6 +670,11 @@ export default function StudioCreate() {
         if (saved.look?.key && all[saved.look.key]) setLookPic({ ...saved.look, url: all[saved.look.key] });
         if (saved.sync) setLookSync(saved.sync);
         if (saved.gfxLook) setGfxLook(saved.gfxLook);
+        if (saved.ends) { // 📼🔔 Dec 24
+          setOwnIntroState(saved.ends.ownIntro || null); setOwnOutro(saved.ends.ownOutro || null); setYtSub(Boolean(saved.ends.ytSub));
+          if (saved.ends.opening) setOpening({ ...saved.ends.opening, pic: null });
+          if (saved.ends.closing) setClosing({ ...saved.ends.closing, pic: null });
+        }
         if (saved.chk) setChk({ ...saved.chk, done: true });
         setEditRestored(saved.at || "");
       }
@@ -627,11 +691,12 @@ export default function StudioCreate() {
       try {
         const out = scenes.map((x) => ({ ...x, picKey: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : null, pic: undefined, pfBusy: undefined }));
         localStorage.setItem(EDIT_SAVE(editBase.id), JSON.stringify({ at: new Date().toLocaleString(), scenes: out, look: lookPic ? { key: lookPic.key, scene: lookPic.scene } : null,
+          ends: { ownIntro, ownOutro, ytSub, opening: { ...opening, pic: null }, closing: { ...closing, pic: null } },
           sync: lookSync, gfxLook, chk: chk ? { id: chk.id, total: chk.total, checked: chk.checked, problems: chk.problems, fixed: chk.fixed, skip: chk.skip } : null }));
       } catch (e) { /* the browser's storage is full or off: the edit just isn't saved */ }
     }, 800);
     return () => clearTimeout(t);
-  }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook, ownIntro, ownOutro, ytSub, opening, closing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
   const [signGate, setSignGate] = useState(""); // 🆓 "draw" | "make" | "upload": the free-account window is open
@@ -753,6 +818,7 @@ export default function StudioCreate() {
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
+    if ("ytSub" in d) { lookLoaded.current = true; setYtSub(Boolean(d.ytSub)); setOwnIntroState(d.ownIntro?.key ? d.ownIntro : null); setOwnOutro(d.ownOutro?.key ? d.ownOutro : null); } // 📼🔔 Dec 24
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
     if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
@@ -873,6 +939,8 @@ export default function StudioCreate() {
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
+            if (m.brand?.usual) setUsual((x) => ({ ...x, ...m.brand.usual }));
+            if (!wantEdit) loadMyClips(m.brand); // 📼🔔
             return getDraftInfo().then((r) => {
               // Dec 15 (Fik: "Make a video jumped to the make page"): never jump into an old draft by itself —
               // the chooser (or the kind asked for) opens, with a "continue your unfinished video" choice on top
@@ -924,7 +992,7 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang,
+        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, ytSub, ownIntro, ownOutro,
           guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
@@ -932,7 +1000,7 @@ export default function StudioCreate() {
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, guides, chatLang, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -951,13 +1019,20 @@ export default function StudioCreate() {
 
   // 🧮 Dec 19: the job the price is worked out for — a function of the scene list, so the 4 motion plans are priced
   // exactly like the bar at the bottom (they were priced on the wrong scenes in edit mode)
+  // ⏱️ Dec 24: a video under 1 minute gets a short opening (3 s) and ending (4 s), unless the customer picked the seconds
+  const cardSecs = (part, sc = scenes) => {
+    const b = part === "opening" ? opening : closing;
+    if (b.secTouched) return b.seconds;
+    const total = sc.reduce((n, x) => n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", brand.speed || 1) : 0, 3), 0);
+    return total < 60 ? (part === "opening" ? 3 : 4) : b.seconds;
+  };
   const quoteJobFor = (sc) => {
       if (isVoice) return { kind: "voice", text, speed: brand.speed || 1 };
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = sc.length ? sc : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
       const stings = (kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0)
-        + (hasBookends && !editBase ? (opening.on ? opening.seconds : 0) + (closing.on ? closing.seconds : 0) : 0); // 🎬 opening / closing
+        + (hasBookends && !editBase ? (opening.on ? cardSecs("opening", sc) : 0) + (closing.on ? cardSecs("closing", sc) : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
         const now = sc.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
@@ -971,7 +1046,7 @@ export default function StudioCreate() {
         return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => sc[i]), changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
       }
-      const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
+      const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.plain && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
       return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
   };
@@ -1001,7 +1076,6 @@ export default function StudioCreate() {
   const back = () => (screen === 0 ? (setKind(null), setStep(0)) : setStep(screen === 2 ? (isVoice ? 2 : 4) : 1));
 
   // ---------- 🎨 picture previews (Dec 17) ----------
-  const DEFAULT_CLOSING_SMALL = "Made with HehuLab Studio · AI voices";
   const storySig = scenes.map((x) => x.text).join("\n") + "|" + lookNow; // the story + the picture style
   const pvNeeded = !isVoice && !editBase && scenes.some((x) => x.pic === null && !x.pv?.key); // a scene still without a picture
   const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
@@ -1019,9 +1093,13 @@ export default function StudioCreate() {
   // ---------- 📷 sample pictures (Dec 23) ----------
   const guideSig = `${text.trim().length}|${text.trim().slice(0, 60)}|${text.trim().slice(-60)}`;
   const guideBody = () => guidesRef.current.items.map((g) => ({ type: g.type, name: g.name, credit: g.credit || "", keys: (g.pics || []).map((p) => p.key) }));
-  async function loadGuides(texts) { // the AI reads the story: which real group, place or leader needs a sample? -> items
+  async function loadGuides(texts, force = false) { // the AI reads the story: which real group, place or leader needs a sample? -> items
     const old = guidesRef.current;
-    if (old.sig === guideSig && ["ask", "done"].includes(old.status)) return old.items;
+    if ((kindRef.current || kind) === "anim" && !guidesLater && !force) { // 🎨 Dec 24 (Fik): a cartoon never asks for sample pictures (the "Add sample pictures" button still works)
+      setGuides({ sig: guideSig, status: "done", items: old.sig === guideSig ? old.items : [], known: false });
+      return [];
+    }
+    if (!force && old.sig === guideSig && ["ask", "done"].includes(old.status)) return old.items;
     if (old.sig === guideSig && old.status === "reading") return null; // already asking
     setGuides({ sig: guideSig, status: "reading", items: old.items });
     let found = [];
@@ -1109,7 +1187,7 @@ export default function StudioCreate() {
     return (
       <>
         {pv.guide_fix?.status === "failed" && <p className="mt-3 text-sm font-bold text-accent">⚠️ Our AI could not check your scenes. Please try again.</p>}
-        <button type="button" className="mt-3 block text-left text-sm font-extrabold text-brand" onClick={async () => { setGuidesLater(true); await loadGuides(scenes.map((x) => x.text)); }}>
+        <button type="button" className="mt-3 block text-left text-sm font-extrabold text-brand" onClick={async () => { setGuidesLater(true); await loadGuides(scenes.map((x) => x.text), kind === "anim" && !guidesRef.current.items.length); }}>
           📷 People or places look wrong? Add sample pictures</button>
       </>
     );
@@ -1163,7 +1241,7 @@ export default function StudioCreate() {
       }
       if (!pvApplied.current.lesson && v.lesson) { // 🏁 the story's lesson on the Closing (only if they didn't write their own)
         pvApplied.current.lesson = true;
-        setClosing((c) => (c.small === DEFAULT_CLOSING_SMALL || !c.small ? { ...c, small: v.lesson } : c));
+        setClosing((c) => (AUTO_SMALL.has(c.small) || !c.small ? { ...c, small: v.lesson } : c));
       }
     }
   }
@@ -1505,7 +1583,8 @@ export default function StudioCreate() {
     const { parts, drawsNow, nSplit, np } = planParts(keepLong);
     setNextPart(np);
     setSplitCount(nSplit);
-    const motion = motionPlan(parts.length, kind);
+    // 🎥 Dec 24: the number of moving scenes picked in the chat also counts with own pictures ("None" still made one AI video)
+    const motion = motionWant.current === null ? motionPlan(parts.length, kind) : parts.map((_, i) => i < motionWant.current);
     const aiDraw = (i) => drawsNow[i] || "";
     setScenes(parts.map((t, i) => ({
       text: t,
@@ -1556,13 +1635,38 @@ export default function StudioCreate() {
     ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
-  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : !askedRef.current.subs ? subsAsk() : drawAskNow());
+  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : !askedRef.current.subs ? subsAsk()
+    : !askedRef.current.bell ? bellAsk() : !askedRef.current.openClose ? openCloseAsk() : drawAskNow());
   const subsAsk = () => { // 🔤 Dec 24 (Fik: "it never asked about subtitles")
     const sp = LANGS.find((x) => x.id === (langRef.current || lang))?.name || "the spoken language";
     return { text: "Which subtitles on the video?", chips: [
       { label: `🔤 ${sp}`, act: { do: "subs_choice", subs: "spoken" } }, ...((langRef.current || lang) !== "en" ? [
         { label: "🇬🇧 English", act: { do: "subs_choice", subs: "en" } }, { label: `🔤 Both (${sp} + English)`, act: { do: "subs_choice", subs: "both" } }] : []),
       { label: "🚫 No subtitles", act: { do: "subs_choice", subs: "none" } }] };
+  };
+  const bellAsk = () => ({ text: "Add a small YouTube “Subscribe” graphic? (6 seconds, near the start — free)",
+    chips: brand.name.trim() ? [{ label: `✅ Yes (${brand.name.trim()})`, act: { do: "bell_choice", on: true } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }]
+      : [{ label: "✅ Yes", act: { do: "bell_choice", on: true } }, { label: "✅ Yes, with my channel name", act: { do: "bell_choice", on: true, name: true } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }] });
+  const openCloseAsk = () => { // 🎬 Dec 24: the ready-made opening + ending, or the customer's own videos
+    const cards = BOOKEND_KINDS.includes(kindRef.current || kind);
+    const saved = [ownIntro && "intro", ownOutro && "outro"].filter(Boolean).join(" + ");
+    return { text: `How should the video open and close?\nOnly upload a video you made or have the rights to use (up to 30 seconds).`,
+      chips: [...(saved ? [{ label: `📼 My own ${saved} (uploaded)`, act: { do: "open_close", pick: "own" } }] : []),
+        { label: cards ? "✨ Ready-made opening + thank-you ending" : "✨ Start right away", act: { do: "open_close", pick: "ready" } },
+        { label: "📼 Upload my own intro (it's mine)", act: { do: "pick_clip", part: "intro" } }, { label: "📼 Upload my own outro (it's mine)", act: { do: "pick_clip", part: "outro" } },
+        ...(cards ? [{ label: "🚫 No opening, no ending", act: { do: "open_close", pick: "none" } }] : [])] };
+  };
+  // ⚡ Dec 24: one tap = the voice, logo, music, subtitles, graphics, Subscribe and intro / outro of my last video of this kind
+  const usualOf = (kd, lg) => {
+    const u = usual[kd];
+    const v = u && voices.find((x) => x.id === u.voice && !OLD_VOICES.includes(x.id));
+    return v && (!v.langs || v.langs.includes(lg)) ? { ...u, voiceName: v.name } : null;
+  };
+  const usualWords = (u) => [`🎙️ ${u.voiceName}`, u.no_logo || !brand.logo ? "no logo" : "🏷️ logo", !u.music ? "no music" : u.music === "auto" ? "🎵 AI picks the music" : u.music === "ai" ? "🎼 new AI music" : "🎵 my song",
+    u.subs === "none" ? "no subtitles" : u.subs === "both" ? "🔤 both subtitles" : u.subs === "en" ? "🔤 English subtitles" : "🔤 subtitles", u.yt_sub ? "🔔 Subscribe" : ""].filter(Boolean).join(" · ");
+  const applyUsual = (u) => {
+    setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
+    setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
   const clipCost = AI_CLIP_PRICE / 1.3;
   const motionAsk = () => {
@@ -1612,7 +1716,8 @@ export default function StudioCreate() {
     const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
     const men = list.filter((v) => v.langs);
     return { text: men.length ? "Who should narrate — 👩 a woman or 👨 a man?" : "Which voice should narrate?",
-      chips: list.map((v) => ({ label: `${v.langs ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } })) };
+      chips: [...(usualOf(kindRef.current || kind, lg) ? [{ label: `⚡ My usual settings: ${usualWords(usualOf(kindRef.current || kind, lg))}`, act: { do: "use_usual" } }] : []),
+        ...list.map((v) => ({ label: `${v.langs ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } }))] };
   };
   const logoAsk = () => (brand.logo
     ? { text: "Shall I put your logo on this video?", chips: [{ label: "✅ Yes, my logo", act: { do: "logo_choice", on: true } },
@@ -1622,7 +1727,7 @@ export default function StudioCreate() {
     chips: [{ label: "✅ Yes, add these", act: { do: "gfx_choice", pick: "all" } }, { label: "📅 Only dates & places", act: { do: "gfx_choice", pick: "dp" } },
       { label: "◀ Left side", act: { do: "gfx_side", side: "left" } }, { label: "Right side ▶", act: { do: "gfx_side", side: "right" } },
       { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] });
-  async function gfxStep() { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
+  async function gfxStep(yes = false) { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
     const kd = kindRef.current || kind;
     if (!POINT_KINDS.includes(kd)) return guideStep();
     buildPlan(); // the same scenes the pictures will use
@@ -1639,6 +1744,7 @@ export default function StudioCreate() {
       setScenes((list) => list.map((x, i) => { const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
       setGfxRun({ off: [], busy: false, found: found.length });
       if (!found.length) return { note: "No dates, places or numbers to show as graphics", ...(await guideStep()) };
+      if (yes) return { note: `📊 ${found.length} graphics added`, ...(await guideStep()) }; // ⚡ my usual settings: no question
       return { note: `Found ${found.length} graphics in your script`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side) };
     } catch (e) {
       setGfxRun({ off: [], busy: false, error: e.message });
@@ -1695,6 +1801,40 @@ export default function StudioCreate() {
             return `Voice: ${v.name}`;
           }
           return "";
+        }
+        case "use_usual": { // ⚡ Dec 24
+          const u = usualOf(kindRef.current || kind, langNow);
+          if (!u) return { note: "", ask: voiceAsk(langNow) };
+          applyUsual(u);
+          askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
+          const g = u.gfx === "no" ? await guideStep() : await gfxStep(true);
+          return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
+        }
+        case "bell_choice": { // 🔔 Dec 24
+          askedRef.current.bell = true;
+          setYtSub(Boolean(a.on));
+          if (a.on && a.name) {
+            const nm = (window.prompt("Your channel name (as it is on YouTube):", brand.name) || "").trim().slice(0, 40);
+            if (nm) setBrandState((b) => ({ ...b, name: nm }));
+          }
+          return { note: a.on ? "🔔 Subscribe graphic: on" : "No Subscribe graphic", ask: drawAsk() };
+        }
+        case "set_subscribe": setYtSub(a.on !== false); return a.on !== false ? "🔔 Subscribe graphic: on" : "No Subscribe graphic";
+        case "open_close": // 🎬 Dec 24
+          askedRef.current.openClose = true;
+          if (a.pick === "ready" || a.pick === "none") keptClips.current = { intro: ownIntro || keptClips.current.intro, outro: ownOutro || keptClips.current.outro };
+          if (a.pick === "ready") { setOwnIntro(null); setOwnOutroOn(null); }
+          if (a.pick === "none") { setOwnIntroState(null); setOwnOutro(null); setOpening((o) => ({ ...o, on: false })); setClosing((o) => ({ ...o, on: false })); }
+          return { note: a.pick === "ready" ? (BOOKEND_KINDS.includes(kindRef.current || kind) ? "Ready-made opening and thank-you ending" : "No intro video") : a.pick === "none" ? "No opening, no ending" : "Your own video opens / closes it", ask: drawAsk() };
+        case "clip_done": { // 📼 the chat uploaded my own intro / outro (they tapped "it's mine")
+          let v;
+          try { v = await uploadOwnClip(a.file); } catch (e) { return { note: `⚠️ ${e.message}`, ask: openCloseAsk() }; }
+          if (a.part === "intro") setOwnIntro(v); else setOwnOutroOn(v);
+          const both = a.part === "intro" ? ownOutro : ownIntro;
+          if (both) askedRef.current.openClose = true;
+          return { note: `Your own ${a.part} is saved (${v.seconds} s, plays with its own sound)`, ask: both ? drawAsk()
+            : { text: `Do you also have your own ${a.part === "intro" ? "outro" : "intro"} video?`, chips: [{ label: `📼 Upload my own ${a.part === "intro" ? "outro" : "intro"} (it's mine)`, act: { do: "pick_clip", part: a.part === "intro" ? "outro" : "intro" } },
+              { label: "➡️ No, go on", act: { do: "open_close", pick: "own" } }] } };
         }
         case "logo_choice": // 🏷️ Dec 23: the logo question in the chat
           setNoLogo(!a.on);
@@ -1884,6 +2024,7 @@ export default function StudioCreate() {
       try { subFix = await fillEnglish(); } catch (e) { return setError(e.message); }
     }
     if (!isVoice && !editBase && pv?.approved === false && pvFor === storySig) return setError("⏳ Waiting for you: say ✅ Yes to the sample pictures first, so the other pictures are drawn.");
+    if (!isVoice && tooLong(q)) return setError(`⏳ ${tooLong(q)}`); // Dec 24: said before paying
     if (noPicture) return setError(`🖼️ ${noPicture} scene${noPicture === 1 ? " has" : "s have"} no picture for this story yet — press 🎨 Draw my pictures (or upload your own) first. We never make a video without pictures.`);
     if (brand.save) {
       const { save, ...b } = brand;
@@ -1908,9 +2049,11 @@ export default function StudioCreate() {
         if (brand.logo && !logoKey && !noLogo) logoKey = await uploadPicture(brand.logo);
         keepLogo = logoKey;
         if (noLogo) logoKey = null; // 🚫 no logo on this video
-        const bookend = async (b, fallback) => (!hasBookends || !b.on || !(b.big || fallback || b.small) ? null
+        const bookend = async (b, fallback, part) => (!hasBookends || !b.on || !(b.big || fallback || b.small) ? null
           : { big: (b.big || fallback || "").trim(), small: (b.small || "").trim(), image: b.key || null,
-            draw: b.key ? "" : (b.draw || "").trim(), seconds: b.seconds });
+            draw: b.key || b.plain ? "" : (b.draw || "").trim(), seconds: cardSecs(part), plain: Boolean(b.plain && !b.key),
+            ...(part === "closing" && kind === "docu" && (b.sources || "").trim() ? { sources: b.sources.trim() } : {}),
+            ...(brand.name.trim() ? { channel: brand.name.trim() + (part === "opening" ? ` · ${new Date().getFullYear()}` : "") } : {}) });
         body = {
           kind: "video", style: kind, voice: brand.voice, title: nextPart && partOf(title) === 1 && !/· Part \d+$/.test(title) ? `${title || "My video"} · Part 1` : title, logo: logoKey, pv_ids: pvSets.map((x) => x.id),
           ...(lookPic?.key && (lookSync.color || lookSync.refine) ? { look_sync: { key: lookPic.key, color: lookSync.color, refine: lookSync.refine } } : {}),
@@ -1945,22 +2088,33 @@ export default function StudioCreate() {
           youtube_copy: ytCopy,
           music_breaths: musicBreaths && ["docu", "movie", "series", "anim"].includes(kind),
           look: lookNow,
-          opening: await bookend(opening, title),
-          closing: await bookend(closing, ""),
+          opening: await bookend(opening, title, "opening"),
+          closing: await bookend(closing, "", "closing"),
+          // 📼🔔 Dec 24
+          own_intro: ownIntro ? { key: ownIntro.key, seconds: ownIntro.seconds, rights: true } : null,
+          own_outro: ownOutro ? { key: ownOutro.key, seconds: ownOutro.seconds, rights: true } : null,
+          yt_sub: ytSub ? { channel: brand.name.trim() } : null,
         };
         if (editBase) { // ✏️ same voice, music and look as the video being edited, so its unchanged scenes are reused
           const b0 = editBase.job;
           body = { ...body, base: editBase.id, style: b0.style, voice: brand.voice || b0.voice, // 👩 Dec 21: the voice can change in an edit (every scene is read again)
              speed: b0.speed || 1, lang: b0.lang, logo: noLogo ? null : b0.logo, // 🚫 Dec 19: No logo works in edits too
-            intro: b0.intro, outro: b0.outro, opening: b0.opening || null, closing: b0.closing || null, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
+            intro: b0.intro, outro: b0.outro, presenter: b0.presenter ? { id: b0.presenter.id, mode: b0.presenter.mode } : null,
             transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
       }
+      const usualNow = isVoice || editBase ? usual : { ...usual, [kind]: { voice: brand.voice, music: brand.music || "", music_volume: brand.music_volume, subs, yt_sub: ytSub, no_logo: noLogo, youtube_copy: ytCopy,
+        gfx: POINT_KINDS.includes(kind) ? (scenes.some((x) => x.gfx) ? "yes" : "no") : "" } };
+      if (brand.save) try { localStorage.setItem("hehu-usual", JSON.stringify(usualNow)); } catch (e) { /* fine */ }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
       if (brand.save && account) {
         saveMyLook({ name: brand.name, logo: keepLogo || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
           intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting,
-          presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume }).catch(() => {});
+          presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume,
+          // 📼🔔⚡ Dec 24 (an edit of an old video never changes what I usually use)
+          ...(editBase || isVoice ? { own_intro: account.brand?.own_intro || null, own_outro: account.brand?.own_outro || null, yt_sub: Boolean(account.brand?.yt_sub) }
+            : { own_intro: ownIntro || keptClips.current.intro || null, own_outro: ownOutro || keptClips.current.outro || null, yt_sub: ytSub,
+              usual: usualNow }) }).catch(() => {});
       }
       const r = await createJob(body);
       // 💾 (the saved edit is KEPT after Make — Dec 19: the video failed and the work was gone; "↺ Start again" clears it)
@@ -2102,7 +2256,7 @@ export default function StudioCreate() {
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
             onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={guidesPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={guides.items} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
-            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo"].join(" · ")}
+            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); }}
             showMake={(hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
@@ -2523,7 +2677,7 @@ export default function StudioCreate() {
                               <p className="text-sm text-muted">{t.note}</p>
                               <p className="mt-2 text-sm font-bold">{f.filter(Boolean).length} AI video · {f.length - f.filter(Boolean).length} camera moves</p>
                               <p className="font-display text-2xl font-bold">{owner ? `👑 ${money(tq.cost)}` : money(tq.price)}</p>
-                              {owner && <p className="text-xs font-bold text-muted">our cost · customers pay {money(tq.price)} · your profit {money(Math.max(0, tq.price - tq.cost))}</p>}
+                              {owner && <p className="text-xs font-bold text-muted">our cost · customers pay {money(tq.price)} · card fee {money(cardFee(tq.price))} · your profit {signed(profitOf(tq.price, tq.cost))}</p>}
                               <p className="text-xs text-muted">about {tq.readyMinutes} min to make</p>
                             </button>
                           );
@@ -2680,7 +2834,8 @@ export default function StudioCreate() {
                   <button type="button" className="ml-auto font-extrabold text-brand" onClick={() => setUiMode("editor")}>🎛️ Change in Editor mode</button>
                 </div>
               )}
-              {hasBookends && !editBase && <BookendCard part="opening" value={opening} set={setOpening} title={title}
+              {hasBookends && <BookendCard part="opening" value={opening} set={setOpening} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("opening")}
+                scenePics={scenes.map((x, i) => ({ n: i + 1, key: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : x.pv?.key || null, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null })).filter((x) => x.url)}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
                 <div key={i} id={`scene-${i + 1}`} className={`grid gap-4 rounded-3xl ${lookPic?.scene === i + 1 ? "ring-4 ring-accent" : ""}`}>
@@ -2859,7 +3014,8 @@ export default function StudioCreate() {
                 </div>
                 </div>
               ))}
-              {hasBookends && !editBase && <BookendCard part="closing" value={closing} set={setClosing} title={title}
+              {hasBookends && <BookendCard part="closing" value={closing} set={setClosing} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("closing")}
+                scenePics={scenes.map((x, i) => ({ n: i + 1, key: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : x.pv?.key || null, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null })).filter((x) => x.url)}
                 onRedraw={pv?.id && closing.fromPv ? () => redrawItem("close") : null} />}
             </div>
             <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
@@ -2971,6 +3127,9 @@ export default function StudioCreate() {
             <p className="mb-6 text-lg text-muted">
               {isVoice ? "Three AI voices made for HehuLab — the style follows your video." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
             </p>
+            {!isVoice && !editBase && usualOf(kind, lang) && ( // ⚡ Dec 24
+              <button type="button" className="btn-line mb-4 py-2 text-left text-sm" onClick={() => applyUsual(usualOf(kind, lang))}>⚡ Use my usual settings <span className="font-semibold text-muted">({usualWords(usualOf(kind, lang))})</span></button>
+            )}
             <div className={`grid gap-6 ${isVoice ? "" : "lg:grid-cols-2"}`}>
               {!isVoice && (
                 <div className="card p-6">
@@ -3011,6 +3170,7 @@ export default function StudioCreate() {
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>
+                  <EndClips intro={ownIntro} outro={ownOutro} setIntro={(v) => { keptClips.current.intro = null; setOwnIntro(v); }} setOutro={(v) => { keptClips.current.outro = null; setOwnOutroOn(v); }} bell={ytSub} setBell={setYtSub} channel={brand.name.trim()} />
                   {presenters.length > 0 && kind === "news" && (
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎤 AI presenter <span className="text-sm font-semibold text-muted">(she says your intro and outro, her lips move with the voice)</span></p>
@@ -3211,10 +3371,11 @@ export default function StudioCreate() {
                       try { localStorage.setItem("hehu-my-presets", JSON.stringify(list)); } catch (e) { /* fine */ }
                     }}>⭐ Save these choices as my quick start</button>
                   )}
-                  <button className="btn-brand mt-4 w-full text-lg" onClick={make}>
+                  {!isVoice && tooLong(q) && <p className="mt-4 rounded-2xl border-2 border-accent bg-accent/10 p-4 text-sm font-bold text-accent">⏳ {tooLong(q)}</p>}
+                  <button className="btn-brand mt-4 w-full text-lg" disabled={!isVoice && Boolean(tooLong(q))} onClick={make}>
                     ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : money(q.price)}
                   </button>
-                  {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our GPU cost is about {money(q.cost)} (customers would pay {money(q.listPrice)}).</p>}
+                  {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our cost is about {money(q.cost)}. A customer would pay {money(q.listPrice)} − card fee {money(cardFee(q.listPrice))} = your profit {signed(profitOf(q.listPrice, q.cost))}. The video page shows the real cost when it is done.</p>}
                   {!owner && q.discountPct > 0 && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
                   {!owner && account?.promo && (
                     <p className="mt-3 text-sm font-bold text-good">🎁 Promo {account.promo.code}: {account.promo.text}{account.promo.until ? ` · until ${new Date(account.promo.until).toLocaleDateString()}` : ""} ({money(q.listPrice)} → {money(q.price)})</p>
@@ -3266,11 +3427,12 @@ export default function StudioCreate() {
                   </span>
                 </li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
+                {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(AI_PICTURE_PRICE)} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(AI_CLIP_PRICE)} = {money(q.aiVideoUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
-              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · your profit {money(Math.max(0, q.price - q.cost))}</p>}
+              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</p>}
               <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""}{quality === "4k" && !isVoice ? ` + ${Math.round(UHD_EXTRA * 100)}% 4K` : ""} · minimum {money(MINIMUM)}</p>
             </aside>
           </section>

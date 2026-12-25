@@ -899,7 +899,7 @@ def add_points(seg, points, date, seconds, out):
         date_size, dtxt = fit_text(esc(date), date_size, W * 0.55, 1)
         rows.append("Dialogue: 0,0:00:00.30,0:00:%05.2f,Date,{\\fs%d\\fad(300,300)}%s" % (end, date_size, dtxt))
     pts = [esc(p) for p in (points or []) if esc(p)][:5]
-    y = H * 0.16
+    y = H * CARD_TOP
     for k, p in enumerate(pts):
         t0 = 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(pts)))
         if t0 >= end - 0.5:
@@ -1076,6 +1076,8 @@ BROADCAST_FADES = (("\\fad(250,250)", "\\fad(400,700)"), ("\\fad(200,200)", "\\f
                    ("\\fad(300,300)", "\\fad(400,700)"), ("\\fad(200,0)", "\\fad(300,0)"))
 
 
+CARD_TOP = 0.20  # 🏷️ Dec 24 (Fik: "the logo covers the place card"): every right-side card starts UNDER the corner logo
+LOGO_BOX = (200, 110)  # the corner logo fits in this box (was 270 px wide — a round logo was 270 px high too)
 GLASS = {"light": 0x80, "medium": 0x66, "solid": 0x26}  # 📺 Dec 23: box strength (ASS alpha: 0x80 ≈ 50%, 0x66 ≈ 60%, 0x26 ≈ 85% solid)
 PANEL_STARTS = []  # 🔊 Dec 24: the moment each box starts to wipe in (the whoosh plays exactly then)
 PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
@@ -1096,7 +1098,7 @@ def gfx_events(g, text, seconds, look):
     kind = g.get("type")
     if kind == "points":
         items = [x for x in (g.get("items") or []) if esc(x.get("text") if isinstance(x, dict) else x)][:5]
-        y = H * 0.16
+        y = H * CARD_TOP
         first = None
         # 📺 one letter size for every point (the smallest that fits all), like a news panel
         one = min([fit_text(esc(it.get("text") if isinstance(it, dict) else it), int(H * 0.034), pw - H * 0.06, 2)[0] for it in items] or [int(H * 0.034)])
@@ -1112,10 +1114,10 @@ def gfx_events(g, text, seconds, look):
             first = t0 if first is None else min(first, t0)
             y += hgt + H * 0.03
         if first is not None:  # one soft panel behind all the points
-            ph = int(y - H * 0.16 + H * 0.01)
+            ph = int(y - H * CARD_TOP + H * 0.01)
             # 📺 the panel SLIDES IN from the screen edge (0.45 s), nearly solid (85% — a filled bar keeps its contrast on
             # any picture), with an accent bar in the main color on top, like a news channel; slow fade out
-            px, py0 = x0 - 24, int(H * 0.16) - 22
+            px, py0 = x0 - 24, int(H * CARD_TOP) - 22
             from_x = -pw - 60 if side else W + 10
             PANELS.append((px, py0 - 14, pw + 48, ph + 36, first + 0.45, end))
             ev.insert(0, f"Dialogue: 0,{ts(first)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0},{px},{py0},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
@@ -1193,7 +1195,7 @@ def gfx_events(g, text, seconds, look):
         when = esc(g.get("when") or "")
         if name or when:  # 📅 Dec 23 (Fik, RSF): the date pops up with the place, top right, on a frosted card
             t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.4, seconds - 4.5))  # ⏱️ Dec 24: at least ~4 s on screen
-            r, py = int(H * 0.03), int(H * 0.16)
+            r, py = int(H * 0.03), int(H * CARD_TOP)
             ds = int(H * (0.034 if name else 0.05))  # a date alone is bigger
             if when:
                 py += int(ds * 1.5)
@@ -1208,7 +1210,7 @@ def gfx_events(g, text, seconds, look):
             pw, x0 = pwc, x0c
             card_h = int((ds * 1.5 if when else 0) + (nm_size * 1.3 * (nm_lines.count("\\N") + 1) if name else 0)
                          + (H * 0.045 if g.get("sub") else 0) + 40)
-            px, py0 = x0 - 24, int(H * 0.16) - 22
+            px, py0 = x0 - 24, int(H * CARD_TOP) - 22
             from_x = -pw - 60 if side else W + 10
             PANELS.append((px, py0 - 14, pw + 48, card_h + 14, t0 + 0.45, end))
             ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0},{px},{py0},0,450)\\c{ass_color(th['box'], 0x26)}\\fad(150,700)\\p1}}"
@@ -1216,7 +1218,7 @@ def gfx_events(g, text, seconds, look):
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\move({from_x},{py0 - 14},{px},{py0 - 14},0,450)\\c{ass_color(th['main'])}\\fad(150,700)\\p1}}"
                       f"m 0 0 l {pw + 48} 0 {pw + 48} 14 0 14{{\\p0}}")
             if when:  # 📺 the year counts up to itself
-                ev += count_up(2, t0 + 0.35, end, f"\\an7\\fs{ds}\\pos({x0},{int(H * 0.16)})\\c{ass_color(th['main'])}\\fad(0,250)\\3c{box}\\4c{box}", when)
+                ev += count_up(2, t0 + 0.35, end, f"\\an7\\fs{ds}\\pos({x0},{int(H * CARD_TOP)})\\c{ass_color(th['main'])}\\fad(0,250)\\3c{box}\\4c{box}", when)
         if name:
             ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0},{py})\\c{ass_color(th['main'])}\\move({x0},{py - 40},{x0},{py},0,350)\\fad(200,200)\\p1}}"
                       f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
@@ -1355,65 +1357,289 @@ def segment_card(narration, seconds, out):
         "-t", f"{seconds:.3f}", str(out)])
 
 
-def segment_bookend(picture, big, small, seconds, out, work):
-    """🎬 Dec 17 (Fik): the film's OPENING / CLOSING card — its picture with a slow zoom (or a dark card), darkened a
-    little so the words read well, the big title (or "The end") in the middle and a smaller line under it, soft fades.
-    No voice: the opening / ending music plays here."""
+def _rrect(w, h, r):
+    """A rounded box as a subtitle-engine drawing."""
+    w, h, r = int(w), int(h), int(min(r, w / 2, h / 2))
+    k = int(r * 0.45)
+    return (f"m {r} 0 l {w - r} 0 b {w - k} 0 {w} {k} {w} {r} l {w} {h - r} b {w} {h - k} {w - k} {h} {w - r} {h} "
+            f"l {r} {h} b {k} {h} 0 {h - k} 0 {h - r} l 0 {r} b 0 {k} {k} 0 {r} 0")
+
+
+def pic_size(path):
+    """(width, height) of a picture or video (ffprobe), or (0, 0)."""
+    try:
+        o = sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)])
+        w, h = o.strip().splitlines()[0].strip(",").split(",")[:2]
+        return int(w), int(h)
+    except Exception:
+        return 0, 0
+
+
+ASS_HEAD = ("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+            "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: T,%s,60,&H00FFFFFF,&H00FFFFFF,&HA0000000,&H90000000,1,0,0,0,100,100,0,0,1,3,2,8,0,0,0,1\n"
+            "Style: P,%s,60,&H00FFFFFF,&H00FFFFFF,&HFF000000,&HFF000000,1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n"
+            "Style: D,%s,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n") % (W, H, FONT, FONT, FONT)
+
+
+def card_words(rows, seconds, top_of, main, last=0.2):
+    """The words of an opening / closing card, one under the other: each rises a little while it fades in; "line" = the
+    gold line that opens from its middle. rows = [(kind, text, size, color, start)], top_of = the y of the first row."""
+    ev, y, end = [], top_of, max(1.0, seconds - last)
+    for kind, txt, size, color, t0 in rows:
+        if kind == "line":
+            lw = int(W * 0.16)
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({(W - lw) // 2},{int(y)})\\c{ass_color(main)}"
+                      f"\\clip({W // 2},0,{W // 2},{H})\\t(0,600,0.5,\\clip({(W - lw) // 2},0,{(W + lw) // 2},{H}))\\fad(0,500)\\p1}}"
+                      f"m 0 0 l {lw} 0 {lw} 7 0 7{{\\p0}}")
+            y += 7 + int(H * 0.032)
+            continue
+        n = txt.count("\\N") + 1
+        ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},T,,0,0,0,,{{\\an8\\fs{size}\\c{ass_color(color)}{'' if kind == 'big' else chr(92) + 'b0'}"
+                  f"\\move({W // 2},{int(y) + 34},{W // 2},{int(y)},0,600)\\fad(600,500)}}{txt}")
+        y += size * 1.06 * n + H * 0.03
+    return ev
+
+
+def segment_bookend(picture, big, small, seconds, out, work, look=None):
+    """🎬 Dec 17 (Fik): the film's OPENING / CLOSING card. No voice: the opening / ending music plays here.
+    ✨ Dec 24 (Fik approved the new look): the picture zooms slowly behind (the closing one darker and softer), the logo
+    pops in, the gold line opens, the title rises, then the small line, the sources and "channel · year" in gold.
+    look = {"logo": path, "channel": "...", "sources": "...", "gfx": graphics colors, "end": closing card?}"""
+    look = look or {}
+    main = gfx_colors(look.get("gfx"))[0]["main"]
+    esc = lambda t: re.sub(r"\s+", " ", str(t or "").replace("{", "(").replace("}", ")").replace("\\", "/")).strip()
     base = Path(str(out) + ".base.mp4")
     if picture:
         segment_from_picture(picture, None, seconds, base)
     else:
         segment_card(None, seconds, base)
+    big, small, sources, channel = (esc(x) for x in (big, small, look.get("sources"), look.get("channel")))
+    # 📏 everything is measured first, then the whole block sits in the middle of the screen (never over the edges)
+    lg_h, lw_, lh_ = 0, 0, 0
+    if look.get("logo"):
+        iw, ih = pic_size(look["logo"])
+        if iw and ih:
+            k = min(W * 0.26 / iw, H * 0.20 / ih)
+            lw_, lh_ = max(2, int(iw * k) // 2 * 2), max(2, int(ih * k) // 2 * 2)
+            lg_h = lh_ + int(H * 0.035)
+    scale = 1.0
+    for _ in range(8):  # smaller letters until everything fits
+        rows, room = [], 0.0
+        fast = min(1.0, seconds / 5.0)
+        if big:
+            z, t = fit_text(big, int(H * 0.115 * scale), W - 300, 2)
+            rows.append(("big", t, z, "#FFFFFF", 0.7 * fast))
+        if big and (small or sources or channel):
+            rows.append(("line", "", 0, main, 0.4 * fast))
+        if small:
+            z, t = fit_text(small, int(H * 0.052 * scale), W - 360, 5)
+            rows.append(("small", t, z, "#F1F5FB", 1.0 * fast))
+        if sources:
+            z, t = fit_text(sources, int(H * 0.042 * scale), W - 420, 4)
+            rows.append(("small", t, z, "#D5DEEA", 1.3 * fast))
+        if channel:
+            z, t = fit_text(channel, int(H * 0.046 * scale), W - 420, 1)
+            rows.append(("small", t, z, main, 1.4 * fast))
+        room = lg_h + sum(7 + H * 0.032 if k == "line" else z * 1.06 * (t.count("\\N") + 1) + H * 0.03 for k, t, z, c, t0 in rows)
+        if room <= H * 0.82:
+            break
+        scale *= 0.88
+    top = max(H * 0.06, (H - room) / 2)
     ass = Path(str(out) + ".ass")
-    esc = lambda t: str(t).replace("{", "(").replace("}", ")")
-    lines = []
-    big_size, small_size = int(H * 0.15), int(H * 0.05)
-    if big:  # 📏 Dec 18: the title fits in 2 lines, the verse in 6 — smaller letters instead of running off the screen
-        big_size, big_txt = fit_text(esc(big).replace("\n", " "), big_size, W - 260, 2)
-        lines.append("Dialogue: 0,0:00:00.40,0:00:%05.2f,Big,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), big_txt))
-    if small:
-        small_size, small_txt = fit_text(esc(small).replace("\n", " "), small_size, W - 260, 5)
-        lines.append("Dialogue: 0,0:00:01.00,0:00:%05.2f,Small,{\\fad(700,600)}%s" % (max(1.0, seconds - 0.2), small_txt))
-    ass.write_text(
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\n\n[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
-        "Style: Big,%s,%d,&H00FFFFFF,&HA0000000,&H00000000,1,1,3,2,%d,80,80,%d\n"
-        "Style: Small,%s,%d,&H00E8F1FF,&HA0000000,&H00000000,0,1,2,1,2,80,80,%d\n\n[Events]\n"
-        "Format: Layer, Start, End, Style, Text\n%s\n"
-        # (with a verse under it, the title sits in the upper part, so the two never cover each other)
-        % (W, H, FONT, big_size, 8 if small else 5, int(H * 0.18) if small else 0,
-           FONT, small_size, int(H * 0.08), "\n".join(lines)),
-        encoding="utf-8")
-    vf = (f"colorchannelmixer=rr=0.72:gg=0.72:bb=0.72,subtitles='{ass}',"
-          f"fade=t=in:st=0:d=0.6,fade=t=out:st={max(0.0, seconds - 0.7):.3f}:d=0.7")
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(base), "-vf", vf, *ENC, str(out)])
+    ass.write_text(ASS_HEAD + "\n".join(card_words(rows, seconds, top + lg_h, main)) + "\n", encoding="utf-8")
+    dark = 0.5 if look.get("end") else 0.62
+    vf = f"[0:v]{'gblur=sigma=9,' if look.get('end') and picture else ''}colorchannelmixer=rr={dark}:gg={dark}:bb={dark}[b0]"
+    inputs, last = ["-i", str(base)], "[b0]"
+    if lg_h:  # the logo pops in: grows a little too big, then settles
+        inputs += ["-loop", "1", "-r", str(FPS), "-t", f"{seconds:.3f}", "-i", str(look["logo"])]
+        z = "(if(lt(t,0.35),0.3+0.8*t/0.35,if(lt(t,0.55),1.1-0.1*(t-0.35)/0.2,1)))"
+        vf += (f";[1:v]format=rgba,scale=w='max(2,trunc({lw_}*{z}/2)*2)':h='max(2,trunc({lh_}*{z}/2)*2)':eval=frame,"
+               f"fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={max(0.1, seconds - 0.7):.3f}:d=0.5:alpha=1[lg];"
+               f"{last}[lg]overlay=x='(W-w)/2':y='{int(top + lh_ / 2)}-h/2':eval=frame:eof_action=pass[b1]")
+        last = "[b1]"
+    vf += (f";{last}subtitles='{ass}',fade=t=in:st=0:d={0.5 * fast:.2f},fade=t=out:st={max(0.0, seconds - 0.6):.3f}:d=0.6[v]")
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", vf, "-map", "[v]", "-map", "0:a?", *ENC,
+        "-t", f"{seconds:.3f}", str(out)])
 
 
-def segment_logo_card(logo, name, narration, seconds, out):
-    """The saved intro / outro: the logo big in the middle of a dark card, the channel name under it, a soft fade."""
+def segment_logo_card(logo, name, narration, seconds, out, gfx=None):
+    """The saved (spoken) intro / outro: the logo pops in on a dark card, the gold line opens, the channel name rises."""
+    main = gfx_colors(gfx)[0]["main"]
     ain, af = audio_input(narration, seconds)
     inputs = ["-f", "lavfi", "-i", f"color=c=0x0b1a33:s={W}x{H}:r={FPS}"]
     vf = f"[0:v]trim=0:{seconds:.3f},setsar=1[bg]"
     last = "[bg]"
-    if logo:
-        inputs += ["-loop", "1", "-i", str(logo)]
-        vf += f";[2:v]scale={int(W * 0.5)}:{int(H * 0.42)}:force_original_aspect_ratio=decrease[lg];[bg][lg]overlay=(W-w)/2:(H-h)/2-50:shortest=1[v1]"
+    clean = re.sub(r"\s+", " ", str(name or "").replace("{", "(").replace("}", ")").replace("\\", "/")).strip()
+    iw, ih = pic_size(logo) if logo else (0, 0)
+    mid = H / 2
+    if iw and ih:
+        k = min(W * 0.5 / iw, H * 0.42 / ih)
+        lw_, lh_ = max(2, int(iw * k) // 2 * 2), max(2, int(ih * k) // 2 * 2)
+        mid = H / 2 - (H * 0.08 if clean else 0)
+        inputs += ["-loop", "1", "-r", str(FPS), "-t", f"{seconds:.3f}", "-i", str(logo)]
+        z = "(if(lt(t,0.35),0.3+0.8*t/0.35,if(lt(t,0.55),1.1-0.1*(t-0.35)/0.2,1)))"
+        vf += (f";[2:v]format=rgba,scale=w='max(2,trunc({lw_}*{z}/2)*2)':h='max(2,trunc({lh_}*{z}/2)*2)':eval=frame,"
+               f"fade=t=in:st=0:d=0.3:alpha=1[lg];[bg][lg]overlay=x='(W-w)/2':y='{int(mid)}-h/2':eval=frame:eof_action=pass[v1]")
         last = "[v1]"
-    if name:
+        mid += lh_ / 2 + H * 0.05
+    if clean:
         # the name goes through the subtitle engine (libass): it picks a font per letter, so Tigrinya + English mix fine
+        z, t = fit_text(clean, int(H * (0.06 if logo else 0.1)), W - 300, 2)
         ass = Path(str(out) + ".ass")
-        clean = name.replace("{", "(").replace("}", ")").replace("\n", " ")
-        ass.write_text(
-            "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n[V4+ Styles]\n"
-            "Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Alignment, MarginV, BorderStyle, Outline, Shadow\n"
-            "Style: N,%s,52,&H00FFFFFF,1,2,110,1,0,0\n\n[Events]\n"
-            "Format: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,9:00:00.00,N,%s\n" % (W, H, FONT, clean), encoding="utf-8")
+        ass.write_text(ASS_HEAD + "\n".join(card_words([("line", "", 0, main, 0.4), ("big", t, z, "#FFFFFF", 0.6)], seconds + 1, mid, main)) + "\n",
+                       encoding="utf-8")
         vf += f";{last}subtitles='{ass}'[v2]"
         last = "[v2]"
-    vf += f";{last}fade=t=in:st=0:d=0.6,fade=t=out:st={max(0.0, seconds - 0.6):.3f}:d=0.6[v]"
+    vf += f";{last}fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.0, seconds - 0.6):.3f}:d=0.6[v]"
     # input order: 0 = background, 1 = voice (from audio_input), 2 = logo
     sh(["ffmpeg", "-y", "-loglevel", "error", inputs[0], inputs[1], inputs[2], inputs[3], *ain, *inputs[4:],
         "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
+OWN_CLIP_MAX = 30.0  # seconds
+
+
+def segment_own_clip(src, seconds, out):
+    """📼 Dec 24 (Fik: YouTubers bring their own intro): the customer's own intro / outro VIDEO, as it is — fitted to our
+    frame (never stretched or cut: soft bars when the shape differs), with its own sound at a normal level."""
+    has_audio = bool(sh(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(src)]).strip())
+    vf = (f"[0:v]fps={FPS},split[a0][b0];[a0]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=30,"
+          f"colorchannelmixer=rr=0.5:gg=0.5:bb=0.5[bg];[b0]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
+          f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
+    if has_audio:
+        ain, af = [], (f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-18:TP=-2:LRA=11,aresample=48000,apad,atrim=0:{seconds:.3f},"
+                       f"afade=t=out:st={max(0.0, seconds - 0.25):.3f}:d=0.25,asetpts=PTS-STARTPTS[a]")
+    else:
+        ain, af = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"], f"[1:a]atrim=0:{seconds:.3f}[a]"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), *ain, "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]",
+        *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
+# ---------- 🔔 Dec 24 (Fik): the small "Subscribe" graphic ----------
+SUB_WORDS = {"en": ("Subscribe", "Subscribed"), "ti": ("ሰብስክራይብ ግበሩ", "የቐንየልና"), "am": ("ሰብስክራይብ ያድርጉ", "እናመሰግናለን"),
+             "so": ("Subscribe dheh", "Mahadsanid"), "sw": ("Subscribe", "Asante")}  # (ti: approved by Fik)
+SUB_SECONDS = 6.0
+SUB_CLICK = 1.9
+NO_SUB_WORDS = ("ሞት", "ሞተ", "ሞቱ", "ሞይት", "ሞይቶ", "ቀተለ", "ቀቲሎ", "ቅትለ", "ቅቱላ", "ቀተልቲ", "ተቐቲ", "ተቀቲ", "ህልቂት", "ጃምላ", "ሬሳ", "መቓብር", "ዓሌታዊ ምጽናት", "ምጽናት",
+                "ዓመጽ", "ጥሜት", "ሓዘን", "ብኽያት", "ገደለ", "ገደሉ", "ግድያ", "ጭፍጨፋ", "ሙታን",
+                "kill", "massacre", "dead", "death", "died", "genocid", "murder", "corpse", "funeral", "famine", "rape", "mourn",
+                "dhimasho", "dilay", "kifo", "waliuawa", "mauaji")
+
+
+def sad_scene(sc):
+    words = (str(sc.get("text") or "") + " " + str(sc.get("sub") or "")).lower()
+    return sc.get("mood") == "sad" or any(w in words for w in NO_SUB_WORDS)
+
+
+def subscribe_at(scenes, dur):
+    """When the Subscribe graphic comes in: about 20 s into the video, never over a card, a sad / death scene or another
+    graphic at the bottom left; when the whole story is sad, on the closing card. None = nowhere good."""
+    spans, t = [], 0.0
+    for sc, d in zip(scenes, dur):
+        spans.append((t, t + d, sc))
+        t += d
+    total, best = t, None
+    if total < SUB_SECONDS + 4:
+        return None
+    goal = min(20.0, total * 0.35)
+    k = 2.0
+    while k + SUB_SECONDS <= total - 0.5:
+        over = [sc for a, b, sc in spans if a < k + SUB_SECONDS and b > k]
+        if not any((sc.get("card") and sc["card"] != "sting") or sad_scene(sc) or (sc.get("gfx") or {}).get("type") == "lower" for sc in over):
+            score = abs(k - goal) + (12 if any(sc.get("gfx") for sc in over) else 0) + (15 if any(sc.get("card") for sc in over) else 0)  # (the 1.5 s news break: only when nothing better)
+            if k <= max(60.0, total * 0.6) and (best is None or score < best[0]):
+                best = (score, k)
+        k += 0.5
+    if best:
+        return round(best[1], 2)
+    for a, b, sc in reversed(spans):
+        if sc.get("card") in ("end", "logo") and a > total / 2 and b - a >= SUB_SECONDS - 1.5:
+            return round(max(a + 0.4, b - SUB_SECONDS - 0.3), 2)
+    return None
+
+
+def subscribe_events(spec, t0):
+    """The graphic's lines for the subtitle engine + its box (x, y, w, h). spec = {"lang", "channel", "side", "gfx"}."""
+    th = gfx_colors(spec.get("gfx"))[0]
+    ask, done = SUB_WORDS.get(spec.get("lang"), SUB_WORDS["en"])
+    name = re.sub(r"\s+", " ", str(spec.get("channel") or "").replace("{", "(").replace("}", ")").replace("\\", "/")).strip()[:40]
+    t1, pad, bs = t0 + SUB_SECONDS, 26, int(H * 0.043)
+    wide = lambda t, z: sum(z * (0.6 if "\u1200" <= ch <= "\u139f" else 0.24 if ch == " " else 0.55) for ch in t)  # (as this font really is)
+    bw, bh = int(max(wide(ask, bs), wide(done, bs)) + 72), int(bs * 1.5)
+    bell = int(bh * 0.8)
+    w = max(bw + bell + pad * 3, int(W * 0.17))
+    ns = nl = 0
+    if name:
+        ns, nl = int(H * 0.042), name
+        while ns > 20 and wide(name, ns) > W * 0.24:
+            ns -= 1
+        w = max(w, int(wide(name, ns)) + pad * 2)
+    nh = int(ns * 1.25) if name else 0
+    h = 8 + pad + nh + bh + pad - 4
+    x = int(W * 0.95) - w if spec.get("side") == "right" else int(W * 0.05)
+    y = H - int(H * 0.115) - h
+    off = x + w if spec.get("side") == "right" else x  # it wipes in from its own side of the screen
+    full, gone = f"\\clip({x},{y},{x + w},{y + h})", f"\\clip({off},{y},{off},{y + h})"
+
+    def wipe(a, b):  # (a, b) = the line's own start / end: only the parts there at the start or the end wipe
+        out = ""
+        if a <= t0 + 0.01:
+            out += gone + f"\\t(0,450,0.5,{full})"
+        else:
+            out += full
+        if b >= t1 - 0.01:
+            d = int((b - a) * 1000)
+            out += f"\\t({d - 420},{d},1.8,{gone})"
+        return out
+
+    ev = []
+    add = lambda layer, a, b, st, tags, body: ev.append(f"Dialogue: {layer},{ts(a)},{ts(b)},{st},,0,0,0,,{{{tags}{wipe(a, b)}}}{body}")
+    add(0, t0, t1, "D", f"\\an7\\pos({x},{y})\\c{ass_color(th['box'])}\\1a&H80&\\p1", _rrect(w, h, 12))
+    add(1, t0, t1, "D", f"\\an7\\pos({x},{y})\\c{ass_color(th['main'])}\\p1", f"m 0 0 l {w} 0 {w} 7 0 7")
+    if name:
+        add(2, t0, t1, "P", f"\\an7\\fs{ns}\\pos({x + pad},{y + 7 + pad - 10})", nl)
+    bx, by = x + pad, y + 8 + pad - 4 + nh
+    cx, cy, tc = bx + bw / 2, by + bh / 2, t0 + SUB_CLICK
+    press = int((SUB_CLICK - 0.1) * 1000)
+    # the red button (our own flat design) — pressed in when the cursor clicks — then the calm "done" button
+    # (drawings and letters are both centered on the button, so they shrink around the same point)
+    add(2, t0, tc + 0.1, "D", f"\\an5\\pos({cx:.0f},{cy:.0f})\\c{ass_color('#E02B2B')}\\t({press},{press + 100},\\fscx93\\fscy93)\\p1", _rrect(bw, bh, bh / 2))
+    add(3, t0, tc + 0.1, "P", f"\\an5\\fs{bs}\\pos({cx:.0f},{cy:.0f})\\t({press},{press + 100},\\fscx93\\fscy93)", ask)
+    add(2, tc + 0.1, t1, "D", f"\\an5\\pos({cx:.0f},{cy:.0f})\\c{ass_color('#EEF2F7')}\\fscx93\\fscy93\\t(0,160,\\fscx100\\fscy100)\\p1", _rrect(bw, bh, bh / 2))
+    add(3, tc + 0.1, t1, "P", f"\\an5\\fs{bs}\\c{ass_color('#102542')}\\pos({cx:.0f},{cy:.0f})", done)
+    # the bell: white, turns gold and rings after the click
+    b = bell / 100.0
+    pts = lambda *v: " ".join(str(int(n * b)) for n in v)
+    shape = (f"m {pts(50, 6)} b {pts(56, 6, 58, 11, 57, 15)} b {pts(74, 19, 80, 34, 80, 50)} b {pts(80, 66, 84, 70, 92, 78)} l {pts(8, 78)} "
+             f"b {pts(16, 70, 20, 66, 20, 50)} b {pts(20, 34, 26, 19, 43, 15)} b {pts(42, 11, 44, 6, 50, 6)} "
+             f"m {pts(38, 83)} l {pts(62, 83)} b {pts(61, 97, 39, 97, 38, 83)}")
+    lx, ly = x + w - pad - bell, by + (bh - bell) // 2
+    org = f"\\org({lx + bell // 2},{ly + int(6 * b)})"
+    add(2, t0, tc + 0.3, "D", f"\\an7\\pos({lx},{ly})\\c&HFFFFFF&\\p1", shape)
+    ring, ms = "", 0
+    for deg in (18, -16, 14, -12, 9, -6, 3, 0):
+        ring += f"\\t({ms},{ms + 130},\\frz{deg})"
+        ms += 130
+    add(2, tc + 0.3, t1, "D", f"\\an7\\pos({lx},{ly})\\c{ass_color(th['main'])}{org}{ring}\\p1", shape)
+    # the cursor: comes from below, clicks, leaves
+    arrow = "m 0 0 l 0 44 l 11 34 l 19 52 l 27 48 l 19 31 l 34 31"
+    ax, ay = int(bx + bw * 0.62), int(by + bh * 0.45)
+    ev.append(f"Dialogue: 5,{ts(t0 + 0.7)},{ts(tc + 0.9)},D,,0,0,0,,{{\\an7\\move({ax + 130},{ay + 150},{ax},{ay},0,850)\\bord3\\3c{ass_color('#102542')}\\fad(150,250)"
+              f"\\t({press - 700},{press - 600},\\fscx82\\fscy82)\\t({press - 600},{press - 480},\\fscx100\\fscy100)\\p1}}{arrow}")
+    return ev, (x, y, w, h)
+
+
+def subscribe_sound(out):
+    """A soft click and a small bell (made here: no sound license needed)."""
+    d = SUB_SECONDS
+    c, r = SUB_CLICK, SUB_CLICK + 0.35
+    bell = "+".join(f"{a}*sin(2*PI*{f}*(t-{r}))*exp(-(t-{r})*{k})" for a, f, k in ((0.5, 1568, 4), (0.3, 2637, 6), (0.15, 3951, 9)))
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+        f"aevalsrc='gte(t,{c})*lt(t,{c}+0.05)*0.35*sin(2*PI*1900*(t-{c}))*exp(-(t-{c})*130)+gte(t,{r})*0.13*({bell})':s=48000:d={d}",
+        "-af", "aformat=channel_layouts=stereo", str(out)])
 
 
 # 🎚️ how each style is read (Fik, Dec 8): news steady · documentary slower and calmer with longer pauses ·
@@ -1610,8 +1836,21 @@ def make_srt(scenes, durations, mode="spoken"):
     return "\n".join(lines)
 
 
-def assemble(segments, srt, logo, out, work, shift_subs=False):
-    """Join the scenes, then put the logo in the corner and the subtitles at the bottom."""
+def cues_split(srt, a, b):
+    """The subtitle lines that are on the screen between a and b, and the others: (inside, outside)."""
+    sec = lambda x: int(x[:2]) * 3600 + int(x[3:5]) * 60 + int(x[6:8]) + int(x[9:12]) / 1000
+    inside, outside = [], []
+    for block in re.split(r"\n\s*\n", srt.strip()):
+        m = re.search(r"(\d\d:\d\d:\d\d,\d{3}) --> (\d\d:\d\d:\d\d,\d{3})", block)
+        if m:
+            (inside if sec(m.group(1)) < b and sec(m.group(2)) > a else outside).append(block)
+    return "\n\n".join(inside), "\n\n".join(outside)
+
+
+def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None):
+    """Join the scenes, then put the logo in the corner and the subtitles at the bottom.
+    hide_logo = [(from, to)]: no corner logo there (the opening / closing cards show the big one).
+    🔔 sub = the Subscribe graphic {"at", "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
     lst = work / "segments.txt"
     lst.write_text("".join(f"file '{s}'\n" for s in segments))
     joined = work / "joined.mp4"
@@ -1619,24 +1858,67 @@ def assemble(segments, srt, logo, out, work, shift_subs=False):
     # every Studio video carries a small "Made with AI" mark (our promise on the website and in the terms)
     filters, inputs = [f"[0:v]drawtext=font='DejaVu Sans':text='Made with AI · HehuLab':fontsize={int(18 * S)}:fontcolor=white@0.85:"
                        f"box=1:boxcolor=black@0.35:boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(20 * S)}[vm]"], ["-i", str(joined)]
-    v = "[vm]"
+    v, audio, n_in = "[vm]", ["-map", "0:a", "-c:a", "copy"], 1
+    box = None
+    if sub:
+        ev, box = subscribe_events(sub, sub["at"])
+        t0, t1 = sub["at"], sub["at"] + SUB_SECONDS
+        sass = work / "subscribe.ass"
+        sass.write_text(ASS_HEAD + "\n".join(ev) + "\n", encoding="utf-8")
     if srt:
-        sub = work / "subs.srt"
-        sub.write_text(srt, encoding="utf-8")
-        style = (f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,"
-                 "MarginV=28,MarginL=24,MarginR=24,WrapStyle=0")  # 📏 a safe frame left and right (384-wide grid)
-        if shift_subs:  # the presenter's corner box is at the bottom left: keep the subtitles to its right
-            style = style.replace("MarginL=24", "MarginL=90")  # SRT subtitles use a 384-wide grid: 90 = about a quarter
-        filters.append(f"{v}subtitles={sub}:force_style='{style}'[vs]")
-        v = "[vs]"
+        def style(left=24, right=24):  # 📏 a safe frame left and right (384-wide grid)
+            return (f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,"
+                    f"MarginV=28,MarginL={left},MarginR={right},WrapStyle=0")
+        left = 90 if shift_subs else 24  # the presenter's corner box is at the bottom left: keep the subtitles to its right (90 = about a quarter)
+        parts = [(srt, style(left))]
+        if box:  # 🔔 the lines shown together with the Subscribe graphic keep beside it
+            near, far = cues_split(srt, t0, t1)
+            beside = (style(left, int((W - box[0] + 24) / W * 384)) if sub.get("side") == "right"
+                      else style(max(left, int((box[0] + box[2] + 24) / W * 384))))
+            parts = [(far, style(left)), (near, beside)]
+        for k, (words, st) in enumerate(p for p in parts if p[0]):
+            f = work / f"subs{k or ''}.srt"
+            f.write_text(words + "\n", encoding="utf-8")
+            filters.append(f"{v}subtitles={f}:force_style='{st}'[vs{k}]")
+            v = f"[vs{k}]"
+    if sub:
+        x, y, w_, h_ = (int(n) // 2 * 2 for n in box)
+        filters.append(f"{v}split[u0][u1];[u1]crop={w_}:{h_}:{x}:{y},boxblur=16:2[u2];"
+                       f"[u0][u2]overlay={x}:{y}:enable='between(t,{t0 + 0.4:.2f},{t1 - 0.4:.2f})'[u3];[u3]subtitles='{sass}'[vu]")
+        v = "[vu]"
+        wav = work / "subscribe.wav"
+        subscribe_sound(wav)
+        inputs += ["-i", str(wav)]
+        filters.append(f"[{n_in}:a]adelay={int(t0 * 1000)}:all=1[us];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[ua];"
+                       "[ua][us]amix=inputs=2:duration=first:normalize=0[aout]")
+        audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+        n_in += 1
     if logo:
         inputs += ["-i", str(logo)]
-        filters.append(f"[1:v]scale={int(180 * S)}:-1[lg];{v}[lg]overlay=W-w-{int(28 * S)}:{int(28 * S)}[vl]")
+        show = "*".join(f"not(between(t,{a:.3f},{b - 0.02:.3f}))" for a, b in hide_logo)
+        filters.append(f"[{n_in}:v]scale={LOGO_BOX[0]}:{LOGO_BOX[1]}:force_original_aspect_ratio=decrease[lg];"
+                       f"{v}[lg]overlay=W-w-{int(28 * S)}:{int(28 * S)}" + (f":enable='{show}'" if show else "") + "[vl]")
         v = "[vl]"
-    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, "-map", "0:a",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy",
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, *audio,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)",  # 🤖 honest label inside the file
         "-movflags", "+faststart", str(out)])
+
+
+def without_music(parts, quiet):
+    """📼 No library music under the customer's own intro / outro video (it has its own sound). quiet = [(from, to)]."""
+    for a, b in quiet or []:
+        cut = []
+        for t in parts:
+            if t["end"] <= a or t["start"] >= b:
+                cut.append(t)
+                continue
+            if t["start"] < a:
+                cut.append({**t, "end": a})
+            if t["end"] > b:
+                cut.append({**t, "start": b})
+        parts = [t for t in cut if t["end"] - t["start"] > 0.3]
+    return parts
 
 
 MUSIC_VOLUME = {"low": 0.08, "medium": 0.15}  # 🎵 Dec 18 (Fik: "background too much"): was 0.12 / 0.22  # how loud the music is under the voice
@@ -1901,19 +2183,21 @@ def do_voice(jobs, jid, job, work):
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
 SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle",
-              "move", "points", "date", "gfx")
+              "move", "points", "date", "gfx", "own", "sources", "channel", "plain", "like")
+NEW_KEYS = ("gfx", "own", "sources", "channel", "plain", "like")  # only in the print when set, so older pieces keep their print
 
 
 def scene_print(sc, job):
     """A fingerprint of everything that decides how a scene looks and sounds. Same print = the old piece can be reused."""
     import hashlib
     pres = job.get("presenter") or {}
-    look = {k: sc.get(k) for k in SCENE_KEYS if k != "gfx" or sc.get("gfx")}  # (Dec 19: older pieces keep their print)
+    look = {k: sc.get(k) for k in SCENE_KEYS if k not in NEW_KEYS or sc.get(k)}  # (Dec 19: older pieces keep their print)
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
-                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
-                 **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {})})
+                 "logo": job.get("logo") if sc.get("card") in ("logo", "sting", "title", "end") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
+                 **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {}),
+                 **({"cards": 2, "colors": job.get("gfx_look")} if sc.get("card") in ("title", "end", "logo") else {})})  # ✨ Dec 24: the new card look
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
@@ -1944,12 +2228,27 @@ def do_video(jobs, jid, job, work):
         o = job["opening"]
         at = 1 if scenes and scenes[0].get("card") == "logo" else 0
         scenes.insert(at, {"text": "", "card": "title", "big": o.get("big", ""), "small": o.get("small", ""),
-                           "image": o.get("image"), "draw": o.get("draw", ""), "seconds": o.get("seconds", 6), "motion": False})
+                           "image": o.get("image"), "draw": o.get("draw", ""), "seconds": o.get("seconds", 5), "motion": False,
+                           "plain": bool(o.get("plain")), "channel": o.get("channel", "")})
     if job.get("closing"):
         c = job["closing"]
         at = len(scenes) - 1 if job.get("outro") else len(scenes)
         scenes.insert(at, {"text": "", "card": "end", "big": c.get("big", ""), "small": c.get("small", ""),
-                           "image": c.get("image"), "draw": c.get("draw", ""), "seconds": c.get("seconds", 8), "motion": False})
+                           "image": c.get("image"), "draw": c.get("draw", ""), "seconds": c.get("seconds", 6), "motion": False,
+                           "plain": bool(c.get("plain")), "sources": c.get("sources", ""), "channel": c.get("channel", "")})
+    # 🖼️ Dec 24: a card without its own picture borrows one — the opening the first scene's, the closing the last scene's
+    story = [sc for sc in scenes if not sc.get("card")]
+    for sc in scenes:
+        if sc.get("card") in ("title", "end") and not (sc.get("image") or sc.get("draw") or sc.get("plain")) and story:
+            near = story[0] if sc["card"] == "title" else story[-1]
+            sc["image"] = near.get("image")
+            if not sc["image"] and near.get("draw"):
+                sc["_like"], sc["like"] = near, near["draw"]  # (drawn on this machine: taken after the drawing)
+    # 📼 Dec 24: the customer's own intro / outro video — the very first / very last thing
+    for part, at in (("own_intro", 0), ("own_outro", len(scenes) + 1)):
+        o = job.get(part)
+        if o and o.get("key"):
+            scenes.insert(at, {"text": "", "card": "own", "own": o["key"], "seconds": float(o.get("seconds") or 5), "motion": False, "image": None})
     # 📺 news: a 1.5-second logo sting between stories + "2/4 · headline" at the top of each story
     body = [sc for sc in scenes if not sc.get("card")]
     for k, sc in enumerate(body):
@@ -1998,6 +2297,18 @@ def do_video(jobs, jid, job, work):
               "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
     voiced = run_voice(voice_items(job, items), work)
+    owned = {}  # 📼 i -> (file, its real length)
+    for i, sc in enumerate(scenes):
+        if sc.get("card") == "own" and i not in reuse:
+            f = work / f"own_{i}{Path(sc['own']).suffix}"
+            try:
+                s3.download_file(jobs.b, sc["own"], str(f))
+                owned[i] = (f, min(OWN_CLIP_MAX, media_seconds(f)))
+                if pic_size(f)[0] < 16 or owned[i][1] < 0.5:
+                    raise RuntimeError("no picture in it")
+            except Exception as e:
+                raise CustomerError("Your own intro / outro video could not be opened. You were not charged. "
+                                    "Please upload it again as an MP4 file (up to 30 seconds).", owner=str(e)[-200:])
     silent = [i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse and str(work / f"voice_{i}.mp3") not in voiced]
     if silent:  # 🛑 never a silent scene by surprise (Lost Goat, Dec 17: scene 7 had no voice)
         raise CustomerError(f"Our AI voice could not read {scene_names(scenes, silent)}. You were not charged. "
@@ -2013,9 +2324,12 @@ def do_video(jobs, jid, job, work):
         if sc.get("card") == "sting":
             dur.append(STING_SECONDS)
             continue
+        if sc.get("card") == "own":
+            dur.append(round(owned[i][1], 3))
+            continue
         read = 0.0
         if sc.get("card") in ("title", "end"):  # 📖 Dec 18 (the opening verse was cut off): long enough to read it
-            read = 2.0 + len((str(sc.get("big") or "") + " " + str(sc.get("small") or "")).split()) / 2.2
+            read = 2.0 + len((str(sc.get("big") or "") + " " + str(sc.get("small") or "") + " " + str(sc.get("sources") or "")).split()) / 2.2
         if p in voiced and not job.get("keep_lengths"):  # 🗣️ Dec 20/21 (Fik: "make it dynamic" + "a delay between sentences"): every spoken scene follows its
             # voice — an old length from the last video never stretches it (scene 2 kept 23 s for a 3-second sentence)
             dur.append(round(max(voiced[p] + tune["pad"], min(sc["seconds"], voiced[p] + tune["pad"] + 1.5), min(read, 25.0), 3.0), 3))
@@ -2098,6 +2412,11 @@ def do_video(jobs, jid, job, work):
         if len(drawn) < len(want):
             status_note_draw = f"{len(want) - len(drawn)} picture(s) could not be drawn; those scenes show the words instead."
             jobs.status(jid, draw_note=status_note_draw)
+    for i, sc in enumerate(scenes):  # 🖼️ the opening / closing borrows the picture that was just drawn
+        if sc.get("_like") and i not in reuse and not pics[i]:
+            j = next((k for k, x in enumerate(scenes) if x is sc["_like"]), None)
+            if j is not None and pics[j]:
+                pics[i], full[i] = pics[j], full.get(j) or pics[j]
     # 2c) 🎨 Dec 18 (Fik: "all scenes as rich as scene 61"): one LOOK picture → ✨ quality sync (GPU, light repaint)
     #     and 🎨 color sync (free) for every picture, so the whole movie has one look
     sync = job.get("look_sync") or {}
@@ -2205,6 +2524,10 @@ def do_video(jobs, jid, job, work):
             segment_sting(logo, (job.get("intro") or {}).get("name") or job.get("title", ""), seg)
             segs.append(seg)
             continue
+        if sc.get("card") == "own":
+            segment_own_clip(owned[i][0], dur[i], seg)
+            segs.append(seg)
+            continue
         if sc.get("card") == "logo" and i in talk:
             # the presenter says the intro / outro, full screen, with the channel name at the top
             segment_from_clip(talk[i], narr[i], dur[i], seg)
@@ -2213,9 +2536,10 @@ def do_video(jobs, jid, job, work):
                 add_headline(seg, sc["name"], named)
                 seg = named
         elif sc.get("card") == "logo":
-            segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg)
+            segment_logo_card(logo, sc.get("name", ""), narr[i], dur[i], seg, job.get("gfx_look"))
         elif sc.get("card") in ("title", "end"):
-            segment_bookend(pics[i], sc.get("big", ""), sc.get("small", ""), dur[i], seg, work)
+            segment_bookend(full.get(i) or pics[i], sc.get("big", ""), sc.get("small", ""), dur[i], seg, work,
+                            {"logo": logo, "channel": sc.get("channel"), "sources": sc.get("sources"), "gfx": job.get("gfx_look"), "end": sc["card"] == "end"})
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
         elif pics[i]:
@@ -2253,12 +2577,31 @@ def do_video(jobs, jid, job, work):
     # 5) subtitles
     srt = make_srt(scenes, dur, job.get("subs") or "spoken") if job.get("subtitles", True) else ""
     final = work / "video.mp4"
-    assemble(segs, srt, logo, final, work, shift_subs=bool(pres and pres.get("mode") == "corner" and talk))
+    corner = bool(pres and pres.get("mode") == "corner" and (talk or reuse))
+    # 🏷️ Dec 24: no small corner logo while a card shows the big one (or the customer's own intro plays)
+    hide, quiet, at_ = [], [], 0.0
+    for i, sc in enumerate(scenes):
+        if sc.get("card") in ("logo", "title", "end", "own"):
+            hide.append((at_, at_ + dur[i]))
+        if sc.get("card") == "own":
+            quiet.append((at_, at_ + dur[i]))
+        at_ += dur[i]
+    # 🔔 Dec 24: the small Subscribe graphic
+    bell, bell_note = None, ""
+    if job.get("yt_sub"):
+        t_sub = subscribe_at(scenes, dur)
+        if t_sub is None:
+            bell_note = "The Subscribe graphic was left out: there was no calm moment for it in this video."
+        else:
+            bell = {"at": t_sub, "lang": job.get("lang", "ti"), "channel": (job["yt_sub"] or {}).get("channel", ""),
+                    "side": "right" if corner else "left", "gfx": job.get("gfx_look")}
+            log(f"   🔔 Subscribe graphic at {t_sub:.0f} s")
+    assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell)
     # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
     clean = None
     if job.get("youtube_copy") and srt:
         clean = work / "video_youtube.mp4"
-        assemble(segs, "", logo, clean, work, shift_subs=False)
+        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell)
     mix = None  # the music mix, so the YouTube copy gets the same music
     status_extra = {}
     if job.get("music"):  # 🎵 background music from our library
@@ -2266,7 +2609,7 @@ def do_video(jobs, jid, job, work):
         t0, starts, ends, intro_i, outro_i = 0.0, {}, {}, None, None
         first_body = next((i for i, sc in enumerate(scenes) if not sc.get("card") or sc.get("card") == "sting"), len(scenes))
         for i, sc in enumerate(scenes):
-            if sc.get("card") in ("logo", "title", "end"):  # the opening cards before the story / the ending cards after it
+            if sc.get("card") in ("logo", "title", "end", "own"):  # the opening cards before the story / the ending cards after it
                 if i < first_body:
                     intro_i = 0
                     ends["intro"] = t0 + dur[i]
@@ -2293,7 +2636,7 @@ def do_video(jobs, jid, job, work):
                 theme_to = (job["music"].get("ai") or {}).get("theme_to")
                 if theme_to:  # 📺 Dec 18: the season's theme song — the next episodes reuse it
                     jobs.put(theme_to, {"key": mkey, "season": job["music"]["ai"].get("season"), "job": jid})
-        parts = music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i)
+        parts = without_music(music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i), quiet)
         if job["music"].get("ai") and "@ai" not in made_music:
             parts = []  # the AI song could not be made: the video stays without music (said in the note)
             status_extra["music_note"] = "The AI music could not be made this time, so the video has no music."
@@ -2302,7 +2645,7 @@ def do_video(jobs, jid, job, work):
             master = f"{jobs.p}jobs/{jid}/master/"
             s3.upload_file(str(final), jobs.b, master + "nomusic.mp4")
             jobs.put(master + "times.json", {"starts": {str(k): v for k, v in starts.items()}, "ends": ends,
-                                             "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"])})
+                                             "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"]), "quiet": quiet})
             with_music = work / "video_music.mp4"
             mix = (parts, music_files(jobs, parts, work, made_music), job["music"].get("volume", "low"))
             add_music(final, *mix, with_music)
@@ -2359,6 +2702,9 @@ def do_video(jobs, jid, job, work):
         notes.append(status_extra["uhd_note"])
     if pres and pres.get("note"):
         notes.append(pres["note"])
+    if bell_note:
+        notes.append(bell_note)
+    jobs.status(jid, ai_clips_made=len(made), ai_drawn=len(want))  # 👑 for the owner's real cost
     if status_extra:
         jobs.status(jid, **status_extra)
     return keys, " ".join(notes)
@@ -2624,8 +2970,8 @@ def do_remix(jobs, jid, job, work):
     s3.download_file(jobs.b, master + "nomusic.mp4", str(plain))
     final = work / "video.mp4"
     music = job.get("music")
-    parts = music_times(music, t["scenes"], {int(k): v for k, v in t["starts"].items()}, t["ends"],
-                        t["intro_i"], t["outro_i"]) if music else []
+    parts = without_music(music_times(music, t["scenes"], {int(k): v for k, v in t["starts"].items()}, t["ends"],
+                                      t["intro_i"], t["outro_i"]), t.get("quiet")) if music else []
     if parts:
         add_music(plain, parts, music_files(jobs, parts, work), music.get("volume", "low"), final)
     else:

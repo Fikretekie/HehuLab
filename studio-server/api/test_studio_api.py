@@ -62,7 +62,7 @@ def test_quote_minimum_and_fast(api, monkeypatch):
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20  # 10 minutes
     _, q1 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
     vid = round(20 * api.ai_clip_price(), 2)  # 💲 Dec 19: + every AI-video scene at our cost + 30%
-    assert q1["price_usd"] == round(25.0 + vid, 2) and q1["ai_clips"] == 60 and q1["ai_video_scenes"] == 20  # 10 min × $2.50
+    assert q1["price_usd"] == round(25.0 + vid, 2) and q1["ai_clips"] == 20 and q1["ai_video_scenes"] == 20  # 10 min × $2.50 (Dec 24: the picked clips, not a guess)
     _, q2 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
     assert q2["price_usd"] == round(28.75 + vid, 2) and q2["ready_in_minutes"] <= q1["ready_in_minutes"]
 
@@ -1622,3 +1622,45 @@ def test_translate_lines(api, monkeypatch):
     assert code == 200 and b["lines"][1] == "Hemedti became its commander."
     code, b = call(api, "POST", "/studio/translate", {"lang": "ti", "lines": ["ሓደ", "ክልተ", "ሰለስተ"]})
     assert code == 503
+
+
+def test_true_cost_card_fee_and_too_long(api):
+    """👑 Dec 24: the cost counts the AI-video scenes really picked, Seedream pictures and the card fee; ⏳ a video of
+    more than 10 GPU hours is stopped before paying."""
+    base = [{"text": "ሓደ ግዜ", "image": "studio/uploads/prev-a.jpg", "motion": False, "seconds": 6}] * 10
+    few = api.quote({"kind": "video", "style": "anim", "scenes": base})
+    many = api.quote({"kind": "video", "style": "anim", "scenes": [{**x, "motion": True} for x in base]})
+    assert few["ai_clips"] == 0 and many["ai_clips"] == 10 and many["cost_usd"] - few["cost_usd"] == pytest.approx(10 * 5.5 / 60 * api.GPU_RATE, abs=0.02)
+    assert few["cost_usd"] == pytest.approx(12 / 60 * api.GPU_RATE + 10 * 0.035, abs=0.02)
+    assert few["card_fee_usd"] == round(few["price_usd"] * 0.029 + 0.30, 2) and api.card_fee(0) == 0
+    same = api.quote({"kind": "video", "style": "docu", "scenes": base[:1], "closing": {"image": "studio/uploads/prev-a.jpg", "seconds": 6}})
+    assert same["pictures"] == 1  # the closing uses a scene's picture again: free
+    assert api.too_long(many) is None
+    big = [{"text": "ሓደ ግዜ", "image": "studio/uploads/a.jpg", "motion": True, "seconds": 5}] * 130
+    code, r = call(api, "POST", "/studio/jobs", {"kind": "video", "style": "docu", "scenes": big})
+    assert code == 400 and r["too_long"] and "Part 1" in r["error"] and "before you pay" in r["error"]
+    assert api.real_cost({"quote": {"pictures": 10}}, {"status": "done", "took_seconds": 1800}) == round(0.5 * api.GPU_RATE + 0.35, 2)
+    assert api.real_cost({"quote": {}}, {"status": "running"}) is None
+
+
+def test_subscribe_own_clips_and_usual_settings(api):
+    """🔔📼⚡ Dec 24: the Subscribe graphic + own intro / outro video for every kind, saved in my look with my usual settings."""
+    clip = {"key": "studio/uploads/clip-0123456789ab.mp4", "seconds": 45, "rights": True}
+    for style in ("news", "docu", "movie", "ad", "anim"):
+        j = api.validate({"kind": "video", "style": style, "scenes": [{"text": "ሰላም", "motion": False}], "own_intro": dict(clip), "yt_sub": {"channel": "Mesob {News}"},
+                          "closing": {"big": "x", "sources": "ምንጭታት፡ ሮይተርስ", "channel": "Mesob", "plain": True, "seconds": 6}})
+        assert j["own_intro"] == {"key": clip["key"], "seconds": 30.0, "rights": True} and "own_outro" not in j and j["yt_sub"]["channel"]
+        assert ("closing" in j) == (style in api.BOOKEND_STYLES)
+        if "closing" in j:
+            assert j["closing"]["plain"] and j["closing"]["sources"].startswith("ምንጭታት") and j["closing"]["channel"] == "Mesob"
+    for bad in ({**clip, "rights": False}, {**clip, "key": "studio/uploads/x.mp4"}, {**clip, "key": "studio/mymusic/a/clip-0123456789ab.mp4"}):
+        with pytest.raises(ValueError):
+            api.validate({"kind": "video", "style": "news", "scenes": [{"text": "a", "motion": False}], "own_outro": bad})
+    code, up = call(api, "POST", "/studio/uploads", {"type": "video/mp4", "purpose": "clip"})
+    assert code == 200 and up["key"].startswith("studio/uploads/clip-") and up["play"]
+    assert call(api, "POST", "/studio/uploads", {"type": "video/avi", "purpose": "clip"})[0] == 400
+    code, m = call(api, "POST", "/studio/me", {"brand": {"name": "Mesob", "yt_sub": True, "own_intro": {**clip, "key": up["key"], "name": "intro.mp4", "play": "old"},
+                                                         "usual": {"docu": {"voice": "hana", "music": "auto", "subs": "both", "yt_sub": True, "gfx": "yes"}, "hack": {}}}})
+    b = m["brand"]
+    assert code == 200 and b["yt_sub"] and b["own_intro"]["play"].startswith("http") and b["own_outro"] is None
+    assert list(b["usual"]) == ["docu"] and b["usual"]["docu"]["subs"] == "both"

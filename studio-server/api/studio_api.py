@@ -108,7 +108,9 @@ PRICES = {  # Dec 12, 2026: cheaper prices Fik approved (each still 50%+ above o
 }
 MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
-OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # Dec 21: Seedream 5 Lite $0.035 + some OpenAI back-up ≈ 0.05
+OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # an OpenAI drawing (previews tests, voices pictures)
+SEEDREAM_PICTURE = float(os.environ.get("SEEDREAM_PICTURE", "0.035"))  # 👑 Dec 24: our real cost per story picture (Seedream 5 Lite)
+CARD_FEE_PCT, CARD_FEE_USD = 0.029, 0.30  # 💳 what the card company keeps of every payment
 AI_PICTURE_PRICE = float(os.environ.get("AI_PICTURE_PRICE", "0.10"))  # 💲 what the customer pays per AI picture  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
 FAST_READY = os.environ.get("FAST_READY", "1") == "1"  # 🚀 Dec 19: ON — AWS approved 32 vCPUs (4 machines)
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU machine per waiting video, up to the AWS limit
@@ -236,6 +238,26 @@ def ai_clip_price():
     return round(CLIP_GPU_MIN / 60 * GPU_RATE * (1 + AI_VIDEO_MARKUP), 3)
 
 
+def card_fee(price):
+    """💳 What the card company keeps of one payment (nothing on a free / owner video)."""
+    return round(price * CARD_FEE_PCT + CARD_FEE_USD, 2) if price > 0 else 0.0
+
+
+TOO_LONG_MIN = 600  # ⏳ Dec 24: a video that needs more than 10 GPU hours is stopped before paying (the machine's safety stop is 12 h)
+
+
+def too_long(q):
+    """The plain words when a video would take too long to make in one piece (or None)."""
+    work = q.get("ready_in_minutes") or 0
+    if work <= TOO_LONG_MIN:
+        return None
+    keep = max(1, int((q.get("ai_video_scenes") or 0) - math.ceil((work - TOO_LONG_MIN) / 5.5)))
+    if (q.get("ai_video_scenes") or 0) > 5:
+        return (f"This video would take about {round(work / 60)} hours to make — too long for one video, so we stopped before you pay. "
+                f"Use {keep} AI-video scenes or fewer (the other scenes move with camera moves), or make it as Part 1 and Part 2.")
+    return f"This video would take about {round(work / 60)} hours to make — too long for one video. Please make it as Part 1 and Part 2."
+
+
 def quote(job, discount_pct=0, promo=None, minimum=None):
     minimum = MINIMUM if minimum is None else minimum
     kind = job.get("kind")
@@ -276,7 +298,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         ai_pics = sum(1 for sc in (job.get("scenes") or []) if (sc.get("draw") and not sc.get("image"))
                       or "/uploads/prev-" in str(sc.get("image") or ""))  # (🔄 fixed pictures "fix-…" are free: Fik, Dec 18)
         ai_pics += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict)
-                       and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or "")))
+                       and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or ""))
+                       and str(v.get("image") or "-") not in {str(sc.get("image") or "") for sc in (job.get("scenes") or [])})  # (a scene's picture used again is free)
         # 🔄 Dec 18 (Fik: "customers can redraw again and again"): every picture drawn for this video counts,
         # redraws and "Draw all again" too — not only the ones used in the end
         ai_pics = max(ai_pics, sum(preview_drawn(p) for p in (job.get("pv_ids") or [])[:20]))
@@ -301,7 +324,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     if 0 < price < 0.5:
         price = 0.5  # the smallest card payment Stripe takes
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
-    clips = 0 if style == "voice" else int(round(seconds * PRICES[style]["video_share"] / CLIP_SECONDS))
+    clips = ai_clips  # 👑 Dec 24: the AI-video scenes this customer really picked (was a guess from the kind of video)
     work_min = 10 + clips * 5.5 + minutes * 2  # ⏱️ Dec 17: a moving clip really took ~5.5 GPU-minutes
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
@@ -320,9 +343,9 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
             "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
             "ai_video_scenes": ai_clips, "ai_video_usd": ai_video_usd,
             "quality": "4k" if uhd else "hd",
-            "ai_clips": clips, "ready_in_minutes": max(10, ready_min),
+            "ai_clips": clips, "ready_in_minutes": max(10, ready_min), "card_fee_usd": card_fee(price),
             "pictures": ai_pics, "pictures_usd": pictures_usd,
-            "cost_usd": round(work_min / 60.0 * GPU_RATE + ai_pics * OPENAI_PICTURE, 2)}  # our GPU cost (one machine), for the Owner page
+            "cost_usd": round(work_min / 60.0 * GPU_RATE + ai_pics * SEEDREAM_PICTURE, 2)}  # our GPU cost (one machine), for the Owner page
 
 
 # ---------- 🎙️ AI voices: the built-in ones + new blended voice cards (studio/config/voices.json) ----------
@@ -643,11 +666,23 @@ def validate(job):
             if not text and not logo:
                 raise ValueError(f"the {part} needs words or a logo")
             ends[part] = {"text": text, "name": str(v.get("name") or "")[:60]}
+    # 📼 Dec 24 (Fik: YouTubers have their own intro): the customer's own intro / outro VIDEO, for every kind
+    for part in ("own_intro", "own_outro"):
+        v = job.get(part)
+        if isinstance(v, dict) and v.get("key"):
+            if not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm)", str(v["key"])):
+                raise ValueError("Please upload your own intro / outro video again.")
+            if v.get("rights") is not True:
+                raise ValueError("Please tick: I own this video or have the rights to use it.")
+            ends[part] = {"key": str(v["key"]), "seconds": min(30.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
+    # 🔔 Dec 24 (Fik): the small Subscribe graphic, for every kind
+    if job.get("yt_sub"):
+        ends["yt_sub"] = {"channel": _gtxt((job["yt_sub"] if isinstance(job["yt_sub"], dict) else {}).get("channel"), 40)}
     # 🎬 Dec 17 (Fik): a film's own OPENING (big title over a picture, its own music) and CLOSING (the end / lesson /
     # credits over a picture, its own music) — for stories, series, documentaries and animations; never news or ads
     bookends = {}
     if job.get("style") in BOOKEND_STYLES:
-        for part, size in (("opening", 6), ("closing", 8)):
+        for part, size in (("opening", 5), ("closing", 6)):
             v = job.get(part)
             if not isinstance(v, dict) or not v.get("on", True):
                 continue
@@ -656,11 +691,15 @@ def validate(job):
                 raise ValueError(f"the {part} picture must be an uploaded file")
             big = re.sub(r"\s+", " ", str(v.get("big") or "")).strip()[:80]
             small = re.sub(r"[ \t]+", " ", str(v.get("small") or "")).strip()[:300]
-            if not big and not small:
+            sources = _gtxt(v.get("sources"), 300) if part == "closing" else ""  # 📚 Dec 24: "ምንጭታት፡ …"
+            if not big and not small and not sources:
                 continue
             bookends[part] = {"big": big, "small": small, "image": img or None,
                               "draw": "" if img else re.sub(r"\s+", " ", str(v.get("draw") or "")).strip()[:300],
-                              "seconds": min(10.0, max(3.0, float(v.get("seconds") or size)))}
+                              "seconds": min(10.0, max(3.0, float(v.get("seconds") or size))),
+                              **({"sources": sources} if sources else {}),
+                              **({"channel": _gtxt(v.get("channel"), 60)} if v.get("channel") else {}),
+                              **({"plain": True} if v.get("plain") and not img else {})}
     pres = None
     if job.get("style", "news") != "news":
         job.pop("presenter", None)  # 🎤 the AI presenter is for news only (Fik, Dec 12)
@@ -1044,6 +1083,29 @@ def can_order(prof):
     return prof["status"] == "approved" or PAYMENTS in ("test", "live")
 
 
+def _own_clip(v):
+    """📼 A saved own intro / outro video (or None)."""
+    if not isinstance(v, dict) or v.get("rights") is not True or not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm)", str(v.get("key") or "")):
+        return None
+    return {"key": v["key"], "name": _gtxt(v.get("name"), 80), "seconds": min(30.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
+
+
+def usual_clean(v):
+    """⚡ Dec 24: "Use my usual settings" — what this person picked for their last video, per kind of video."""
+    if not isinstance(v, dict):
+        return None
+    out = {}
+    for kind, u in v.items():
+        if kind not in ("news", "docu", "movie", "ad", "anim") or not isinstance(u, dict):
+            continue
+        out[kind] = {"voice": str(u.get("voice") or "")[:40], "music": str(u.get("music") or "")[:20],
+                     "music_volume": "medium" if u.get("music_volume") == "medium" else "low",
+                     "subs": u.get("subs") if u.get("subs") in ("spoken", "en", "both", "none") else "spoken",
+                     "yt_sub": bool(u.get("yt_sub")), "no_logo": bool(u.get("no_logo")), "youtube_copy": bool(u.get("youtube_copy")),
+                     "gfx": u.get("gfx") if u.get("gfx") in ("yes", "no") else ""}
+    return out or None
+
+
 def me(user, data=None):
     prof = profile(user)
     if data is not None and data.get("about"):  # from the sign-up form: country + what they came for
@@ -1070,13 +1132,19 @@ def me(user, data=None):
                          "presenter": b.get("presenter") if b.get("presenter") in PRESENTER_IDS else "",
                          "presenter_mode": b.get("presenter_mode") if b.get("presenter_mode") in PRESENTER_MODES else "ends",
                          "music": str(b.get("music") or "")[:20],  # "" = none · "auto" · a track id (📤 own songs: my-<12 hex>)
-                         "music_volume": "medium" if b.get("music_volume") == "medium" else "low"}
+                         "music_volume": "medium" if b.get("music_volume") == "medium" else "low",
+                         "yt_sub": bool(b.get("yt_sub")), **{k: _own_clip(b.get(k)) for k in ("own_intro", "own_outro")},  # 🔔📼 Dec 24
+                         "usual": usual_clean(b.get("usual")) or (prof.get("brand") or {}).get("usual")}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
     out = dict(prof)
     if out.get("brand") and out["brand"].get("logo"):
         out["brand"] = {**out["brand"], "logo_url": s3.generate_presigned_url(
             "get_object", Params={"Bucket": BUCKET, "Key": out["brand"]["logo"]}, ExpiresIn=7200)}
+    for part in ("own_intro", "own_outro"):
+        if (out.get("brand") or {}).get(part):
+            out["brand"] = {**out["brand"], part: {**out["brand"][part], "play": s3.generate_presigned_url(
+                "get_object", Params={"Bucket": BUCKET, "Key": out["brand"][part]["key"]}, ExpiresIn=7200)}}
     out.update({"can_order": can_order(prof) or user["admin"], "payments": PAYMENTS, "admin": user["admin"],
                 "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": prof.get("discount_pct", 0)})
     pr = active_promo(prof, "studio")
@@ -1130,6 +1198,7 @@ def all_jobs(limit=400):
         out.append({"id": jid, "created": job.get("created"), "owner": job.get("owner"), "email": job.get("email", ""),
                     "kind": job.get("kind"), "style": q.get("style"), "title": job.get("title", ""),
                     "seconds": q.get("seconds"), "price_usd": q.get("price_usd"), "cost_usd": q.get("cost_usd"),
+                    "cost_real_usd": real_cost(job, st), "card_fee_usd": card_fee(float((job.get("payment") or {}).get("amount_usd") or 0)),  # 👑 Dec 24
                     "owner_video": bool(q.get("owner_video") or job.get("owner") == "admin"),
                     "paid_usd": (job.get("payment") or {}).get("amount_usd", 0), "status": st.get("status"),
                     "promo": job.get("promo"),
@@ -1187,8 +1256,8 @@ def admin_overview():
                    "owner_videos": sum(j["owner_video"] for j in jobs)},
         "money": {"paid_total": round(sum(j["paid_usd"] or 0 for j in jobs), 2),
                   "paid_month": round(sum(j["paid_usd"] or 0 for j in jobs if (j["created"] or "").startswith(month)), 2),
-                  "gpu_cost_total": round(sum(j["cost_usd"] or 0 for j in jobs if j["status"] == "done"), 2),
-                  "gpu_cost_owner": round(sum(j["cost_usd"] or 0 for j in jobs if j["status"] == "done" and j["owner_video"]), 2)},
+                  "gpu_cost_total": round(sum(j["cost_real_usd"] or j["cost_usd"] or 0 for j in jobs if j["status"] == "done"), 2),
+                  "gpu_cost_owner": round(sum(j["cost_real_usd"] or j["cost_usd"] or 0 for j in jobs if j["status"] == "done" and j["owner_video"]), 2)},
         "gpu": {"on": gpu_on, "queue": len(queued), "oldest_wait_min": round(oldest),
                 "last_start": (_get(P + "worker/started.json", {}) or {}).get("at"),
                 "start_error": (_get(P + "worker/started.json", {}) or {}).get("error")},
@@ -1440,7 +1509,7 @@ def _gpt_text(system, msgs, models, deadline=None):
             errors.append(f"{mdl}: {str(e)[:160]}")
     raise RuntimeError(" | ".join(errors))
 HEHU_ACTIONS = ("set_kind", "set_lang", "set_voice", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
-                "change_words", "add_graphics", "set_subtitles", "set_quality", "ask_logo", "approve_samples", "ready")
+                "change_words", "add_graphics", "set_subtitles", "set_subscribe", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
 NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
 Ask at most ONE question at a time, only when you need it. Family friendly. Politics: never in kids' videos (animation,
@@ -1463,6 +1532,7 @@ Actions you may ask the page to do (only these, only when the customer wants it)
 - {{"do": "add_graphics", "only": ["place", "timeline"]}} — screen graphics; "only" = the types the customer wants
   (dates & places = ["place", "timeline"]; leave it out for all kinds). Never a name strip if the customer says no.
 - {{"do": "set_subtitles", "subs": "spoken|en|both|none"}}
+- {{"do": "set_subscribe", "on": true}} — the small YouTube "Subscribe" graphic on or off (the page also asks it by itself)
 - {{"do": "set_quality", "quality": "hd|4k"}} (suggest HD first as a quick draft)
 - {{"do": "ask_logo"}} — show the logo upload button
 - {{"do": "approve_samples"}} — ONLY after the customer said the first sample pictures look right (state "samples_waiting")
@@ -1850,6 +1920,10 @@ def create_job(data, user, site=SITES[0]):
         return _json(403, {"error": "You are on the waiting list. We check new accounts by hand, usually within 1 day — we will email you as soon as you can make videos (your work here is saved).",
                            "waiting": True})
     job = validate(data)
+    if job["kind"] == "video" and not job.get("base"):  # ⏳ Dec 24: said BEFORE paying
+        slow = too_long(quote(job))
+        if slow:
+            return _json(400, {"error": slow, "too_long": True})
     ai = (job.get("music") or {}).get("ai") or {}
     if ai.get("season"):  # 📺 Dec 18: this season already has its AI theme song → every episode uses it (no new song)
         theme = _get(season_theme_key(user["sub"], ai["season"]))
@@ -1869,7 +1943,7 @@ def create_job(data, user, site=SITES[0]):
             _, changed = edit_check(job, user)
         except ValueError as e:
             return _json(400, {"error": str(e)})
-        paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "transitions": False}
+        paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "own_intro": None, "own_outro": None, "transitions": False}
         q = quote(paid, 0 if user["admin"] else prof.get("discount_pct", 0), promo, minimum=EDIT_MINIMUM)
         q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
         if job.get("quality") == "4k":  # 📺 Dec 19: 4K sharpens the WHOLE video again (also the kept scenes) → their 4K part is paid too
@@ -2063,6 +2137,14 @@ def live_plain(x):
     return {"t": (x or {}).get("t"), "m": m[:160]}
 
 
+def real_cost(job, st):
+    """👑 Dec 24 (Fik: "I need the true cost"): the GPU minutes this video REALLY used + its pictures. None while it is
+    not finished. (The machine's start-up and waiting time, about 5-15 minutes for the first video, is on top.)"""
+    if st.get("status") != "done" or not st.get("took_seconds"):
+        return None
+    return round(float(st["took_seconds"]) / 3600.0 * GPU_RATE + int((job.get("quote") or {}).get("pictures") or 0) * SEEDREAM_PICTURE, 2)
+
+
 def get_job(jid, user):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", jid or ""):
         return _json(400, {"error": "bad job id"})
@@ -2078,7 +2160,9 @@ def get_job(jid, user):
                "motion": sum(1 for x in job.get("scenes") or [] if x.get("motion")),
                "price_usd": (job.get("quote") or {}).get("price_usd"),
                # 👑 Dec 17 (Fik's rule 10): the owner also sees our cost (and the profit) on the video page
-               **({"cost_usd": (job.get("quote") or {}).get("cost_usd")} if user["admin"] else {}),
+               **({"cost_usd": (job.get("quote") or {}).get("cost_usd"), "cost_real_usd": real_cost(job, st),
+                   "card_fee_usd": card_fee(float((job.get("quote") or {}).get("price_usd") or 0)),
+                   "gpu_minutes": round(float(st["took_seconds"]) / 60) if st.get("took_seconds") else None} if user["admin"] else {}),
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
                # ✏️ Dec 15: finished videos that kept their scene pieces can be edited scene by scene
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
@@ -2120,8 +2204,11 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look", "gfx_look")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look", "gfx_look", "own_intro", "own_outro", "yt_sub", "music_breaths")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
+    for part in ("own_intro", "own_outro"):  # 📼 Dec 24: with a play link
+        if (job.get(part) or {}).get("key"):
+            job[part] = {**job[part], "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": job[part]["key"]}, ExpiresIn=7200)}
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
                                                                             ExpiresIn=7200)} for k in pics]})
@@ -2137,6 +2224,14 @@ def upload_link(data):
         key = f"{P}music/tracks/{_now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:12]}.{ext}"
         url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)
         return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 20})
+    if data.get("purpose") == "clip":  # 📼 Dec 24: my own intro / outro video
+        ext = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm"}.get(ctype)
+        if not ext:
+            return _json(400, {"error": "Only MP4, MOV or WEBM videos."})
+        key = f"{P}uploads/clip-{uuid.uuid4().hex[:12]}.{ext}"
+        url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=1800)
+        return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 100,
+                           "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(ctype)
     if not ext:
         return _json(400, {"error": "only JPG, PNG or WEBP pictures"})

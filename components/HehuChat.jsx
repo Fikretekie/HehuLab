@@ -69,6 +69,8 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const [logoAsk, setLogoAsk] = useState(false);
   const listRef = useRef(null);
   const fileRef = useRef(null);
+  const clipRef = useRef(null); // 📼 Dec 24: my own intro / outro video
+  const clipPart = useRef("intro");
   useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
@@ -80,13 +82,14 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
+    if (act.do === "pick_clip") { clipPart.current = act.part; clipRef.current?.click(); return; }
     const list = [...messages, { role: "user", content: label }];
     setMessages(list);
     setBusy(true); setErr("");
-    setBusyText(["logo_choice", "after_logo"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
+    setBusyText(act.do === "clip_done" ? "Uploading your video…" : ["logo_choice", "after_logo", "use_usual"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
       : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
-      answer(list, await withTime(Promise.resolve(onAction(act)), 150000, "That took too long — please tap it again."));
+      answer(list, await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 600000 : 150000, "That took too long — please tap it again."));
     } catch (e) { setErr(e.message); }
     setBusy(false); setBusyText("");
   }
@@ -315,6 +318,8 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
           <div className="mx-auto max-w-3xl">
             <div className="flex items-end gap-2 rounded-3xl border border-line bg-soft px-3 py-2 shadow-lg focus-within:border-brand">
               <button type="button" title="Add your logo" className="mb-1 rounded-full px-2 py-1 text-lg text-muted hover:text-brand" onClick={() => fileRef.current?.click()}>📎</button>
+              <input ref={clipRef} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden"
+                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) tapLocal(`📼 My own ${clipPart.current}: ${f.name}`, { do: "clip_done", part: clipPart.current, file: f }); }} />
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus

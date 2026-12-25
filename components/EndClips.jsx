@@ -1,0 +1,59 @@
+"use client";
+
+import { useState } from "react";
+import { uploadOwnClip } from "./studioApi";
+
+// 📼🔔 Dec 24 (Fik): my own intro / outro VIDEO (YouTubers already have one) and the small Subscribe graphic.
+// Used in the Editor (every video kind, new videos and edits); the Easy chat asks the same things as questions.
+function OwnClip({ part, value, onChange }) {
+  const intro = part === "intro";
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pick = async (f) => {
+    if (!f) return;
+    setBusy(true); setErr("");
+    try { onChange(await uploadOwnClip(f)); } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="rounded-xl border-2 border-line p-3">
+      <p className="text-sm font-bold">{intro ? "📼 My own intro video" : "📼 My own outro video"}</p>
+      {value ? (
+        <div className="mt-2">
+          {value.play && <video src={value.play} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black" />}
+          <p className="mt-1 truncate text-xs text-muted">✅ {value.name || "my video"} · {value.seconds} s</p>
+          <button type="button" className="mt-1 text-sm font-extrabold text-accent" onClick={() => onChange(null)}>Remove</button>
+        </div>
+      ) : (
+        <>
+          <label className="mt-2 flex items-start gap-2 text-xs font-bold">
+            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> I made this video, or I have the rights to use it
+          </label>
+          <label className={`btn-line mt-2 inline-block py-1.5 text-sm ${ok && !busy ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
+            {busy ? "⏳ Uploading…" : "⬆️ Upload (up to 30 seconds)"}
+            <input type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" disabled={!ok || busy}
+              onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
+          </label>
+        </>
+      )}
+      {err && <p className="mt-1 text-xs font-bold text-accent">⚠️ {err}</p>}
+    </div>
+  );
+}
+
+export default function EndClips({ intro, outro, setIntro, setOutro, bell, setBell, channel }) {
+  return (
+    <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
+      <p className="font-extrabold">📼 Your own intro and outro video <span className="text-sm font-semibold text-muted">(plays first / last, with its own sound · free)</span></p>
+      <div className="grid gap-2 md:grid-cols-2">
+        <OwnClip part="intro" value={intro} onChange={setIntro} />
+        <OwnClip part="outro" value={outro} onChange={setOutro} />
+      </div>
+      <label className="flex items-start gap-2 text-sm font-bold">
+        <input type="checkbox" className="mt-1" checked={bell} onChange={(e) => setBell(e.target.checked)} />
+        <span>🔔 Small “Subscribe” graphic <span className="font-semibold text-muted">(once, about 6 seconds, near the start — never on a sad scene · free{channel ? ` · shows “${channel}”` : " · write your channel name above to show it"})</span></span>
+      </label>
+    </div>
+  );
+}

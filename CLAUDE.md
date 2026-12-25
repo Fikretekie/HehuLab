@@ -162,6 +162,18 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 24 night (90 API + 27 worker tests, build pass, clicked through in a browser with a pretend cloud, sample videos
+  watched; NOT live-tested on the GPU):** 🏷️ corner logo fits 200×110 px (LOGO_BOX), right-side graphics start at CARD_TOP 0.20
+  (never under the logo), logo hidden during opening / closing / own clips · 🔔 Subscribe graphic (job yt_sub {channel}; worker
+  subscribe_at / subscribe_events / subscribe_sound inside assemble; ~20 s, never on sad scenes, closing card if all is sad;
+  right side with the news corner presenter; subtitles move beside it) · 🎬 new opening / closing look (segment_bookend: logo pop,
+  gold line, title, sources, channel · year; background = own / drawn / first or last scene's picture / plain) · 📼 own intro /
+  outro video (own_intro / own_outro, uploads/clip-*, ≤ 30 s, rights tick, no library music under it) · 🎨 animation never asks
+  for sample pictures · 👑 true cost (picked AI clips, Seedream $0.035, card fee; real_cost from took_seconds on the video +
+  Owner page) · ⏳ too_long > 10 h stops before paying · ⚡ My usual settings (brand.usual + localStorage hehu-usual) ·
+  "None" AI video now also counts with own pictures. Every kind, new + edit, Easy + Editor (components/EndClips.jsx).
+- 🤖 Robot test video: test_robot_video_every_kind (run before every push). NOT built yet: a robot test on the live GPU at deploy.
+- ❓ Fik should check the am / so / sw words (worker SUB_WORDS, page THANKS / THE_END / SOURCES_WORD).
 - 🏗️ **BUILT Dec 24 10:00 (tests + build pass):** 🎥 AI-video picks: planner field `shot` (close | medium | wide; close = value 1,
   no what_moves) + tierFlags never picks close-ups / portraits / real photos · worker clip_motion(): a clip that hardly
   moves (< STILL_CLIP) is made once more with STRONG_MOVE, the one that moves more is kept · Easy: 0·1·2·3·4·5·6·All

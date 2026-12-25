@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import { MAKES } from "../../components/StudioShowcase";
-import { PRICES, money, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
+import { PRICES, money, profitOf, signed, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
 
 // ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
 // Overview · Customers (top spenders first, approve/block, personal discount) · Orders · Prices · Team (owner/admin/staff)
@@ -176,7 +176,8 @@ function Orders() {
               <td className="p-3">{o.seconds ? `${o.seconds} s` : "—"}</td>
               <td className="p-3">{o.owner_video ? "—" : money(o.price_usd || 0)}</td>
               <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}</td>
-              <td className="p-3">{o.cost_usd != null ? money(o.cost_usd) : "—"}</td>
+              <td className="p-3">{o.cost_real_usd != null ? <span title="The GPU minutes it really used + its pictures">{money(o.cost_real_usd)} <span className="text-xs text-muted">real</span></span> : o.cost_usd != null ? `about ${money(o.cost_usd)}` : "—"}
+                {o.paid_usd > 0 && <><br /><span className="text-xs font-bold">profit {signed(profitOf(o.paid_usd, o.cost_real_usd ?? o.cost_usd ?? 0))}</span></>}</td>
               <td className="p-3" title={o.message}>{STATUS_ICON[o.status] || ""} {o.status}</td>
               <td className="p-3">{o.status === "done" && (
                 <button className="whitespace-nowrap font-bold text-brand" onClick={() => useAsSample(o)}>⭐ Use as sample</button>

@@ -50,7 +50,21 @@ export function readSeconds(text, style = "news", speed = 1) {
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
-export const OPENAI_PICTURE = 0.05; // 🎨 our cost per OpenAI drawing (Dec 17)
+export const OPENAI_PICTURE = 0.035; // 🎨 our real cost per story picture (Seedream, Dec 24)
+// 💳 what the card company keeps of each payment (2.9% + 30¢) — nothing on a free video
+export const cardFee = (price) => (price > 0 ? Math.round((price * 0.029 + 0.3) * 100) / 100 : 0);
+// 👑 the owner's real profit: price − card fee − our cost (can be below zero: then it is shown as a loss)
+export const profitOf = (price, cost) => Math.round((price - cardFee(price) - cost) * 100) / 100;
+export const signed = (n) => (n < 0 ? `−$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`);
+export const TOO_LONG_MIN = 600; // ⏳ Dec 24: more than 10 hours of work = stopped before paying (same rule as the server)
+export function tooLong(q) {
+  if (!q || q.edit || q.readyMinutes <= TOO_LONG_MIN) return "";
+  const hours = Math.round(q.readyMinutes / 60);
+  const keep = Math.max(1, q.aiVideoScenes - Math.ceil((q.readyMinutes - TOO_LONG_MIN) / 5.5));
+  return q.aiVideoScenes > 5
+    ? `This video would take about ${hours} hours to make — too long for one video. Use ${keep} AI-video scenes or fewer (the others move with camera moves), or make it as Part 1 and Part 2.`
+    : `This video would take about ${hours} hours to make — too long for one video. Please make it as Part 1 and Part 2.`;
+}
 export const AI_PICTURE_PRICE = 0.1; // 💲 what the customer pays per AI picture (double our cost)
 
 export const AI_CLIP_PRICE = Math.round((5.5 / 60) * 2.24 * 1.3 * 1000) / 1000; // 💲 one AI-video scene (cost + 30%)
@@ -384,6 +398,27 @@ export const warmGpu = () => call("/studio/warm", { method: "POST", body: {} }).
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.
+// 📼 Dec 24: my own intro / outro video (MP4, MOV, WEBM · up to 30 seconds and 100 MB) → {key, name, seconds, play}
+export async function uploadOwnClip(file) {
+  const type = ["video/mp4", "video/quicktime", "video/webm"].includes(file.type) ? file.type
+    : /\.mp4$/i.test(file.name) ? "video/mp4" : /\.mov$/i.test(file.name) ? "video/quicktime" : /\.webm$/i.test(file.name) ? "video/webm" : "";
+  if (!type) throw new Error("Only MP4, MOV or WEBM videos.");
+  if (file.size > 100 * 1024 * 1024) throw new Error("The video is bigger than 100 MB. Please make it smaller.");
+  const seconds = await new Promise((ok) => { // (some browsers can't read a MOV: then the server checks it)
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const done = (n) => { URL.revokeObjectURL(url); ok(n); };
+    v.preload = "metadata"; v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : 0); v.onerror = () => done(0);
+    setTimeout(() => ok(0), 8000);
+    v.src = url;
+  });
+  if (seconds > 30.5) throw new Error(`Your video is ${Math.round(seconds)} seconds long. An intro or outro can be up to 30 seconds.`);
+  const up = await call("/studio/uploads", { method: "POST", body: { type, purpose: "clip" } });
+  const put = await fetch(up.url, { method: "PUT", headers: { "content-type": type }, body: file });
+  if (!put.ok) throw new Error("The video could not be uploaded. Please try again.");
+  return { key: up.key, name: file.name.slice(0, 80), seconds: Math.round((seconds || 5) * 10) / 10, play: up.play, rights: true };
+}
+
 export async function uploadPicture(src) {
   // 🔁 Dec 12: a picture that is ALREADY in our Studio bucket (a link from a saved draft, my look or the library) is not
   // downloaded and uploaded again: its key is in the link. Downloading it failed in Chrome ("blocked by CORS policy"),
