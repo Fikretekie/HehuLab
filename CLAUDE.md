@@ -220,6 +220,11 @@ session, not here.
 - 🎙️ **HARD WORDS for the voices (Fik, Dec 25 17:00): Hana + the men stumble on hard Tigrinya words of the RSF film** → 500 lines first (then maybe 500 more). The Voices app drops a line that
   was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
   (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
+  Set 1 = docs/recording/hard_words_set1.txt (100 lines, every hard word twice; given in chat Dec 25 17:10, waiting for Fik's language check → then sets 2–5).
+  🧠 HOW OTHERS DO IT (researched Dec 25): Ge'ez writing does not show double letters (gemination) or the short in-between vowel → the voice AI guesses = "not 100% fluent" (same problem as French
+  liaison / silent letters; French builders add a pronunciation step before the voice). Plan: 1 more full-sentence recordings → train_studio → 20 film lines old vs new, blind · 2 self-practice (GRPO: the
+  voice AI reads, our listening AI scores; beats fine-tuning alone for small languages; ours also writes Ge'ez, so it can NOT hear double letters) · 3 a pronunciation word list with doubles marked
+  (HornMorpho can find them) in training AND reading. Ours = Chatterbox (T3). 🐞 num_words: "1.7" has no word for the point.
 - ⏱️ **SPEED for the testers (Fik, Dec 25 13:00: testers in the first week of January) — researched, NOT built, waiting for his go:** 0 deploy/time_check.sh = real minutes per
   step (run after his film, before the next video: the log is overwritten) · 1 today's film INSTALLED AI video again (natten warnings) = the ready-made machine is not used → ami_build.sh
   · 2 clips run with `--offload cpu` (22B model streamed from RAM, L40S 48 GB too small) → g7e.2xlarge (RTX PRO 6000, 96 GB, $3.36/h, same 8 vCPUs), no offload; test g7e BEFORE building the
