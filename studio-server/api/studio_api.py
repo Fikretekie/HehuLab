@@ -3578,7 +3578,10 @@ def place_looks(text):
     return [f"{n} = {places[n]}" for n in found[:3]]
 
 
-OPENAI_TEXT_MODELS = ["gpt-5.6", "gpt-5.5", "gpt-5", "gpt-4.1"]
+# 🧪 Dec 25 (ai_compare.sh on Fik's 93-scene film): Sol understands his Tigrinya as well as 5.5 for about 1/4 of the price; Luna caught 10 of 10 wrong
+# pictures and kept 9 of 10 good ones for 1 cent per 100; Qwen threw away good pictures (kept 1 of 10) and its company blocked some war scenes.
+OPENAI_TEXT_MODELS = ["gpt-6-sol", "gpt-5.6", "gpt-5.5", "gpt-5", "gpt-4.1"]  # plan, fixes, graphics
+OPENAI_CHECK_MODELS = ["gpt-6-luna", "gpt-5.4-mini", "gpt-6-sol", "gpt-5.5", "gpt-4.1"]  # 🔍 is this picture right?
 OPENAI_IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
 PREVIEWS_PER_DAY = 10          # new picture sets per customer per day (owner: no limit)
 REDRAWS_PER_PICTURE = 3        # 🔄 free redraws per picture
@@ -3646,10 +3649,10 @@ def _seedream(prompt, refs=()):
 
 
 # 💲 Dec 25 (Fik: "Chinese (Qwen) for all, lets add it"): the big text jobs (scene planner, picture check, fixes, graphics, sample questions)
-# cost $9.58 of OpenAI on his 93-scene film → Alibaba's Qwen does them first (OpenRouter, the Seedream key; it sees pictures too), OpenAI is
+# cost $9.58 of OpenAI on his 93-scene film → Alibaba's Qwen CAN do them first (OpenRouter, the Seedream key; it sees pictures too), OpenAI is
 # the automatic back-up: no answer, too slow, cut off or no clean JSON → OpenAI does that one job. The chat, the titles and the Short already
 # use OpenAI's cheapest model (cents), so they stay. STUDIO_TEXT_AI=openai switches back.
-TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "qwen")
+TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "openai")  # "qwen" = Qwen first (off after the test above)
 QWEN_MODEL = os.environ.get("STUDIO_QWEN_MODEL", "qwen/qwen3.5-flash-02-23")
 TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
 
@@ -3722,7 +3725,7 @@ def _openai_model(kind):
             have = {m["id"] for m in _openai("/v1/models")["data"]}
         except Exception:
             have = set()
-        prefs = OPENAI_TEXT_MODELS if kind == "text" else OPENAI_IMAGE_MODELS
+        prefs = {"text": OPENAI_TEXT_MODELS, "check": OPENAI_CHECK_MODELS}.get(kind, OPENAI_IMAGE_MODELS)
         _OPENAI_PICK[kind] = next((m for m in prefs if m in have), prefs[0])
     return _OPENAI_PICK[kind]
 
@@ -4739,7 +4742,7 @@ def check_picture(png, scene_text, draw, cards=(), samples=()):
     """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
     -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
     try:
-        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"model": _openai_model("check"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
                                     "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
                                     "pit/prison they are still in, day instead of night (or the opposite), a cut-off head, a collage or split picture "

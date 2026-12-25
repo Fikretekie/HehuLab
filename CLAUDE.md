@@ -198,6 +198,9 @@ session, not here.
      ✅ BUILT Dec 25 12:20 (Fik: "customers bring their own script, lets add it"; 102 tests, NOT deployed, not live-tested): Qwen first for the JSON text jobs
      (_qwen inside _openai; TEXT_AI, env STUDIO_TEXT_AI=openai switches back), OpenAI = back-up per job; planner parts 12 / 10; chat, titles, Short stay on gpt-6-luna
      (cents). Privacy page corrected (it said nothing goes to other AI companies). Run ai_compare.sh BEFORE the deploy. gpt-6-sol as back-up model: after that test.
+     🧪 RESULT 12:14 (ai_compare.sh, real film): wrong caught / good kept / $ per 100 checks: GPT-5.5 10/10 · 8/10 · $0.77 | Sol 10 · 8 · $0.19 | Luna 10 · 9 · $0.01 |
+     Qwen 8 · 1 (!) · $0.02 + 2 blocked by Alibaba (data_inspection_failed). ድንኪ (dwarf): 5.5 + Sol right, Luna "folly", Qwen "lie" → SWITCHED: gpt-6-sol plans / fixes /
+     graphics, gpt-6-luna checks pictures (OPENAI_CHECK_MODELS), Qwen code stays but is OFF (STUDIO_TEXT_AI=qwen). Not deployed yet.
      Seedream REAL (seedream_cost.sh, Dec 25 11:58): $5.46 that day, 105 pictures kept in the film ($3.68) + 14 in a test ($0.49) → ~$1.29 (~37 pictures) more:
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).

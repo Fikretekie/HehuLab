@@ -1817,3 +1817,20 @@ def test_planner_asks_qwen_then_openai(api, monkeypatch):
         return {"scenes": [{"draw": "" if story["ai"] == "qwen" and n == 1 else "x"} for n in range(lo, hi)]}  # Qwen leaves a scene out
     monkeypatch.setattr(api, "describe_pictures", pics)
     assert all(x["draw"] for x in api.describe_try({}, 0, 4)["scenes"]) and ais == ["qwen", "openai"]
+
+
+def test_each_job_gets_the_right_model(api, monkeypatch):
+    """🧪 Dec 25: Sol plans, Luna checks the pictures; Qwen is off unless it is switched on."""
+    assert api.OPENAI_TEXT_MODELS[0] == "gpt-6-sol"
+    asked = []
+
+    def fake(path, payload=None, files=None, timeout=0):
+        if path == "/v1/models":
+            return {"data": [{"id": x} for x in ("gpt-5.5", "gpt-6-sol", "gpt-6-luna")]}
+        asked.append(payload["model"])
+        return {"choices": [{"message": {"content": '{"ok": false, "why": "helmet", "draw": "new"}'}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    api._OPENAI_PICK.clear()
+    assert api.check_picture(b"x", "a", "b") == (False, "helmet") and api.fix_words("a", "b") == "new"
+    assert asked == ["gpt-6-luna", "gpt-6-sol"]
+    api._OPENAI_PICK.clear()
