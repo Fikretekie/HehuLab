@@ -206,6 +206,9 @@ session, not here.
      deploy: deploy/text_ai.sh openai (S3 config/text_ai.json, read once a minute). ai_compare.sh now tests Sol, Luna, Qwen4 Max, Qwen4 35B. Privacy page names Qwen.
      💬 Fik 12:29: "for chat please change qwen as well" → the Easy chat asks qwen4-35b first (10 s at most, JSON checked), then OpenAI, then Claude; ai_compare.sh part 3 =
      6 chat messages. Titles, translations, sample search, the Short: still gpt-6-luna.
+     🧪 RESULT 12:48 (Qwen4): wrong caught / good kept / $ per 100: Sol 10 · 9 · .19 | Luna 10 · 8 · .01 | Qwen4 Max 10 · 7 · .41 | Qwen4 35B 10 · 6 · .02. Easy chat: Sol 6/6,
+     Luna 6/6, 35B 5/6 (missed ናይ ዜና ቪድዮ), Max 1/6 (format). Tigrinya: Max as good as Sol, 35B misread 3 of 6. I advised OpenAI; Fik: "no, I will try Qwen" → Qwen stays
+     first; answers in the wrong format now go to OpenAI (_shape / "_need"). Watch his first Qwen film; back = text_ai.sh openai.
      Seedream REAL (seedream_cost.sh, Dec 25 11:58): $5.46 that day, 105 pictures kept in the film ($3.68) + 14 in a test ($0.49) → ~$1.29 (~37 pictures) more:
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
   8. ⏳ Making page: 30 silent minutes while the AI clips are made ("updated 14 min ago") → "clip 2 of 5" from ltx_batch CLIP_DONE lines as they come, a time limit

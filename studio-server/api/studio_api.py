@@ -528,7 +528,7 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
     def read(start):
         part = scenes[start:start + GFX_PART]
         body = "\n".join(f"{start + i + 1}. {str(sc.get('text') or '')[:500]}" for i, sc in enumerate(part))
-        res = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+        res = _openai("/v1/chat/completions", {"_need": {"graphics": list}, "model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": GFX_RULES % LANG_NAMES.get(lang, "the narration's language")},
                                    {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=95)
         return json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []
@@ -1633,8 +1633,11 @@ def hehu_chat(data, user):
         try:
             said = _qwen({"response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": sysp}] + msgs}, 10, check=True)["choices"][0]["message"]["content"]
             got = json.loads(said)
-            if not str(got.get("say") or "").strip() and not got.get("actions"):
-                raise RuntimeError("an empty answer")
+            acts = got.get("actions") or []
+            if not isinstance(got.get("say"), str) or not got["say"].strip():
+                raise RuntimeError("no words in the answer")
+            if not isinstance(acts, list) or any(not isinstance(a, dict) or a.get("do") not in HEHU_ACTIONS for a in acts):
+                raise RuntimeError(f"actions not in our format: {str(acts)[:120]}")
             raw = said
         except Exception as e:
             errors.append(f"qwen: {str(e)[:200]}")
@@ -2810,7 +2813,7 @@ def story_music_idea(scenes, genre):
     if not text.strip():
         return ""
     try:
-        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"_need": {"idea": str}, "model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": "You write the idea for instrumental background music for a video. "
                                     "Read the story (any language) and answer JSON {\"idea\": \"<under 25 English words: the feeling, "
                                     f"the pace and 2-3 instruments that fit a {AI_GENRES.get(genre, 'calm')} style>\"}}. No names, no words to sing."},
@@ -3685,7 +3688,21 @@ def text_ai():
 TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
 
 
-def _qwen(payload, timeout, check=False):
+def _shape(got, need):
+    """What is wrong with this answer? (Dec 25: Qwen4 Max understood 6 chat messages but answered 5 in its own format.) need = {field: type};
+    a list must hold objects. '' = fine."""
+    if not isinstance(got, dict):
+        return "no JSON object"
+    for k, kind in (need or {}).items():
+        v = got.get(k)
+        if not isinstance(v, kind) or (kind is str and not v.strip()):
+            return f"'{k}' is missing or not in our format"
+        if kind is list and any(not isinstance(x, dict) for x in v):
+            return f"'{k}' holds something else than objects"
+    return ""
+
+
+def _qwen(payload, timeout, check=False, need=None):
     """One JSON answer from Qwen, in OpenAI's shape. Raises when it isn't a clean, complete JSON object."""
     body = {**payload, "model": QWEN_CHECK_MODEL if check else QWEN_MODEL, "reasoning": {"enabled": False}}  # (its long thinking is slow and paid)
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(), headers={
@@ -3702,8 +3719,9 @@ def _qwen(payload, timeout, check=False):
     if ch.get("finish_reason") not in (None, "stop"):
         raise RuntimeError(f"not finished ({ch.get('finish_reason')})")
     text = re.sub(r"^```\w*\s*|\s*```$", "", (ch["message"].get("content") or "").strip())
-    if not isinstance(json.loads(text), dict):
-        raise RuntimeError("no JSON object in the answer")
+    wrong = _shape(json.loads(text), need)
+    if wrong:
+        raise RuntimeError(wrong)
     TEXT_SPENT["qwen"] += 1
     TEXT_SPENT["qwen_usd"] += float((out.get("usage") or {}).get("cost") or 0)
     return {**out, "choices": [{**ch, "message": {**ch["message"], "content": text}}]}
@@ -3715,10 +3733,11 @@ def _openai(path, payload=None, files=None, timeout=170):
     if payload is not None and path == "/v1/chat/completions":
         payload = dict(payload)
         only, check = payload.pop("_ai", None), payload.pop("_job", "") == "check"
+        need = payload.pop("_need", None)  # the fields this job must have, or OpenAI does it
         if payload.get("response_format") and only != "openai" and (only == "qwen" or text_ai() == "qwen"):
             began = time.time()
             try:
-                return _qwen(payload, timeout if only == "qwen" else max(5, timeout * 0.6), check)
+                return _qwen(payload, timeout if only == "qwen" else max(5, timeout * 0.6), check, need)
             except Exception as e:
                 TEXT_SPENT["last_error"] = str(e)[:300]
                 print(f"💲 Qwen failed after {time.time() - began:.0f} s{'' if only == 'qwen' else ', OpenAI does this job'}: {str(e)[:300]}")
@@ -4233,7 +4252,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         rules += (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
                   "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
                   "same_as and moment still use the scene numbers of the whole story.")
-    out = _openai("/v1/chat/completions", {"_ai": story.get("ai"), "model": _openai_model("text"), "response_format": {"type": "json_object"},
+    out = _openai("/v1/chat/completions", {"_need": {"scenes": list}, "_ai": story.get("ai"), "model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
                                                         {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples)
                                                          if samples else "Title: " + story.get("title", "") + "\n" + scenes}]},
@@ -4770,7 +4789,7 @@ def check_picture(png, scene_text, draw, cards=(), samples=(), ai=None):
     """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
     -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
     try:
-        out = _openai("/v1/chat/completions", {"_job": "check", "_ai": ai, "model": _openai_model("check"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"_need": {"ok": bool}, "_job": "check", "_ai": ai, "model": _openai_model("check"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
                                     "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
                                     "pit/prison they are still in, day instead of night (or the opposite), a cut-off head, a collage or split picture "
@@ -5030,7 +5049,7 @@ def guides_match(pid, st):
                 "write a corrected picture description only for those scenes (50-90 English words, the same moment)."
                 + guides_text(guides) + "\nAnswer ONLY JSON {\"guides\": {\"g1\": \"...\"}, \"scenes\": [{\"n\": 2, \"guides\": [\"g1\"], \"photo\": \"\", "
                 "\"draw\": \"...\"}]} with only the scenes that change (a sample is seen, or the leader's photo goes there, or a real leader is drawn now).")
-        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"_need": {"scenes": list}, "model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": sysp},
                                    {"role": "user", "content": [{"type": "text", "text": rows}] + guides_images(guides)}]}, timeout=150)
         res = json.loads(out["choices"][0]["message"]["content"])
@@ -5265,7 +5284,7 @@ def preview_redraw(pid, data, user):
 def fix_words(draw, fix, text=""):
     """🔄 Dec 18: the customer says what's wrong with a picture (Tigrinya, English, Amharic…) → new English picture words."""
     try:
-        out = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"_need": {"draw": str}, "model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content":
                                     "You fix the English description an AI image model draws from. Keep everything that is "
                                     "fine, change only what the customer asks, keep the characters' names and looks. The "

@@ -1877,9 +1877,23 @@ def test_chat_talks_with_qwen_first(api, monkeypatch):
     out = api.hehu_chat(ask, user)
     assert out["say"] == "Hi" and out["actions"][0]["kind"] == "docu" and [a[0] for a in asked] == ["qwen"] and asked[0][2] == 10
     monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: '{"say": "from OpenAI"}')
-    for bad in ("Sorry", '{"say": ""}'):
+    for bad in ("Sorry", '{"say": ""}', '{"say": "ok", "actions": ["set_kind"]}', '{"say": "ok", "actions": [{"set_kind": "docu"}]}', '{"say": "ok", "actions": {"do": "tap"}}'):
         answer["text"] = bad
         assert api.hehu_chat(ask, user)["say"] == "from OpenAI"
     monkeypatch.setattr(api, "TEXT_AI", "openai")
     n = len(asked)
     assert api.hehu_chat(ask, user)["say"] == "from OpenAI" and len(asked) == n
+
+
+def test_an_answer_in_the_wrong_format_goes_to_openai(api, monkeypatch):
+    """Dec 25: Qwen4 Max sometimes answers in its own format -> OpenAI does that job, nothing is dropped silently."""
+    answer = {}
+    asked = _two_ais(api, monkeypatch, lambda b: _say(json.dumps(answer["is"])))
+    for need, ok, bad in (({"scenes": list}, {"scenes": [{"draw": "a"}]}, {"scenes": {"1": "a"}}), ({"scenes": list}, {"scenes": []}, {"scenes": ["a"]}),
+                          ({"graphics": list}, {"graphics": []}, {"result": []}), ({"ok": bool}, {"ok": False}, {"ok": "no"}), ({"draw": str}, {"draw": "x"}, {"draw": ""})):
+        for is_ok, a in ((True, ok), (False, bad)):
+            answer["is"] = a
+            asked.clear()
+            api._openai("/v1/chat/completions", {**JOB, "_need": need}, timeout=40)
+            assert [x[0] for x in asked] == (["qwen"] if is_ok else ["qwen", "openai"]), (need, a)
+            assert not any(k.startswith("_") for x in asked for k in x[1])
