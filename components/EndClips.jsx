@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { uploadOwnClip } from "./studioApi";
+import { uploadOwnClip, VIDEO_ACCEPT } from "./studioApi";
 
 // 📼🔔 Dec 24 (Fik): my own intro / outro VIDEO (YouTubers already have one) and the small Subscribe graphic.
 // Used in the Editor (every video kind, new videos and edits); the Easy chat asks the same things as questions.
@@ -10,10 +10,11 @@ function OwnClip({ part, value, onChange }) {
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [pct, setPct] = useState(0);
   const pick = async (f) => {
     if (!f) return;
-    setBusy(true); setErr("");
-    try { onChange(await uploadOwnClip(f)); } catch (e) { setErr(e.message); }
+    setBusy(true); setErr(""); setPct(0);
+    try { onChange(await uploadOwnClip(f, setPct)); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   return (
@@ -22,17 +23,18 @@ function OwnClip({ part, value, onChange }) {
       {value ? (
         <div className="mt-2">
           {value.play && <video src={value.play} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black" />}
-          <p className="mt-1 truncate text-xs text-muted">✅ {value.name || "my video"} · {value.seconds} s</p>
+          <p className="mt-1 truncate text-xs text-muted">✅ {value.name || "my video"} · {value.seconds} s{value.cut ? ` · it is ${value.cut} s long, so we use its first minute` : ""}</p>
           <button type="button" className="mt-1 text-sm font-extrabold text-accent" onClick={() => onChange(null)}>Remove</button>
         </div>
       ) : (
         <>
           <label className="mt-2 flex items-start gap-2 text-xs font-bold">
-            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> I made this video, or I have the rights to use it
+            <input type="checkbox" checked={ok} onChange={(e) => { setOk(e.target.checked); setErr(""); }} /> I made this video, or I have the rights to use it
           </label>
-          <label className={`btn-line mt-2 inline-block py-1.5 text-sm ${ok && !busy ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
-            {busy ? "⏳ Uploading…" : "⬆️ Upload (up to 30 seconds)"}
-            <input type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" disabled={!ok || busy}
+          <label className={`btn-line mt-2 inline-block py-1.5 text-sm ${ok && !busy ? "cursor-pointer" : "opacity-60"}`}
+            onClick={(e) => { if (!ok) { e.preventDefault(); setErr("First tick the box above: I made this video, or I have the rights."); } }}>
+            {busy ? `⏳ Uploading ${pct}%` : "⬆️ Upload (up to 1 minute, 1 GB)"}
+            <input type="file" accept={VIDEO_ACCEPT} className="hidden" disabled={!ok || busy}
               onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
           </label>
         </>

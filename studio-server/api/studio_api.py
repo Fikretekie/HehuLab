@@ -670,11 +670,11 @@ def validate(job):
     for part in ("own_intro", "own_outro"):
         v = job.get(part)
         if isinstance(v, dict) and v.get("key"):
-            if not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm)", str(v["key"])):
+            if not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm|mkv|avi)", str(v["key"])):
                 raise ValueError("Please upload your own intro / outro video again.")
             if v.get("rights") is not True:
                 raise ValueError("Please tick: I own this video or have the rights to use it.")
-            ends[part] = {"key": str(v["key"]), "seconds": min(30.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
+            ends[part] = {"key": str(v["key"]), "seconds": min(60.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
     # 🔔 Dec 24 (Fik): the small Subscribe graphic, for every kind
     if job.get("yt_sub"):
         ends["yt_sub"] = {"channel": _gtxt((job["yt_sub"] if isinstance(job["yt_sub"], dict) else {}).get("channel"), 40)}
@@ -1085,9 +1085,9 @@ def can_order(prof):
 
 def _own_clip(v):
     """📼 A saved own intro / outro video (or None)."""
-    if not isinstance(v, dict) or v.get("rights") is not True or not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm)", str(v.get("key") or "")):
+    if not isinstance(v, dict) or v.get("rights") is not True or not re.fullmatch(re.escape(P) + r"uploads/clip-[0-9a-f]{12}\.(mp4|mov|webm|mkv|avi)", str(v.get("key") or "")):
         return None
-    return {"key": v["key"], "name": _gtxt(v.get("name"), 80), "seconds": min(30.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
+    return {"key": v["key"], "name": _gtxt(v.get("name"), 80), "seconds": min(60.0, max(0.5, float(v.get("seconds") or 5))), "rights": True}
 
 
 def usual_clean(v):
@@ -2227,12 +2227,12 @@ def upload_link(data):
         url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)
         return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 20})
     if data.get("purpose") == "clip":  # 📼 Dec 24: my own intro / outro video
-        ext = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm"}.get(ctype)
+        ext = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/x-matroska": "mkv", "video/x-msvideo": "avi"}.get(ctype)
         if not ext:
-            return _json(400, {"error": "Only MP4, MOV or WEBM videos."})
+            return _json(400, {"error": "Only MP4, MOV, WEBM, MKV or AVI videos."})
         key = f"{P}uploads/clip-{uuid.uuid4().hex[:12]}.{ext}"
-        url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=1800)
-        return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 100,
+        url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=3600)
+        return _json(200, {"key": key, "url": url, "type": ctype, "max_mb": 1024,
                            "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(ctype)
     if not ext:
@@ -2416,7 +2416,7 @@ def _mymusic_index(sub):
 
 
 def mymusic_upload(data, user):
-    """POST /studio/mymusic/upload {type} -> a link to upload one song (MP3, M4A or WAV, up to 20 MB)."""
+    """POST /studio/mymusic/upload {type} -> a link to upload one song (MP3, M4A or WAV, up to 200 MB)."""
     ext = AUDIO_EXT.get(str(data.get("type") or ""))
     if not ext:
         return _json(400, {"error": "Only MP3, M4A or WAV music."})
@@ -2425,7 +2425,7 @@ def mymusic_upload(data, user):
     tid = "my-" + uuid.uuid4().hex[:12]
     key = f"{P}mymusic/{user['sub']}/{tid}.{ext}"
     url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": data["type"]}, ExpiresIn=900)
-    return _json(200, {"id": tid, "key": key, "url": url, "type": data["type"], "max_mb": 20})
+    return _json(200, {"id": tid, "key": key, "url": url, "type": data["type"], "max_mb": 200})
 
 
 def mymusic_save(data, user):

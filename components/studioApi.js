@@ -367,10 +367,9 @@ export async function uploadMyMusic(file, title) {
   const type = ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav"].includes(file.type) ? file.type
     : /\.mp3$/i.test(file.name) ? "audio/mpeg" : /\.m4a$/i.test(file.name) ? "audio/mp4" : /\.wav$/i.test(file.name) ? "audio/wav" : "";
   if (!type) throw new Error("Only MP3, M4A or WAV music.");
-  if (file.size > 20 * 1024 * 1024) throw new Error("The song is bigger than 20 MB.");
+  if (file.size > 200 * 1024 * 1024) throw new Error(`Your song is ${fileSize(file.size)}, and the most is 200 MB. Please save it as MP3 — it sounds the same and is much smaller.`);
   const up = await call("/studio/mymusic/upload", { method: "POST", body: { type } });
-  const put = await fetch(up.url, { method: "PUT", headers: { "content-type": type }, body: file });
-  if (!put.ok) throw new Error("The song could not be uploaded. Please try again.");
+  await putFile(up.url, file, type);
   const r = await call("/studio/mymusic", { method: "POST", body: { id: up.id, key: up.key, title: title || file.name.replace(/\.[^.]+$/, ""), rights: true } });
   return r.track;
 }
@@ -398,13 +397,39 @@ export const warmGpu = () => call("/studio/warm", { method: "POST", body: {} }).
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 
 // A picture (or logo) from a data: URL or File -> uploaded to the Studio bucket -> its key for the job.
-// 📼 Dec 24: my own intro / outro video (MP4, MOV, WEBM · up to 30 seconds and 100 MB) → {key, name, seconds, play}
-export async function uploadOwnClip(file) {
-  const type = ["video/mp4", "video/quicktime", "video/webm"].includes(file.type) ? file.type
-    : /\.mp4$/i.test(file.name) ? "video/mp4" : /\.mov$/i.test(file.name) ? "video/quicktime" : /\.webm$/i.test(file.name) ? "video/webm" : "";
-  if (!type) throw new Error("Only MP4, MOV or WEBM videos.");
-  if (file.size > 100 * 1024 * 1024) throw new Error("The video is bigger than 100 MB. Please make it smaller.");
-  const seconds = await new Promise((ok) => { // (some browsers can't read a MOV: then the server checks it)
+// ⬆️ Dec 24 (Fik: "I don't want this to happen to my customers"): a big file goes up with a percent, a lost connection is tried
+// 2 more times, and every problem is said in plain words
+export const fileSize = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
+async function putFile(url, file, type, onProgress) {
+  for (let k = 0; ; k++) {
+    const status = await new Promise((ok) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", url);
+      x.setRequestHeader("content-type", type);
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.min(99, Math.floor((100 * e.loaded) / e.total)));
+      x.onload = () => ok(x.status);
+      x.onerror = () => ok(0);
+      x.onabort = () => ok(0);
+      x.send(file);
+    });
+    if (status >= 200 && status < 300) return;
+    if (k >= 2) throw new Error(status ? "The upload was stopped by our server. Please try again." : "The internet connection was lost while uploading. Check your internet, then try again.");
+    onProgress?.(0);
+    await new Promise((r) => setTimeout(r, 1500 * (k + 1)));
+  }
+}
+
+// 📼 Dec 24: my own intro / outro video, straight from a video editor (up to 1 GB; longer than 1 minute = its first minute)
+// → {key, name, seconds, play, cut}
+export const CLIP_MAX_SECONDS = 60;
+const VIDEO_TYPES = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", avi: "video/x-msvideo" };
+export const VIDEO_ACCEPT = "video/*,.mp4,.m4v,.mov,.webm,.mkv,.avi";
+export const isVideoFile = (f) => Boolean(f) && (String(f.type || "").startsWith("video/") || Boolean(VIDEO_TYPES[(/\.([a-z0-9]+)$/i.exec(f.name || "")?.[1] || "").toLowerCase()]));
+export async function uploadOwnClip(file, onProgress) {
+  const type = VIDEO_TYPES[(/\.([a-z0-9]+)$/i.exec(file.name)?.[1] || "").toLowerCase()] || (Object.values(VIDEO_TYPES).includes(file.type) ? file.type : "");
+  if (!type) throw new Error("This file is not a video we can open. Please use MP4, MOV, WEBM, MKV or AVI.");
+  if (file.size > 1024 ** 3) throw new Error(`Your video is ${fileSize(file.size)}, and the most is 1 GB. In your video editor, export it again as MP4 (H.264, 1920 × 1080, 16 Mbps) — it looks the same and is about 60 MB.`);
+  const seconds = await new Promise((ok) => { // (some browsers can't read a MOV: then the studio machine measures it)
     const v = document.createElement("video");
     const url = URL.createObjectURL(file);
     const done = (n) => { URL.revokeObjectURL(url); ok(n); };
@@ -412,11 +437,10 @@ export async function uploadOwnClip(file) {
     setTimeout(() => ok(0), 8000);
     v.src = url;
   });
-  if (seconds > 30.5) throw new Error(`Your video is ${Math.round(seconds)} seconds long. An intro or outro can be up to 30 seconds.`);
   const up = await call("/studio/uploads", { method: "POST", body: { type, purpose: "clip" } });
-  const put = await fetch(up.url, { method: "PUT", headers: { "content-type": type }, body: file });
-  if (!put.ok) throw new Error("The video could not be uploaded. Please try again.");
-  return { key: up.key, name: file.name.slice(0, 80), seconds: Math.round((seconds || 5) * 10) / 10, play: up.play, rights: true };
+  await putFile(up.url, file, type, onProgress);
+  return { key: up.key, name: file.name.slice(0, 80), seconds: Math.round(Math.min(CLIP_MAX_SECONDS, seconds || 5) * 10) / 10, play: up.play, rights: true,
+    ...(seconds > CLIP_MAX_SECONDS + 0.5 ? { cut: Math.round(seconds) } : {}) };
 }
 
 export async function uploadPicture(src) {

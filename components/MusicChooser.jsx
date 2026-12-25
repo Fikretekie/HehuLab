@@ -51,7 +51,7 @@ export function TrackSelect({ tracks, value, onChange }) {
   );
 }
 
-// 📤 Dec 21 (Fik): upload one song (MP3 / M4A / WAV, up to 20 MB) — it becomes "📤 My own music" in every row
+// 📤 Dec 21 (Fik): upload one song (MP3 / M4A / WAV, up to 200 MB) — it becomes "📤 My own music" in every row
 function MyMusicBox({ onClose, onDone }) {
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState("");

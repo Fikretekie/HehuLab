@@ -27,6 +27,10 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
     Menu "Daily news" → Create news; `/studio/news/` only redirects there. Movies & series page = plan + price, its
     "Make it" goes to Create. The in-browser StoryBuilder is only for the free Free try. Never build a second maker.
 12. A fix for one video kind is applied to every kind it affects (news, story, ad, documentary, series) at once.
+12a. 🔭 **Be PROACTIVE (Fik, Dec 24: "I don't want this to happen again to my customers"):** before a push, use every new screen like
+    a real customer: a file straight from a video editor (huge), a wrong file type, typed instead of tapped answers, a slow or lost
+    connection, mobile. Never refuse what we can handle; a problem is a red box with the reason, their real number and what to do; long
+    work shows a percent; success shows the result. When one limit is wrong, check every other place with the same kind of limit.
 13a. 🚫 **Voice rule (Fik, Dec 23, said many times):** a HehuLab voice must NEVER sound like a real person we used (Fik,
     family, Voices speakers). Every voice test prints "sounds like: <name> N%" (blend_try `like`, voice-encoder similarity)
     and only voices under 75% to everyone count as a new person. Never present a voice that fails this.
@@ -162,6 +166,9 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 25 00:15 (tests + browser clicks, not live-tested):** 📼 own intro / outro up to 1 GB (was 100 MB), up to 1 minute (longer = first
+  minute, said), MKV/AVI too, percent, 3 tries (putFile), red ⚠️ box (`warn`), player in the chat + "Your video" panel; 📎 takes a
+  video ("intro or outro?", the open question comes back); own songs up to 200 MB (was 20: a WAV song is ~40 MB).
 - 🏗️ **BUILT Dec 24 23:50 (91 API tests, build, every question answered by typing in a browser; NOT live-tested):** 💬 the Easy chat
   NEVER stops without a next question: a typed answer = its button (HehuChat typedChip, no AI; else Hehu action `tap` {label} from
   state waiting_buttons), an unrelated message / error brings the open question back (also sample card + song list), page action

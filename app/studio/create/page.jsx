@@ -1652,7 +1652,7 @@ export default function StudioCreate() {
   const openCloseAsk = () => { // 🎬 Dec 24: the ready-made opening + ending, or the customer's own videos
     const cards = BOOKEND_KINDS.includes(kindRef.current || kind);
     const saved = [ownIntro && "intro", ownOutro && "outro"].filter(Boolean).join(" + ");
-    return { text: `How should the video open and close?\nOnly upload a video you made or have the rights to use (up to 30 seconds).`,
+    return { text: `How should the video open and close?\nOnly upload a video you made or have the rights to use (up to 1 minute; 5–10 seconds works best).`,
       chips: [...(saved ? [{ label: `📼 My own ${saved} (uploaded)`, act: { do: "open_close", pick: "own" } }] : []),
         { label: cards ? "✨ Ready-made opening + thank-you ending" : "✨ Start right away", act: { do: "open_close", pick: "ready" } },
         { label: "📼 Upload my own intro (it's mine)", act: { do: "pick_clip", part: "intro" } }, { label: "📼 Upload my own outro (it's mine)", act: { do: "pick_clip", part: "outro" } },
@@ -1831,11 +1831,11 @@ export default function StudioCreate() {
           return { note: a.pick === "ready" ? (BOOKEND_KINDS.includes(kindRef.current || kind) ? "Ready-made opening and thank-you ending" : "No intro video") : a.pick === "none" ? "No opening, no ending" : "Your own video opens / closes it", ask: drawAsk() };
         case "clip_done": { // 📼 the chat uploaded my own intro / outro (they tapped "it's mine")
           let v;
-          try { v = await uploadOwnClip(a.file); } catch (e) { return { note: `⚠️ ${e.message}`, ask: openCloseAsk() }; }
+          try { v = await uploadOwnClip(a.file, a.onProgress); } catch (e) { return { warn: e.message, ask: openCloseAsk() }; }
           if (a.part === "intro") setOwnIntro(v); else setOwnOutroOn(v);
           const both = a.part === "intro" ? ownOutro : ownIntro;
           if (both) askedRef.current.openClose = true;
-          return { note: `Your own ${a.part} is saved (${v.seconds} s, plays with its own sound)`, ask: both ? drawAsk()
+          return { note: `Your own ${a.part} is saved (${v.seconds} s, plays with its own sound)${v.cut ? ` — it is ${v.cut} s long, so we use its first minute` : ""}`, clip: { play: v.play, name: v.name }, ask: both ? drawAsk()
             : { text: `Do you also have your own ${a.part === "intro" ? "outro" : "intro"} video?`, chips: [{ label: `📼 Upload my own ${a.part === "intro" ? "outro" : "intro"} (it's mine)`, act: { do: "pick_clip", part: a.part === "intro" ? "outro" : "intro" } },
               { label: "➡️ No, go on", act: { do: "open_close", pick: "own" } }] } };
         }
@@ -2260,7 +2260,12 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={guidesPanel()}
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={<>{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+              <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
+                <div key={t} className="rounded-2xl border-2 border-line p-3">
+                  <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
+                  {v.play && <video src={v.play} controls preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black" />}
+                </div>))}</div>)}</>}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}

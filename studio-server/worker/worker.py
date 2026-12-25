@@ -1499,7 +1499,7 @@ def segment_logo_card(logo, name, narration, seconds, out, gfx=None):
         "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
 
-OWN_CLIP_MAX = 30.0  # seconds
+OWN_CLIP_MAX = 60.0  # seconds (a longer one: its first minute — the page says so)
 
 
 def segment_own_clip(src, seconds, out):
@@ -2308,7 +2308,7 @@ def do_video(jobs, jid, job, work):
                     raise RuntimeError("no picture in it")
             except Exception as e:
                 raise CustomerError("Your own intro / outro video could not be opened. You were not charged. "
-                                    "Please upload it again as an MP4 file (up to 30 seconds).", owner=str(e)[-200:])
+                                    "Please upload it again as an MP4 file.", owner=str(e)[-200:])
     silent = [i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse and str(work / f"voice_{i}.mp3") not in voiced]
     if silent:  # 🛑 never a silent scene by surprise (Lost Goat, Dec 17: scene 7 had no voice)
         raise CustomerError(f"Our AI voice could not read {scene_names(scenes, silent)}. You were not charged. "

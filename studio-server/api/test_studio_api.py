@@ -1645,11 +1645,11 @@ def test_true_cost_card_fee_and_too_long(api):
 
 def test_subscribe_own_clips_and_usual_settings(api):
     """🔔📼⚡ Dec 24: the Subscribe graphic + own intro / outro video for every kind, saved in my look with my usual settings."""
-    clip = {"key": "studio/uploads/clip-0123456789ab.mp4", "seconds": 45, "rights": True}
+    clip = {"key": "studio/uploads/clip-0123456789ab.mp4", "seconds": 95, "rights": True}
     for style in ("news", "docu", "movie", "ad", "anim"):
         j = api.validate({"kind": "video", "style": style, "scenes": [{"text": "ሰላም", "motion": False}], "own_intro": dict(clip), "yt_sub": {"channel": "Mesob {News}"},
                           "closing": {"big": "x", "sources": "ምንጭታት፡ ሮይተርስ", "channel": "Mesob", "plain": True, "seconds": 6}})
-        assert j["own_intro"] == {"key": clip["key"], "seconds": 30.0, "rights": True} and "own_outro" not in j and j["yt_sub"]["channel"]
+        assert j["own_intro"] == {"key": clip["key"], "seconds": 60.0, "rights": True} and "own_outro" not in j and j["yt_sub"]["channel"]
         assert ("closing" in j) == (style in api.BOOKEND_STYLES)
         if "closing" in j:
             assert j["closing"]["plain"] and j["closing"]["sources"].startswith("ምንጭታት") and j["closing"]["channel"] == "Mesob"
@@ -1658,7 +1658,7 @@ def test_subscribe_own_clips_and_usual_settings(api):
             api.validate({"kind": "video", "style": "news", "scenes": [{"text": "a", "motion": False}], "own_outro": bad})
     code, up = call(api, "POST", "/studio/uploads", {"type": "video/mp4", "purpose": "clip"})
     assert code == 200 and up["key"].startswith("studio/uploads/clip-") and up["play"]
-    assert call(api, "POST", "/studio/uploads", {"type": "video/avi", "purpose": "clip"})[0] == 400
+    assert call(api, "POST", "/studio/uploads", {"type": "image/gif", "purpose": "clip"})[0] == 400
     code, m = call(api, "POST", "/studio/me", {"brand": {"name": "Mesob", "yt_sub": True, "own_intro": {**clip, "key": up["key"], "name": "intro.mp4", "play": "old"},
                                                          "usual": {"docu": {"voice": "hana", "music": "auto", "subs": "both", "yt_sub": True, "gfx": "yes"}, "hack": {}}}})
     b = m["brand"]

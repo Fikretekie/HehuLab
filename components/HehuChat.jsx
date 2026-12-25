@@ -4,6 +4,7 @@
 // needs, the pictures appear on the right, fixes are typed in words, the logo is dropped in the chat, and at the end
 // "✨ Make it" opens the normal Make screen (price + payment). Hehu can only ask the page for actions from a fixed
 // list (HEHU_ACTIONS on the server); everything else is the same Create page and the same draft (rule 11).
+import { isVideoFile, VIDEO_ACCEPT } from "./studioApi";
 import { useEffect, useRef, useState } from "react";
 import PictureViewer from "./PictureViewer";
 import { PlayButton } from "./MusicChooser";
@@ -92,26 +93,39 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
   const answer = (list, note) => { // a page action's answer → the next chat message (its question + tap answers)
-    const o = note && typeof note === "object" ? note : { note };
+    let o = note && typeof note === "object" ? note : { note };
+    if (typeof o.note === "string" && o.note.startsWith("⚠️")) o = { ...o, warn: o.note.replace(/^⚠️\s*/, ""), note: "" }; // a problem never gets a ✓
     const a = o.ask;
-    setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note ? "" : "OK")].filter(Boolean).join("\n\n"),
-      guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || null, q: a?.text || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+    setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note || o.warn ? "" : "OK")].filter(Boolean).join("\n\n"),
+      warn: o.warn || "", clip: o.clip || null, guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || null, q: a?.text || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
     if (act.do === "pick_clip") { clipPart.current = act.part; clipRef.current?.click(); return; }
+    if (act.do === "clip_drop") {
+      const q = heldClip.current?.back; heldClip.current = null;
+      if (q) { setMessages([...messages, { role: "user", content: label, tap: true }, { ...q, content: `👉 ${q.q || "Please tap one:"}`, notes: [] }]); return; }
+      act = { do: "next_step" };
+    }
+    let back = null; // 📎 a video given by the paperclip in the middle of another question: that question comes back after it
+    if (act.do === "clip_held") {
+      if (!heldClip.current) { clipPart.current = act.part; clipRef.current?.click(); return; }
+      act = { do: "clip_done", part: act.part, file: heldClip.current.file }; back = heldClip.current.back; heldClip.current = null;
+    }
+    if (act.do === "clip_done") act = { ...act, onProgress: (p) => setBusyText(`Uploading your video: ${p}%`) };
     const list = [...messages, { role: "user", content: label, tap: true }]; // (tap = the open question is answered)
     setMessages(list);
     setBusy(true); setErr("");
     setBusyText(act.do === "clip_done" ? "Uploading your video…" : ["logo_choice", "after_logo", "use_usual"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
       : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
-      let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 600000 : 150000, "That took too long — please tap it again.");
+      let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 3600000 : 150000, "That took too long — please tap it again.");
       if (!(o && typeof o === "object" && (o.ask || o.guides)) && !["draw_pictures", "open_editor_motion", "approve_samples"].includes(act.do)) { // 💬 never a silent chat
         const nx = await onAction({ do: "next_step" });
         if (nx?.ask) o = { ...nx, note: typeof o === "string" ? o : o?.note };
       }
-      answer(list, o);
+      if (back && !o?.warn) setMessages([...list, { ...back, content: `✓ ${o.note}\n\n👉 ${back.q || "Please tap one:"}`, clip: o.clip, notes: [] }]);
+      else answer(list, o);
     } catch (e) { // the question comes back with its buttons, so nobody is stuck
       setErr(e.message);
       const q = [...messages].reverse().find((m) => m.role === "assistant" && (m.acts || m.guides || m.pick));
@@ -119,7 +133,18 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     }
     setBusy(false); setBusyText("");
   }
+  const heldClip = useRef(null);
+  function videoGiven(f) { // 📎 Dec 24: a video on the paperclip → which one is it?
+    const at = messages.map((m) => m.role === "assistant" && ((m.acts && (m.chips || []).length > 0) || m.guides || m.pick)).lastIndexOf(true);
+    const q = at >= 0 && !messages.slice(at + 1).some((m) => m.tap) ? messages[at] : null;
+    heldClip.current = { file: f, back: q && !Object.values(q.acts || {}).some((x) => ["pick_clip", "clip_held"].includes(x.do)) ? q : null };
+    setMessages([...messages, { role: "user", content: `📎 ${f.name}`, tap: true }]);
+    answer([...messages, { role: "user", content: `📎 ${f.name}`, tap: true }], { note: "", ask: { text: "Is this video your intro or your outro? Only use a video you made or have the rights to use.",
+      chips: [{ label: "🎬 My intro (it's mine)", act: { do: "clip_held", part: "intro" } }, { label: "🏁 My outro (it's mine)", act: { do: "clip_held", part: "outro" } }, { label: "🚫 Don't use it", act: { do: "clip_drop" } }] } });
+  }
   async function logoPicked(f) {
+    if (isVideoFile(f)) { logoNext.current = false; return videoGiven(f); }
+    if (!String(f.type || "").startsWith("image/")) return setErr("This file is not a picture or a video. For your logo, use a PNG or JPG picture.");
     await onLogo(f);
     if (!logoNext.current) return;
     logoNext.current = false;
@@ -251,10 +276,12 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
               <div key={k} className={m.role === "user" ? "flex justify-end" : "flex gap-3"}>
                 {m.role !== "user" && <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-extrabold text-white">H</span>}
                 <div className="min-w-0">
+                  {m.warn && <p role="alert" className="mb-2 rounded-2xl border-2 border-accent bg-accent/15 px-4 py-3 font-extrabold text-accent">⚠️ {m.warn}</p>}
                   <div className={`whitespace-pre-wrap font-geez leading-relaxed ${m.role === "user" ? "max-w-[85%] ml-auto rounded-3xl bg-soft px-4 py-2.5" : "pt-1"}`}>
                     {m.role === "user" && m.content.length > 400 ? `${m.content.slice(0, 400)}… (your whole story is saved)` : m.content}
                     {(m.notes || []).map((n, i) => <p key={i} className="mt-2 text-xs font-bold text-muted">✓ {n}</p>)}
                   </div>
+                  {m.clip?.play && <video src={m.clip.play} controls preload="metadata" className="mt-2 aspect-video w-64 rounded-lg bg-black" />}
                   {m.thumbs?.length > 0 && ( // 📷 the sample pictures the customer gave (a guide for the drawing — not in the video)
                     <div className="mt-2 flex flex-wrap gap-2">{m.thumbs.map((u, i) => <img key={i} src={u} alt="" className="h-16 w-24 rounded-md object-cover" />)}</div>
                   )}
@@ -375,10 +402,10 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         <div className="px-4 pb-3 pt-1">
           <div className="mx-auto max-w-3xl">
             <div className="flex items-end gap-2 rounded-3xl border border-line bg-soft px-3 py-2 shadow-lg focus-within:border-brand">
-              <button type="button" title="Add your logo" className="mb-1 rounded-full px-2 py-1 text-lg text-muted hover:text-brand" onClick={() => fileRef.current?.click()}>📎</button>
-              <input ref={clipRef} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden"
+              <button type="button" title="Add your logo, or your own intro / outro video" className="mb-1 rounded-full px-2 py-1 text-lg text-muted hover:text-brand" onClick={() => fileRef.current?.click()}>📎</button>
+              <input ref={clipRef} type="file" accept={VIDEO_ACCEPT} className="hidden"
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) tapLocal(`📼 My own ${clipPart.current}: ${f.name}`, { do: "clip_done", part: clipPart.current, file: f }); }} />
-              <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+              <input ref={fileRef} type="file" accept={`image/png,image/jpeg,image/webp,${VIDEO_ACCEPT}`} className="hidden"
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus
                 className="max-h-[220px] flex-1 resize-none bg-transparent py-2 font-geez outline-none placeholder:text-muted"
