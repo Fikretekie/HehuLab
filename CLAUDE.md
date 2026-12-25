@@ -182,7 +182,8 @@ session, not here.
      nothing about the region. Plan: the region's look goes to the painter with EVERY picture with people · a few checked reference photos per region
      (guide only, new faces, several peoples per country, never one face type) · check_picture asks "do they look like people of <region>?" → one free redraw.
      His head-wrap text for scene 85 worked (Dec 25): RSF = long sand-colored cotton cloth around head and neck, sand desert camouflage.
-  3. ✅ "Keep these" button on the 🎥 moving-scenes message (it said "Your turn" with only "Choose them myself").
+  3. ✅ "Keep these" button on the 🎥 moving-scenes message (it said "Your turn" with only "Choose them myself"). Fik 11:49: "this is confusing, it should
+     show continue or type continue" → big "✅ Continue" (typing "continue" works too) → the chat then shows ✨ Make it (kind · price) IN the chat, not only below it.
   4. Picture boxes say "waiting" (not "drawing…") while the AI still reads the story.
   5. 🐞 Two picture fixes started in the same seconds: the second can overwrite the first one's new words (preview_redraw saves the whole state.json).
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
