@@ -39,7 +39,8 @@ def ask(ai, sysm, content):
             d = json.loads(urllib.request.urlopen(rq, timeout=150).read()); u = d.get("usage") or {}
             txt = re.sub(r"^```\w*|```$", "", (d["choices"][0]["message"]["content"] or "").strip()).strip()
             usd = u.get("cost") if isinstance(u.get("cost"), (int, float)) else (u.get("prompt_tokens", 0) * pin + u.get("completion_tokens", 0) * pout) / 1e6
-            return json.loads(txt), usd, time.time() - t
+            got = json.loads(txt)
+            return (got if isinstance(got, dict) else {"lines": got}), usd, time.time() - t
         except urllib.error.HTTPError as e: last = f"{e.code} {e.read().decode('utf-8', 'ignore')[:160]}"
         except Exception as e: last = str(e)[:160]
         time.sleep(4 * (k + 1))
@@ -52,10 +53,22 @@ pick = sorted({i for i in pick if i is not None}) if sum(i is not None for i in 
 q = "\n".join(f"{i + 1}. {T[i]}" for i in pick)
 rules = 'Translate each numbered Tigrinya line into plain English, exactly what it says: do not soften, skip or add anything. Answer JSON {"lines": {"<number>": "<English>"}}.'
 with ThreadPoolExecutor(4) as ex: tr = list(ex.map(lambda a: ask(a, rules, q), AIS))
+def lines_of(r):  # {"2": "..."} as asked, or a list of texts / of {number, english} (Qwen4 answers like that)
+    got = r.get("lines") if "lines" in r else r
+    if isinstance(got, dict): return {re.sub(r"\D", "", str(k)): v if isinstance(v, str) else " ".join(x for x in v.values() if isinstance(x, str)) if isinstance(v, dict) else str(v) for k, v in got.items()}
+    out = {}
+    for k, x in enumerate(got if isinstance(got, list) else []):
+        if isinstance(x, dict):
+            n = next((str(v) for v in x.values() if str(v).strip(" .").isdigit()), "")
+            t = max((v for v in x.values() if isinstance(v, str)), key=len, default="")
+            if not n and len(x) == 1 and str(next(iter(x))).strip(" .").isdigit(): n = str(next(iter(x)))
+        else: n, t = "", str(x)
+        out[n.strip(" .") or (str(pick[k] + 1) if k < len(pick) else "")] = t
+    return out
 for i in pick:
     print(f"\n📌 Scene {i + 1}: {T[i]}")
     for a, (r, _, _) in zip(AIS, tr):
-        print(f"   {a[0][:4]}  {str((r.get('lines') or {}).get(str(i + 1)) or '❌ ' + str(r.get('error') or 'left this line out'))[:420]}")
+        print(f"   {a[0][:4]}  {str(lines_of(r).get(str(i + 1)) or '❌ ' + str(r.get('error') or 'left this line out'))[:420]}")
 
 print("\n━━━ 2/3 Do they catch wrong pictures? (about 2 minutes) ━━━")
 ok = []
