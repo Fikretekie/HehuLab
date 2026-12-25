@@ -218,6 +218,10 @@ session, not here.
   · 2 clips run with `--offload cpu` (22B model streamed from RAM, L40S 48 GB too small) → g7e.2xlarge (RTX PRO 6000, 96 GB, $3.36/h, same 8 vCPUs), no offload; test g7e BEFORE building the
   image (needs a new enough torch / driver) · 3 scenes are joined one by one → 3–4 at once (8 vCPUs) · 4 "hardly moved" clips reload the model and run again → keep it loaded ·
   5 back-up: hosted LTX-2.5 Fast ($0.13/s at 1080p, ~24 s per 10 s clip). Limit 32 vCPUs = 4 videos at once. A new image loads slowly at first (EBS volume initialization rate helps).
+  ✅ **GO from Fik (Dec 25 13:07) — 👥 share the GPUs by the number of customers, switching while it runs:** 1 customer = all 4 machines on that film · 2 = 2 each · 3 = 2+1+1 ·
+  4 = 1 each · 5+ = 4 at work, the rest wait in line (place + minutes shown). Every film keeps its own main machine; helpers only make AI clips; when a new order comes a helper
+  finishes its current clip, then goes to the new customer. 🚀 Fast first. Start a helper only when it saves time (enough clips left vs start-up). A dead helper's clip is made again.
+  Order: g7e test → scenes 3–4 at once → helpers → ready-made machine last → one deploy (with items 1–8). AWS limit 32 → 64 vCPUs (8 machines) suggested; then raise MAX_WORKERS.
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
