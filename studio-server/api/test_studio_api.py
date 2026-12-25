@@ -1270,6 +1270,27 @@ def test_screen_graphics_clean_and_suggest(api, monkeypatch):
     assert job["scenes"][0]["gfx"]["type"] == "points" and job["gfx_look"]["theme"] == "news"
 
 
+def test_screen_graphics_long_film(api, monkeypatch):
+    """📊 Dec 25: a 93-scene film is read in parts at the same time; a part that fails once is tried again, one that always
+    fails never loses the others."""
+    import re
+    tries = {}
+
+    def fake(path, payload=None, **kw):
+        n = int(re.search(r"\n(\d+)\. ", payload["messages"][1]["content"]).group(1))
+        tries[n] = tries.get(n, 0) + 1
+        if n == 25 and tries[n] == 1 or n == 73:
+            raise RuntimeError("busy")
+        return {"choices": [{"message": {"content": json.dumps({"graphics": [{"n": n, "type": "place", "name": "Darfur", "say": "x"}]})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    seen = []
+    out = api.gfx_suggest([{"text": f"scene {i}"} for i in range(93)], "ti", "docu", None, lambda k, n: seen.append((k, n)))
+    assert [g["n"] for g in out] == [1, 25, 49] and tries == {1: 1, 25: 2, 49: 1, 73: 2} and seen[-1] == (3, 4)
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    with pytest.raises(RuntimeError):
+        api.gfx_suggest([{"text": "x"}], "ti", "docu")
+
+
 def test_ai_video_scene_price_and_4k_edit(api):
     """💲 Dec 19: AI-video scenes cost our GPU cost + 30%; a 4K edit pays the 4K part of the kept scenes too."""
     one = api.ai_clip_price()

@@ -63,7 +63,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import boto3
 import botocore.config
@@ -515,18 +515,45 @@ not give, still add the graphic with that value as null and add "ask": "one shor
 "say" must be copied exactly from that scene's narration (2-5 words)."""
 
 
-def gfx_suggest(scenes, lang, kind, only=None):
-    """🤖 The AI reads the narration and proposes graphics (one call per 40 scenes). only = the types the customer wants
+GFX_PART = 24  # scenes per AI call; all calls of a story run at the same time
+
+
+def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
+    """🤖 The AI reads the narration and proposes graphics (Dec 25, Fik's 93 scenes: parts of 24 at the same time — 40 one after
+    the other took longer than the page waits; one part that fails twice never loses the others). on_part(done, all). only = the types the customer wants
     (Dec 23, Fik: "📅 dates & places only, no name strip")."""
     only = [t for t in (only or []) if t in GFX_TYPES] or None
     out = []
-    for start in range(0, len(scenes), 40):
-        part = scenes[start:start + 40]
+
+    def read(start):
+        part = scenes[start:start + GFX_PART]
         body = "\n".join(f"{start + i + 1}. {str(sc.get('text') or '')[:500]}" for i, sc in enumerate(part))
         res = _openai("/v1/chat/completions", {"model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": GFX_RULES % LANG_NAMES.get(lang, "the narration's language")},
-                                   {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=150)
-        for g in (json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []):
+                                   {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=95)
+        return json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []
+
+    starts, got, last = list(range(0, len(scenes), GFX_PART)), {}, None
+    for _ in range(2):  # (a part that failed gets one more try)
+        todo = [s for s in starts if s not in got]
+        if not todo:
+            break
+        with ThreadPoolExecutor(8) as ex:
+            runs = {ex.submit(read, s): s for s in todo}
+            for f in as_completed(runs):
+                try:
+                    got[runs[f]] = f.result()
+                except Exception as e:
+                    last = e
+                    continue
+                if on_part:
+                    on_part(len(got), len(starts))
+    if not got and last:
+        raise last
+    for start in sorted(got):
+        for g in got[start]:
+            if not isinstance(g, dict):
+                continue
             try:
                 n = int(g.get("n") or 0)
             except (TypeError, ValueError):
@@ -567,7 +594,8 @@ def gfx_task(task):
     if not st:
         return {"ok": False}
     try:
-        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"], st.get("only")))
+        said = lambda k, n: _put(f"{P}gfx/{gid}.json", {**st, "part": k, "parts": n})  # ⏳ the page shows a percent
+        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"], st.get("only"), said))
     except Exception as e:
         st.update(status="failed", error=str(e)[:200])
     st.pop("scenes", None)
@@ -581,7 +609,7 @@ def gfx_get(gid, user):
         return _json(404, {"error": "not found"})
     if st.get("status") == "working" and st.get("created", "") < (_now() - timedelta(minutes=5)).isoformat():
         st.update(status="failed", error="took too long")
-    out = {"id": gid, "status": st["status"], "graphics": st.get("graphics") or []}
+    out = {"id": gid, "status": st["status"], "graphics": st.get("graphics") or [], "part": st.get("part", 0), "parts": st.get("parts", 0)}
     if st.get("status") == "failed":
         out["error"] = "The AI could not suggest graphics right now — try again." + (f" (👑 {st.get('error')})" if user.get("admin") else "")
     return _json(200, out)

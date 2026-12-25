@@ -133,13 +133,14 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       act = { do: "clip_done", part: act.part, file: heldClip.current.file }; back = heldClip.current.back; heldClip.current = null;
     }
     if (act.do === "clip_done") act = { ...act, onProgress: (p) => setBusyText(`Uploading your video: ${p}%`) };
+    else act = { ...act, onProgress: (t) => setBusyText(t) }; // ⏳ Dec 25: long work says how far it is
     const list = [...messages, { role: "user", content: label, tap: true }]; // (tap = the open question is answered)
     setMessages(list);
     setBusy(true); setErr("");
-    setBusyText(act.do === "clip_done" ? "Uploading your video…" : ["logo_choice", "after_logo", "use_usual"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
+    setBusyText(act.do === "clip_done" ? "Uploading your video…" : ["logo_choice", "after_logo", "use_usual", "same_look"].includes(act.do) ? "Hehu is reading your script for dates, places and numbers…"
       : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
-      let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 3600000 : 150000, "That took too long — please tap it again.");
+      let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 3600000 : ["logo_choice", "after_logo", "use_usual", "same_look"].includes(act.do) ? 330000 : 150000, "That took too long — please tap it again.");
       if (!(o && typeof o === "object" && (o.ask || o.guides)) && !["draw_pictures", "open_editor_motion", "approve_samples"].includes(act.do)) { // 💬 never a silent chat
         const nx = await onAction({ do: "next_step" });
         if (nx?.ask) o = { ...nx, note: typeof o === "string" ? o : o?.note };

@@ -168,6 +168,10 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
+  calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
+  a lost part never loses the rest), the chat shows a percent, waits up to 4 min, survives a short lost connection, tap again = the same reading.
+  💡 Idea (ask Fik): own intro AFTER the hook (his intro is 28.5 s and would play before the war opening).
 - 🏗️ **BUILT Dec 25 09:00 (his 3 last orders had an EMPTY title → the new thumbnails would show the first spoken words):** 📝 the Easy chat asks the
   title for a pasted story (ASKS "title": 3 AI ideas by POST /studio/titles in the background, or typed: action title_is; an old title = "Keep"),
   and "Your order" has a title box (every kind, Editor + edits).

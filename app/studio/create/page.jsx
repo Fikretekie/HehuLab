@@ -519,6 +519,7 @@ export default function StudioCreate() {
   const actRef = useRef(null);
   const kindRef = useRef(null);
   const motionWant = useRef(null); // 🎬 Dec 23: how many scenes the customer wants as AI video (null = our AI picks)
+  const gfxRunning = useRef(null); // 📊 the graphics reading that is still going on {sig, r}
   const titleTips = useRef([]); // 📝 Dec 25: title ideas for the pasted story
   const titleRun = useRef(0);
   const askedRef = useRef({ motion: false, music: false, subs: false }); // the chat asked these already for this story // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
@@ -1794,7 +1795,7 @@ export default function StudioCreate() {
     chips: [{ label: "✅ Yes, add these", act: { do: "gfx_choice", pick: "all" } }, { label: "📅 Only dates & places", act: { do: "gfx_choice", pick: "dp" } },
       { label: "◀ Left side", act: { do: "gfx_side", side: "left" } }, { label: "Right side ▶", act: { do: "gfx_side", side: "right" } },
       { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] });
-  async function gfxStep(yes = false) { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
+  async function gfxStep(yes = false, say = null) { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
     const kd = kindRef.current || kind;
     if (!POINT_KINDS.includes(kd)) return guideStep();
     buildPlan(); // the same scenes the pictures will use
@@ -1802,9 +1803,16 @@ export default function StudioCreate() {
     autoGfx.current = true; // the chat decides — no second automatic run
     setGfxRun({ off: [], busy: true });
     try {
-      const r = await startGraphics(langRef.current || lang, kd, parts.map((t) => ({ text: t })), null);
-      let st = r;
-      for (let k = 0; k < 40 && st.status === "working"; k++) { await new Promise((res) => setTimeout(res, 3000)); st = await getGraphics(r.id); }
+      const sig = [langRef.current || lang, kd, ...parts].join("|");
+      const r = gfxRunning.current?.sig === sig ? gfxRunning.current.r : await startGraphics(langRef.current || lang, kd, parts.map((t) => ({ text: t })), null); // (tapped again: the same reading goes on)
+      gfxRunning.current = { sig, r };
+      let st = { status: "working" }, lost = 0;
+      for (let k = 0; k < 80 && st.status === "working"; k++) { // ⏳ Dec 25 (Fik, 93 scenes: "still loading"): up to 4 minutes, with a percent
+        await new Promise((res) => setTimeout(res, 3000));
+        try { st = await getGraphics(r.id); lost = 0; } catch (e) { if ((lost += 1) > 4) throw e; } // (a short lost connection is no failure)
+        if (st.status === "working") say?.(`Hehu is reading your ${parts.length} scenes for dates, places and numbers… ${st.parts ? Math.round((100 * (st.part || 0)) / st.parts) : 0}%${parts.length > 40 ? " (a long film takes 1–3 minutes)" : ""}`);
+      }
+      gfxRunning.current = null;
       if (st.status !== "done") throw new Error(st.error || "no graphics");
       const found = st.graphics || [];
       gfxFound.current = found;
@@ -1814,6 +1822,7 @@ export default function StudioCreate() {
       if (yes) return { note: `📊 ${found.length} graphics added`, ...(await guideStep()) }; // ⚡ my usual settings: no question
       return { note: `Found ${found.length} graphics in your script`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side) };
     } catch (e) {
+      gfxRunning.current = null;
       setGfxRun({ off: [], busy: false, error: e.message });
       return { note: "Graphics: the AI could not read them right now — you can add them later in the Editor", ...(await guideStep()) };
     }
@@ -1877,7 +1886,7 @@ export default function StudioCreate() {
           if (savedClip("intro")) setOwnIntro(savedClip("intro"));
           if (savedClip("outro")) setOwnOutroOn(savedClip("outro"));
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
-          const g = u.gfx === "no" ? await guideStep() : await gfxStep(true);
+          const g = u.gfx === "no" ? await guideStep() : await gfxStep(true, a.onProgress);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
         }
         case "title_is": { // 📝 Dec 25
@@ -1907,7 +1916,7 @@ export default function StudioCreate() {
           const vi = a.none ? null : savedClip("intro"), vo = a.none ? null : savedClip("outro");
           if (a.none) keptClips.current = { intro: savedClip("intro"), outro: savedClip("outro") };
           setOwnIntro(vi); setOwnOutroOn(vo);
-          const g = await gfxStep();
+          const g = await gfxStep(false, a.onProgress);
           return { ...g, note: [a.none ? "No logo, no own intro" : `Your logo${vi ? " and your intro" : ""}${vo ? " and your outro" : ""} are on the video${vo ? "" : " · it ends with our thank-you card"}`, g.note].filter(Boolean).join(" · ") };
         }
         case "open_close": // 🎬 Dec 24
@@ -1930,8 +1939,8 @@ export default function StudioCreate() {
         }
         case "logo_choice": // 🏷️ Dec 23: the logo question in the chat
           setNoLogo(!a.on);
-          { const g = await gfxStep(); return { ...g, note: [a.on ? "Your logo is on the video" : "No logo on this video", g.note].filter(Boolean).join(" · ") }; }
-        case "after_logo": { const g = await gfxStep(); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
+          { const g = await gfxStep(false, a.onProgress); return { ...g, note: [a.on ? "Your logo is on the video" : "No logo on this video", g.note].filter(Boolean).join(" · ") }; }
+        case "after_logo": { const g = await gfxStep(false, a.onProgress); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
         case "gfx_choice": {
           if (a.pick === "none") { setScenes((l) => l.map((x) => ({ ...x, gfx: null, gfxAsk: "" }))); return { note: "No graphics", ...(await guideStep()) }; }
           if (a.pick === "dp") setScenes((l) => l.map((x) => (x.gfx && !["place", "timeline"].includes(x.gfx.type) ? { ...x, gfx: null, gfxAsk: "" } : x)));
