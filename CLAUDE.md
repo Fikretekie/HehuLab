@@ -178,6 +178,10 @@ session, not here.
   2. 👗🪖 **East African look guide for the AI** (planner, painter, fix_words, check_picture, worker): clothes per people / country, soldiers' uniforms +
      headwear per force, faces. From Fik: RSF = cloth wrapped around the head (መዐመምያ), NO metal helmet; Sudan's army is different. First a TABLE for Fik to
      check (rule: key words before writing), then build. Owner can edit it like REAL_PLACES (config file).
+     Fik 11:39: "it keeps adding Indians and West Africans" → today only the PLANNER has a people rule (and it says "Black African", too general); draw_one gets
+     nothing about the region. Plan: the region's look goes to the painter with EVERY picture with people · a few checked reference photos per region
+     (guide only, new faces, several peoples per country, never one face type) · check_picture asks "do they look like people of <region>?" → one free redraw.
+     His head-wrap text for scene 85 worked (Dec 25): RSF = long sand-colored cotton cloth around head and neck, sand desert camouflage.
   3. ✅ "Keep these" button on the 🎥 moving-scenes message (it said "Your turn" with only "Choose them myself").
   4. Picture boxes say "waiting" (not "drawing…") while the AI still reads the story.
   5. 🐞 Two picture fixes started in the same seconds: the second can overwrite the first one's new words (preview_redraw saves the whole state.json).
