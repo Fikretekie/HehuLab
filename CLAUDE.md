@@ -221,6 +221,8 @@ session, not here.
   was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
   (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
   Set 1 = docs/recording/hard_words_set1.txt (100 lines, every hard word twice; given in chat Dec 25 17:10, waiting for Fik's language check → then sets 2–5).
+  🔄 Fik 18:04: "hard words not from RSF but in general, varieties" → set 1 stays as the news / war set, sets 2–5 = everyday life (home, food, health, school, money, nature, faith, culture,
+  feelings, long verbs). Table of 60 words given in chat; he checks it → then the sentences, 100 per recorder, 50 per box. One recorder per set.
   🧠 HOW OTHERS DO IT (researched Dec 25): Ge'ez writing does not show double letters (gemination) or the short in-between vowel → the voice AI guesses = "not 100% fluent" (same problem as French
   liaison / silent letters; French builders add a pronunciation step before the voice). Plan: 1 more full-sentence recordings → train_studio → 20 film lines old vs new, blind · 2 self-practice (GRPO: the
   voice AI reads, our listening AI scores; beats fine-tuning alone for small languages; ours also writes Ge'ez, so it can NOT hear double letters) · 3 a pronunciation word list with doubles marked
