@@ -194,6 +194,7 @@ session, not here.
      fix_words; gpt-6-luna = $0.10 / $0.50 (the chat's 1st choice already) → 🔍 picture check, titles, graphics. Test Tigrinya planning + 20 pictures of the RSF film first.
      Fik 12:01: "Chinese AI, Alibaba, DeepSeek?" → put qwen/qwen3.5-flash ($0.065 / $0.26, sees pictures, same OpenRouter key) in the same test next to gpt-6-luna and
      gpt-6-sol. Watch: Tigrinya, political stories (Sudan) refused or bent, customers' stories sent to a Chinese company (privacy page). Luna vs Qwen = only cents per film.
+     Fik 12:05: wants "Chinese (Qwen) for all" → first deploy/ai_compare.sh on his real film (Tigrinya + right / mixed-up pictures; now vs Sol vs Luna vs Qwen, < $1), then switch by its result.
      Seedream REAL (seedream_cost.sh, Dec 25 11:58): $5.46 that day, 105 pictures kept in the film ($3.68) + 14 in a test ($0.49) → ~$1.29 (~37 pictures) more:
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
