@@ -224,6 +224,8 @@ session, not here.
      ✅ GO from Fik (18:46): "yes, like this one is good" + (1) NO black box behind: transparent, very transparent in the middle (white words with a thin dark edge, picture only a little darker) ·
      (2) color = the customer's LOGO color by itself, never asked, never always yellow (red logo → red line, green → green); no logo / a black-white-gray logo → RED; a too dark or too light logo
      color is made readable (same hue); own color picked in the Editor wins. Second demo shown in chat.
+     ✅ Fik 18:47: transparent look is good + the graph needs the X and Y LINES: vertical line with numbers (0 / 5 / 10 / 15), horizontal line with the years, thin help lines; the lines draw first
+     (~0.7 s), then the graph climbs, a dashed line follows the point to both axes (3rd demo in chat). Y line starts at 0 (honest growth), at most 4–6 points, round steps, big numbers short (million).
 - 🎙️ **HARD WORDS for the voices (Fik, Dec 25 17:00): Hana + the men stumble on hard Tigrinya words of the RSF film** → 500 lines first (then maybe 500 more). The Voices app drops a line that
   was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
   (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
