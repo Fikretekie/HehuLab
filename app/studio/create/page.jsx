@@ -8,6 +8,7 @@ import SamplePictures from "../../../components/SamplePictures";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import EndClips from "../../../components/EndClips";
 import PictureViewer from "../../../components/PictureViewer";
+import { PictureLoading } from "../../../components/PictureFix";
 import StudioShowcase from "../../../components/StudioShowcase";
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
@@ -1058,6 +1059,7 @@ export default function StudioCreate() {
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
   const [sampleZoom, setSampleZoom] = useState(null);
+  const [fixAt, setFixAt] = useState(false); // ✏️ the viewer opens with "change this picture"
   const [lookAt, setLookAt] = useState(null); // 👁️ Dec 23: the picture viewer (Editor)
   const [samplePop, setSamplePop] = useState(false); // 🪟 Dec 21: the samples pop-up // 🔍 Dec 21: the sample picture shown big (index in pv.samples)
   const [tierAsk, setTierAsk] = useState(true); // 🎬 the 4 motion plans are open (Dec 20, Fik: open by default — our selling point)
@@ -1281,7 +1283,20 @@ export default function StudioCreate() {
     }, 4000);
     return () => clearTimeout(t);
   }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ✏️ Dec 25 (Fik): "change this picture" — the same box on every picture, Easy + Editor, new video + edit
+  const picSearch = (x) => [title, String(x.pv?.draw || x.draw || x.text || "").split(/[,.]/)[0]].filter(Boolean).join(" ").slice(0, 90);
+  const pictureFix = { price: owner ? "👑 free for you" : editBase ? "free" : `${money(AI_PICTURE_PRICE)} for a new drawing`,
+    onWords: (n, what) => { actRef.current({ do: "fix_picture", n, what }); }, onOwn: (n, file) => ownPicture(n - 1, file) };
+  useEffect(() => { // 🛟 Dec 25: the new drawing failed → the old picture comes back (never an empty scene)
+    if (!pv || pv.stage !== "drawing") return;
+    scenes.forEach((x, i) => {
+      if (x.pic !== null || x.pv || !x.wasPv?.key) return;
+      const j = (pv.texts || []).indexOf(x.text);
+      if (j >= 0 && pv.scenes?.[j]?.status === "failed") { setPvErr(`Scene ${i + 1}: the new picture could not be drawn, so your old one is back. Please try again, or use your own picture.`); setScene(i, { pv: x.wasPv, wasPv: null }); }
+    });
+  }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
   async function redrawItem(item, draw, fix, sceneAt) {
+    setPvErr("");
     try {
       const r = await redrawPreview(pv.id, item, draw, fix);
       if (fix && r?.draw && sceneAt !== undefined) setScene(sceneAt, { draw: r.draw }); // the AI's new picture words
@@ -1293,7 +1308,8 @@ export default function StudioCreate() {
         else n[item === "open" ? "opening" : "closing"] = mark(o[item === "open" ? "opening" : "closing"]);
         return n;
       });
-    } catch (e) { setPvErr(e.message); }
+      return true;
+    } catch (e) { setPvErr(e.message); return false; }
   }
   const sceneKey = async (s) => { // the S3 key of a scene's picture (uploads it first if it is only on this computer)
     if (s.pic === null) return s.pv?.key || null;
@@ -1371,8 +1387,9 @@ export default function StudioCreate() {
     const j0 = (pv?.texts || []).indexOf(scenes[i].text);
     const j = j0 >= 0 ? j0 : (pv?.texts || []).length === scenes.length ? i : -1; // (the scene's words were changed after drawing)
     if (j < 0) { setPvErr("This scene changed after the pictures were drawn — upload a picture, or draw the pictures again."); return; }
-    setScene(i, { pv: null, fixOpen: false, fixAsk: "" });
-    redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i);
+    const before = scenes[i].pv; // (refused, e.g. drawn again 3 times already → the old picture comes back)
+    setScene(i, { pv: null, wasPv: before || null, fixOpen: false, fixAsk: "" }); // (wasPv: the old picture stays visible under the loading)
+    redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i).then((ok) => { if (!ok) setScene(i, { pv: before }); });
   };
   const pvFailed = pv?.stage === "drawing" ? (pv.scenes || []).filter((x) => x.draw && x.status === "failed").length + (pv.characters || []).filter((c) => c.status === "failed").length : 0;
   const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
@@ -1455,7 +1472,6 @@ export default function StudioCreate() {
           <button className="btn-line py-2" onClick={() => setLookAt(scenes.findIndex((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) + 1)}>👁️ View pictures one by one</button>
         )}
       </div>
-      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null }))} at={lookAt} setAt={setLookAt} />
       {guidesPanel()}
       {pv?.stage === "describing" && <p className="text-muted"><span className="inline-block animate-spin">⏳</span> Our AI is reading your story and meeting your characters…</p>}
       {pv?.characters?.length > 0 && (
@@ -1637,8 +1653,11 @@ export default function StudioCreate() {
     ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
-  const drawAsk = () => (!askedRef.current.motion ? motionAsk() : !askedRef.current.music ? musicAsk() : !askedRef.current.subs ? subsAsk()
-    : !askedRef.current.bell ? bellAsk() : !askedRef.current.openClose ? openCloseAsk() : drawAskNow());
+  const ASKS = [["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
+  const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
+    const open = ASKS.filter(([k]) => !askedRef.current[k]);
+    return open.length ? { ...open[0][1](), left: open.length } : drawAskNow();
+  };
   const subsAsk = () => { // 🔤 Dec 24 (Fik: "it never asked about subtitles")
     const sp = LANGS.find((x) => x.id === (langRef.current || lang))?.name || "the spoken language";
     return { text: "Which subtitles on the video?", chips: [
@@ -1647,8 +1666,8 @@ export default function StudioCreate() {
       { label: "🚫 No subtitles", act: { do: "subs_choice", subs: "none" } }] };
   };
   const bellAsk = () => ({ text: "Add a small YouTube “Subscribe” graphic? (6 seconds, near the start — free)",
-    chips: brand.name.trim() ? [{ label: `✅ Yes (${brand.name.trim()})`, act: { do: "bell_choice", on: true } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }]
-      : [{ label: "✅ Yes", act: { do: "bell_choice", on: true } }, { label: "✅ Yes, with my channel name", act: { do: "bell_choice", on: true, name: true } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }] });
+    chips: [{ label: brand.name.trim() ? `✅ Yes, with “${brand.name.trim()}”` : "✅ Yes", act: { do: "bell_choice", on: true } },
+      { label: brand.name.trim() ? "✏️ Another channel name" : "✅ Yes, with my channel name", act: { do: "bell_name_ask" } }, { label: "🚫 No", act: { do: "bell_choice", on: false } }] });
   const openCloseAsk = () => { // 🎬 Dec 24: the ready-made opening + ending, or the customer's own videos
     const cards = BOOKEND_KINDS.includes(kindRef.current || kind);
     const saved = [ownIntro && "intro", ownOutro && "outro"].filter(Boolean).join(" + ");
@@ -1713,7 +1732,7 @@ export default function StudioCreate() {
     }
     if (!items?.length || guidesRef.current.status === "done") return { ask: drawAsk() };
     const have = items.filter((g) => g.ready).map((g) => g.name);
-    return { guides: true, note: have.length ? `📚 I already have pictures of ${have.join(", ")}` : "", ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so you avoid paying for wrong pictures.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
+    return { guides: true, note: have.length ? `📚 I already have pictures of ${have.join(", ")}` : "", ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so fewer pictures need to be drawn again.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
   }
   const voiceAsk = (lg) => {
     const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
@@ -1813,13 +1832,17 @@ export default function StudioCreate() {
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
         }
+        case "bell_name_ask": // ✏️ Dec 25 (Fik: the logo says Nakfa Press, the box said HehuLab)
+          return { note: "", ask: { text: "What is your channel name? It shows on the Subscribe box, the opening and the ending.", typed: "bell_name", left: ASKS.filter(([k]) => !askedRef.current[k]).length,
+            chips: [{ label: brand.name.trim() ? `Keep “${brand.name.trim()}”` : "Go on without a name", act: { do: "bell_choice", on: true } }] } };
+        case "bell_name": {
+          const nm = String(a.text || "").replace(/\s+/g, " ").trim().slice(0, 40);
+          askedRef.current.bell = true; setYtSub(true); setBrandState((b) => ({ ...b, name: nm }));
+          return { note: `🔔 Subscribe graphic with “${nm}”`, ask: drawAsk() };
+        }
         case "bell_choice": { // 🔔 Dec 24
           askedRef.current.bell = true;
           setYtSub(Boolean(a.on));
-          if (a.on && a.name) {
-            const nm = (window.prompt("Your channel name (as it is on YouTube):", brand.name) || "").trim().slice(0, 40);
-            if (nm) setBrandState((b) => ({ ...b, name: nm }));
-          }
           return { note: a.on ? "🔔 Subscribe graphic: on" : "No Subscribe graphic", ask: drawAsk() };
         }
         case "set_subscribe": setYtSub(a.on !== false); return a.on !== false ? "🔔 Subscribe graphic: on" : "No Subscribe graphic";
@@ -1970,7 +1993,7 @@ export default function StudioCreate() {
     setStep(4);
   }
 
-  const setScene = (i, patch) => setScenes(scenes.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+  const setScene = (i, patch) => setScenes((cur) => cur.map((s, k) => (k === i ? { ...s, ...patch } : s))); // (Dec 25: on the newest list — two pictures changing at once no longer undo each other)
   const moveScene = (i, d) => {
     const j = i + d;
     if (j < 0 || j >= scenes.length) return;
@@ -2148,6 +2171,8 @@ export default function StudioCreate() {
   return (
     <MyMusicContext.Provider value={addMySong}>
       <SiteHeader area="studio" />
+      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, q: picSearch(x), url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null }))} at={lookAt} setAt={(v) => { if (v === null) setFixAt(false); setLookAt(v); }}
+        fixFirst={fixAt} fix={pictureFix} />
           {signGate && ( // 🆓 Dec 21 (Fik): drawing, uploading or making asks for a free account; the story stays
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setSignGate("")}>
               <div className="w-full max-w-md rounded-2xl bg-[#111c33] p-6 text-white" onClick={(e) => e.stopPropagation()}>
@@ -2242,25 +2267,25 @@ export default function StudioCreate() {
               </div>
             )} chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
             ask={(msgs, state) => askHehu(msgs, state, chatLang)} onAction={(a) => actRef.current(a)} summary={hehuSummary}
-            pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null, busy: pvBusyFor(i),
+            pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || (pvBusyFor(i) && x.wasPv?.url) || null, busy: (pvBusyFor(i) && (x.pic === null || x.pic === undefined)) || Boolean(x.pfBusy), changing: Boolean(x.pfBusy) || Boolean(pvBusyFor(i) && x.wasPv?.url && x.pic === null), q: picSearch(x),
               wait: pvBusyFor(i) && pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(x.text)) }))}
             onApproveSamples={approveSamples}
             steps={[ // 🪜 Dec 23 (Fik: "make it a piece of cake"): where am I, what comes next
               { id: "script", label: "Script", done: Boolean(text.trim()) },
               { id: "voice", label: "Voice", done: voiceSaid || Boolean(pv) },
-              { id: "music", label: "Music", done: askedRef.current.music || Boolean(pv) },
+              { id: "music", label: "Questions", done: ASKS.every(([k]) => askedRef.current[k]) || Boolean(pv) },
               { id: "check", label: "Check 3 pictures", done: Boolean(pv && pvFor === storySig && pv.approved !== false) },
               { id: "draw", label: "Draw the rest", done: hehuSummary.pictures_done },
               { id: "make", label: "Make video", done: false }]}
             sampleCard={(() => { // ✅ the sample check, in the chat itself
               if (!pv || pvFor !== storySig || pv.approved !== false) return null;
               const idx = scenes.map((x, i) => ((pv.samples || []).includes((pv.texts || []).indexOf(x.text)) ? i : -1)).filter((i) => i >= 0);
-              const cardPics = idx.map((i) => ({ n: i + 1, url: scenes[i].pic !== null && scenes[i].pic !== undefined ? pics[scenes[i].pic] : scenes[i].pv?.url || null,
+              const cardPics = idx.map((i) => ({ n: i + 1, url: scenes[i].pic !== null && scenes[i].pic !== undefined ? pics[scenes[i].pic] : scenes[i].pv?.url || (pvBusyFor(i) && scenes[i].wasPv?.url) || null,
                 busy: pvBusyFor(i), q: [title, (scenes[i].pv?.draw || scenes[i].text || "").split(/[,.]/)[0]].filter(Boolean).join(" ").slice(0, 90) }));
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} sideExtra={<>{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} sideExtra={<>{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
@@ -2859,7 +2884,9 @@ export default function StudioCreate() {
                       {s.pic === null && s.pv?.url && pvBusyFor(i) && !(pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text))) && (
                         <span className="absolute inset-x-0 bottom-0 z-10 bg-black/70 py-1 text-center text-xs font-extrabold text-sun"><span className="inline-block animate-spin">⏳</span> New picture coming…</span>
                       )}
+                      {(s.pfBusy || (s.pic === null && !s.pv?.url && s.wasPv?.url && pvBusyFor(i))) && <PictureLoading />}
                       {s.pic !== null ? <img src={pics[s.pic]} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
+                        : !s.pv?.url && s.wasPv?.url && pvBusyFor(i) ? <img src={s.wasPv?.url} alt="" className="h-full w-full object-cover" />
                         : s.pv?.url ? <img src={s.pv.url} alt={`Scene ${i + 1}`} className="h-full w-full object-cover" />
                         : pvBusyFor(i) ? (pv?.approved === false && !(pv.samples || []).includes((pv.texts || []).indexOf(s.text)) // ⏸️ Dec 21: not a sample = waits for the OK
                           ? <span className="p-2 text-center text-sm font-bold text-sun">⏳ Waiting for you — say ✅ Yes to the sample pictures above</span>
@@ -2916,6 +2943,9 @@ export default function StudioCreate() {
                           onClick={() => (lookPic?.scene === i + 1 ? setLookPic(null) : useAsLook(i))}>{s.lookBusy ? "⏳ saving…" : lookPic?.scene === i + 1 ? "⭐ The look for all ✓ — click to remove" : "⭐ Use as the look for all"}</button>
                         {s.lookErr && <p className="text-xs font-bold text-accent">{s.lookErr}</p>}
                       </>
+                    )}
+                    {(s.pic !== null && s.pic !== undefined ? pics[s.pic] : s.pv?.url) && ( // ✏️ Dec 25: Google, paste, upload or draw again
+                      <button type="button" className="mt-2 block text-left text-sm font-extrabold text-brand" onClick={() => { setFixAt(true); setLookAt(i + 1); }}>✏️ Change: Google · paste · upload</button>
                     )}
                     <label className="mt-2 block cursor-pointer text-sm font-extrabold text-muted hover:text-brand"
                       onClick={(e) => { if (!signedIn()) { e.preventDefault(); openGate("upload"); } }}

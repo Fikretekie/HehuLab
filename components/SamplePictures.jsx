@@ -111,7 +111,7 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
     <div className="grid gap-3 rounded-2xl border-2 border-brand p-4">
       <div>
         <p className="font-extrabold">📷 Sample pictures · {total} of {MAX_PICS}</p>
-        <p className="text-sm text-muted">Why? With the right samples our AI draws more precisely, which helps you avoid paying for wrong pictures. It draws new pictures that look like these. It does not copy them, because of copyright.</p>
+        <p className="text-sm text-muted">Why? With the right samples our AI draws more precisely, so fewer pictures need to be drawn again. It draws new pictures that look like these. It does not copy them, because of copyright.</p>
       </div>
       {items.map((g) => {
         const own = (g.pics || []).filter((p) => !(g.found || []).some((f) => f.title === p.from));

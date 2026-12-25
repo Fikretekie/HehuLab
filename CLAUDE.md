@@ -166,6 +166,19 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 25 01:00 (tests + browser clicks, not live-tested) — Fik: "Google or upload should be in the FINAL pictures too":** components/
+  PictureFix.jsx = the ONE box to change a picture (🔍 Google · 📋 paste / Ctrl+V · ⬆️ upload free · 🎨 draw again), opens from every picture:
+  Easy "Your video" (✏️ Change), the big viewer, Editor pictures + every scene card. A refused redraw gives the old picture back.
+  ⏳ PictureLoading on the picture itself (old picture stays under it: scene wasPv; it comes back when the new drawing fails) + a live line in the chat ("🎨 Drawing the new picture of
+  scene 3…" → "✅ … is ready" with the picture; first drawing: "N of M ready").
+  Text "you never pay for wrong pictures" removed (not true: a redraw costs the customer $0.10).
+- ❓ **Waiting for Fik:** A = fixing a SAMPLE picture is free (max 3) or B = every new drawing $0.10 · long videos pay the picture part before
+  ~40 pictures are drawn (someone who paid once can draw 300 and leave = ~$10.50 our loss) · 🖼️ "My pictures" (reuse own drawn pictures,
+  private per customer, Hehu offers the ones that fit) AFTER the RSF film.
+- 🏗️ **BUILT Dec 25 00:20 (tests + browser clicks, not live-tested) — Fik: "this is confusing, nothing happens, we are stuck" while the chat waited
+  for a tap:** an open question = gold box "👉 Your turn — tap one:" + big buttons + "N short questions left"; the input says "Tap an answer above";
+  the logo line never sits under a question (also in "Your video"); step bar "Questions" stays until all are answered; no big empty picture
+  boxes; ✏️ Another channel name typed IN the chat (ask.typed → action bell_name). Rule: when it is the customer's turn, the screen must SHOUT it.
 - 🏗️ **BUILT Dec 25 00:15 (tests + browser clicks, not live-tested):** 📼 own intro / outro up to 1 GB (was 100 MB), up to 1 minute (longer = first
   minute, said), MKV/AVI too, percent, 3 tries (putFile), red ⚠️ box (`warn`), player in the chat + "Your video" panel; 📎 takes a
   video ("intro or outro?", the open question comes back); own songs up to 200 MB (was 20: a WAV song is ~40 MB).
