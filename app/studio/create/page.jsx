@@ -2351,7 +2351,7 @@ export default function StudioCreate() {
               { id: "script", label: "Script", done: Boolean(text.trim()) },
               { id: "voice", label: "Voice", done: voiceSaid || Boolean(pv) },
               { id: "music", label: "Questions", done: ASKS.every(([k]) => askedRef.current[k]) || Boolean(pv) },
-              { id: "check", label: "Check 3 pictures", done: Boolean(pv && pvFor === storySig && pv.approved !== false) },
+              { id: "check", label: "Check 3 pictures", done: Boolean(pv?.stage === "drawing" && pvFor === storySig && pv.approved !== false) },
               { id: "draw", label: "Draw the rest", done: hehuSummary.pictures_done },
               { id: "make", label: "Make video", done: false }]}
             sampleCard={(() => { // ✅ the sample check, in the chat itself

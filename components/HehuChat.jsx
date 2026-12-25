@@ -91,7 +91,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const fileRef = useRef(null);
   const clipRef = useRef(null); // 📼 Dec 24: my own intro / outro video
   const clipPart = useRef("intro");
-  useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length]);
+  useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
   const lastMsg = messages[messages.length - 1];
@@ -479,7 +479,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
               <button type="button" className="ml-auto text-xs font-bold text-brand underline" onClick={() => fileRef.current?.click()}>Change</button></p>
           )}
           {pictures.length > 0 && !pictures.some((p) => p.url || p.busy || p.wait) && ( // (big empty boxes looked like something broken)
-            <p className="mt-3 rounded-2xl border-2 border-dashed border-line p-5 text-center text-sm font-bold text-muted">🖼️ Your {pictures.length} pictures come here after the questions.</p>
+            <p className="mt-3 rounded-2xl border-2 border-dashed border-line p-5 text-center text-sm font-bold text-muted">🖼️ Your {pictures.length} pictures come here {summary.drawing ? "in a few minutes" : summary.plan_failed ? "after 🔁 Try again" : "after the questions"}.</p>
           )}
           {pictures.some((p) => p.url || p.busy || p.wait) && ( // 🖼️ Dec 23 (Fik: "too tiny"): few pictures = big; many = small, bigger on hover; 👁️ one by one
             <div className={`mt-3 grid max-h-[55vh] gap-2 overflow-y-auto ${pictures.length <= 5 ? "grid-cols-1" : pictures.length <= 12 ? "grid-cols-2" : "grid-cols-4"}`}>
