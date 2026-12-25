@@ -1,6 +1,6 @@
 #!/bin/bash
 # 🧪 Dec 25 (Fik: "let's use Qwen, please double check"): 4 AIs do the same two jobs on your real film, side by side:
-#   1 understand your Tigrinya (you judge)   2 catch wrong pictures (10 right + 10 mixed up on purpose)
+#   1 understand your Tigrinya (you judge)   2 catch wrong pictures (10 right + 10 mixed up on purpose)   3 run the Easy chat (6 messages)
 # Changes nothing in the Studio or your film. Costs well under $1 of AI credit.   bash ~/ai_compare.sh [film id]
 R=us-east-1; export B=${B:-hehulab-voices-data} FILM=$1
 g() { aws ssm get-parameter --region $R --name /hehulab/$1 --with-decryption --query Parameter.Value --output text 2>/dev/null; }
@@ -45,7 +45,7 @@ def ask(ai, sysm, content):
         time.sleep(4 * (k + 1))
     return {"error": last}, 0, 0
 
-print("\n━━━ 1/2 Do they understand your Tigrinya? (you judge) ━━━")
+print("\n━━━ 1/3 Do they understand your Tigrinya? (you judge) ━━━")
 want = ["ሰራዊት ሱዳን፡ ኣር ኤስ ኤፍ ካብ ኢትዮጵያ ሰጊሩ", "ናይ ሓመድ መንደቕ", "ምጽናት ዓሌት ፈጺሙ።", "ኢትዮጵያ ምስ ኢማራት ኮይና", "ናይ ፖለቲካ ድንኪ", "ብሻምብቆ የተንፍስ"]
 pick = [next((i for i, t in enumerate(T) if w in t), None) for w in want]
 pick = sorted({i for i in pick if i is not None}) if sum(i is not None for i in pick) >= 4 else [round(k * (len(T) - 1) / 5) for k in range(6)]
@@ -57,7 +57,7 @@ for i in pick:
     for a, (r, _, _) in zip(AIS, tr):
         print(f"   {a[0][:4]}  {str((r.get('lines') or {}).get(str(i + 1)) or '❌ ' + str(r.get('error') or 'left this line out'))[:420]}")
 
-print("\n━━━ 2/2 Do they catch wrong pictures? (about 2 minutes) ━━━")
+print("\n━━━ 2/3 Do they catch wrong pictures? (about 2 minutes) ━━━")
 ok = []
 for i in range(len(T)):
     try: it = J(f"studio/previews/{pid}/items/pic_{i}.json")
@@ -85,5 +85,30 @@ print(f"\n{'AI':<22}{'wrong caught':<15}{'good kept':<12}{'errors':<9}{'100 chec
 for r in rows: print(f"{r[0]:<22}{f'{r[1]} of {wrong}':<15}{f'{r[2]} of {right}':<12}{r[3]:<9}{'$%.2f' % (r[4] / max(1, len(tests) - r[3]) * 100):<12}{r[5]:.0f} s")
 for r in rows:
     if r[6]: print(f"   ⚠️ {r[0]}: {r[6][0]}")
-print(f"\n💵 This test cost about ${sum(r[4] for r in rows) + sum(u for _, u, _ in tr):.2f}. Nothing in the Studio or your film was changed.\n✅ Done. Copy everything from 🎬 to here.")
+
+print("\n━━━ 3/3 Can they run your Easy chat? (6 customer messages) ━━━")
+cusd = 0
+try:
+    src = urllib.request.urlopen("https://raw.githubusercontent.com/Fikretekie/HehuLab/studio-v1/studio-server/api/studio_api.py", timeout=30).read().decode()
+    RULES = re.search(r'HEHU_RULES = """(.*?)"""', src, re.S)[1]
+    story = "ሓደ ንጉስ ነበረ። ንጉስ ሓደ ወዲ ነበሮ። እቲ ወዲ ናብ በረኻ ከደ። ኣብኡ ድማ ሓንቲ ማንቲለ ረኸበ።"
+    subs = {"kind": "docu", "lang": "ti", "waiting_for": "Which subtitles on the video?", "waiting_buttons": ["🔤 Tigrinya", "🇬🇧 English", "🔤 Both", "🚫 No subtitles"]}
+    new, done = {"kind": "", "story_set": False}, {"kind": "docu", "lang": "ti", "story_set": True, "scenes": 12, "drawn": 12, "total": 12}
+    has = lambda r, **w: any(all(a.get(k) == v for k, v in w.items()) for a in r.get("actions") or [] if isinstance(a, dict))
+    CASES = [("no subtitles please", subs, lambda r: has(r, do="tap", label="🚫 No subtitles")), ("ኣይፋል", subs, lambda r: has(r, do="tap", label="🚫 No subtitles")),
+             ("I want a documentary in Tigrinya", new, lambda r: has(r, do="set_kind", kind="docu") and has(r, do="set_lang", lang="ti")),
+             ("ናይ ዜና ቪድዮ ክገብር ደልየ", new, lambda r: has(r, do="set_kind", kind="news")),
+             ("Here is my story: " + story, {"kind": "movie", "lang": "ti", "story_set": False}, lambda r: any(a.get("do") == "use_story" and story[:60] in str(a.get("text")) for a in r.get("actions") or [])),
+             ("make scene 5 at night", done, lambda r: any(a.get("do") == "fix_picture" and str(a.get("n")) == "5" for a in r.get("actions") or []))]
+    for a in AIS:
+        with ThreadPoolExecutor(3) as ex: rs = list(ex.map(lambda c: ask(a, RULES.format(chat_lang="English", state=json.dumps(c[1], ensure_ascii=False)), c[0]), CASES))
+        good = []
+        for (r, _, _), c in zip(rs, CASES):
+            try: good.append(bool(c[2](r)))
+            except Exception: good.append(False)
+        cusd += sum(u for _, u, _ in rs)
+        print(f"   {a[0]:<20} {sum(good)} of 6 right · slowest answer {max(t for _, _, t in rs):.0f} s" + ("" if all(good) else " · wrong: " + " | ".join(c[0][:32] for g, c in zip(good, CASES) if not g)))
+except Exception as e:
+    print("   ⚠️ The chat test could not run:", str(e)[:200])
+print(f"\n💵 This test cost about ${sum(r[4] for r in rows) + sum(u for _, u, _ in tr) + cusd:.2f}. Nothing in the Studio or your film was changed.\n✅ Done. Copy everything from 🎬 to here.")
 PY

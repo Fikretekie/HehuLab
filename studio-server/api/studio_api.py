@@ -1629,7 +1629,17 @@ def hehu_chat(data, user):
     sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state)
     raw, errors = None, []
     deadline = time.time() + 24
-    for who in HEHU_ORDER:
+    if text_ai() == "qwen":  # 💬 Dec 25 (Fik: "for chat please change qwen as well"): Qwen first, at most 10 s, then OpenAI, then Claude
+        try:
+            said = _qwen({"response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": sysp}] + msgs}, 10, check=True)["choices"][0]["message"]["content"]
+            got = json.loads(said)
+            if not str(got.get("say") or "").strip() and not got.get("actions"):
+                raise RuntimeError("an empty answer")
+            raw = said
+        except Exception as e:
+            errors.append(f"qwen: {str(e)[:200]}")
+            print(f"hehu: qwen failed: {str(e)[:200]}")
+    for who in HEHU_ORDER if raw is None else ():
         if time.time() > deadline - 4:
             break  # 💬 Dec 21: OpenAI first (Fik), Claude Haiku as the back-up (or the other way round)
         try:
@@ -3650,8 +3660,8 @@ def _seedream(prompt, refs=()):
 
 # 💲 Dec 25 (Fik: "Chinese (Qwen) for all, lets add it"): the big text jobs (scene planner, picture check, fixes, graphics, sample questions)
 # cost $9.58 of OpenAI on his 93-scene film → Alibaba's Qwen CAN do them first (OpenRouter, the Seedream key; it sees pictures too), OpenAI is
-# the automatic back-up: no answer, too slow, cut off or no clean JSON → OpenAI does that one job. The chat, the titles and the Short already
-# use OpenAI's cheapest model (cents), so they stay.
+# the automatic back-up: no answer, too slow, cut off or no clean JSON → OpenAI does that one job. The Easy chat too (12:29); titles, translations
+# and the Short stay on OpenAI's cheapest model (cents).
 # Dec 25 12:22 (Fik, after the small Qwen3.5 failed our test: "let's go with the latest Qwen, if something happens we come back"): the newest ones —
 # Qwen4 Max plans, fixes and makes the graphics, Qwen4 35B looks at the pictures. Going back = one command, no deploy: deploy/text_ai.sh openai
 TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "")  # empty = the owner's switch (config/text_ai.json), Qwen when there is none

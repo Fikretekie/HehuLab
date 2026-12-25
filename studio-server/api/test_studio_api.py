@@ -1867,3 +1867,19 @@ def test_going_back_to_openai_needs_no_deploy(api, monkeypatch):
     api._TEXT_AI["at"] = 0
     assert api.text_ai() == "openai"
     api._TEXT_AI.update(at=0, ai="qwen")
+
+
+def test_chat_talks_with_qwen_first(api, monkeypatch):
+    answer = {"text": '{"say": "Hi", "chips": ["A"], "actions": [{"do": "set_kind", "kind": "docu"}]}'}
+    asked = _two_ais(api, monkeypatch, lambda b: _say(answer["text"]))
+    ask = {"messages": [{"role": "user", "content": "a documentary"}], "state": {}}
+    user = {"sub": "u1", "admin": True}
+    out = api.hehu_chat(ask, user)
+    assert out["say"] == "Hi" and out["actions"][0]["kind"] == "docu" and [a[0] for a in asked] == ["qwen"] and asked[0][2] == 10
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: '{"say": "from OpenAI"}')
+    for bad in ("Sorry", '{"say": ""}'):
+        answer["text"] = bad
+        assert api.hehu_chat(ask, user)["say"] == "from OpenAI"
+    monkeypatch.setattr(api, "TEXT_AI", "openai")
+    n = len(asked)
+    assert api.hehu_chat(ask, user)["say"] == "from OpenAI" and len(asked) == n

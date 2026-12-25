@@ -204,6 +204,8 @@ session, not here.
      🔀 Fik 12:22 (after the result): "let's go with the latest Qwen, if something happens we come back" → BUILT, not deployed: Qwen first = qwen/qwen4-max (plan, fixes,
      graphics) + qwen/qwen4-35b-a3b (picture check); ⚖️ a picture Qwen rejects is redrawn only when Luna agrees; OpenAI (Sol / Luna) = back-up per job. Back without a
      deploy: deploy/text_ai.sh openai (S3 config/text_ai.json, read once a minute). ai_compare.sh now tests Sol, Luna, Qwen4 Max, Qwen4 35B. Privacy page names Qwen.
+     💬 Fik 12:29: "for chat please change qwen as well" → the Easy chat asks qwen4-35b first (10 s at most, JSON checked), then OpenAI, then Claude; ai_compare.sh part 3 =
+     6 chat messages. Titles, translations, sample search, the Short: still gpt-6-luna.
      Seedream REAL (seedream_cost.sh, Dec 25 11:58): $5.46 that day, 105 pictures kept in the film ($3.68) + 14 in a test ($0.49) → ~$1.29 (~37 pictures) more:
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
