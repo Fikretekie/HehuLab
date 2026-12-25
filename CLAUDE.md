@@ -221,6 +221,9 @@ session, not here.
      grows year by year (number counts with it), circle / ring (percent, share), count stays. PLACE: no people in the picture → big, in the MIDDLE, picture a little darker; people → top corner,
      away from faces (planner `shot`/`who` + face_focus). Demo shown in chat, waiting for his go. Proposed: FEWER — our own Dec 23 rule in GFX_RULES gives EVERY scene with a year / place a card (72 on
      93 scenes) → place card only when the place or year CHANGES, never two scenes in a row, ~1 in 3–4. Numbers only from the script (a missing one = ask). Every kind but animation, new + edit, Easy + Editor.
+     ✅ GO from Fik (18:46): "yes, like this one is good" + (1) NO black box behind: transparent, very transparent in the middle (white words with a thin dark edge, picture only a little darker) ·
+     (2) color = the customer's LOGO color by itself, never asked, never always yellow (red logo → red line, green → green); no logo / a black-white-gray logo → RED; a too dark or too light logo
+     color is made readable (same hue); own color picked in the Editor wins. Second demo shown in chat.
 - 🎙️ **HARD WORDS for the voices (Fik, Dec 25 17:00): Hana + the men stumble on hard Tigrinya words of the RSF film** → 500 lines first (then maybe 500 more). The Voices app drops a line that
   was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
   (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
