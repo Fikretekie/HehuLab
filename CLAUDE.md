@@ -213,6 +213,13 @@ session, not here.
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
   8. ⏳ Making page: 30 silent minutes while the AI clips are made ("updated 14 min ago") → "clip 2 of 5" from ltx_batch CLIP_DONE lines as they come, a time limit
      for a hanging clip run, and the harmless natten install warnings hidden (they frighten: whl.natten.org 404, then "installed without natten").
+  9. 📊✕ **Remove graphics one by one (Fik, Dec 25 17:00, after his 17-min film):** every graphic card in the list has an ✕ → it leaves the video and goes into a box "Removed graphics (N)";
+     ↩ brings it back to the same scene, nothing is lost until Make. Easy chat preview + "Your video" + Editor + ✏️ edit (an edit shows the price of the changed scenes), saved in the draft.
+  10. 🔔 **Subscribe 2–3 times (Fik, Dec 25 17:00: "it only showed up one time"):** subscribe_at → several places: under ~3 min = 1, ~3–8 min = 2, longer = 3 (start ~20 s, middle, near the
+     end); same rules (never on sad scenes / cards / a lower third). Every kind, new + edit.
+- 🎙️ **HARD WORDS for the voices (Fik, Dec 25 17:00): Hana + the men stumble on hard Tigrinya words of the RSF film** → 500 lines first (then maybe 500 more). The Voices app drops a line that
+  was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
+  (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
 - ⏱️ **SPEED for the testers (Fik, Dec 25 13:00: testers in the first week of January) — researched, NOT built, waiting for his go:** 0 deploy/time_check.sh = real minutes per
   step (run after his film, before the next video: the log is overwritten) · 1 today's film INSTALLED AI video again (natten warnings) = the ready-made machine is not used → ami_build.sh
   · 2 clips run with `--offload cpu` (22B model streamed from RAM, L40S 48 GB too small) → g7e.2xlarge (RTX PRO 6000, 96 GB, $3.36/h, same 8 vCPUs), no offload; test g7e BEFORE building the
