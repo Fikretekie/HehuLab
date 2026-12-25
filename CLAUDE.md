@@ -16,6 +16,8 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
    correct the design before anything is deployed.
 5. Small steps, one at a time. Explain every step and every command piece by piece (spell out look-alikes:
    letter O vs zero, lowercase L vs 1). Every command in a copy box.
+5a. 📋 **Scripts (film, story, news, test) go IN THE CHAT in one copy box, never as a file** (Fik, Dec 25: "you already know but you keep
+   forgetting"). After every change to a script, give the whole new script again in a copy box.
 6. Give full file code when changing code, and exact deploy steps.
 7. Use his own wording and ideas.
 8. Commit and push to GitHub (`main`) when a screen looks right.
