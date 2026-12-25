@@ -188,7 +188,8 @@ session, not here.
   5. 🐞 Two picture fixes started in the same seconds: the second can overwrite the first one's new words (preview_redraw saves the whole state.json).
   6. 👑 The Easy "✨ Make it · $30.28" button shows the owner a customer price → "👑 Free for you".
   7. 👑💲 Our cost (quote() `cost` + server real_cost) = GPU + Seedream pictures only; the OpenAI TEXT (planner, 🔍 picture self-check, fixes, graphics, titles) is
-     MISSING → measure it from the API's own token counts per video and add it everywhere a cost / profit shows (first: Fik reads Dec 25 on the OpenAI usage page).
+     MISSING → measure it from the API's own token counts per video and add it everywhere a cost / profit shows (REAL number from Fik's OpenAI page, Dec 25 11:54: $9.58 · 149 calls ·
+     1.23M tokens ≈ 6.4¢ per call, for the 93-scene film incl. one failed plan). Then test a cheaper model for the 🔍 picture check, quality side by side.
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
