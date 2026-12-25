@@ -213,6 +213,11 @@ session, not here.
      probably the first drawings the self-check threw away and drew again (paid, not counted in our cost) → count them too. The region guide should cut these.
   8. ⏳ Making page: 30 silent minutes while the AI clips are made ("updated 14 min ago") → "clip 2 of 5" from ltx_batch CLIP_DONE lines as they come, a time limit
      for a hanging clip run, and the harmless natten install warnings hidden (they frighten: whl.natten.org 404, then "installed without natten").
+- ⏱️ **SPEED for the testers (Fik, Dec 25 13:00: testers in the first week of January) — researched, NOT built, waiting for his go:** 0 deploy/time_check.sh = real minutes per
+  step (run after his film, before the next video: the log is overwritten) · 1 today's film INSTALLED AI video again (natten warnings) = the ready-made machine is not used → ami_build.sh
+  · 2 clips run with `--offload cpu` (22B model streamed from RAM, L40S 48 GB too small) → g7e.2xlarge (RTX PRO 6000, 96 GB, $3.36/h, same 8 vCPUs), no offload; test g7e BEFORE building the
+  image (needs a new enough torch / driver) · 3 scenes are joined one by one → 3–4 at once (8 vCPUs) · 4 "hardly moved" clips reload the model and run again → keep it loaded ·
+  5 back-up: hosted LTX-2.5 Fast ($0.13/s at 1080p, ~24 s per 10 s clip). Limit 32 vCPUs = 4 videos at once. A new image loads slowly at first (EBS volume initialization rate helps).
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
