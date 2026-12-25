@@ -171,6 +171,16 @@ session, not here.
 - 🐞 **FIXED Dec 25 (Fik's 93-scene film: "could not plan the pictures"; tests + browser clicks, not live-tested):** the picture planner asked 60 scenes in
   one AI call (120 s limit) → 20 scenes + cards first, then 16 at a time, 6 at once, each part tried twice (describe_try / describe_many); percent; a dead
   run = failed after 5 min; chat shows a red box + 🔁 Try again (it kept spinning, and "draw" again did nothing); Editor "🎨 Draw the pictures again".
+- 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
+  1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
+     same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.
+     Every kind, Easy + Editor, new + edit. Reuse guide_fix / Check all pictures (never redraw all).
+  2. 👗🪖 **East African look guide for the AI** (planner, painter, fix_words, check_picture, worker): clothes per people / country, soldiers' uniforms +
+     headwear per force, faces. From Fik: RSF = cloth wrapped around the head (መዐመምያ), NO metal helmet; Sudan's army is different. First a TABLE for Fik to
+     check (rule: key words before writing), then build. Owner can edit it like REAL_PLACES (config file).
+  3. ✅ "Keep these" button on the 🎥 moving-scenes message (it said "Your turn" with only "Choose them myself").
+  4. Picture boxes say "waiting" (not "drawing…") while the AI still reads the story.
+  5. 🐞 Two picture fixes started in the same seconds: the second can overwrite the first one's new words (preview_redraw saves the whole state.json).
 - 💡 Asked Dec 25, waiting for his go (after the film): ♻️ reuse own pictures from the library (own only, once per video, he says yes to each, free).
 - 🐞✅ **FIXED Dec 25 10:30 (Fik's 93-scene RSF film, "still loading"; tests + his real script in a browser, not live-tested):** the graphics reading made 3 AI
   calls one after the other while the page gave up after 2 minutes → gfx_suggest reads parts of 24 scenes at the same time (GFX_PART, one more try,
