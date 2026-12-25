@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 B, s3 = os.environ["B"], boto3.client("s3", region_name="us-east-1")
 OAI, OR = ("https://api.openai.com/v1/chat/completions", os.environ["K_OAI"]), ("https://openrouter.ai/api/v1/chat/completions", os.environ["K_OR"])
 #        name shown                      where, model id,             $ per 1M in / out
-AIS = [("NOW  (GPT-5.5)", OAI, "gpt-5.5", 5, 30), ("SOL  (GPT-6 Sol)", OAI, "gpt-6-sol", 2, 10),
-       ("LUNA (GPT-6 Luna)", OAI, "gpt-6-luna", .10, .50), ("QWEN (Qwen3.5 Flash)", OR, "qwen/qwen3.5-flash-02-23", .065, .26)]
+AIS = [("SOL  (GPT-6 Sol)", OAI, "gpt-6-sol", 2, 10), ("LUNA (GPT-6 Luna)", OAI, "gpt-6-luna", .10, .50),
+       ("QMAX (Qwen4 Max)", OR, "qwen/qwen4-max", 1.425, 4.275), ("Q35B (Qwen4 35B)", OR, "qwen/qwen4-35b-a3b", .02, .15)]
 J = lambda k: json.loads(s3.get_object(Bucket=B, Key=k)["Body"].read())
 def films():
     out = []

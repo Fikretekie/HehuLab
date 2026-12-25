@@ -3651,15 +3651,33 @@ def _seedream(prompt, refs=()):
 # 💲 Dec 25 (Fik: "Chinese (Qwen) for all, lets add it"): the big text jobs (scene planner, picture check, fixes, graphics, sample questions)
 # cost $9.58 of OpenAI on his 93-scene film → Alibaba's Qwen CAN do them first (OpenRouter, the Seedream key; it sees pictures too), OpenAI is
 # the automatic back-up: no answer, too slow, cut off or no clean JSON → OpenAI does that one job. The chat, the titles and the Short already
-# use OpenAI's cheapest model (cents), so they stay. STUDIO_TEXT_AI=openai switches back.
-TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "openai")  # "qwen" = Qwen first (off after the test above)
-QWEN_MODEL = os.environ.get("STUDIO_QWEN_MODEL", "qwen/qwen3.5-flash-02-23")
+# use OpenAI's cheapest model (cents), so they stay.
+# Dec 25 12:22 (Fik, after the small Qwen3.5 failed our test: "let's go with the latest Qwen, if something happens we come back"): the newest ones —
+# Qwen4 Max plans, fixes and makes the graphics, Qwen4 35B looks at the pictures. Going back = one command, no deploy: deploy/text_ai.sh openai
+TEXT_AI = os.environ.get("STUDIO_TEXT_AI", "")  # empty = the owner's switch (config/text_ai.json), Qwen when there is none
+QWEN_MODEL = os.environ.get("STUDIO_QWEN_MODEL", "qwen/qwen4-max")
+QWEN_CHECK_MODEL = os.environ.get("STUDIO_QWEN_CHECK_MODEL", "qwen/qwen4-35b-a3b")
+_TEXT_AI = {"at": 0, "ai": "qwen"}
+
+
+def text_ai():
+    if TEXT_AI:
+        return TEXT_AI
+    if time.time() - _TEXT_AI["at"] > 60:  # the switch works within a minute
+        _TEXT_AI["at"] = time.time()
+        try:
+            _TEXT_AI["ai"] = "openai" if (_get(f"{P}config/text_ai.json", {}) or {}).get("ai") == "openai" else "qwen"
+        except Exception as e:
+            print("text_ai switch:", str(e)[:120])
+    return _TEXT_AI["ai"]
+
+
 TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
 
 
-def _qwen(payload, timeout):
+def _qwen(payload, timeout, check=False):
     """One JSON answer from Qwen, in OpenAI's shape. Raises when it isn't a clean, complete JSON object."""
-    body = {**payload, "model": QWEN_MODEL, "reasoning": {"enabled": False}}  # (its long thinking is slow and paid)
+    body = {**payload, "model": QWEN_CHECK_MODEL if check else QWEN_MODEL, "reasoning": {"enabled": False}}  # (its long thinking is slow and paid)
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(), headers={
         "Authorization": f"Bearer {secret('openrouter_key')}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
@@ -3686,11 +3704,11 @@ def _openai(path, payload=None, files=None, timeout=170):
     💲 A text job that wants JSON goes to Qwen first (TEXT_AI); payload "_ai" = "qwen" / "openai" asks for one of them only."""
     if payload is not None and path == "/v1/chat/completions":
         payload = dict(payload)
-        only = payload.pop("_ai", None)
-        if payload.get("response_format") and only != "openai" and (TEXT_AI == "qwen" or only == "qwen"):
+        only, check = payload.pop("_ai", None), payload.pop("_job", "") == "check"
+        if payload.get("response_format") and only != "openai" and (only == "qwen" or text_ai() == "qwen"):
             began = time.time()
             try:
-                return _qwen(payload, timeout if only == "qwen" else max(5, timeout * 0.6))
+                return _qwen(payload, timeout if only == "qwen" else max(5, timeout * 0.6), check)
             except Exception as e:
                 TEXT_SPENT["last_error"] = str(e)[:300]
                 print(f"💲 Qwen failed after {time.time() - began:.0f} s{'' if only == 'qwen' else ', OpenAI does this job'}: {str(e)[:300]}")
@@ -4074,7 +4092,7 @@ DESCRIBE_TIMEOUT = 105  # seconds per AI call: two tries fit in one 240-second r
 def describe_try(story, lo, hi, known=None, reuse=None):
     """One part of the plan, with one more try (too slow, cut off, or a scene left out)."""
     best, last = None, None
-    for ai in (("qwen", "openai") if TEXT_AI == "qwen" else ("openai", "openai")):  # 💲 Qwen first, then OpenAI
+    for ai in (("qwen", "openai") if text_ai() == "qwen" else ("openai", "openai")):  # 💲 Qwen first, then OpenAI
         try:
             out = _with_retry(lambda: describe_pictures({**story, "ai": ai}, lo, hi, known=known, reuse=reuse), tries=1)
         except Exception as e:
@@ -4738,11 +4756,11 @@ def sample_scenes(n_scenes, skip, planned=()):
     return sorted({ok[round(k * (len(ok) - 1) / (SAMPLE_SCENES - 1))] for k in range(SAMPLE_SCENES)})
 
 
-def check_picture(png, scene_text, draw, cards=(), samples=()):
+def check_picture(png, scene_text, draw, cards=(), samples=(), ai=None):
     """🔍 Dec 18: a quick AI look at a new picture — does it match the scene (who, where, still in the pit, day/night)?
     -> (ok, why). Paid by us (about a cent); never stops a picture when the check itself fails."""
     try:
-        out = _openai("/v1/chat/completions", {"model": _openai_model("check"), "response_format": {"type": "json_object"},
+        out = _openai("/v1/chat/completions", {"_job": "check", "_ai": ai, "model": _openai_model("check"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": "You check one picture of a story video. Compare it with the scene. "
                                     "Only real mistakes count: a missing or extra main person, the wrong place, someone outside a "
                                     "pit/prison they are still in, day instead of night (or the opposite), a cut-off head, a collage or split picture "
@@ -4765,7 +4783,10 @@ def check_picture(png, scene_text, draw, cards=(), samples=()):
                                            {"type": "image_url", "image_url": {"url": f"data:{_mime(img)};base64," + base64.b64encode(img).decode(), "detail": "low"}})]}]},
                       timeout=40)
         res = json.loads(out["choices"][0]["message"]["content"])
-        return bool(res.get("ok", True)), str(res.get("why") or "")[:200]
+        ok, why = bool(res.get("ok", True)), str(res.get("why") or "")[:200]
+        if not ok and ai is None and text_ai() == "qwen":  # ⚖️ Dec 25: Qwen called 9 of 10 GOOD pictures wrong, and a redraw is paid →
+            return check_picture(png, scene_text, draw, cards, samples, ai="openai")  # a picture is only drawn again when Luna says so too
+        return ok, why
     except Exception as e:
         print("ERROR check_picture", str(e)[:200])
         return True, ""

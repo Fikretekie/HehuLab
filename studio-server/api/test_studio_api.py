@@ -1820,7 +1820,7 @@ def test_planner_asks_qwen_then_openai(api, monkeypatch):
 
 
 def test_each_job_gets_the_right_model(api, monkeypatch):
-    """🧪 Dec 25: Sol plans, Luna checks the pictures; Qwen is off unless it is switched on."""
+    """🧪 Dec 25: on OpenAI, Sol plans and Luna checks the pictures."""
     assert api.OPENAI_TEXT_MODELS[0] == "gpt-6-sol"
     asked = []
 
@@ -1834,3 +1834,36 @@ def test_each_job_gets_the_right_model(api, monkeypatch):
     assert api.check_picture(b"x", "a", "b") == (False, "helmet") and api.fix_words("a", "b") == "new"
     assert asked == ["gpt-6-luna", "gpt-6-sol"]
     api._OPENAI_PICK.clear()
+
+
+def test_newest_qwen_with_a_second_opinion(api, monkeypatch):
+    """⚖️ A picture Qwen calls wrong is drawn again (paid) only when Luna agrees; Qwen4 Max does the rest."""
+    luna = {"ok": True}
+    asked = _two_ais(api, monkeypatch, lambda b: _say('{"ok": false, "why": "bad", "draw": "new"}'))
+    monkeypatch.setattr(api, "_openai_model", lambda k: k)
+    real = api.urllib.request.urlopen
+
+    def fake(req, timeout=0):
+        import io
+        if "openrouter.ai" in req.full_url:
+            return real(req, timeout)
+        asked.append(("openai", json.loads(req.data), timeout))
+        return io.BytesIO(json.dumps(_say(json.dumps(luna))).encode())
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake)
+    assert api.check_picture(b"x", "a", "b") == (True, "")
+    assert [(a[0], a[1]["model"]) for a in asked] == [("qwen", "qwen/qwen4-35b-a3b"), ("openai", "check")]
+    assert not any(k.startswith("_") for a in asked for k in a[1])
+    luna.update(ok=False, why="helmet")
+    assert api.check_picture(b"x", "a", "b") == (False, "helmet")
+    assert api.fix_words("a", "b") == "new" and asked[-1][1]["model"] == "qwen/qwen4-max"
+
+
+def test_going_back_to_openai_needs_no_deploy(api, monkeypatch):
+    monkeypatch.setattr(api, "TEXT_AI", "")
+    api._TEXT_AI["at"] = 0
+    assert api.text_ai() == "qwen"
+    api._put(f"{api.P}config/text_ai.json", {"ai": "openai"})
+    assert api.text_ai() == "qwen"  # (looked up once a minute)
+    api._TEXT_AI["at"] = 0
+    assert api.text_ai() == "openai"
+    api._TEXT_AI.update(at=0, ai="qwen")
