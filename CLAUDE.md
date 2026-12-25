@@ -217,6 +217,10 @@ session, not here.
      ↩ brings it back to the same scene, nothing is lost until Make. Easy chat preview + "Your video" + Editor + ✏️ edit (an edit shows the price of the changed scenes), saved in the draft.
   10. 🔔 **Subscribe 2–3 times (Fik, Dec 25 17:00: "it only showed up one time"):** subscribe_at → several places: under ~3 min = 1, ~3–8 min = 2, longer = 3 (start ~20 s, middle, near the
      end); same rules (never on sad scenes / cards / a lower third). Every kind, new + edit.
+  11. 📈 **Moving graphics (Fik, Dec 25 18:44, after the film: "a lot of graphics… I like the counting numbers… add graphs, circles… not only city, country"):** new GFX types: line graph that
+     grows year by year (number counts with it), circle / ring (percent, share), count stays. PLACE: no people in the picture → big, in the MIDDLE, picture a little darker; people → top corner,
+     away from faces (planner `shot`/`who` + face_focus). Demo shown in chat, waiting for his go. Proposed: FEWER — our own Dec 23 rule in GFX_RULES gives EVERY scene with a year / place a card (72 on
+     93 scenes) → place card only when the place or year CHANGES, never two scenes in a row, ~1 in 3–4. Numbers only from the script (a missing one = ask). Every kind but animation, new + edit, Easy + Editor.
 - 🎙️ **HARD WORDS for the voices (Fik, Dec 25 17:00): Hana + the men stumble on hard Tigrinya words of the RSF film** → 500 lines first (then maybe 500 more). The Voices app drops a line that
   was already recorded (one sentence = one person) → every reader gets the SAME hard words in DIFFERENT sentences (100 lines each). 1 Fik checks the word table → 2 lines in chat, 50 per box
   (100 was rejected by the paste box) → 3 recordings → 4 train_studio.sh → same film lines read by the old and the new model.
