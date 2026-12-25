@@ -1624,6 +1624,16 @@ def test_translate_lines(api, monkeypatch):
     assert code == 503
 
 
+def test_title_ideas(api, monkeypatch):
+    """📝 Dec 25: 3 titles for a pasted story; an AI problem gives none (the customer types one), never an error."""
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: '["ኲናት ሱዳን", "ኲናት ሱዳን", "War in Sudan", "ሓይሊ ዳርፉር"]')
+    code, b = call(api, "POST", "/studio/titles", {"lang": "ti", "kind": "docu", "text": "ብ2003 ኲናት ይውላዕ።"})
+    assert code == 200 and b["titles"] == ["ኲናት ሱዳን", "ሓይሊ ዳርፉር"]
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: None)
+    code, b = call(api, "POST", "/studio/titles", {"lang": "ti", "text": "ብ2003"})
+    assert code == 200 and b["titles"] == []
+
+
 def test_true_cost_card_fee_and_too_long(api):
     """👑 Dec 24: the cost counts the AI-video scenes really picked, Seedream pictures and the card fee; ⏳ a video of
     more than 10 GPU hours is stopped before paying."""

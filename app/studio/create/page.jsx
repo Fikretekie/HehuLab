@@ -14,7 +14,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, AI_CLIP_PRICE, startPreview, askGuides, reportGuide, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, AI_CLIP_PRICE, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   UHD_EXTRA,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -519,6 +519,8 @@ export default function StudioCreate() {
   const actRef = useRef(null);
   const kindRef = useRef(null);
   const motionWant = useRef(null); // 🎬 Dec 23: how many scenes the customer wants as AI video (null = our AI picks)
+  const titleTips = useRef([]); // 📝 Dec 25: title ideas for the pasted story
+  const titleRun = useRef(0);
   const askedRef = useRef({ motion: false, music: false, subs: false }); // the chat asked these already for this story // 🎞️ Dec 23: the kind Hehu just set (same reason as langRef)
   const gfxFound = useRef([]); // 📊 Dec 23: the graphics the chat found and showed as a preview
   const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
@@ -1653,7 +1655,17 @@ export default function StudioCreate() {
     ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
-  const ASKS = [["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
+  // 📝 Dec 25: the title is the big text on the thumbnails and the Short — a pasted story had none
+  const titleAsk = () => ({ text: "What is the title? It is the big text on your thumbnails and your Short.", typed: "title_is",
+    chips: [...(title.trim() ? [{ label: `✅ Keep “${title.trim()}”`, act: { do: "title_is", text: title.trim() } }] : []),
+      ...titleTips.current.filter((x) => x !== title.trim()).map((x) => ({ label: x, act: { do: "title_is", text: x } })),
+      { label: "🚫 Go on without a title", act: { do: "title_is", text: "" } }] });
+  function findTitles(t, lg, kd) { // asked for in the background: ready long before the question comes
+    titleTips.current = [];
+    const mine = (titleRun.current += 1);
+    titleIdeas(lg, kd, t).then((r) => { if (mine === titleRun.current) titleTips.current = r.titles || []; }).catch(() => {});
+  }
+  const ASKS = [["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
     return open.length ? { ...open[0][1](), left: open.length } : drawAskNow();
@@ -1834,6 +1846,7 @@ export default function StudioCreate() {
           else if (!kind) { setKind("movie"); kindRef.current = "movie"; }
           if (lg) { setLang(lg); langRef.current = lg; notes.push(`Voice language: ${LANGS.find((x) => x.id === lg)?.name}`); }
           if (step === 0) setStep(1);
+          findTitles(t, lg || langRef.current || lang, kindRef.current || kind || "movie");
           return { note: [`Story saved (${splitScenes(t).length} parts)`, ...notes].join(" · "), // then the narrator, logo, graphics, pictures
             ask: voiceAsk(lg || langRef.current || lang) };
         }
@@ -1841,7 +1854,7 @@ export default function StudioCreate() {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
           askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
-          if (r.title) setTitle(r.title);
+          if (r.title) { setTitle(r.title); askedRef.current.title = true; } else findTitles(r.scenes.map((x) => x.text).join("\n"), langNow, kind || "movie");
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
           return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
             story: (r.title ? `📖 ${r.title}\n\n` : "") + r.scenes.map((x, i) => `${i + 1}. ${x.text}`).join("\n"),
@@ -1866,6 +1879,12 @@ export default function StudioCreate() {
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
+        }
+        case "title_is": { // 📝 Dec 25
+          const nm = String(a.text || "").replace(/\s+/g, " ").trim().slice(0, 110);
+          askedRef.current.title = true;
+          setTitle(nm);
+          return { note: nm ? `📝 Title: “${nm}”` : "No title: the thumbnails show the first words of your story", ask: drawAsk() };
         }
         case "bell_name_ask": // ✏️ Dec 25 (Fik: the logo says Nakfa Press, the box said HehuLab)
           return { note: "", ask: { text: "What is your channel name? It shows on the Subscribe box, the opening and the ending.", typed: "bell_name", left: ASKS.filter(([k]) => !askedRef.current[k]).length,
@@ -3502,6 +3521,11 @@ export default function StudioCreate() {
             </div>
             <aside className="card h-fit p-5">
               <p className="mb-3 font-extrabold">Your order</p>
+              {!isVoice && ( // 📝 Dec 25: every video gets its title (Editor + edits too) — it is on the thumbnails and the Short
+                <label className="mb-4 block text-sm font-bold">📝 Title <span className="font-semibold text-muted">— the big text on your thumbnails and your Short</span>
+                  <input className={`input mt-1 font-geez ${title.trim() ? "" : "border-sun"}`} maxLength={110} placeholder="Write the title here" value={title} onChange={(e) => setTitle(e.target.value)} />
+                </label>
+              )}
               <ul className="space-y-1 text-sm">
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}

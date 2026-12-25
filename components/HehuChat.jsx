@@ -179,7 +179,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     const openQ = lastQ >= 0 && !messages.slice(lastQ + 1).some((m) => m.tap) ? messages[lastQ] : null;
     const hit = openQ ? typedChip(t, openQ.acts) : null;
     if (hit && !needsFile(openQ.acts[hit])) { setInput(""); await tapLocal(t, openQ.acts[hit]); return; }
-    if (openQ?.typed && t.length <= 60) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
+    if (openQ?.typed && t.length <= (openQ.typed === "title_is" ? 110 : 60) && !/\?\s*$/.test(openQ.typed === "title_is" ? "" : t)) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
     setInput(""); setErr(""); setBusyText("Hehu is reading your message…");
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
@@ -326,7 +326,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   )}
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && ( // 👉 Dec 25 (Fik: "nothing happens, we are stuck"): it must look like YOUR turn
                     <div className={`mt-3 ${m.acts ? "rounded-2xl border-2 border-sun bg-sun/10 p-4" : ""}`}>
-                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
+                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {m.typed === "title_is" && (m.chips || []).length > 1 ? "Your turn — tap one, or type your own below:" : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
                         {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}</span>}</p>}
                       <div className="flex flex-wrap gap-2">
                         {m.chips.map((c) => <button key={c} type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
@@ -444,7 +444,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus
                 className="max-h-[220px] flex-1 resize-none bg-transparent py-2 font-geez outline-none placeholder:text-muted"
-                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? "Type your channel name here, then press Enter…" : "Tap an answer above ☝️ or type it here…"}
+                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? (lastMsg.typed === "title_is" ? "Tap a title above ☝️ or type your own here, then press Enter…" : "Type your channel name here, then press Enter…") : "Tap an answer above ☝️ or type it here…"}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
               <button type="button" title="Send" disabled={busy || !input.trim()} onClick={() => send(input)}

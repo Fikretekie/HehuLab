@@ -166,6 +166,9 @@ session, not here.
 🎙️ voice only · 📢 ad (animated) · 🎨 animation · 🚀 Fast · 📺 HD → "Make the final 4K" · 📀 ami_build.sh once.
 
 ## ⏭️ NEXT PUSH — saved Dec 19 night (not built yet)
+- 🏗️ **BUILT Dec 25 09:00 (his 3 last orders had an EMPTY title → the new thumbnails would show the first spoken words):** 📝 the Easy chat asks the
+  title for a pasted story (ASKS "title": 3 AI ideas by POST /studio/titles in the background, or typed: action title_is; an old title = "Keep"),
+  and "Your order" has a title box (every kind, Editor + edits).
 - 🏗️ **BUILT Dec 25 02:00 (27 worker tests + browser clicks, NOT live-tested) — Fik: "a 30 sec video to share" + "the thumbnail looks very ordinary":**
   worker/promo.py (called by worker `share_kit`, every video kind, new + edit, no question asked, never stops a video): 📱 `short.mp4` 1080x1920, ≤ 30 s
   (OpenAI picks the strongest whole sentences, cut at the voice's own pauses; whip / zoom / flash cuts with whoosh, docu calmer; big captions

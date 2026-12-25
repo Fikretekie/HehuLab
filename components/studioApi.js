@@ -200,6 +200,7 @@ export const startPreview = (data) => call("/studio/preview", { method: "POST", 
 export const askGuides = (data) => call("/studio/guides", { method: "POST", body: data }); // 📷 Dec 23: "Who are the RSF soldiers? Add a picture"
 export const findSamples = (body) => call("/studio/guides/find", { method: "POST", body }); // 🔎 Wikimedia photos to say yes to
 export const takeSample = (title) => call("/studio/guides/take", { method: "POST", body: { title } });
+export const titleIdeas = (lang, kind, text) => call("/studio/titles", { method: "POST", body: { lang, kind, text: String(text || "").slice(0, 6000) } }); // 📝 3 titles for a pasted story
 export const translateLines = (lang, lines) => call("/studio/translate", { method: "POST", body: { lang, lines } }); // 🔤 English subtitles
 export const reportGuide = (type, name) => call("/studio/guides/report", { method: "POST", body: { type, name } }); // 📚 👎 a library guide is wrong
 export const addGuides = (id, body) => call(`/studio/preview/${id}/guides`, { method: "POST", body }); // {guides} finds the scenes · {redraw: [n]} draws only those
