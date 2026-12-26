@@ -190,6 +190,14 @@ session, not here.
   by our AI or the customer's own words (job thumb_text, "Your order" box) · 🎥 motionAsk numbers grow (…10, 25, 50, 100) + typed number + waiting time · 📍 gfx `spot` auto / middle / corner ·
   👥 PEOPLE_LOOKS (RSF, Sudanese, Eritrean / Ethiopian; owner adds config/people.json) now goes to the PAINTER and the picture CHECK, not only the planner.
   STILL OPEN: item 1 (fix similar pictures) · item 2 full clothes table (7 rows shown to Fik 19:50, he has not answered; add rows to config/people.json) · g7e test.
+- 🏗️ **BUILT Dec 25 22:30 (117 API + worker tests, browser clicks; NOT live-tested) — Fik: "I need all Qwen" + "if all our cost is $7 the price should be $14, the system calculates":**
+  💲 **Qwen first for EVERY text job** (_gpt_text: scripts, titles, subtitles, sample photos; promo.text_ais: thumbnail words, Short); slow Qwen → OpenAI writes at the same time, Qwen still
+  wins until 80% of the time; wrong language / format → OpenAI. text_ai.sh switches all of it. ·
+  💲 **Price = 2 × (GPU + pictures + text AI + Stripe fee)**: COST, times_cost, picture_price, clip_price, uhd_minutes, per_minute in studio_api.py = the same rule in components/studioApi.js
+  (compare both after any change). Owner → Prices sets "times" per kind, not $ a minute. Minimum $5 / edit $1 kept. Stripe = 6.4% + 30¢ (2.9% card + 3.5% Managed Payments).
+  📈 learn_costs (watch, every 15 min): real cost of the last ≤ 12 videos ÷ our guess → config/cost_learned.json (needs 3; −40% / +60%); exact Stripe fee per payment. ·
+  🏛️ pay_page asks Stripe for Managed Payments on every payment page (it never did before: no tax was added); refused → pays without tax + red line on Owner → Prices (config/stripe_tax.json).
+  Fik must switch it on: Stripe → Settings → Managed Payments.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

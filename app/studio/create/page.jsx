@@ -14,10 +14,9 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, AI_CLIP_PRICE, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
-  UHD_EXTRA,
+  writeScript, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, PRESENTER_CORNER_PER_MIN, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
 } from "../../../components/studioApi";
@@ -492,7 +491,7 @@ export default function StudioCreate() {
   const [scenes, setScenes] = useState([]);
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
-  const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160, +30%)
+  const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160)
   // 🔤 Dec 15 (Fik): subtitles in the spoken language, in English, or both (English lines pasted one per scene)
   const [subs, setSubs] = useState("spoken");
   const [subText, setSubText] = useState("");
@@ -1187,10 +1186,10 @@ export default function StudioCreate() {
             </label>
           ))}
           <div className="mt-3 flex flex-wrap gap-2">
-            {guideRows.length > 0 && <button type="button" className="btn-brand py-2" disabled={!n.length} onClick={redrawGuided}>🎨 Change {n.length} picture{n.length === 1 ? "" : "s"}{paid ? ` · ${money(paid * AI_PICTURE_PRICE)}` : ""}</button>}
+            {guideRows.length > 0 && <button type="button" className="btn-brand py-2" disabled={!n.length} onClick={redrawGuided}>🎨 Change {n.length} picture{n.length === 1 ? "" : "s"}{paid ? ` · ${money(paid * picturePrice(kind))}` : ""}</button>}
             <button type="button" className="btn-line py-2" onClick={() => { setGuideOff({}); addGuides(pv.id, { redraw: [] }).catch(() => {}); setPv((o) => ({ ...o, guide_fix: null })); }}>{guideRows.length ? "Keep my pictures" : "OK"}</button>
           </div>
-          {owner && paid > 0 && <p className="mt-1 text-xs font-bold text-muted">👑 our cost {money(paid * OPENAI_PICTURE)} · profit {money(paid * (AI_PICTURE_PRICE - OPENAI_PICTURE))}</p>}
+          {owner && paid > 0 && <p className="mt-1 text-xs font-bold text-muted">👑 our cost {money(paid * pictureCost())} · profit {money(paid * (picturePrice(kind) - pictureCost()))}</p>}
         </div>
       );
     }
@@ -1292,7 +1291,7 @@ export default function StudioCreate() {
   }, [pv]); // eslint-disable-line react-hooks/exhaustive-deps
   // ✏️ Dec 25 (Fik): "change this picture" — the same box on every picture, Easy + Editor, new video + edit
   const picSearch = (x) => [title, String(x.pv?.draw || x.draw || x.text || "").split(/[,.]/)[0]].filter(Boolean).join(" ").slice(0, 90);
-  const pictureFix = { price: owner ? "👑 free for you" : editBase ? "free" : `${money(AI_PICTURE_PRICE)} for a new drawing`,
+  const pictureFix = { price: owner ? "👑 free for you" : editBase ? "free" : `${money(picturePrice(kind))} for a new drawing`,
     onWords: (n, what) => { actRef.current({ do: "fix_picture", n, what }); }, onOwn: (n, file) => ownPicture(n - 1, file) };
   useEffect(() => { // 🛟 Dec 25: the new drawing failed → the old picture comes back (never an empty scene)
     if (!pv || pv.stage !== "drawing") return;
@@ -1572,8 +1571,8 @@ export default function StudioCreate() {
       )}
       {drawAllAsk && (
         <div className="mt-3 rounded-2xl border-2 border-sun p-3">
-          <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * AI_PICTURE_PRICE)} to this video
-            {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * OPENAI_PICTURE)}</span> : null}.
+          <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * picturePrice(kind))} to this video
+            {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * pictureCost())}</span> : null}.
             Your pictures now stay until each new one is ready.</p>
           <div className="mt-2 flex gap-2">
             <button className="btn-brand py-2" onClick={() => makePreview(true)}>Yes, draw them again</button>
@@ -1591,8 +1590,8 @@ export default function StudioCreate() {
           </div>
           {wishAsk && (
             <div className="mt-2 rounded-xl border-2 border-sun p-3 text-sm">
-              <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again with “{wishAll.trim()}”? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * AI_PICTURE_PRICE)} to this video
-                {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * OPENAI_PICTURE)}</span> : null}. Your pictures now stay until each new one is ready.</p>
+              <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again with “{wishAll.trim()}”? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * picturePrice(kind))} to this video
+                {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * pictureCost())}</span> : null}. Your pictures now stay until each new one is ready.</p>
               <div className="mt-2 flex gap-2">
                 <button className="btn-brand py-2" onClick={() => makePreview(true, wishAll.trim())}>Yes, change them all</button>
                 <button className="btn-line py-2" onClick={() => setWishAsk(false)}>Cancel</button>
@@ -1708,7 +1707,7 @@ export default function StudioCreate() {
     setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
     setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
-  const clipCost = AI_CLIP_PRICE / 1.3;
+  const clipCost = clipCostUsd();
   // 🎥 Dec 25 (Fik: "what if there are 1000 pictures? 10, 50, 100… it should adjust"): the buttons grow with the film; any number can be typed
   const motionSteps = (n) => (n <= 10 ? [1, 3, 5] : n <= 50 ? [3, 5, 10, 20] : n <= 150 ? [5, 10, 25, 50] : [10, 25, 50, 100]).filter((k) => k < n);
   const motionWait = (k) => { // about 4 minutes a clip; other GPU machines help a film with much work (like helpers_worth on the server)
@@ -1716,7 +1715,7 @@ export default function StudioCreate() {
     return m < 90 ? `~${Math.round(m)} min` : `~${Math.round(m / 6) / 10} hours`; };
   const motionAsk = () => {
     const n = planParts().parts.length;
-    const pay = (k) => (owner ? `👑 ${money(k * clipCost)}` : money(k * AI_CLIP_PRICE));
+    const pay = (k) => (owner ? `👑 ${money(k * clipCost)}` : money(k * clipPrice(kind)));
     return { text: `How many of your ${n} scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick ${n > 50 ? "5 to 10" : "3"}. More moving scenes = more waiting.`, typed: "motion_typed",
       chips: [{ label: "🚫 None · free", act: { do: "motion_choice", k: 0 } }, ...motionSteps(n).map((k) => ({ label: `🎥 ${k} · ${pay(k)} · ${motionWait(k)}`, act: { do: "motion_choice", k } })),
         { label: `🎬 All ${n} · ${pay(n)} · ${motionWait(n)}`, act: { do: "motion_choice", k: n } }] };
@@ -1741,7 +1740,7 @@ export default function StudioCreate() {
     const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
     return { text: old + (owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
         ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
-        : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * AI_PICTURE_PRICE)})`),
+        : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * picturePrice(kind))})`),
       chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } }, { label: "✏️ Change something first", act: { do: "none" } }] };
   };
   async function guideStep() { // 📷 Dec 23 (Fik): real soldiers, places, leaders → sample pictures, before the drawing
@@ -3414,7 +3413,7 @@ export default function StudioCreate() {
                           </label>
                           <label className="flex items-center gap-2">
                             <input type="radio" name="pmode" checked={brand.presenter_mode === "corner"} onChange={() => setBrandState({ ...brand, presenter_mode: "corner" })} />
-                            Intro, outro + a small box in the corner while the stories play <span className="font-semibold text-muted">(+{money(PRESENTER_CORNER_PER_MIN)} a minute)</span>
+                            Intro, outro + a small box in the corner while the stories play <span className="font-semibold text-muted">(+{money(cornerPrice(kind))} a minute)</span>
                           </label>
                           {!brand.intro.trim() && <p className="text-xs font-bold text-accent">✍️ Type your intro words above, so she has something to say.</p>}
                           <p className="text-xs font-semibold text-muted">Our presenters are made by AI — they are not real people. Every video is marked “Made with AI”.</p>
@@ -3568,7 +3567,7 @@ export default function StudioCreate() {
                     <>
                       <p className="mb-3 mt-5 font-extrabold">Picture quality</p>
                       {[["hd", "HD", "Sharp on phones and laptops · smaller file"],
-                        ["4k", `📺 4K (+${Math.round(UHD_EXTRA * 100)}%)`, "Sharpened by AI (never more than 40 minutes of waiting) · YouTube shows it in its best quality · about 4× bigger file"]].map(([id, name, note]) => (
+                        ["4k", `📺 4K (+${money(uhdPrice(kind, q.seconds / 60, delivery === "fast"))})`, "Sharpened by AI (never more than 40 minutes of waiting) · YouTube shows it in its best quality · about 4× bigger file"]].map(([id, name, note]) => (
                         <label key={id} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${quality === id ? "border-brand bg-soft" : "border-line"}`}>
                           <input type="radio" name="quality" checked={quality === id} onChange={() => setQuality(id)} />
                           <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
@@ -3581,7 +3580,7 @@ export default function StudioCreate() {
                       </label>
                       <label className={`mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 ${ytCopy ? "border-brand bg-soft" : "border-line"}`}>
                         <input type="checkbox" className="mt-1" checked={ytCopy} onChange={(e) => setYtCopy(e.target.checked)} />
-                        <span><b>📺 Also give me a YouTube copy</b> <span className="text-sm font-semibold text-muted">(optional{quality === "4k" ? ` · +${Math.round(YT_4K_EXTRA * 100)}% in 4K` : " · free in HD"})</span><br />
+                        <span><b>📺 Also give me a YouTube copy</b> <span className="text-sm font-semibold text-muted">(optional{quality === "4k" ? ` · +${money(ytUhdPrice(kind))} in 4K` : " · free in HD"})</span><br />
                           <span className="text-sm text-muted">The same video without subtitles in the picture, plus subtitle files (.srt) to upload on YouTube — so viewers don't see them twice and can switch them on or off.</span></span>
                       </label>
                     </>
@@ -3658,12 +3657,13 @@ export default function StudioCreate() {
                 </li>
                 {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
-                {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(AI_PICTURE_PRICE)} = {money(q.picturesUsd)}</li>}
-                {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(AI_CLIP_PRICE)} = {money(q.aiVideoUsd)}</li>}
+                {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
+                {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(clipPrice(kind))} = {money(q.aiVideoUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
               {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</p>}
-              <p className="text-xs text-muted">{money(PRICES[kind].perMin)} a minute{delivery === "fast" ? ` + ${Math.round(FAST_EXTRA * 100)}% fast` : ""}{quality === "4k" && !isVoice ? ` + ${Math.round(UHD_EXTRA * 100)}% 4K` : ""} · minimum {money(MINIMUM)}</p>
+              {owner && <p className="mt-1 text-xs text-muted">Price = {PRICES[kind].times} × all our costs (GPU, pictures, text AI, Stripe's fee){q.minimumApplied ? ` · minimum ${money(q.edit ? 1 : MINIMUM)}` : ""}</p>}
+              <p className="text-xs text-muted">{delivery === "fast" ? `🚀 with Fast (+${Math.round(FAST_EXTRA * 100)}%) · ` : ""}Sales tax for your place, if any, is added at checkout.</p>
             </aside>
           </section>
         )}
@@ -3671,7 +3671,7 @@ export default function StudioCreate() {
         {/* 7. Publish */}
         {splitCount > 0 && !editBase && step === 4 && !pv && ( // ✂️ Dec 22: long scenes were cut (shown before any picture is drawn)
           <div className="mb-5 rounded-2xl border-2 border-line bg-soft px-5 py-3 text-sm">
-            ✂️ <b>{splitCount} long scene{splitCount > 1 ? "s were" : " was"} cut in 2–3</b>, so every picture stays on screen a good time (each new scene gets its own picture, about {money(AI_PICTURE_PRICE)} each).{" "}
+            ✂️ <b>{splitCount} long scene{splitCount > 1 ? "s were" : " was"} cut in 2–3</b>, so every picture stays on screen a good time (each new scene gets its own picture, about {money(picturePrice(kind))} each).{" "}
             <button className="font-extrabold text-brand underline" onClick={() => { setNoSplit(true); buildPlan(true); }}>↺ Keep my long scenes</button>
           </div>
         )}

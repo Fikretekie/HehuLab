@@ -3,21 +3,43 @@
 // Who is calling: a logged-in account (Cognito login token, see auth.js) — or the owner's private beta key.
 // The price rules below are the SAME as the server's (the server has the final word when a job is sent).
 
-export const PRICES = {
-  news: { perMin: 1, videoShare: 0.1, label: "News", icon: "📰" },
-  docu: { perMin: 1.5, videoShare: 0.3, label: "Documentary", icon: "🎞️" },
-  movie: { perMin: 2.5, videoShare: 0.5, label: "Story / movie", icon: "🎬" },
-  ad: { perMin: 4, videoShare: 1, label: "Ad", icon: "📣" },
-  anim: { perMin: 3.5, videoShare: 1, label: "Animation", icon: "🎨" },
-  voice: { perMin: 0.25, videoShare: 0, label: "Voice only", icon: "🎙️" },
-  series: { perMin: 2, videoShare: 0.2, label: "Series & seasons", icon: "📺" },
+export const PRICES = { // times = the price is so many times ALL our costs · perMin = about, from a usual 5-minute video (filled below)
+  news: { times: 2, videoShare: 0.1, label: "News", icon: "📰" },
+  docu: { times: 2, videoShare: 0.3, label: "Documentary", icon: "🎞️" },
+  movie: { times: 2, videoShare: 0.5, label: "Story / movie", icon: "🎬" },
+  ad: { times: 2, videoShare: 1, label: "Ad", icon: "📣" },
+  anim: { times: 2, videoShare: 1, label: "Animation", icon: "🎨" },
+  voice: { times: 2, videoShare: 0, label: "Voice only", icon: "🎙️" },
+  series: { times: 2, videoShare: 0.2, label: "Series & seasons", icon: "📺" },
 };
 // These change when the owner edits prices on the Owner page: loadPrices() reads them from the server.
 export let MINIMUM = 5;
 export let FAST_EXTRA = 0.15;
-export const YT_4K_EXTRA = 0.15; // 📺 YouTube copy of a 4K video (free in HD)
-export let UHD_EXTRA = 0.3; // 📺 4K video: +30% (every frame sharpened by AI)
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
+// 💲 Dec 25 (Fik): price = 2 × (GPU + pictures + text AI + Stripe's fee). The server's numbers replace these (/studio/prices → cost);
+// fix = what the last finished videos really cost, compared with our guess. Sales tax comes on top at checkout (Stripe).
+export const COST = { idle_min: 10, voice_min: 1.6, picture: 0.0455, text: 0.02, text_base: 0.1, helper_min: 8, clip_min: 5.5, fee_pct: 0.064, fee_usd: 0.3, fix: 1 };
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const r2 = (n) => Math.round((n + 1e-9) * 100) / 100;
+const timesCost = (style) => { const t = PRICES[style || "docu"].times; return t / (1 - t * COST.fee_pct); };
+export const pictureCost = () => (COST.picture + COST.text) * COST.fix; // 👑 one AI picture: drawing, redraws, planning and checking
+export const clipCostUsd = () => (COST.clip_min / 60) * GPU_RATE * COST.fix;
+export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
+export const clipPrice = (style) => r4(clipCostUsd() * timesCost(style));
+const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
+const uhdMinutes = (minutes, fast, copy) => 3 + Math.min(minutes * 6, fast ? 15 : 40) + (copy ? 8 : 0);
+export const uhdPrice = (style, minutes, fast = false, copy = false) => r2((uhdMinutes(minutes, fast, copy) / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 4K for this video
+export const ytUhdPrice = (style) => r2((8 / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 its YouTube copy in 4K
+export const cornerPrice = (style) => r2((15 / 60) * GPU_RATE * COST.fix * timesCost(style)); // 🎤 presenter in the corner, a minute
+// a usual 5-minute video of this kind: {cost, price} (price lists and example cards)
+export function usual(style) {
+  const voice = style === "voice", clips = voice || style === "news" ? 0 : 3;
+  const base = (((20 + 5 * (2 + COST.voice_min) + helpersFor(5, clips) * COST.helper_min) / 60) * GPU_RATE + (voice ? 0 : COST.text_base)) * COST.fix;
+  return { cost: base + (voice ? 0 : 30 * pictureCost()) + clips * clipCostUsd(),
+    price: (base + COST.fee_usd) * timesCost(style) + (voice ? 0 : 30 * picturePrice(style)) + clips * clipPrice(style) };
+}
+const fillPerMin = () => { for (const k of Object.keys(PRICES)) PRICES[k].perMin = r2(usual(k).price / 5); };
+fillPerMin();
 // ⭐ monthly plans (Dec 15) — the server's numbers replace these when the page loads
 export const PLANS = {
   education: { usd: 13.99, credit: 0, name: "Education", opens: ["education"] },
@@ -25,7 +47,6 @@ export const PLANS = {
   both: { usd: 24.99, credit: 18, name: "Education + Studio", opens: ["education", "studio"] },
 };
 export const buyPlan = (plan) => call("/studio/plan", { method: "POST", body: { plan } });
-export const PRESENTER_CORNER_PER_MIN = 2; // 🎤 extra per minute for the presenter's corner box (same as the server)
 
 import { getIdToken, currentUser } from "./auth";
 
@@ -50,9 +71,8 @@ export function readSeconds(text, style = "news", speed = 1) {
 }
 
 // Price and ready time, shown live on every screen. discountPct = the customer's own discount (Owner page).
-export const OPENAI_PICTURE = 0.035; // 🎨 our real cost per story picture (Seedream, Dec 24)
-// 💳 what the card company keeps of each payment (2.9% + 30¢) — nothing on a free video
-export const cardFee = (price) => (price > 0 ? Math.round((price * 0.029 + 0.3) * 100) / 100 : 0);
+// 💳 what Stripe keeps of each payment (card 2.9% + 30¢, and 3.5% for handling the sales tax) — nothing on a free video
+export const cardFee = (price) => (price > 0 ? Math.round((price * COST.fee_pct + COST.fee_usd) * 100) / 100 : 0);
 // 👑 the owner's real profit: price − card fee − our cost (can be below zero: then it is shown as a loss)
 export const profitOf = (price, cost) => Math.round((price - cardFee(price) - cost) * 100) / 100;
 export const signed = (n) => (n < 0 ? `−$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`);
@@ -65,10 +85,6 @@ export function tooLong(q) {
     ? `This video would take about ${hours} hours to make — too long for one video. Use ${keep} AI-video scenes or fewer (the others move with camera moves), or make it as Part 1 and Part 2.`
     : `This video would take about ${hours} hours to make — too long for one video. Please make it as Part 1 and Part 2.`;
 }
-export const AI_PICTURE_PRICE = 0.1; // 💲 what the customer pays per AI picture (double our cost)
-
-export const AI_CLIP_PRICE = Math.round((5.5 / 60) * 2.24 * 1.3 * 1000) / 1000; // 💲 one AI-video scene (cost + 30%)
-
 export function quote(job, discountPct = 0, promo = null) {
   let style = "voice";
   let seconds = 0;
@@ -84,27 +100,33 @@ export function quote(job, discountPct = 0, promo = null) {
   const minutes = seconds / 60;
   const fast = job.delivery === "fast";
   const uhd = style !== "voice" && job.quality === "4k";
-  let price = PRICES[style].perMin * minutes * (fast ? 1 + FAST_EXTRA : 1) * (uhd ? 1 + UHD_EXTRA : 1)
-    * (uhd && job.youtubeCopy ? 1 + YT_4K_EXTRA : 1); // 📺 a 4K YouTube copy is sharpened a second time
   const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
-  price = Math.max(minimum, Math.round(price * 100) / 100);
-  // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K part is paid too (same as the server)
-  if (uhd && job.uhdKeptSeconds) price = Math.round((price + PRICES[style].perMin * (job.uhdKeptSeconds / 60) * UHD_EXTRA) * 100) / 100;
-  const minimumApplied = price === minimum;
   // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
   // 💰 Dec 19: a picture used again on another scene (same place, other camera move) is drawn — and paid — once
   const aiScenes = style === "voice" ? [] : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
     && (s.pv?.key || (s.draw || "").trim()));
   const used = new Set(aiScenes.map((s, i) => s.pv?.key || `draw-${i}`)).size + (Number(job.extraDraws) || 0);
   const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
-  const picturesUsd = Math.round(draws * AI_PICTURE_PRICE * 100) / 100;
-  price = Math.round((price + picturesUsd) * 100) / 100;
-  // 💲 Dec 19 (Fik): every AI-video scene = our GPU cost for that clip + 30% (same rule as the server)
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
-  const aiVideoUsd = Math.round(aiClips * AI_CLIP_PRICE * 100) / 100;
-  price = Math.round((price + aiVideoUsd) * 100) / 100;
-  // 🎤 the presenter in a corner box during every scene costs extra (lip sync of the whole video)
-  if (job.presenter?.mode === "corner") price = Math.round((price + PRESENTER_CORNER_PER_MIN * minutes * (fast ? 1 + FAST_EXTRA : 1)) * 100) / 100;
+  // 💲 all our costs (the same rule as the server's quote)
+  let baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min);
+  if (style !== "voice") baseMin += helpersFor(minutes, aiClips) * COST.helper_min;
+  if (job.presenter) baseMin += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
+  if (uhd) baseMin += uhdMinutes(minutes, fast, job.youtubeCopy);
+  const baseCost = ((baseMin / 60) * GPU_RATE + (style === "voice" ? 0 : COST.text_base)) * COST.fix;
+  const picturesUsd = r2(draws * picturePrice(style));
+  const aiVideoUsd = r2(aiClips * clipPrice(style));
+  let price = r2((baseCost + COST.fee_usd) * timesCost(style) + picturesUsd + aiVideoUsd);
+  if (fast) price = r2(price * (1 + FAST_EXTRA));
+  const minimumApplied = price < minimum;
+  price = Math.max(minimum, price);
+  let cost = baseCost + draws * pictureCost() + aiClips * clipCostUsd();
+  // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
+  if (uhd && job.uhdKeptSeconds) {
+    const more = ((uhdMinutes(minutes + job.uhdKeptSeconds / 60, fast) - uhdMinutes(minutes, fast)) / 60) * GPU_RATE * COST.fix;
+    price = r2(price + r2(more * timesCost(style)));
+    cost += more;
+  }
   const listPrice = price;
   if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
   if (promo?.kind === "percent") price = Math.round(price * (1 - Math.min(100, promo.value) / 100) * 100) / 100;
@@ -121,7 +143,7 @@ export function quote(job, discountPct = 0, promo = null) {
     listPrice,
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
-    cost: Math.round(((work / 60) * GPU_RATE + draws * OPENAI_PICTURE) * 100) / 100, // our GPU + OpenAI drawing cost
+    cost: r2(cost), // 👑 everything a video costs us, before Stripe's fee
     minimumApplied,
     pictures: draws,
     picturesUsd,
@@ -259,7 +281,7 @@ export const redrawPreview = (id, item, draw, fix) => call(`/studio/preview/${id
 export const signedIn = () => Boolean(currentUser() || getKey());
 // Our GPU cost for one minute of finished video (same rule as quote(): 2 GPU-minutes a minute + 4 per 5-second AI clip),
 // without the ~10-minute start-up (about ${(10 / 60) * GPU_RATE} per order when the GPU was off).
-export const costPerMinute = (style) => ((2 + ((PRICES[style].videoShare * 60) / 5) * 4) / 60) * GPU_RATE;
+export const costPerMinute = (style) => usual(style).cost / 5;
 export const startupCost = () => (10 / 60) * GPU_RATE;
 
 // The owner's prices from the server (so a change on the Owner page shows everywhere).
@@ -270,11 +292,12 @@ export function loadPrices() {
       .then(({ api }) => (api ? fetch(api + "/studio/prices").then((r) => r.json()) : null))
       .then((d) => {
         if (!d?.prices) return false;
-        for (const [k, v] of Object.entries(d.prices)) if (PRICES[k]) PRICES[k].perMin = v.per_min;
+        for (const [k, v] of Object.entries(d.prices)) if (PRICES[k] && v.times) PRICES[k].times = v.times;
+        Object.assign(COST, d.cost || {});
         MINIMUM = d.minimum_usd;
         FAST_EXTRA = d.fast_extra;
-        UHD_EXTRA = d.uhd_extra ?? UHD_EXTRA;
         GPU_RATE = d.gpu_rate || GPU_RATE;
+        fillPerMin();
         for (const [k, v] of Object.entries(d.plans || {})) if (PLANS[k]) Object.assign(PLANS[k], { usd: v.usd, credit: v.credit });
         return true;
       })

@@ -269,6 +269,28 @@ def lum(h):
     return 0.3 * r + 0.59 * g + 0.11 * b
 
 
+def text_ais(w, *openai):
+    """💲 Dec 25 (Fik: "I need all Qwen"): who is asked, in this order — Qwen4 Max, then OpenAI's models as the back-up. The switch of
+    deploy/text_ai.sh (openai / qwen) counts here too. Returns [(name, ask(question) -> text)]."""
+    def ask_at(url, key, extra):
+        def ask(q):
+            req = urllib.request.Request(url, method="POST", data=json.dumps({**extra, "messages": [{"role": "user", "content": q}]}).encode(),
+                                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return json.loads(r.read())["choices"][0]["message"]["content"]
+        return ask
+    try:
+        off = json.loads(w.sh(["aws", "s3", "cp", f"s3://{w.BUCKET}/studio/config/text_ai.json", "-"])).get("ai") == "openai"
+    except Exception:  # (no switch saved yet)
+        off = False
+    out, q_key, o_key = [], "" if off else w._ssm("/hehulab/openrouter_key"), w._ssm("/hehulab/openai_key")
+    if q_key:
+        out.append(("qwen4-max", ask_at("https://openrouter.ai/api/v1/chat/completions", q_key, {"model": "qwen/qwen4-max", "reasoning": {"enabled": False}})))
+    if o_key:
+        out += [(m, ask_at("https://api.openai.com/v1/chat/completions", o_key, {"model": m})) for m in openai]
+    return out
+
+
 def short_title(w, title, job):
     """The 2–5 words on the thumbnail: the customer's own (thumb_text), a short title as it is, else short words by our AI."""
     own = clean(job.get("thumb_text"))
@@ -276,18 +298,14 @@ def short_title(w, title, job):
         return " ".join(own.split()[:10])
     if len(title) <= SHORT_FROM and len(title.split()) <= 6:
         return title
-    key = w._ssm("/hehulab/openai_key")
-    if key:
+    ais = text_ais(w, "gpt-6-sol", "gpt-6-luna", "gpt-5.5")
+    if ais:
         ask = (f"This is the title of a {job.get('style') or 'video'}: \"{title}\". Write the words for its YouTube thumbnail: 2 to 5 words, at most "
                f"{SHORT_FROM} letters, in EXACTLY the same language and script as the title, correct spelling. Keep names and places. Use words "
                "of the title whenever you can. Never add a fact, a number or a claim that is not in it. Answer ONLY JSON: {\"words\": \"...\"}")
-        for model in ("gpt-6-sol", "gpt-6-luna", "gpt-5.5"):
+        for model, talk in ais:
             try:
-                req = urllib.request.Request("https://api.openai.com/v1/chat/completions", method="POST",
-                                             data=json.dumps({"model": model, "messages": [{"role": "user", "content": ask}]}).encode(),
-                                             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=40) as r:
-                    said = json.loads(r.read())["choices"][0]["message"]["content"]
+                said = talk(ask)
                 got = clean(json.loads(re.search(r"\{.*\}", said, re.S).group(0))["words"]).strip("\"“”.።")
                 geez = lambda t: bool(re.search("[\u1200-\u139f]", t))
                 if 2 <= len(got) <= SHORT_FROM + 10 and geez(got) == geez(title):
@@ -588,9 +606,9 @@ def cut_lines(text, a):
 
 
 def ask_ai(w, lines, job):
-    """Which sentences make people want to see the whole video? One small question to OpenAI (well under a cent)."""
-    key = w._ssm("/hehulab/openai_key")
-    if not key:
+    """Which sentences make people want to see the whole video? One small question to Qwen (OpenAI = back-up; about a cent)."""
+    ais = text_ais(w, "gpt-6-luna", "gpt-5.4-mini", "gpt-5.5")
+    if not ais:
         return []
     kind = {"news": "news bulletin (take one sentence from as many stories as fit)", "docu": "documentary", "ad": "advert",
             "anim": "children's cartoon"}.get(job.get("style"), "story")
@@ -600,13 +618,9 @@ def ask_ai(w, lines, job):
            "without the sentences around it (nothing like 'this' or 'he' that nobody can understand, nothing that sounds different alone). "
            "Answer ONLY JSON: {\"pick\": [numbers]}\n\n"
            + "\n".join(f"{n}. ({l['b'] - l['a']:.1f} s) {l['text']}" for n, l in enumerate(lines[:220], 1)))
-    for model in ("gpt-6-luna", "gpt-5.4-mini", "gpt-5.5"):
+    for model, talk in ais:
         try:
-            req = urllib.request.Request("https://api.openai.com/v1/chat/completions", method="POST",
-                                         data=json.dumps({"model": model, "messages": [{"role": "user", "content": ask}]}).encode(),
-                                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=40) as r:
-                said = json.loads(r.read())["choices"][0]["message"]["content"]
+            said = talk(ask)
             return [int(x) - 1 for x in json.loads(re.search(r"\{.*\}", said, re.S).group(0))["pick"]]
         except Exception as e:
             w.log(f"   (teaser choice, {model}: {str(e)[:120]})")

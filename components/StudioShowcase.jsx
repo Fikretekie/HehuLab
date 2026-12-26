@@ -90,7 +90,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
               <div className="flex flex-1 flex-col p-5">
                 <div className="mb-1 flex items-baseline justify-between gap-2">
                   <h3 className="text-2xl font-bold">{m.pic} {m.title}</h3>
-                  {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> a min</span>}
+                  {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> about a min</span>}
                 </div>
                 <p className="mb-4 text-muted">{m.text} <span className="whitespace-nowrap">⏱ {m.time.toLowerCase()}.</span></p>
                 {m.subs && (

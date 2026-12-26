@@ -584,7 +584,7 @@ export default function StoryBuilder({ kind = "news", free = false, onBack = nul
                   {free && (
                     <div className="mt-6 rounded-2xl bg-brand p-6 text-white">
                       <p className="text-xl font-extrabold">Like it? Make the full version.</p>
-                      <p className="mt-1 text-white/85">No “Free demo” mark, our AI voice in Tigrinya, more {K.parts} and pictures. Pay per minute, from {money(MINIMUM)}.</p>
+                      <p className="mt-1 text-white/85">No “Free demo” mark, our AI voice in Tigrinya, more {K.parts} and pictures. Pay per video, from {money(MINIMUM)}.</p>
                       <a href="/studio/info/#prices" className="btn-sun mt-4">See prices →</a>
                     </div>
                   )}

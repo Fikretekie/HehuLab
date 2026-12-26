@@ -106,7 +106,7 @@ export default function VideoPage() {
               </p>
               {job.cost_usd !== undefined && job.cost_usd !== null && ( // 👑 owner only: our cost + the profit (Dec 24: the real cost when it is done)
                 <p className="mt-1 text-sm font-bold text-muted">
-                  👑 {job.cost_real_usd != null ? `real cost ${money(job.cost_real_usd)} (${job.gpu_minutes} GPU minutes + pictures; we guessed ${money(job.cost_usd)})` : `our cost about ${money(job.cost_usd)}`}
+                  👑 {job.cost_real_usd != null ? `real cost ${money(job.cost_real_usd)} (${job.gpu_minutes} GPU minutes + pictures + text AI; we guessed ${money(job.cost_usd)})` : `our cost about ${money(job.cost_usd)}`}
                   {job.price_usd ? ` · customer price ${money(job.price_usd)} · card fee ${money(cardFee(job.price_usd))} · profit ${signed(profitOf(job.price_usd, job.cost_real_usd ?? job.cost_usd))}` : ""}
                 </p>
               )}

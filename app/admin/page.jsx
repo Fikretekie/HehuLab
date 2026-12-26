@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import { MAKES } from "../../components/StudioShowcase";
-import { PRICES, money, profitOf, signed, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
+import { PRICES, usual, cardFee, money, profitOf, signed, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
 
 // ⚙️ HehuLab Owner page (Fik, Dec 7): one place for the whole of HehuLab.
 // Overview · Customers (top spenders first, approve/block, personal discount) · Orders · Prices · Team (owner/admin/staff)
@@ -177,7 +177,7 @@ function Orders() {
               <td className="p-3">{o.owner_video ? "—" : money(o.price_usd || 0)}</td>
               <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}</td>
               <td className="p-3">{o.cost_real_usd != null ? <span title="The GPU minutes it really used + its pictures">{money(o.cost_real_usd)} <span className="text-xs text-muted">real</span></span> : o.cost_usd != null ? `about ${money(o.cost_usd)}` : "—"}
-                {o.paid_usd > 0 && <><br /><span className="text-xs font-bold">profit {signed(profitOf(o.paid_usd, o.cost_real_usd ?? o.cost_usd ?? 0))}</span></>}</td>
+                {o.paid_usd > 0 && <><br /><span className="text-xs text-muted">Stripe {money(o.card_fee_usd)}{o.fee_exact ? "" : " (about)"}{o.tax_usd > 0 ? ` · tax ${money(o.tax_usd)} (not yours)` : ""}</span><br /><span className="text-xs font-bold">profit {signed(Math.round((o.paid_usd - o.card_fee_usd - (o.cost_real_usd ?? o.cost_usd ?? 0)) * 100) / 100)}</span></>}</td>
               <td className="p-3" title={o.message}>{STATUS_ICON[o.status] || ""} {o.status}</td>
               <td className="p-3">{o.status === "done" && (
                 <button className="whitespace-nowrap font-bold text-brand" onClick={() => useAsSample(o)}>⭐ Use as sample</button>
@@ -198,54 +198,59 @@ function Prices({ canEdit }) {
   const [msg, setMsg] = useState("");
   const load = () => adminGet("prices").then((x) => {
     setD(x);
-    setForm({ ...Object.fromEntries(Object.entries(x.prices).map(([k, v]) => [k, v.per_min])), minimum: x.minimum_usd, fast: Math.round(x.fast_extra * 100) });
+    setForm({ ...Object.fromEntries(Object.entries(x.prices).map(([k, v]) => [k, v.times])), minimum: x.minimum_usd, fast: Math.round(x.fast_extra * 100) });
   }).catch((e) => setMsg(e.message));
   useEffect(() => { load(); }, []);
   if (!form) return <p className="text-muted">{msg || "Loading…"}</p>;
-  // our GPU cost per minute: about 2 GPU-minutes for pictures + 4 GPU-minutes per 5-second AI video clip
-  const cost = (v) => ((2 + (v.video_share * 60 / 5) * 4) / 60) * d.gpu_rate;
+  // 💲 Dec 25: a usual 5-minute video of each kind — all our costs, Stripe's fee, the price (times x everything)
+  const row = (k) => { const { cost } = usual(k), t = Number(form[k]) || 1, c = d.cost;
+    const price = Math.max(Number(form.minimum) || 0, (t * (cost + c.fee_usd)) / (1 - t * c.fee_pct)); return { cost, price, fee: cardFee(price) }; };
   const save = async () => {
     setMsg("");
     try {
-      await adminPost("prices", { prices: Object.fromEntries(Object.keys(d.prices).map((k) => [k, { per_min: Number(form[k]) }])),
+      await adminPost("prices", { prices: Object.fromEntries(Object.keys(d.prices).map((k) => [k, { times: Number(form[k]) }])),
         minimum_usd: Number(form.minimum), fast_extra: Number(form.fast) / 100 });
       setMsg("✅ Saved. Customers see the new prices within a minute.");
       load();
     } catch (e) { setMsg("⚠️ " + e.message); }
   };
   return (
-    <div className="grid max-w-3xl gap-4">
-      <div className="card p-6">
-        <table className="w-full text-left">
-          <thead className="text-sm text-muted"><tr><th className="pb-2">Service</th><th className="pb-2">Price per minute</th><th className="pb-2">Our cost per minute (about)</th><th className="pb-2">Your profit per minute</th></tr></thead>
+    <div className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
+      <div className="card min-w-0 p-4 md:p-6">
+        <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left [&_td]:pr-4 [&_th]:pr-4">
+          <thead className="text-sm text-muted"><tr><th className="pb-2">Service</th><th className="pb-2">Price = our costs ×</th><th className="pb-2">Our costs + Stripe</th><th className="pb-2">Customer pays</th><th className="pb-2">Your profit</th></tr></thead>
           <tbody>
             {Object.entries(d.prices).map(([k, v]) => (
               <tr key={k} className="border-t border-line">
                 <td className="py-3 font-bold">{PRICES[k]?.icon} {v.label}</td>
-                <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.05" min="0" disabled={!canEdit}
+                <td className="py-3">× <input className="input inline w-20 py-1" type="number" step="0.1" min="1" max="6" disabled={!canEdit}
                   value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></td>
-                <td className="py-3 text-muted">{money(cost(v))}</td>
-                <td className={`py-3 font-bold ${Number(form[k]) - cost(v) > 0 ? "text-good" : "text-accent"}`}>
-                  {money(Number(form[k]) - cost(v))} <span className="font-normal text-muted">({Number(form[k]) > 0 ? Math.round(((Number(form[k]) - cost(v)) / Number(form[k])) * 100) : 0}%)</span>
-                </td>
+                <td className="py-3 text-muted">{money(row(k).cost)} + {money(row(k).fee)}</td>
+                <td className="py-3 font-bold">{money(row(k).price)}</td>
+                <td className="py-3 font-bold text-good">{signed(row(k).price - row(k).fee - row(k).cost)}</td>
               </tr>
             ))}
             <tr className="border-t border-line">
               <td className="py-3 font-bold">Minimum per order</td>
               <td className="py-3">$ <input className="input inline w-24 py-1" type="number" step="0.5" min="0" disabled={!canEdit} value={form.minimum} onChange={(e) => setForm({ ...form, minimum: e.target.value })} /></td>
-              <td className="py-3 text-muted" colSpan={2}>covers GPU start-up and card fees</td>
+              <td className="py-3 text-muted" colSpan={3}>very small videos cost at least this</td>
             </tr>
             <tr className="border-t border-line">
               <td className="py-3 font-bold">🚀 Fast delivery extra</td>
               <td className="py-3"><input className="input inline w-24 py-1" type="number" step="1" min="0" disabled={!canEdit} value={form.fast} onChange={(e) => setForm({ ...form, fast: e.target.value })} /> %</td>
-              <td className="py-3 text-muted" colSpan={2}>4 GPUs at once</td>
+              <td className="py-3 text-muted" colSpan={3}>first in line</td>
             </tr>
           </tbody>
-        </table>
+        </table></div>
         {canEdit && <button className="btn-brand mt-4" onClick={save}>💾 Save prices</button>}
         {msg && <p className="mt-3 font-bold">{msg}</p>}
+        {d.stripe_tax && <p className={`mt-4 rounded-2xl border-2 p-3 text-sm font-bold ${d.stripe_tax.on ? "border-good text-good" : "border-accent text-accent"}`}>
+          {d.stripe_tax.on ? "🏛️ Sales tax: ON. Stripe adds it on top, collects it and pays it."
+            : d.stripe_tax.on === false ? `🏛️ Sales tax: OFF. Stripe refused it, customers pay no tax now. Open Stripe → Settings → Managed Payments and switch it on. (${d.stripe_tax.why})`
+            : "🏛️ Sales tax: not tested yet. It shows here after the first payment page is opened."}</p>}
         <p className="mt-4 text-sm text-muted">
-          GPU: {money(d.gpu_rate)} an hour. “Our cost” is a rough estimate for one machine (about 4 GPU-minutes per 5-second AI clip).
+          Examples: a usual 5-minute video. Our costs = GPU ({money(d.gpu_rate)} an hour), pictures, text AI and checks, helping GPUs, waiting time. Stripe keeps {(d.cost.fee_pct * 100).toFixed(1)}% + 30¢;
+          the customer’s sales tax is added on top by Stripe and is never yours. {d.learned?.videos ? `📈 Learned from your last ${d.learned.videos} videos: real costs are ${Math.round(d.learned.fix * 100)}% of our first guess.` : "📈 After 3 finished videos the system corrects these costs by itself."}
           {d.changed ? ` Last change: ${time(d.changed)}.` : ""} For one person’s discount, use Customers. For codes, Promo codes (next).
         </p>
       </div>

@@ -7,7 +7,7 @@ import {
   AD_CREDITS, DEMOS, MIXES, MODES, PRICE, RECOMMENDED_MIX, SCENE_SECONDS, SHOTS, STEPS, STUDIO_LANGS,
   VOICE_STEPS, perMinFor,
 } from "../../../components/studio";
-import { GPU_RATE, MINIMUM, PRICES, costPerMinute, getMe, loadPrices, money, signedIn } from "../../../components/studioApi";
+import { GPU_RATE, MINIMUM, PRICES, costPerMinute, usual, getMe, loadPrices, money, signedIn } from "../../../components/studioApi";
 
 // 💲 Dec 12, 2026 (Fik): prices are DOLLARS from the Owner page (💲 Prices), no credits, no fake balance.
 // The page still counts in tenths of a dollar inside (1 unit = $0.10, the old "credit"); usd() shows them as dollars.
@@ -89,8 +89,9 @@ export default function Studio() {
     : mode === "news" ? form.newsMinutes * form.newsDays * PRICE.news.perMin
     : mode === "voice" ? form.voiceMinutes * PRICE.voice.perMin
     : AD_CREDITS[form.adLength] * Math.max(1, form.adLangs.length);
-  // our cost in dollars: about 2 GPU-minutes a minute for pictures + 4 GPU-minutes per 5-second video clip (same rule as the Owner page)
-  const filmCost = (m) => filmMinutes * ((2 + ((m / 100) * 60 / 5) * 4) / 60) * GPU_RATE;
+  // our cost in dollars: the same share of the price as in a usual video of this kind (price = 2 × all our costs, Dec 25)
+  const kindOf = mode === "series" ? "series" : "docu";
+  const filmCost = (m) => (filmCredits(m) / 10) * (usual(kindOf).cost / usual(kindOf).price);
   const ourCost =
     isFilm ? filmCost(mix)
     : mode === "news" ? form.newsMinutes * form.newsDays * costPerMinute("news")
@@ -431,11 +432,11 @@ export default function Studio() {
             <table className="w-full min-w-[520px] text-left text-sm">
               <thead className="text-muted"><tr><th className="py-2">What</th><th>Price</th></tr></thead>
               <tbody>
-                <tr className="border-t border-line"><td className="py-2 font-bold">🎬 One movie or short story <span className="font-normal text-muted">· at 20% video</span></td><td>{money(PRICES.movie.perMin)} per minute</td></tr>
-                <tr className="border-t border-line"><td className="py-2 font-bold">📺 Series <span className="font-normal text-muted">· per minute of a season, at 20% video</span></td><td>{money(PRICES.series.perMin)} per minute</td></tr>
-                <tr className="border-t border-line"><td className="py-2 font-bold">🎞️ Documentary</td><td>{money(PRICES.docu.perMin)} per minute</td></tr>
-                <tr className="border-t border-line"><td className="py-2 font-bold">📰 News <span className="font-normal text-muted">· presenter, headlines, maps</span></td><td>{money(PRICES.news.perMin)} per minute</td></tr>
-                <tr className="border-t border-line"><td className="py-2 font-bold">🎙️ Voice only <span className="font-normal text-muted">· text to speech, MP3</span></td><td>{money(PRICES.voice.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎬 One movie or short story <span className="font-normal text-muted">· at 20% video</span></td><td>about {money(PRICES.movie.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">📺 Series <span className="font-normal text-muted">· per minute of a season, at 20% video</span></td><td>about {money(PRICES.series.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎞️ Documentary</td><td>about {money(PRICES.docu.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">📰 News <span className="font-normal text-muted">· presenter, headlines, maps</span></td><td>about {money(PRICES.news.perMin)} per minute</td></tr>
+                <tr className="border-t border-line"><td className="py-2 font-bold">🎙️ Voice only <span className="font-normal text-muted">· text to speech, MP3</span></td><td>about {money(PRICES.voice.perMin)} per minute</td></tr>
                 {[15, 30, 60].map((sec) => (
                   <tr key={sec} className="border-t border-line"><td className="py-2 font-bold">📣 Ad, {sec} seconds <span className="font-normal text-muted">· sharp full video, each language</span></td><td>{usd(AD_CREDITS[sec])} per ad</td></tr>
                 ))}

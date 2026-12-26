@@ -47,8 +47,8 @@ def call(api, method, path, body=None, key="beta-123"):
 def test_health_and_prices(api):
     assert call(api, "GET", "/studio/health", key=None) == (200, {"ok": True})
     code, b = call(api, "GET", "/studio/prices", key=None)
-    assert code == 200 and b["minimum_usd"] == 5.0 and b["prices"]["ad"]["per_min"] == 4.0
-    assert b["prices"]["series"]["per_min"] == 2.0  # 📺 seasons are on the price list (Owner can change it)
+    assert code == 200 and b["minimum_usd"] == 5.0 and b["prices"]["ad"]["times"] == 2 and b["prices"]["ad"]["per_min"] > 0
+    assert b["prices"]["series"]["per_min"] > 0 and b["cost"]["fee_pct"] == 0.064  # 📺 seasons are on the price list (Owner can change it)
 
 
 def test_key_needed(api):
@@ -62,10 +62,10 @@ def test_quote_minimum_and_fast(api, monkeypatch):
     assert code == 200 and q["price_usd"] == 5.0 and q["minimum_applied"]
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a camel walking", "seconds": 30}] * 20  # 10 minutes
     _, q1 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes}, key=None)
-    vid = round(20 * api.ai_clip_price(), 2)  # 💲 Dec 19: + every AI-video scene at our cost + 30%
-    assert q1["price_usd"] == round(25.0 + vid, 2) and q1["ai_clips"] == 20 and q1["ai_video_scenes"] == 20  # 10 min × $2.50 (Dec 24: the picked clips, not a guess)
+    fee = round(q1["price_usd"] * 0.064 + 0.30, 2)  # 💲 Dec 25 (Fik): the price is 2 x everything it costs us, Stripe's fee too
+    assert abs(q1["price_usd"] - 2 * (q1["cost_usd"] + fee)) < 0.06 and q1["ai_clips"] == 20 and q1["ai_video_scenes"] == 20
     _, q2 = call(api, "POST", "/studio/quote", {"kind": "video", "style": "movie", "scenes": scenes, "delivery": "fast"}, key=None)
-    assert q2["price_usd"] == round(28.75 + vid, 2) and q2["ready_in_minutes"] <= q1["ready_in_minutes"]
+    assert q2["price_usd"] == round(q1["price_usd"] * 1.15, 2) and q2["ready_in_minutes"] <= q1["ready_in_minutes"]
 
 
 def test_voice_job_flow_starts_one_worker(api):
@@ -293,8 +293,9 @@ def test_owner_team_prices_discount(acc):
     code, b = ucall(acc, "POST", "/studio/jobs", cust, {"kind": "voice", "text": "ሰላም"})
     assert b["quote"]["price_usd"] == 4.0 and b["quote"]["list_price_usd"] == 5.0
     # prices: the owner changes them, everyone sees them
-    code, pr = ucall(acc, "POST", "/studio/admin/prices", owner, {"prices": {"news": {"per_min": 2.5}}, "minimum_usd": 4, "fast_extra": 0.2})
-    assert code == 200 and pr["prices"]["news"]["per_min"] == 2.5
+    code, pr = ucall(acc, "POST", "/studio/admin/prices", owner, {"prices": {"news": {"times": 2.5}}, "minimum_usd": 4, "fast_extra": 0.2})
+    assert code == 200 and pr["prices"]["news"]["times"] == 2.5 and pr["prices"]["docu"]["times"] == 2 and pr["prices"]["news"]["per_min"] > 0
+    assert ucall(acc, "POST", "/studio/admin/prices", owner, {"prices": {"news": {"times": 0.5}}})[0] == 400  # never below our costs
     assert call(acc, "GET", "/studio/prices", key=None)[1]["minimum_usd"] == 4.0
     assert ucall(acc, "POST", "/studio/admin/prices", staff, {"minimum_usd": 1})[0] == 403
     assert ucall(acc, "POST", "/studio/admin/prices", owner, {"minimum_usd": -1})[0] == 400
@@ -428,7 +429,7 @@ def test_presenters(acc):
                                                  "presenter": {"id": "rodas", "mode": "ends"}}, key=None)
     _, q2 = call(acc, "POST", "/studio/quote", {"kind": "video", "style": "news", "scenes": scenes,
                                                  "presenter": {"id": "rodas", "mode": "corner"}}, key=None)
-    assert q1["price_usd"] == q0["price_usd"] and q2["price_usd"] == round(q0["price_usd"] + 2.0 * q0["minutes"], 2)
+    assert q0["price_usd"] <= q1["price_usd"] < q2["price_usd"] and q0["cost_usd"] < q1["cost_usd"] < q2["cost_usd"]  # (lip sync at its real GPU cost)
     assert q0["ready_in_minutes"] < q1["ready_in_minutes"] < q2["ready_in_minutes"]
     code, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "news", "scenes": scenes,
                                                  "presenter": {"id": "rodas", "mode": "corner"}})
@@ -683,11 +684,11 @@ def test_voice_speed_choice(api):
 
 
 def test_animation_kind(api):
-    """🎨 Dec 13: Animation = $3.50 a minute, every scene moves, story or kids lesson."""
+    """🎨 Dec 13: Animation, every scene moves, story or kids lesson."""
     scenes = [{"text": "ሓደ ግዜ", "prompt": "a goat dancing", "seconds": 30}] * 2  # 1 minute
     q = api.quote({"kind": "video", "style": "anim", "scenes": scenes})
-    assert q["price_usd"] == 5.0 or abs(q["price_usd"] - 3.5) < 0.01 or q["minimum_applied"]
-    assert api.PRICES["anim"]["per_min"] == 3.5 and api.PRICES["anim"]["video_share"] == 1.0
+    assert q["price_usd"] >= 5.0
+    assert api.PRICES["anim"]["times"] == 2 and api.PRICES["anim"]["video_share"] == 1.0
 
 
 def test_ai_music_plan(api):
@@ -704,12 +705,12 @@ def test_presenter_real_names(api):
 
 
 def test_4k_costs_more(api):
-    """📺 Dec 14: 4K = +30% for every video kind (not voice), and the owner's cost goes up too."""
+    """📺 Dec 14: 4K costs more for every video kind (not voice): its real GPU minutes."""
     scenes = [{"text": "ሰላም " * 60, "seconds": 60}]
     hd = api.quote({"kind": "video", "style": "movie", "scenes": scenes})
     uhd = api.quote({"kind": "video", "style": "movie", "scenes": scenes, "quality": "4k"})
     assert uhd["quality"] == "4k" and hd["quality"] == "hd"
-    assert abs(uhd["list_price_usd"] - max(api.MINIMUM, hd["list_price_usd"] * 1.3)) < 0.02 or uhd["minimum_applied"]
+    assert uhd["list_price_usd"] >= hd["list_price_usd"]
     assert uhd["cost_usd"] > hd["cost_usd"]
 
 
@@ -782,7 +783,7 @@ def test_ai_writer_chat(api, monkeypatch):
     """💬 Dec 15: talk with the AI writer like Claude; a finished script comes back next to the reply."""
     seen = {}
 
-    def fake(prompt, max_tokens, system="", messages=None):
+    def fake(prompt, max_tokens, system="", messages=None, **k):
         seen["system"], seen["messages"] = system, messages
         return ('Great idea! Here it is.\n<script>{"title": "ገመል", "scenes": [{"text": "ሓደ ገመል ነበረ።", "draw": "a camel"}]}</script>')
     monkeypatch.setattr(api, "_claude_text", fake)
@@ -1292,14 +1293,15 @@ def test_screen_graphics_long_film(api, monkeypatch):
         api.gfx_suggest([{"text": "x"}], "ti", "docu")
 
 
-def test_ai_video_scene_price_and_4k_edit(api):
-    """💲 Dec 19: AI-video scenes cost our GPU cost + 30%; a 4K edit pays the 4K part of the kept scenes too."""
-    one = api.ai_clip_price()
-    assert abs(one - 5.5 / 60 * api.GPU_RATE * 1.3) < 0.001
+def test_ai_video_scene_price_and_4k_edit(api, monkeypatch):
+    """💲 Dec 25: one more AI-video scene costs 2 x its GPU cost + the part of Stripe's fee."""
+    one = api.clip_price("movie")
+    assert one == pytest.approx(2 * (5.5 / 60 * api.GPU_RATE + one * 0.064), abs=0.001)
     still = [{"text": "ሓደ ግዜ", "prompt": "a camel", "seconds": 30, "motion": False}] * 4
     moving = [{**s, "motion": True} for s in still]
-    a = api.quote({"kind": "video", "style": "movie", "scenes": still})
-    b = api.quote({"kind": "video", "style": "movie", "scenes": moving})
+    monkeypatch.setattr(api, "SHARE_GPUS", False)  # (a helping GPU would add its start-up)
+    a = api.quote({"kind": "video", "style": "movie", "scenes": still}, minimum=0)
+    b = api.quote({"kind": "video", "style": "movie", "scenes": moving}, minimum=0)
     assert round(b["price_usd"] - a["price_usd"], 2) == round(4 * one, 2) and b["ai_video_scenes"] == 4
 
 
@@ -1575,7 +1577,7 @@ def test_samples_from_wikimedia(api, monkeypatch):
     monkeypatch.setattr(api, "_commons", lambda p: pages)
     asked = []
 
-    def gpt(system, msgs, models, deadline=None):
+    def gpt(system, msgs, models, deadline=None, **k):
         asked.append((system, msgs[0]["content"]))
         return '{"pick": [1, 9]}' if "numbered list" in system else '{"searches": ["Darfur village"]}'
     monkeypatch.setattr(api, "_gpt_text", gpt)
@@ -1656,22 +1658,23 @@ def test_title_ideas(api, monkeypatch):
     assert code == 200 and b["titles"] == []
 
 
-def test_true_cost_card_fee_and_too_long(api):
+def test_true_cost_card_fee_and_too_long(api, monkeypatch):
     """👑 Dec 24: the cost counts the AI-video scenes really picked, Seedream pictures and the card fee; ⏳ a video of
     more than 10 GPU hours is stopped before paying."""
     base = [{"text": "ሓደ ግዜ", "image": "studio/uploads/prev-a.jpg", "motion": False, "seconds": 6}] * 10
+    monkeypatch.setattr(api, "SHARE_GPUS", False)
     few = api.quote({"kind": "video", "style": "anim", "scenes": base})
     many = api.quote({"kind": "video", "style": "anim", "scenes": [{**x, "motion": True} for x in base]})
     assert few["ai_clips"] == 0 and many["ai_clips"] == 10 and many["cost_usd"] - few["cost_usd"] == pytest.approx(10 * 5.5 / 60 * api.GPU_RATE, abs=0.02)
-    assert few["cost_usd"] == pytest.approx(12 / 60 * api.GPU_RATE + 10 * 0.035, abs=0.02)
-    assert few["card_fee_usd"] == round(few["price_usd"] * 0.029 + 0.30, 2) and api.card_fee(0) == 0
+    assert few["cost_usd"] == pytest.approx(23.6 / 60 * api.GPU_RATE + 0.10 + 10 * (0.0455 + 0.02), abs=0.02)
+    assert few["card_fee_usd"] == round(few["price_usd"] * 0.064 + 0.30, 2) and api.card_fee(0) == 0
     same = api.quote({"kind": "video", "style": "docu", "scenes": base[:1], "closing": {"image": "studio/uploads/prev-a.jpg", "seconds": 6}})
     assert same["pictures"] == 1  # the closing uses a scene's picture again: free
     assert api.too_long(many) is None
     big = [{"text": "ሓደ ግዜ", "image": "studio/uploads/a.jpg", "motion": True, "seconds": 5}] * 130
     code, r = call(api, "POST", "/studio/jobs", {"kind": "video", "style": "docu", "scenes": big})
     assert code == 400 and r["too_long"] and "Part 1" in r["error"] and "before you pay" in r["error"]
-    assert api.real_cost({"quote": {"pictures": 10}}, {"status": "done", "took_seconds": 1800}) == round(0.5 * api.GPU_RATE + 0.35, 2)
+    assert api.real_cost({"quote": {"pictures": 10}}, {"status": "done", "took_seconds": 1800}) == round(0.5 * api.GPU_RATE + 0.35, 2)  # (no kind = an old small job: no waiting time)
     assert api.real_cost({"quote": {}}, {"status": "running"}) is None
 
 
@@ -1997,3 +2000,86 @@ def test_people_look_right_place_choice_and_thumbnail_words(api, monkeypatch):
     assert "spot" not in api.gfx_clean({"type": "place", "name": "Asmara", "spot": "middle"})
     job = api.validate({"kind": "video", "style": "docu", "thumb_text": "  ውግእ   ጋላባት ", "scenes": [{"text": "x", "motion": False}]})
     assert job["thumb_text"] == "ውግእ ጋላባት"
+
+
+def test_prices_learn_from_real_costs(api):
+    """📈 Dec 25 (Fik: "the system should calculate everything for me"): 3 finished videos that cost 1.3 x our guess → the next price is higher."""
+    scenes = [{"text": "ሓደ ግዜ", "seconds": 30, "motion": False}] * 10
+    before = api.quote({"kind": "video", "style": "docu", "scenes": scenes}, minimum=0)
+    want = before["cost_usd"] * 1.3
+    try:
+        for n in range(3):
+            assert api.learn_costs() == n
+            jid = f"1225-10000{n}-abcde{n}"
+            api._put(f"{api.P}jobs/{jid}/job.json", {"kind": "video", "quote": before})
+            secs = (want / api.GPU_RATE * 3600) - 600 - (before.get("pictures") or 0) * 0.035 / api.GPU_RATE * 3600
+            api._put(f"{api.P}jobs/{jid}/status.json", {"status": "done", "took_seconds": secs})
+        assert api.learn_costs() == 3
+        api.load_prices()
+        assert api.COST_FIX["fix"] == pytest.approx(1.3, abs=0.02)
+        after = api.quote({"kind": "video", "style": "docu", "scenes": scenes}, minimum=0)
+        assert after["cost_usd"] == pytest.approx(want, abs=0.03) and after["price_usd"] > before["price_usd"]
+        assert call(api, "GET", "/studio/prices", key=None)[1]["cost"]["fix"] == api.COST_FIX["fix"]
+    finally:
+        api.COST_FIX.update(fix=1.0, info={})
+
+
+def test_payment_split(api):
+    """💳 The customer's sales tax is never our money; Stripe's exact fee is used when we know it."""
+    v = api.paid_view({"amount_usd": 10.75, "tax_usd": 0.75})
+    assert v["paid_usd"] == 10.0 and v["card_fee_usd"] == 0.94 and not v["fee_exact"]
+    assert api.paid_view({"amount_usd": 10, "fee_usd": 1.1})["card_fee_usd"] == 1.1 and api.paid_view({})["card_fee_usd"] == 0
+
+
+def _qwen_text(api, monkeypatch, said, slow=0):
+    asked = []
+
+    def qwen(payload, timeout, check=False, need=None, plain=False):
+        asked.append("small" if check else "max")
+        time.sleep(slow)
+        if isinstance(said, Exception):
+            raise said
+        return {"choices": [{"message": {"content": said}}]}
+    monkeypatch.setattr(api, "TEXT_AI", "qwen")
+    monkeypatch.setattr(api, "_qwen", qwen)
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: asked.append("openai") or {"choices": [{"message": {"content": '["ካልእ ኣርእስቲ", "ሓዲሽ ኣርእስቲ"]'}}]})
+    return asked
+
+
+def test_every_text_job_asks_qwen_first(api, monkeypatch):
+    """💲 Dec 25 (Fik: "I need all Qwen please"): scripts, titles, subtitles, sample photos; OpenAI only when Qwen fails or uses the wrong language."""
+    asked = _qwen_text(api, monkeypatch, '["ኲናት ሱዳን", "ሓይሊ ዳርፉር", "ታሪኽ ሱዳን"]')
+    assert call(api, "POST", "/studio/titles", {"lang": "ti", "text": "ብ2003"})[1]["titles"][0] == "ኲናት ሱዳን" and asked == ["max"]
+    asked = _qwen_text(api, monkeypatch, '["War in Sudan", "Darfur", "History"]')  # English instead of Tigrinya
+    assert call(api, "POST", "/studio/titles", {"lang": "ti", "text": "ብ2003"})[1]["titles"][0] == "ካልእ ኣርእስቲ" and asked == ["max", "openai"]
+    asked = _qwen_text(api, monkeypatch, RuntimeError("no credit"))
+    assert call(api, "POST", "/studio/translate", {"lang": "ti", "lines": ["ሓደ", "ክልተ"]})[0] == 200 and asked == ["max", "openai"]
+    asked = _qwen_text(api, monkeypatch, '{"title": "ገመል", "scenes": [{"text": "ሓደ ገመል ነበረ።", "draw": "a camel"}]}')
+    r = api.write_script({"idea": "a happy camel", "kind": "movie", "lang": "ti", "minutes": 0.5}, {"sub": "q1", "admin": False})
+    assert r["scenes"][0]["text"] == "ሓደ ገመል ነበረ።" and asked == ["max"]
+
+
+def test_slow_qwen_never_blocks_the_customer(api, monkeypatch):
+    asked = _qwen_text(api, monkeypatch, "late", slow=12)
+    t = time.time()
+    assert "ሓዲሽ" in api._gpt_text("", [{"role": "user", "content": "x"}], ["m"], time.time() + 9) and time.time() - t < 9.5 and asked == ["max", "openai"]
+    asked = _qwen_text(api, monkeypatch, "in time", slow=5)  # OpenAI started too, but Qwen still wins
+    assert api._gpt_text("", [{"role": "user", "content": "x"}], ["m"], time.time() + 9) == "in time" and asked == ["max", "openai"]
+
+
+def test_stripe_adds_the_sales_tax(api, monkeypatch):
+    """🏛️ Dec 25: every payment page asks Stripe to add and pay the sales tax; an account without it still takes payments, and the owner sees why."""
+    sent, refuse = [], [False]
+
+    def fake(path, fields):
+        sent.append(fields)
+        if refuse[0] and "managed_payments[enabled]" in fields:
+            raise RuntimeError("Stripe: accept the Managed Payments terms")
+        return {"url": "https://pay"}
+    monkeypatch.setattr(api, "stripe", fake)
+    assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and len(sent) == 1
+    assert sent[0]["managed_payments[enabled]"] == "true" and sent[0]["line_items[0][price_data][tax_behavior]"] == "exclusive"
+    assert api._get(api.P + "config/stripe_tax.json")["on"] is True
+    refuse[0] = True
+    assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and "managed_payments[enabled]" not in sent[-1]
+    assert "terms" in api._get(api.P + "config/stripe_tax.json")["why"]
