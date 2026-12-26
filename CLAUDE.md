@@ -254,6 +254,8 @@ session, not here.
   go.sh: Education plan = txcd_10103000 (SaaS, personal use), videos + creator + both = txcd_10105002; back-up page says managed_payments false itself. NOT tested: a real payment, a real monthly plan.
 - 🍎 **APPLE LOGIN WORKS (Dec 26 09:06, Fik tested it on staging):** App ID org.hehulab.app (primary), Services ID org.hehulab.signin, Team T7F65ZFA5T, key "HehuLab signin" (.p8 only with Fik), Cognito provider
   SignInWithApple. go.sh done 08:32 (771c3f9 live). Next: no-reply@hehulab.org registered at Apple (Services → Email Communication) → Keren test → one real payment + refund → staging_lock.sh → remove the password.
+- 📌 **NEXT BUILD (Fik, Dec 26 10:02: "remember to add apple as well in next build, not now"):** the sign-up window says "Sign up free (Google or email)" → "(Google, Apple or email)" (Create signGate, every place
+  that names the logins; grep "Google or email").
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
