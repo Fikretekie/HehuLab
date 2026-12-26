@@ -245,6 +245,17 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         }
       }
       acts = acts.filter((a) => a.do !== "tap");
+      // 🐞 Dec 26 (Fik: "one graphics only"): after a paste the AI (it only sees the first 120 letters) sent its own "use_story" → a 67-part script
+      // became 2 lines. The story is ONLY what the customer gave: never what the AI sends back; an own new script needs their tap.
+      const letters = (x) => String(x || "").replace(/[^\p{L}\p{N}]+/gu, "");
+      acts = acts.filter((a) => (a.do === "use_story" ? !pasted && letters(a.text).length > 0 && letters(t).includes(letters(a.text)) && !(summary.story_set && letters(a.text).length < 40)
+        : a.do === "write_script" ? !pasted : true));
+      const over = summary.story_set && acts.find((a) => a.do === "write_script");
+      if (over) {
+        acts = acts.filter((a) => a !== over);
+        ask2 = { text: `You already have a story (${summary.story_parts} parts). Shall I write a new one and replace it?`,
+          chips: [{ label: "✅ Keep my story", act: { do: "next_step" } }, { label: "✍️ Write a new one, replace mine", act: over }] };
+      }
       const wrote = Boolean(pasteAsk) || acts.some((a) => a.do === "write_script" || a.do === "use_story");
       for (const a of acts) {
         if (a.do === "ask_logo") setLogoAsk(true);

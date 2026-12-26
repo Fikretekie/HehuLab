@@ -2058,7 +2058,7 @@ export default function StudioCreate() {
       if (!found.length && st.unread) return { note: `No graphics yet${missed}`, preview: [], side: gfxLook.side, ask: { text: "Our AI could not read a part of your story. Read it again?", chips: [{ label: "🔁 Read my story again", act: { do: "gfx_again" } }, { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] } };
       if (!found.length) return { note: "No dates, places or numbers to show as graphics", ...(await guideStep()) };
       if (yes) return { note: `📊 ${found.length} graphics added${missed}`, ...(await guideStep()) }; // ⚡ my usual settings: no question
-      return { note: `Found ${found.length} graphic${found.length === 1 ? "" : "s"} in your script${missed}`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side, few) };
+      return { note: `Found ${found.length} graphic${found.length === 1 ? "" : "s"} in your ${parts.length} scenes${missed}`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side, few) };
     } catch (e) {
       gfxRunning.current = null;
       setGfxRun({ off: [], busy: false, error: e.message });

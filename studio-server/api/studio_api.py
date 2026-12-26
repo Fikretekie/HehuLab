@@ -2004,7 +2004,8 @@ Answer ONLY with JSON: {{"say": "your message", "chips": ["up to 4 short tap ans
 Actions you may ask the page to do (only these, only when the customer wants it):
 - {{"do": "set_kind", "kind": "movie|ad|docu|news|anim"}} (movie = a story; anim = a cartoon)
 - {{"do": "set_lang", "lang": "en|ti|am|so|sw"}} — the language of the VIDEO's voice
-- {{"do": "use_story", "text": "..."}} — the customer pasted a finished story/script: pass it EXACTLY as written
+- {{"do": "use_story", "text": "..."}} — only for a SHORT finished story the customer typed in the message
+  you answer now: pass it EXACTLY as written. NEVER for a message in [square brackets] that says the story is pasted: it is saved already
 - {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
 - {{"do": "set_style", "look": "photo|cartoon|bible|book"}}
 - {{"do": "set_voice", "voice": "hana|zuri|ayana|liban|dawit|omari"}} — the narrator: Hana (warm, clear), Zuri (deep), Ayana
