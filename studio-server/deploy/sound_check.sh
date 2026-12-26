@@ -3,7 +3,11 @@
 # Looks at every scene of the film. Read-only: changes nothing, makes no video.      bash ~/sound_check.sh 9:44 [order]
 export BUCKET=${BUCKET:-hehulab-voices-data} AWS_REGION=us-east-1
 echo "⏳ Getting the sound tool (about 30 seconds, only here in CloudShell)..."
-python3 -c "import numpy, imageio_ffmpeg" 2>/dev/null || python3 -m pip install --user -q numpy imageio-ffmpeg 2>&1 | grep -i "^error"
+export PYTHONPATH=/tmp/hehu_sound:$PYTHONPATH  # (its own folder: works inside and outside a virtualenv)
+if ! python3 -c "import numpy, imageio_ffmpeg" 2>/dev/null; then
+  python3 -m pip install -q --disable-pip-version-check --no-cache-dir --upgrade --target /tmp/hehu_sound numpy imageio-ffmpeg 2>&1 | tail -3
+  python3 -c "import numpy, imageio_ffmpeg; imageio_ffmpeg.get_ffmpeg_exe()" || { echo "❌ The sound tool could not be installed. Send Claude the lines above."; exit 1; }
+fi
 python3 -u - "$@" <<'PY'
 import json, os, subprocess, sys, tempfile
 import boto3, imageio_ffmpeg
