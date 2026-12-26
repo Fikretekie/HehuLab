@@ -240,6 +240,11 @@ session, not here.
 - ✅ Dec 26 morning: go.sh done · Fik compared 5 RSF scenes and likes Flash ("its precision"), given painter.sh flash (answer not seen yet). Flash wrote a nonsense sign in scene 32.
   Asked, no answer yet: 4K keeps Lite · Sudan's ARMY must not get the RSF head wrap (scene 73, both painters: our description) . Next: 1-min Keren test = real text + GPU cost (counted: planning
   240 scenes with Qwen ~ $0.35–1.75, our formula says $4.90 → lower COST["text"] only after the real number).
+- 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
+  accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
+  function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
+  https://hehulab.auth.us-east-1.amazoncognito.com/oauth2/idpresponse; Hide-my-email needs no-reply@hehulab.org registered at Apple) → 4 Keren test → 5 Stripe live LAST (Managed Payments on,
+  refund page, remove credit bought with the fake card first). Google login must be in production mode too.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

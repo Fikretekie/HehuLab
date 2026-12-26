@@ -1261,7 +1261,9 @@ def profile(user):
 def can_order(prof):
     if prof.get("status") == "blocked":
         return False
-    return prof["status"] == "approved" or PAYMENTS in ("test", "live")
+    # 🔒 Dec 26 (Fik opens the website): in TEST mode Stripe's fake card "pays", but our GPUs and pictures cost real money → only accounts the
+    # owner approved. With LIVE payments everybody can order (they really pay first).
+    return prof["status"] == "approved" or PAYMENTS == "live"
 
 
 def _own_clip(v):
@@ -2125,6 +2127,8 @@ def plan_checkout(data, user, site):
     plan = data.get("plan")
     if plan not in PLANS:
         return _json(400, {"error": "Pick a plan: education, creator or both."})
+    if PAYMENTS == "test" and not user["admin"] and not can_order(profile(user)):  # 🔒 no free $18 credit with the fake card
+        return _json(403, {"error": "You are on the waiting list. We will email you as soon as you can choose a plan.", "waiting": True})
     if PAYMENTS not in ("test", "live"):
         return _json(400, {"error": "Payments are not switched on yet."})
     pc = plan_cfg()[plan]

@@ -19,11 +19,6 @@ const Google = () => (
     <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
   </svg>
 );
-const Facebook = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-    <path fill="#fff" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v2.9h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z" />
-  </svg>
-);
 const Apple = () => (
   <svg width="20" height="22" viewBox="0 0 384 512" aria-hidden="true">
     <path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
@@ -65,7 +60,7 @@ export default function AuthForm({ mode, area = "edu" }) {
     setCountry(guessCountry());
     const fromLink = new URLSearchParams(window.location.search).get("promo");
     if (fromLink) setPromo(fromLink.toUpperCase());
-    // back from Google / Facebook: finish the login here
+    // back from Google / Apple: finish the login here
     const qs = new URLSearchParams(window.location.search);
     if (qs.get("code")) {
       setBusy(true);
@@ -159,9 +154,6 @@ export default function AuthForm({ mode, area = "edu" }) {
             <div className="mt-6 grid gap-3">
               <button type="button" onClick={() => social("Google")} className="btn-line w-full">
                 <Google /> Continue with Google
-              </button>
-              <button type="button" onClick={() => social("Facebook")} className="btn w-full bg-[#1877F2] text-white hover:bg-[#0f63d6]">
-                <Facebook /> Continue with Facebook
               </button>
               <button type="button" onClick={() => social("Apple")} className="btn w-full bg-ink text-white hover:bg-black">
                 <Apple /> Continue with Apple

@@ -217,7 +217,7 @@ def test_login_waiting_then_approved(acc):
 
 
 def test_payments_flow(acc, monkeypatch):
-    monkeypatch.setattr(acc, "PAYMENTS", "test")
+    monkeypatch.setattr(acc, "PAYMENTS", "live")
     monkeypatch.setattr(acc, "_SECRETS", {"stripe_secret": "sk_test_x", "stripe_webhook": "whsec_abc"})
     sent = {}
 
@@ -282,7 +282,7 @@ def test_owner_team_prices_discount(acc):
     assert ucall(acc, "POST", "/studio/admin/team", staff, {"email": "x@test.com", "role": "admin"})[0] == 403
     assert ucall(acc, "POST", "/studio/admin/team", owner, {"email": "fik@hehulab.org", "remove": True})[0] == 400  # last owner stays
     # the owner's own video: never charged, cost shown, even with payments on
-    acc.PAYMENTS = "test"
+    acc.PAYMENTS = "live"
     code, b = ucall(acc, "POST", "/studio/jobs", owner, {"kind": "voice", "text": "ሰላም"})
     assert code == 200 and b["status"] == "queued" and b["quote"]["owner_video"] and b["quote"]["cost_usd"] > 0
     acc.PAYMENTS = "off"
@@ -340,7 +340,7 @@ def test_promo_codes_and_reports(acc, monkeypatch):
     assert code == 200 and b["quote"]["price_usd"] == 4.0 and b["quote"]["promo"] == "SELAM-AMEN"
     assert ucall(acc, "GET", "/studio/me", users[0])[1]["promo"]["code"] == "SELAM-AMEN"
     # $5 off -> free: with payments on, no Stripe page, the job just starts
-    acc.PAYMENTS = "test"
+    acc.PAYMENTS = "live"
     ucall(acc, "POST", "/studio/admin/promos", owner, {"code": "FREE5", "kind": "amount", "value": 5, "expires": "2099-01-01"})
     code, _ = ucall(acc, "POST", "/studio/promo", users[2], {"code": "FREE5"})
     code, b = ucall(acc, "POST", "/studio/jobs", users[2], {"kind": "voice", "text": "ሰላም"})
@@ -2236,7 +2236,7 @@ def _stripe_books(acc, monkeypatch):
         pages[sid] = {"status": "open", "cents": int(fields["line_items[0][price_data][unit_amount]"]), "job": fields.get("metadata[job_id]")}
         return {"id": sid, "url": "https://checkout.stripe.com/c/pay/" + sid}
     monkeypatch.setattr(acc, "stripe", fake)
-    monkeypatch.setattr(acc, "PAYMENTS", "test")
+    monkeypatch.setattr(acc, "PAYMENTS", "live")
     monkeypatch.setattr(acc, "ASYNC_WAKE", False)
     monkeypatch.setattr(acc, "_SECRETS", {"stripe_secret": "x", "stripe_webhook": "whsec_abc"})
 
@@ -2316,3 +2316,17 @@ def test_every_part_of_a_long_story_starts_with_the_same_words(api, monkeypatch)
     a, b = seen
     assert a[0] == b[0] and a[1]["content"].split("THIS PART ONLY")[0] == b[1]["content"].split("THIS PART ONLY")[0]
     assert "scenes 21 to 36" in a[1]["content"] and "scenes 37 to 52" in b[1]["content"]
+
+
+def test_open_website_with_the_fake_card_gives_nothing_away(acc, monkeypatch):
+    """🔒 Dec 26: no password on the website + Stripe in test mode: a stranger can't get videos or credit with the card 4242…; approved testers can."""
+    _stripe_books(acc, monkeypatch)
+    monkeypatch.setattr(acc, "PAYMENTS", "test")
+    t = token(acc, str(uuid.uuid4()), "stranger@test.com")
+    assert ucall(acc, "GET", "/studio/me", t)[1]["can_order"] is False
+    assert ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"})[0] == 403
+    assert ucall(acc, "POST", "/studio/plan", t, {"plan": "creator"})[0] == 403
+    call(acc, "POST", "/studio/admin/users", {"email": "stranger@test.com", "status": "approved"})
+    assert ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"})[1]["checkout_url"]
+    monkeypatch.setattr(acc, "PAYMENTS", "live")  # real money: everybody may order
+    assert ucall(acc, "GET", "/studio/me", token(acc, str(uuid.uuid4()), "new@test.com"))[1]["can_order"] is True
