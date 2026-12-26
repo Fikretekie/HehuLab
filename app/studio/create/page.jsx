@@ -3971,7 +3971,7 @@ export default function StudioCreate() {
                     ))}
                   </span>
                 </li>
-                {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
+                {!isVoice && <li>{subs === "none" ? "🚫 No subtitles" : subs === "en" ? "🔤 English subtitles" : subs === "both" ? "🔤 Subtitles in both languages" : "🔤 Subtitles"}{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(q.aiVideoUsd / q.aiVideoScenes)} = {money(q.aiVideoUsd)}</li>}
