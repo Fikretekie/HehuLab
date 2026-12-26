@@ -47,6 +47,7 @@ export const PLANS = {
   both: { usd: 24.99, credit: 18, name: "Education + Studio", opens: ["education", "studio"] },
 };
 export let SIGNUP_OPEN = false; // 🆓 Dec 26: true = a new account can start at once (payments live); false = the owner approves it first
+export const CARD_STATEMENT = "LINK.COM* HEHULAB AI"; // 💳 Dec 26: Stripe's Link is the official seller (Managed Payments), so this is what the bank shows
 export let PLAN_OFF = 10; // ⭐ Dec 26: a Studio plan = this many % off every video (the server's number replaces it)
 // ⭐ Dec 26: Studio credit always counts, the card pays only the rest (the card part is 0 or at least 50 cents) — same rule as the server
 export function creditPart(price, credit) {

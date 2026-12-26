@@ -2073,7 +2073,7 @@ def test_stripe_adds_the_sales_tax(api, monkeypatch):
 
     def fake(path, fields):
         sent.append(fields)
-        if refuse[0] and "managed_payments[enabled]" in fields:
+        if refuse[0] and "managed_payments[enabled]" in fields and (refuse[0] == "all" or fields["managed_payments[enabled]"] == "true"):
             raise RuntimeError("Stripe: accept the Managed Payments terms")
         return {"url": "https://pay"}
     monkeypatch.setattr(api, "stripe", fake)
@@ -2081,8 +2081,15 @@ def test_stripe_adds_the_sales_tax(api, monkeypatch):
     assert sent[0]["managed_payments[enabled]"] == "true" and sent[0]["line_items[0][price_data][tax_behavior]"] == "exclusive"
     assert api._get(api.P + "config/stripe_tax.json")["on"] is True
     refuse[0] = True
-    assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and "managed_payments[enabled]" not in sent[-1]
+    assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and sent[-1]["managed_payments[enabled]"] == "false"  # on by default in our account: it must say no itself
     assert "terms" in api._get(api.P + "config/stripe_tax.json")["why"]
+    refuse[0] = "all"  # an account that doesn't know the setting: the plain page
+    assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and "managed_payments[enabled]" not in sent[-1]
+    refuse[0] = False
+    monkeypatch.setattr(api, "PAYMENTS", "live")
+    for plan, code in (("education", "txcd_10103000"), ("creator", "txcd_10105002"), ("both", "txcd_10105002")):  # 🏛️ parents = personal use
+        r = api.plan_checkout({"plan": plan}, {"sub": "u1", "email": "a@b.c", "admin": False}, "https://x")
+        assert r["statusCode"] == 200 and sent[-1]["line_items[0][price_data][product_data][tax_code]"] == code
 
 
 def test_fewer_pictures(api, monkeypatch):

@@ -16,7 +16,7 @@ import { currentUser } from "../../../components/auth";
 import {
   writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS, creditPart, PLANS, PLAN_OFF,
 } from "../../../components/studioApi";
@@ -3873,7 +3873,7 @@ export default function StudioCreate() {
                   )}
                   <p className="mt-3 text-xs text-muted">
                     {account?.payments === "test" ? "💳 Test payments: use the card 4242 4242 4242 4242 (no real money)."
-                      : account?.payments === "live" ? "💳 Secure payment with Stripe. If a video fails, your money is not used."
+                      : account?.payments === "live" ? `💳 Secure payment with Stripe. Sales tax may be added at checkout. Your card statement will say ${CARD_STATEMENT}. If a video fails, your money is not used.`
                       : "Beta: free for approved testers while payments are not switched on."}
                     {" "}<Link href="/studio/my/" className="font-bold text-brand">My videos →</Link>
                   </p>

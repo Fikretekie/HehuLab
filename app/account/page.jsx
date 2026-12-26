@@ -7,7 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import SiteHeader from "../../components/SiteHeader";
-import { COST, PLANS, PLAN_OFF, buyPlan, clipCostUsd, clipPrice, getMe, loadPrices, money, signedIn } from "../../components/studioApi";
+import { CARD_STATEMENT, COST, PLANS, PLAN_OFF, buyPlan, clipCostUsd, clipPrice, getMe, loadPrices, money, signedIn } from "../../components/studioApi";
 
 const CARDS = [
   { id: "education", icon: "📚", title: "Education", per: "a month · 1 child",
@@ -85,7 +85,7 @@ function Account() {
           })}
         </div>
         {err && <p className="mt-4 font-bold text-accent">{err}</p>}
-        <p className="mt-8 text-sm text-muted">Prices in US dollars; sales tax is added by Stripe where needed. You can switch plans any time.</p>
+        <p className="mt-8 text-sm text-muted">Prices in US dollars; sales tax is added by Stripe where needed. Your card statement will say {CARD_STATEMENT}. You can switch plans any time.</p>
       </main>
     </>
   );

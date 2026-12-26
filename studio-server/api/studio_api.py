@@ -2021,7 +2021,12 @@ def pay_page(fields):
     except RuntimeError as e:
         print("🏛️ Managed Payments refused:", str(e)[:300])
         note.update(on=False, why=str(e)[:300])
-        sess = stripe("checkout/sessions", fields)
+        # Dec 26: Managed Payments is now ON BY DEFAULT in our Stripe account, so a page without it must say "false" itself (else it is refused
+        # the same way and nobody can pay); an account that doesn't know the setting gets the plain page
+        try:
+            sess = stripe("checkout/sessions", {**fields, "managed_payments[enabled]": "false"})
+        except RuntimeError:
+            sess = stripe("checkout/sessions", fields)
     try:
         old = _get(P + "config/stripe_tax.json", {}) or {}
         if old.get("on") != note["on"] or old.get("why") != note.get("why"):
@@ -2048,7 +2053,7 @@ STUDIO_TAX_CODE = os.environ.get("STRIPE_TAX_CODE", "txcd_10105002")
 # ---------- ⭐ plans (Dec 15): pay per video stays; plans are monthly and open what you pay for ----------
 #   education = the kids' site (one child) · creator = Studio credit every month (+20% bonus) · both = the bundle
 PLANS = {
-    "education": {"usd": 13.99, "credit": 0.0, "opens": ["education"], "name": "HehuLab Education (1 child)"},
+    "education": {"usd": 13.99, "credit": 0.0, "opens": ["education"], "tax_code": "txcd_10103000", "name": "HehuLab Education (1 child)"},
     "creator": {"usd": 15.00, "credit": 18.0, "opens": ["studio"], "name": "HehuLab Studio Creator ($18 video credit)"},
     "both": {"usd": 24.99, "credit": 18.0, "opens": ["education", "studio"], "name": "HehuLab Education + Studio"},
 }
@@ -2139,7 +2144,7 @@ def plan_checkout(data, user, site):
         "line_items[0][price_data][unit_amount]": int(round(pc["usd"] * 100)),
         "line_items[0][price_data][recurring][interval]": "month",
         "line_items[0][price_data][product_data][name]": pc["name"],
-        "line_items[0][price_data][product_data][tax_code]": STUDIO_TAX_CODE,
+        "line_items[0][price_data][product_data][tax_code]": PLANS[plan].get("tax_code") or STUDIO_TAX_CODE,  # 🏛️ Education = SaaS, personal use (parents)
         "client_reference_id": user["sub"],
         "metadata[user]": user["sub"], "metadata[plan]": plan,
         "subscription_data[metadata][user]": user["sub"], "subscription_data[metadata][plan]": plan,

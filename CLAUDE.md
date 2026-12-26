@@ -244,6 +244,9 @@ session, not here.
   opens the sign-up window (chatGate, words kept in `hehu-guest-words`; "Just look around first" = Editor) · the window promises 12 free pictures only when payments are live (prices `signup_open`,
   SIGNUP_OPEN), else "we approve by hand" · 🔑 Beta key box hidden, /studio/create/?owner=1 shows it · Hehu says "Hello!" · English hints + examples by default (Tigrinya example only when Tigrinya is
   picked; am / so / sw have none → English) · 🏷️ no logo for visitors, after log out the browser forgets it; logged in: the chat shows it only after the logo question (logoSaid).
+- 💳 **STRIPE IS LIVE (Dec 26 08:20, studio_payments.sh live):** Managed Payments "ready to use" and ON BY DEFAULT in the account, refunds = "Email me for approval" (48 h to answer, else Stripe
+  refunds), tax on top; the key has full access except moving money out. Support email hehulabai@gmail.com. The bank shows LINK.COM* HEHULAB AI (CARD_STATEMENT, on Make + /account/). Built 08:25, waits for
+  go.sh: Education plan = txcd_10103000 (SaaS, personal use), videos + creator + both = txcd_10105002; back-up page says managed_payments false itself. NOT tested: a real payment, a real monthly plan.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
