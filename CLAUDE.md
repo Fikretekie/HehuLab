@@ -285,6 +285,15 @@ session, not here.
   job quote cost_own_usd), also the moving-scene chips; customer price unchanged · learn_costs: a cheap Oregon film no longer pushes Virginia's prices down · Making page: voice time for this film (film_seconds), 5 min per clip.
 - 🏔️ **GALLABAT FILM (order 1226-205928-fdd9cb, 74 scenes, 3 clips, HD):** Make 15:59, Oregon at work 16:01, $1.44 / h, voice of 74 parts done after ~20–25 min (2 voices at once). End time + real cost: ask him.
 - 💡 **ASKED Dec 26 16:33, waiting for his go AFTER this film:** 2 Oregon machines on ONE long film (sharing is Virginia only today; guess −15 min, +$0.20); 4 machines there need 32 vCPUs from AWS.
+- ✂️🔤📊🖼️✅ **BUILT Dec 26 18:30 (Fik 18:00 "just let's fix"; API + worker tests, graphics drawn on a real picture, chat clicked on computer + phone; NOT deployed, voice NOT heard on the GPU):**
+  ✂️ voice endings, EVERY voice + kind (voice_job.py, all voices share it): ፡ used like a comma = a breath (breaths(): not when ፡ stands between all words), long sentences in parts of ≤ ~60 letters;
+  a sudden stop (stop_ms < 26 ms, not for ት ክ ቅ …) or a missing last letter = read again (max 2 more), else soft_end(). Proof: his film 9:44 "ይኽእላ" 20 ms after 8 s in one breath; 36 sudden stops in the
+  film (deploy/sound_check.sh 9:44 [order], read-only). Compare Hana: order 1225-165302-bdd952. · 🔤 "hundreds" = the WORD big (count `word`, BIG_WORDS, no_zero), never a 0; old films / drafts: withWord ·
+  📊 bar chart big in the middle (spot like the others; side panel stays for corner) · 🖼️ usable_picture(): a picture OpenCV can't read becomes a PNG (log says the format).
+- 💰 **REAL COST Dec 26 (film_compare.sh):** Gallabat 16.7 min, 74 scenes, Oregon $3.07 = GPU 1.38 + 71 pictures 1.28 (Flash) + text 0.41 (Qwen). RSF 17.6 min about $17.70 (OpenAI 9.58 + pictures ~5 + GPU 3.08).
+  ⚠️ The Make page said "about 10 min 52 s" for a 16.7-minute film, and $5.99 cost: both guesses are off (length too short, text too dear). Not fixed yet.
+- 🎙️ **VOICE PLAN (Fik 17:21):** he likes Hana more than Zuri. Journalist agreed to record 2–3 hours (news · documentary · sad · very hard words like ደቂሱ), boxes of lines LATER, when he asks; first the word table. Then
+  train_studio, then self-learning (Hana reads a line several times, the listening AI scores, she learns from the best; it can't hear double letters). Written OK for AI voice use before he pays.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL

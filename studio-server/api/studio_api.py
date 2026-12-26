@@ -524,10 +524,40 @@ def _gnum(v):
         return None
 
 
+# 🔤 Dec 26 (Fik: "if it's hundreds of flights, why does it show 0?"): amounts said as a WORD. The word itself comes big, never an invented number.
+BIG_WORDS = ("ዓሰርተታት ኣሽሓት", "ኣማኢት ኣሽሓት", "ዓሰርተታት", "ኣማኢት", "ኣሽሓት", "ሚልዮናት", "ቢልዮናት",
+             "በአስር ሺዎች", "በመቶ ሺዎች", "በመቶዎች", "መቶዎች", "በሺዎች", "ሺዎች", "በሚሊዮኖች", "ሚሊዮኖች", "ቢሊዮኖች",
+             "tens of thousands", "hundreds of thousands", "dozens", "hundreds", "thousands", "millions", "billions",
+             "boqolaal", "kumanaan", "malaayiin", "makumi ya maelfu", "mamia ya maelfu", "mamia", "maelfu", "mamilioni")
+
+
+def big_word(text, say=""):
+    """The amount word of this narration ("ኣማኢት"), exactly as it is written there, or ''. The graphic's own words (say) are looked at first."""
+    for t in (str(say or ""), str(text or "")):
+        for w in sorted(BIG_WORDS, key=len, reverse=True):
+            m = re.search(rf"(?<!\w){re.escape(w)}(?!\w)", t, re.I)
+            if m and m.group().lower() in str(text or "").lower():
+                return m.group()
+    return ""
+
+
+def no_zero(g, text):
+    """A counting number without a number: the amount word of the scene instead, or no graphic at all (never a big 0)."""
+    if g and g["type"] == "count" and not g["from"] and not g["to"] and not g.get("word"):
+        w = big_word(text, g.get("say"))
+        return {**g, "word": w, "label": _less(g["label"], w)} if w else None
+    return g
+
+
+def _less(label, w):
+    """The label without the word that already stands big above it."""
+    return re.sub(r"\s+", " ", re.sub(rf"(?<!\w){re.escape(w)}(?!\w)", " ", label or "", flags=re.I)).strip() if w else label
+
+
 def gfx_clean(g):
     """One scene graphic, checked (or None). 📍 Dec 25: graph, circle and number can have their own place (spot: middle / corner; none = auto)."""
     c = _gfx_clean(g)
-    if c and c["type"] in ("line", "ring", "count") and g.get("spot") in ("middle", "corner"):
+    if c and c["type"] in ("line", "ring", "count", "bar") and g.get("spot") in ("middle", "corner"):
         c["spot"] = g["spot"]
     return c
 
@@ -543,10 +573,11 @@ def _gfx_clean(g):
         return {"type": t, "items": items} if items else None
     if t == "count":
         a, b = _gnum(g.get("from")), _gnum(g.get("to"))
-        if b is None:
+        word = "" if a or b else _gtxt(g.get("word"), 30)
+        if b is None and not word:
             return None
-        return {"type": t, "from": a or 0, "to": b, "label": _gtxt(g.get("label"), 60), "unit": _gtxt(g.get("unit"), 12),
-                "say": _gtxt(g.get("say"), 60)}
+        return {"type": t, "from": a or 0, "to": b or 0, "label": _gtxt(g.get("label"), 60), "unit": _gtxt(g.get("unit"), 12),
+                "say": _gtxt(g.get("say"), 60), **({"word": word} if word else {})}
     if t == "line":  # 📈 Dec 25 (Fik): a graph that grows year by year, with its X and Y lines
         pts = [{"x": _gtxt(x.get("x"), 14), "y": _gnum(x.get("y"))} for x in (g.get("points") or []) if isinstance(x, dict)]
         pts = [x for x in pts if x["x"] and x["y"] is not None and x["y"] >= 0][:6]
@@ -594,7 +625,9 @@ place or year again, never in two scenes in a row; a span like "from 2003 to 200
 WRITE EVERY WORD OF A GRAPHIC IN THE NARRATION'S LANGUAGE (%s) — short, like a TV caption — except numbers and years.
 Each graphic: {"n": scene number, "type": one of points|count|line|ring|bar|timeline|place|quote|lower, ...fields}:
 - points: {"items": [{"text": "≤6 words", "say": "the exact words from the narration where it should appear"}]} (2-5 items)
-- count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls
+- count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls.
+  An amount said only as a word ("hundreds of flights", ኣማኢት በረራታት) has NO number: then "to": null and "word": that one word exactly as in the
+  narration ("ኣማኢት"), and "label" = the rest ("በረራታት")
 - line: {"title": "what grows or falls", "unit": "", "points": [{"x": "2007", "y": 5000000}, {"x": "2010", "y": 9000000}], "say": "..."} (2-6 points,
   oldest first; the SAME thing measured at different times — write the full number, 5 million = 5000000)
 - ring: {"percent": 75, "label": "what this share is, ≤6 words", "say": "..."} — a share or percent ("3 of 4 families" = 75)
@@ -695,6 +728,13 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None, unread=None):
                         x["y"], ask = 0, ask or f"What is the number for {_gtxt(x.get('x'), 14) or 'this year'}?"
             if g.get("type") == "ring" and _gnum(g.get("percent")) is None:
                 g["percent"], ask = 0, ask or "What percent belongs here?"
+            if g.get("type") == "count" and not _gnum(g.get("to")) and not _gnum(g.get("from")):  # 🔤 "hundreds" → the word, big
+                said = str(scenes[n - 1].get("text") or "")
+                own = _gtxt(g.get("word"), 30)
+                g["word"] = own if own and own.lower() in said.lower() and not re.search(r"\d", own) else big_word(said, g.get("say"))
+                g["label"] = _less(_gtxt(g.get("label"), 60), g["word"])
+                if g["word"]:
+                    g["to"], ask = 0, ""
             if g.get("type") == "count" and _gnum(g.get("to")) is None:
                 g["to"], ask = 0, ask or "What number should this count up to?"
             c = gfx_clean(g)
@@ -829,7 +869,7 @@ def validate(job):
                       "mood": sc.get("mood") if sc.get("mood") in MOODS else None,  # 🤖 the AI's mood for this scene
                       "gentle": bool(sc.get("gentle")) and motion,  # 🌿 small, safe motion
                       "what_moves": re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip()[:240],  # 🎥 Dec 22: what moves in the AI clip
-                      "gfx": gfx_clean(sc.get("gfx")),  # 📊 Dec 19: a ready-made screen graphic
+                      "gfx": no_zero(gfx_clean(sc.get("gfx")), text),  # 📊 Dec 19: a ready-made screen graphic
                       "people": sc.get("people") if isinstance(sc.get("people"), bool) else None,
                       **({"news_no": int(sc["news_no"])} if job.get("style") == "news" and isinstance(sc.get("news_no"), int) and 1 <= sc["news_no"] <= 400 else {}),  # 📰 Dec 25
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture

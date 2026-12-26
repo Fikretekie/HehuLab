@@ -1176,6 +1176,23 @@ def segment_from_clip(clip, narration, seconds, out):
 MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 Dec 18: camera moves on a picture (free)
 
 
+def usable_picture(path):
+    """🖼️ Dec 26 (Fik's film, scenes 13, 43, 45: "can't be opened"): the film program opens more picture formats than the face finder and the
+    thumbnails. A picture they can't read becomes a normal PNG, so heads are protected and it can be a thumbnail too."""
+    try:
+        import cv2
+        if cv2.imread(str(path)) is not None:
+            return path
+        out = Path(path).with_name(Path(path).stem + "_ok.png")
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-frames:v", "1", "-pix_fmt", "rgb24", str(out)])
+        if cv2.imread(str(out)) is not None:
+            log(f"   🖼️ {Path(path).name}: an unusual picture format ({Path(path).read_bytes()[:12]!r}) → made normal")
+            return out
+    except Exception as e:
+        log(f"   ⚠️ {Path(path).name}: {str(e)[:120]}")
+    return path
+
+
 def face_focus(picture):
     with FACE_LOCK:  # (OpenCV's face finder is not made for several scenes at once)
         return _face_focus(picture)
@@ -1670,7 +1687,8 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
     """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears).
     people = does the picture plan say there are people in this scene (True / False / None = not known)."""
     look = dict(look or {})
-    moving = (g or {}).get("type") in gfx_motion.KINDS  # 📈 Dec 25: graph, circle, counting number (no box)
+    bar, side0 = (g or {}).get("type") == "bar", look.get("side")
+    moving = bar or (g or {}).get("type") in gfx_motion.KINDS  # 📈 Dec 25: graph, circle, counting number (no box) · 📊 Dec 26: bars, when they are big in the middle
     if moving or look.get("side") not in ("left", "right"):  # 📺 Dec 23: the panel goes on the side WITHOUT faces (never covers a person)
         try:
             fr = Path(str(out) + ".face.jpg")
@@ -1684,9 +1702,12 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
                     look["side"] = "right"
         except Exception as e:
             log(f"   ⚠️ face side: {str(e)[:120]}")
+    middle = moving and {"middle": True, "corner": False}.get(g.get("spot"), not look.get("_faces") and people is not True)
+    if bar and not middle:  # the small bars at the side, as before
+        moving = False
+        look["side"] = side0 if side0 in ("left", "right") else look.get("side")
     if moving:  # 📈 nobody in the picture → big in the middle; people → the top corner away from them
-        ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, 
-                                            middle={"middle": True, "corner": False}.get(g.get("spot"), not look.get("_faces") and people is not True))
+        ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, middle=middle)
         boxes = []
     else:
         with GFX_LOCK:
@@ -2679,6 +2700,7 @@ def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video,
                     try:
                         src = work / f"share_{i}{Path(sc['image']).suffix}"
                         s3.download_file(jobs.b, sc["image"], str(src))
+                        src = usable_picture(src)
                     except Exception:
                         src = None
                 if not src:  # a scene without a picture file: a moment of the video
@@ -2830,7 +2852,7 @@ def scene_print(sc, job):
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
                  "logo": job.get("logo") if sc.get("card") in ("logo", "sting", "title", "end") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
                  **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {}),
-                 **({"gfx_logo": job.get("logo"), "people": sc.get("people")} if (sc.get("gfx") or {}).get("type") in ("line", "ring") else {}),
+                 **({"gfx_logo": job.get("logo"), "people": sc.get("people")} if (sc.get("gfx") or {}).get("type") in ("line", "ring", "count", "bar") else {}),
                  **({"cards": 2, "colors": job.get("gfx_look")} if sc.get("card") in ("title", "end", "logo") else {})})  # ✨ Dec 24: the new card look
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
@@ -3026,6 +3048,7 @@ def do_video(jobs, jid, job, work):
         if sc.get("image") and i not in reuse:
             local = work / f"pic_{i}{Path(sc['image']).suffix}"
             s3.download_file(jobs.b, sc["image"], str(local))
+            local = usable_picture(local)
             fitted = work / f"pic_{i}_fit.jpg"
             sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(local), "-vf",
                 f"scale={LW}:{LH}:force_original_aspect_ratio=increase,crop={LW}:{LH}:(iw-{LW})/2:(ih-{LH})*0.15", "-q:v", "2", str(fitted)])

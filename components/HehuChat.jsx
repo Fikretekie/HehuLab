@@ -33,13 +33,13 @@ function GfxCard({ g, side, off = false, onToggle = null }) {
   const body = x.type === "place" ? <>{x.when && <p className="text-xs font-extrabold text-sun">{x.when}</p>}{x.name && <p className="font-extrabold">📍 {x.name}</p>}{x.sub && <p className="text-xs text-sun">{x.sub}</p>}</>
     : x.type === "timeline" ? <p className="text-sm font-bold">{(x.items || []).map((i) => `${i.when} ${i.what}`).join("  →  ")}</p>
     : x.type === "points" ? (x.items || []).map((i, k) => <p key={k} className="text-sm font-bold">● {i.text}</p>)
-    : x.type === "count" ? <p className="font-extrabold">{x.to}{x.unit ? ` ${x.unit}` : ""} <span className="text-xs font-bold">{x.label}</span></p>
+    : x.type === "count" ? <p className="font-extrabold">{x.word && !x.to ? x.word : x.to}{x.unit ? ` ${x.unit}` : ""} <span className="text-xs font-bold">{x.label}</span></p>
     : x.type === "line" ? <><p className="text-xs font-bold">📈 {x.title}</p><p className="font-extrabold">{(x.points || []).map((b) => b.x).join(" → ")}</p></>
     : x.type === "ring" ? <p className="font-extrabold">⭕ {x.percent}% <span className="text-xs font-bold">{x.label}</span></p>
     : x.type === "bar" ? <p className="text-sm font-bold">📊 {x.title || (x.bars || []).map((b) => b.label).join(" · ")}</p>
     : x.type === "quote" ? <p className="text-sm font-bold">“{x.text}” {x.who ? `— ${x.who}` : ""}</p>
     : x.type === "lower" ? <p className="text-sm font-bold">🏷️ {x.name}{x.role ? ` · ${x.role}` : ""}</p> : null;
-  if (x.spot === "middle" && ["ring", "count", "line"].includes(x.type)) { // 📈 Dec 26: big in the middle, like on the video
+  if (x.spot === "middle" && ["ring", "count", "line", "bar"].includes(x.type)) { // 📈 Dec 26: big in the middle, like on the video
     const p = x.points || [], top = Math.max(1, ...p.map((b) => Number(b.y) || 0)), at = (b, i) => [18 + (i * 78) / Math.max(1, p.length - 1), 46 - (38 * (Number(b.y) || 0)) / top];
     return (
       <div className="relative aspect-video w-56 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 text-white">
@@ -47,9 +47,13 @@ function GfxCard({ g, side, off = false, onToggle = null }) {
         <div className={`absolute inset-x-2 top-1 flex h-[78%] flex-col items-center justify-center font-geez ${off ? "opacity-20" : ""}`}>
           {x.type === "ring" ? <div className="relative h-16 w-16"><svg viewBox="0 0 36 36" className="h-full w-full -rotate-90"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.25)" strokeWidth="4" />
             <circle cx="18" cy="18" r="15" fill="none" stroke="#FF3B3B" strokeWidth="4" strokeDasharray={`${(94.2 * x.percent) / 100} 95`} /></svg><b className="absolute inset-0 flex items-center justify-center text-base">{x.percent}%</b></div>
-            : x.type === "count" ? <b className="text-3xl">{Number(x.to || 0).toLocaleString()}{x.unit ? ` ${x.unit}` : ""}</b>
+            : x.type === "count" ? <b className="text-3xl">{x.word && !x.to ? x.word : Number(x.to || 0).toLocaleString()}{x.unit ? ` ${x.unit}` : ""}</b>
+            : x.type === "bar" ? <div className="flex h-20 w-full items-end justify-center gap-2 border-b-2 border-white">{(x.bars || []).map((b, i) => (
+              <div key={i} className="flex h-full min-w-0 max-w-[3rem] flex-1 flex-col items-center justify-end"><b className="text-[9px]">{Number(b.value).toLocaleString()}</b>
+                <div className="w-full bg-[#FF3B3B]" style={{ height: `${(68 * (Number(b.value) || 0)) / Math.max(1, ...x.bars.map((y) => Number(y.value) || 0))}%` }} /></div>))}</div>
             : <svg viewBox="0 0 110 60" className="h-24 w-full"><path d="M14 4V48H104" fill="none" stroke="#fff" strokeWidth="1.2" /><polyline points={p.map((b, i) => at(b, i).join(",")).join(" ")} fill="none" stroke="#FF3B3B" strokeWidth="2.5" />
               {p.map((b, i) => <g key={i}><circle cx={at(b, i)[0]} cy={at(b, i)[1]} r="2" fill="#fff" /><text x={at(b, i)[0]} y="57" fontSize="7" textAnchor="middle" fill="#fff">{b.x}</text></g>)}<text x="12" y="10" fontSize="6" textAnchor="end" fill="#fff">{top >= 1000 ? `${Math.round(top / 1000)}k` : top}</text></svg>}
+          {x.type === "bar" && <div className="flex w-full justify-center gap-2">{(x.bars || []).map((b, i) => <span key={i} className="min-w-0 max-w-[3rem] flex-1 truncate text-center text-[9px]">{b.label}</span>)}</div>}
           {(x.label || x.title) && <p className="max-w-full truncate text-xs font-bold">{x.label || x.title}</p>}
         </div>
         <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] font-bold">{g.demo ? (g.mine ? "Your graphic" : "Example") : `Scene ${g.n}`}</span>

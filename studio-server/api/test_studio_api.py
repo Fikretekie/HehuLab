@@ -2542,3 +2542,29 @@ def test_oregon_machine_disappears(api, monkeypatch, west_off):
     st = api._get(f"studio/jobs/{a}/status.json")
     assert st["status"] == "queued" and st["oregon_usd"] == pytest.approx(1.2, abs=0.01) and _line(api, "queue_slow") == [a]
     assert not api.oregon_beats()
+
+
+def test_hundreds_is_a_word_never_a_zero(api):
+    """🔤 Dec 26 (Fik: "if it's hundreds of flights, why does it show 0?")."""
+    t = "ኣብዚ ዓመት ኣማኢት ናይ ጽዕነት በረራታት ካብ ኢማራት"
+    zero = {"type": "count", "from": 0, "to": 0, "label": "ኣማኢት በረራታት", "say": "ኣማኢት ናይ ጽዕነት"}
+    g = api.no_zero(api.gfx_clean(zero), t)
+    assert g["word"] == "ኣማኢት" and g["label"] == "በረራታት"
+    assert api.no_zero(api.gfx_clean(zero), "ብዙሓት በረራታት") is None  # no amount word in the scene: no graphic, never a 0
+    assert api.no_zero(api.gfx_clean({**zero, "to": 250, "word": "ኣማኢት"}), t).get("word") is None
+    assert api.no_zero(api.gfx_clean({**zero, "from": 90}), t)["from"] == 90  # falls to 0: a real number
+    assert api.big_word("Tens of thousands fled") == "Tens of thousands" and api.big_word("the thousandsfold") == ""
+    assert api.gfx_clean({"type": "bar", "spot": "middle", "bars": [{"label": "a", "value": 1}, {"label": "b", "value": 2}]})["spot"] == "middle"
+
+
+def test_graphics_reader_gives_the_word(api, monkeypatch):
+    def fake(path, payload=None, **kw):
+        return {"choices": [{"message": {"content": json.dumps({"graphics": [
+            {"n": 1, "type": "count", "from": None, "to": None, "word": "ኣማኢት", "label": "በረራታት", "say": ""},
+            {"n": 2, "type": "count", "from": 0, "to": None, "word": "300", "label": "ሰባት", "say": ""},
+            {"n": 3, "type": "count", "from": 0, "to": 0, "label": "x", "say": ""}]})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    out = {x["n"]: x for x in api.gfx_suggest([{"text": "ኣማኢት በረራታት"}, {"text": "ኣሽሓት ሰባት"}, {"text": "ብዙሓት"}], "ti", "docu")}
+    assert out[1]["gfx"]["word"] == "ኣማኢት" and "ask" not in out[1]
+    assert out[2]["gfx"]["word"] == "ኣሽሓት"  # an invented number is not used
+    assert not out.get(3, {}).get("gfx", {}).get("word")

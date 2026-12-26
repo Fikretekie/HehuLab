@@ -557,3 +557,94 @@ def test_the_film_opens_for_helpers_and_cleans_up(env, monkeypatch):
     assert seen[0] == (True, ["studio/parts_open/1225-200000-aaaaaa"], "1225-200000-aaaaaa")
     for left in ("parts_open/", "parts/", "worker/on/"):
         assert not s3.list_objects_v2(Bucket="bkt", Prefix="studio/" + left).get("Contents"), left
+
+
+def voice_parts():
+    """The pure functions of voice_job.py (the voice programs themselves only run on the GPU machine)."""
+    import re
+    import numpy as np
+    src = open(os.path.join(os.path.dirname(__file__), "voice_job.py"), encoding="utf-8").read()
+    ns = {"re": re, "np": np, "S3GEN_SR": 24000, "polish": lambda w: w, "log": print}
+    for a, b in (("def right_pct", "def mp3"), ("def ends_right", "ONES ="), ("QUOTES =", "import sys")):
+        i = src.index(a)
+        exec(src[i:src.index(b, i)], ns)
+    return ns
+
+
+def test_voice_breath_at_the_word_mark():
+    """🌬️ Dec 26 (Fik's film, 9:44): ፡ used like a comma gives a breath; ፡ between all words (old style) and real commas stay as they were."""
+    v = voice_parts()
+    line = "ዓን ማስር ዝተባህለ ናይ ግብጺ መርበብ ከም ዝገለጾ፡ መጥቃዕትታት እንተ ተደጋጊሙ፡ ሱዳንን ኢትዮጵያን ብቐጥታ ክዋግኣ ይኽእላ።"
+    parts = v["short_breaths"](v["breaths"](line), False)
+    assert len(parts) == 2 and all(len(p) <= 65 for p in parts) and "፡" not in " ".join(parts)
+    assert "".join(" ".join(parts).split()) == "".join(line.replace("፡", "፣").split())  # no word lost
+    old = "ሰላም ፡ ለኪ ፡ ኦ ፡ ማርያም ፡ ድንግል"
+    assert v["breaths"](old) == old
+    assert v["short_breaths"]("ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ።", True) == v["clauses"]("ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ።")
+
+
+def test_voice_sudden_stop_is_read_again():
+    """✂️ A reading that is cut off (sound or last letter) is made again; a word that ends hard by nature is fine; nothing loops for ever."""
+    import numpy as np
+    v = voice_parts()
+    sr = 24000
+    def sound(fade, quiet=0.2, secs=2.0):
+        x = 0.3 * np.sin(2 * np.pi * 200 * np.arange(int(secs * sr)) / sr)
+        k = int(fade * sr)
+        if k:
+            x[-k:] *= np.linspace(1, 0, k) ** 2
+        return np.concatenate([x, np.zeros(int(quiet * sr))]).astype(np.float32)
+    cut, good = sound(0), sound(0.15)
+    assert v["stop_ms"](cut) < 26 <= v["stop_ms"](good) and v["stop_ms"](sound(0, 0)) < 26
+    assert v["cut_off"](cut, "ክዋግኣ ይኽእላ") and not v["cut_off"](good, "ክዋግኣ ይኽእላ") and not v["cut_off"](cut, "ኣብ ቤት")
+    assert v["last_letter"]("ይኽእላ", "ይኽእሉ") and not v["last_letter"]("ይኽእላ", "ይኽእ")
+    text = "ሱዳንን ኢትዮጵያን ብቐጥታ ክዋግኣ ይኽእላ።"
+    made = []
+    def run(readings, hear=lambda k: text[:-1], check=True):
+        made.clear()
+        def speak(*a):
+            made.append(1)
+            return readings[min(len(made), len(readings)) - 1]
+        v.update(speak=speak, heard=lambda w: hear(len(made)))
+        return v["say"](text, None, None, .5, .7, check)
+    assert v["stop_ms"](run([cut, good])[0]) >= 26 and len(made) == 2
+    assert run([good], hear=lambda k: text[:-2] if k == 1 else text[:-1])[2] == 100 and len(made) == 2  # last letter missing the first time
+    w, _, pct, _ = run([cut])  # always cut: 3 readings, then a soft ending
+    assert len(made) == 3 and pct == 100 and np.abs(w).max() > 0.25
+    run([good])
+    assert len(made) == 1
+    assert run([cut, good], check=False)[2] is None and len(made) == 2  # Amharic, Somali… too
+    run([cut], check=False)
+    assert len(made) == 3
+
+
+def test_big_word_bars_and_no_zero(env):
+    """🔤📊 Dec 26: "hundreds" comes as the word, bars come big in the middle or small at the side, a number nobody knows is never a 0."""
+    worker, s3, tmp = env
+    look = {"_main": "#FF3B3B", "_lang": "ti", "side": "auto"}
+    ev = lambda g, middle=True: worker.gfx_motion.events(worker, g, "ኣማኢት በረራታት", 9, look, middle)[0]
+    word = "\n".join(ev({"type": "count", "from": 0, "to": 0, "word": "ኣማኢት", "label": "በረራታት"}))
+    assert "ኣማኢት" in word and "በረራታት" in word and "}0" not in word
+    assert ev({"type": "count", "from": 0, "to": 0, "label": "x"}) == []
+    assert "}250" in "\n".join(ev({"type": "count", "from": 0, "to": 250, "label": "x"}))
+    bars = {"type": "bar", "title": "ነፈርቲ", "bars": [{"label": "ሱዳን", "value": 40}, {"label": "ግብጺ", "value": 0}]}
+    out = "\n".join(ev(bars))
+    assert "ሱዳን" in out and "}40" in out and ev({**bars, "bars": [{"label": "a", "value": 0}]}) == []
+    seg = tmp / "s.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=gray:s=1920x1080:r=30:d=5", "-f", "lavfi", "-i", "sine=duration=5", "-shortest", *worker.ENC, str(seg)], check=True)
+    for spot, big in (("middle", True), ("corner", False)):
+        o = tmp / f"{spot}.mp4"
+        worker.add_gfx(seg, {**bars, "spot": spot}, "x", 5, {**look, "side": "left"}, o, None)
+        assert ("m 0 0 l 1920 0" in open(f"{o}.ass", encoding="utf-8").read()) == big  # the soft dark layer only behind the big ones
+
+
+def test_strange_picture_format_is_made_normal(env):
+    worker, s3, tmp = env
+    import cv2
+    ok, bad = tmp / "p.jpg", tmp / "odd.png"
+    assert worker.usable_picture(ok) == ok
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(ok), "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-f", "mp4", str(bad)], check=True)
+    assert cv2.imread(str(bad)) is None
+    assert cv2.imread(str(worker.usable_picture(bad))) is not None
+    (tmp / "broken.png").write_bytes(b"nothing")
+    assert worker.usable_picture(tmp / "broken.png") == tmp / "broken.png"

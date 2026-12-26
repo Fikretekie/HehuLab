@@ -279,6 +279,7 @@ export const GFX_THEMES = [
 export function gfxSummary(g) {
   if (!g) return "";
   if (g.type === "points") return (g.items || []).map((x) => x.text).join(" · ");
+  if (g.type === "count" && g.word && !g.from && !g.to) return `${g.word} ${g.label || ""}`.trim(); // 🔤 "hundreds": the word, big
   if (g.type === "count") return `${Number(g.from || 0).toLocaleString()} → ${Number(g.to || 0).toLocaleString()} ${g.unit || ""} ${g.label ? "· " + g.label : ""}`.trim();
   if (g.type === "line") return `${g.title ? g.title + ": " : ""}${(g.points || []).map((b) => `${b.x} = ${Number(b.y).toLocaleString()}`).join(" → ")} ${g.unit || ""}`.trim();
   if (g.type === "ring") return `${g.percent}% ${g.label || ""}`.trim();

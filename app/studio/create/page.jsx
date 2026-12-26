@@ -1,6 +1,6 @@
 "use client";
 
-import { readBig, bigScenes, sayIn, noNumber } from "../../../components/bigGraphic";
+import { readBig, bigScenes, sayIn, noNumber, withWord } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
@@ -671,7 +671,7 @@ export default function StudioCreate() {
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
         gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), whatMoves: sc.what_moves || "", // ✏️ Dec 18: keep everything the video had
-        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null, people: sc.people ?? null, noCap: Boolean(sc.date), newsNo: sc.news_no || null })));
+        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: withWord(sc.gfx, sc.text) || null, people: sc.people ?? null, noCap: Boolean(sc.date), newsNo: sc.news_no || null })));
       if (j.style === "news") setAiMark(Boolean(j.ai_mark));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
@@ -1866,12 +1866,12 @@ export default function StudioCreate() {
   const newsPicsAsk = (price = true) => ({ text: "📷 Do you have photos for your news? Add them here, under each news.", card: "newsPhotos",
     chips: [{ label: "✅ Go on with my photos", act: { do: "news_pics", mine: true } }, { label: `🎨 AI draws the missing ones${price ? ` · ${newsDrawPay()}` : ""}`, act: { do: "news_pics", mine: false } }] });
   // 📈 Dec 26 (Fik: "the big graphic in the center… ask us on the prompt: numbers, or X and Y"): its own question, with a picture of each
-  const BIG = { ring: ["⭕", "circle with %"], count: ["🔢", "counting number"], line: ["📈", "graph with X and Y"] };
-  const BIG_DEMO = [{ type: "ring", percent: 67 }, { type: "count", to: 250 }, { type: "line", points: [{ x: "2023", y: 10 }, { x: "2024", y: 25 }, { x: "2025", y: 45 }] }].map((g) => ({ demo: true, gfx: { ...g, spot: "middle" } }));
+  const BIG = { ring: ["⭕", "circle with %"], count: ["🔢", "counting number"], line: ["📈", "graph with X and Y"], bar: ["📊", "bar chart to compare"] };
+  const BIG_DEMO = [{ type: "ring", percent: 67 }, { type: "count", to: 250 }, { type: "line", points: [{ x: "2023", y: 10 }, { x: "2024", y: 25 }, { x: "2025", y: 45 }] }, { type: "bar", bars: [{ label: "A", value: 40 }, { label: "B", value: 25 }, { label: "C", value: 12 }] }].map((g) => ({ demo: true, gfx: { ...g, spot: "middle" } }));
   const bigOnes = (list) => (list.some((x) => x.gfx) ? list.map((x, i) => ({ n: i + 1, gfx: x.gfx, ask: x.gfxAsk })) : gfxFound.current).filter((x) => BIG[x.gfx?.type] && !noNumber(x.gfx, x.ask));
   const bigAsk = (list = scenes) => {
     const l = bigOnes(list), kinds = Object.keys(BIG).filter((k) => l.some((x) => x.gfx.type === k)), it = l.length === 1 ? "it" : `all ${l.length}`;
-    return { text: l.length ? `📈 BIG moving graphic in the MIDDLE of the picture: your video has ${kinds.map((k) => `${l.filter((x) => x.gfx.type === k).length} ${BIG[k][1]}`).join(" + ")}. Show ${it} big in the middle?`
+    return { text: l.length ? `📈 BIG moving graphic in the MIDDLE of the picture: your video has ${kinds.map((k) => `${l.filter((x) => x.gfx.type === k).length} ${k === "count" && l.every((x) => x.gfx.type !== k || x.gfx.word) ? "big word" : BIG[k][1]}`).join(" + ")}. Show ${it} big in the middle?`
       : "📈 Do you want a BIG moving graphic in the MIDDLE of the picture? I found no numbers for one in your script, so you give me the numbers. This is how they look:",
       preview: l.length ? l.map((x) => ({ ...x, gfx: { ...x.gfx, spot: "middle" } })) : BIG_DEMO,
       chips: [...(l.length ? [{ label: `✅ Yes, show ${it} in the middle`, act: { do: "big_choice", pick: "middle" } }] : []),
@@ -1879,7 +1879,7 @@ export default function StudioCreate() {
         ...Object.keys(BIG).map((k) => ({ label: `➕ ${BIG[k][0]} Add a ${BIG[k][1]}`, act: { do: "big_add", type: k } })),
         l.length ? { label: "◥ Small, in the corner", act: { do: "big_choice", pick: "corner" } } : { label: "🚫 No big graphic", act: { do: "big_choice", pick: "none" } }] };
   };
-  const bigNumbersAsk = (type) => ({ typed: "big_numbers", text: type === "ring" ? "⭕ What percent, and what is it? Type it like this:\n67 ሰራዊት ሱዳን" : type === "count" ? "🔢 Which number, and what is it? Type it like this:\n250 ተሽከርከርቲ"
+  const bigNumbersAsk = (type) => ({ typed: "big_numbers", text: type === "ring" ? "⭕ What percent, and what is it? Type it like this:\n67 ሰራዊት ሱዳን" : type === "count" ? "🔢 Which number, and what is it? Type it like this:\n250 ተሽከርከርቲ\nNo exact number? Type the word: ኣማኢት በረራታት" : type === "bar" ? "📊 Type 2 to 6 names with their numbers, then what it is. Type it like this:\nሱዳን = 40, ግብጺ = 25, ኢትዮጵያ = 12, ነፈርቲ"
     : "📈 Type 2 to 6 years with their numbers, then what it is. Type it like this:\n2023 = 10, 2024 = 25, 2025 = 45, ስደተኛታት", chips: [{ label: "← Back", act: { do: "big_back" } }] });
   const bigSceneAsk = (g) => ({ typed: "big_scene", text: `On which scene should it show? Tap one, or type a scene number (1–${scenes.length}).`, preview: [{ demo: true, mine: true, gfx: g }],
     chips: [...bigScenes(g, scenes).map((x) => ({ label: `Scene ${x.i + 1} · ${x.text.split(" ").slice(0, 7).join(" ")}…`, act: { do: "big_scene", text: String(x.i + 1), k: x.i + 1 } })), { label: "← Back", act: { do: "big_back" } }] });
@@ -2442,7 +2442,7 @@ export default function StudioCreate() {
       <summary className="cursor-pointer text-sm font-extrabold">📊 Graphics on the video ({gfxList.length}) — ✕ takes one off</summary>
       <ul className="mt-2 grid max-h-72 gap-2 overflow-y-auto">{gfxList.map((x) => (
         <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}
-          {["line", "ring", "count"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
+          {["line", "ring", "count", "bar"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
             <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}</span>
           <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
       {gfxRun?.unread > 0 && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.unread} scenes could not be read.</p>}
@@ -2535,7 +2535,7 @@ export default function StudioCreate() {
                 : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null, ...musicPicks })
               : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low", ...musicPicks } : null,
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
-          scenes: scenes.map((s, i) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
+          scenes: scenes.map((s) => (s.gfx ? { ...s, gfx: withWord(s.gfx, s.text) } : s)).map((s, i) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
             headline: kind === "news" ? (s.headline || "").trim() : "", sub: subs === "en" || subs === "both" ? (s.sub || subFix[i] || "").trim() : "",
             moment: hasBookends && Boolean(s.moment), mood: s.mood || null, gentle: Boolean(s.motion && s.gentle), what_moves: s.motion ? s.whatMoves || "" : "",
@@ -3265,13 +3265,18 @@ export default function StudioCreate() {
                               <span>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} <b>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.name}</b> · <span className="font-geez">{gfxSummary(x.gfx)}</span></span>
                               <button type="button" className="ml-auto font-bold text-muted hover:text-accent" onClick={() => gfxRemove(i)}>✕ remove</button>
                             </div>
+                            {x.gfx.type === "count" && !x.gfx.from && !x.gfx.to && ( // 🔤 Dec 26: no exact number → the word, big
+                              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">🔤 Word instead of a number:
+                                <input className="input w-44 py-1 font-geez text-sm" maxLength={30} placeholder="ኣማኢት" value={x.gfx.word || ""} onChange={(e) => setScene(i, { gfx: { ...x.gfx, word: e.target.value }, gfxAsk: e.target.value.trim() ? "" : x.gfxAsk })} />
+                              </label>
+                            )}
                             {x.gfx.type === "count" && (
                               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
                                 <input className="input w-32 py-1 text-sm" type="number" value={x.gfx.from} onChange={(e) => setScene(i, { gfx: { ...x.gfx, from: Number(e.target.value) || 0 } })} /> →
                                 <input className="input w-36 py-1 text-sm" type="number" value={x.gfx.to} onChange={(e) => setScene(i, { gfx: { ...x.gfx, to: Number(e.target.value) || 0 }, gfxAsk: "" })} />
                               </label>
                             )}
-                            {["line", "ring", "count"].includes(x.gfx.type) && ( // 📍 Dec 25 (Fik: "which one comes in the center, which one in the corner?")
+                            {["line", "ring", "count", "bar"].includes(x.gfx.type) && ( // 📍 Dec 25 (Fik: "which one comes in the center, which one in the corner?")
                               <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-bold">Where:
                                 {[["auto", "🤖 Auto"], ["middle", "⏺️ Middle"], ["corner", "↗️ Corner"]].map(([id, nm]) => (
                                   <button key={id} type="button" className={`chip px-2 py-0.5 text-xs ${(x.gfx.spot || "auto") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => gfxSpot(i, id)}>{nm}</button>))}

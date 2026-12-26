@@ -9,7 +9,7 @@ import subprocess
 
 RED = "#FF3B3B"
 EDGE = "#14100A"
-KINDS = ("line", "ring", "count")
+KINDS = ("line", "ring", "count")  # (+ bar, only when it is big in the middle: Dec 26)
 MILLION = {"ti": "ሚልዮን", "am": "ሚሊዮን", "so": "milyan", "sw": "milioni", "en": "million"}
 BILLION = {"ti": "ቢልዮን", "am": "ቢሊዮን", "so": "bilyan", "sw": "bilioni", "en": "billion"}
 CLIMB = 2.6  # seconds the graph climbs / the circle fills
@@ -232,6 +232,52 @@ def events(me, g, text, seconds, look, middle):
             wide = bw if middle else 2 * (r + rw)
             s_, l_ = me.fit_text(label, int(60 if middle else 42), wide, 2)
             word(4, t0 + 0.3, end, cx, cy + r + rw / 2 + 24, 8, s_, l_)
+    elif kind == "bar":  # 📊 Dec 26 (Fik: "big bars in the middle"): countries or things side by side, each bar grows from the ground
+        rows = [(clean(b.get("label")), max(0.0, float(b.get("value") or 0)), clean(b.get("unit"))) for b in g.get("bars") or [] if isinstance(b, dict)][:6]
+        mx = max([v for _, v, _ in rows] or [0])
+        if mx <= 0:
+            return [], []
+        by, word_ = scale_of(mx, lang)
+        whole = all(abs(v / by - round(v / by)) < 0.001 for _, v, _ in rows)
+        title, y = clean(g.get("title")), top
+        if title:
+            s_, l_ = me.fit_text(title, 54, bw, 2)
+            word(4, t0, end, W / 2, y, 8, s_, l_)
+            y += s_ * 1.3 * (l_.count("\\N") + 1) + 10
+        slot = bw / max(3, len(rows))
+        x0 = W / 2 - slot * len(rows) / 2
+        gt, gb = y + 84, H * 0.72
+        th = 5
+        shape(2, t0, end, "#FFFFFF", 0, f"m {x0 - 10:.0f} {gb:.0f} l {x0 + slot * len(rows) + 10:.0f} {gb:.0f} {x0 + slot * len(rows) + 10:.0f} {gb + th:.0f} {x0 - 10:.0f} {gb + th:.0f}", fade=(300, 500))
+        for k, (name, v, unit) in enumerate(rows):
+            wide, cx = slot * 0.6, x0 + slot * (k + 0.5)
+            hgt, g0 = max(3, (gb - gt) * v / mx), t0 + 0.2 + 0.18 * k
+            xa, xb = cx - wide / 2, cx + wide / 2
+            grow = f"\\clip({xa - 4:.0f},{gb:.0f},{xb + 4:.0f},{gb:.0f})\\t(0,{int(climb * 600)},\\clip({xa - 4:.0f},{gb - hgt - 4:.0f},{xb + 4:.0f},{gb:.0f}))"
+            r4 = lambda d: f"m {xa - d:.0f} {gb - hgt - d:.0f} l {xb + d:.0f} {gb - hgt - d:.0f} {xb + d:.0f} {gb:.0f} {xa - d:.0f} {gb:.0f}"
+            shape(3, g0, end, EDGE, 0x50, r4(3), grow)
+            shape(4, g0, end, main, 0, r4(0), grow)
+            s_, l_ = me.fit_text(" ".join(x for x in (num(v / by, whole), word_, unit) if x), 56, slot - 10, 1)
+            word(5, min(end - 0.3, g0 + climb * 0.6), end, cx, gb - hgt - 10, 2, s_, l_)
+            s_, l_ = me.fit_text(name, 46, slot - 10, 2)
+            word(5, g0, end, cx, gb + 16, 8, s_, l_)
+    elif not float(g.get("from") or 0) and not float(g.get("to") or 0) and not clean(g.get("word")):
+        return [], []  # 🚫 Dec 26: never a big 0 for a number nobody knows
+    elif not float(g.get("from") or 0) and not float(g.get("to") or 0):  # 🔤 "hundreds": the word itself, big, with the line under it
+        cx, an = (W / 2, 8) if middle else (bx, 7)
+        y = H * 0.26 if middle else top
+        size, big_ = me.fit_text(clean(g.get("word")), int(H * (0.2 if middle else 0.11)), bw, 1)
+        add(4, t0, end, "N", f"\\an{an}\\fs{int(size)}\\pos({cx:.0f},{y:.0f})\\c&HFFFFFF&{edge}\\bord{max(3, size / 16):.1f}\\shad0\\fscx80\\fscy80\\t(0,450,0.6,\\fscx100\\fscy100)", big_, (250, 500))
+        y += size * 1.4
+        label = clean(g.get("label"))
+        if label:
+            s_, l_ = me.fit_text(label, int(H * (0.055 if middle else 0.04)), bw, 2)
+            word(4, t0 + 0.3, end, cx, y, an, s_, l_)
+            y += s_ * 1.3 * (l_.count("\\N") + 1) + 8
+        lw = bw * (0.5 if middle else 0.6)
+        x1 = cx - lw / 2 if middle else bx
+        shape(3, t0 + 0.2, end, main, 0, f"m {x1:.0f} {y + 6:.0f} l {x1 + lw:.0f} {y + 6:.0f} {x1 + lw:.0f} {y + 18:.0f} {x1:.0f} {y + 18:.0f}",
+              f"\\clip({x1:.0f},{y:.0f},{x1:.0f},{y + 24:.0f})\\t(0,900,\\clip({x1:.0f},{y:.0f},{x1 + lw:.0f},{y + 24:.0f}))")
     else:  # count
         a_, b_ = float(g.get("from") or 0), float(g.get("to") or 0)
         by, word_ = scale_of(max(abs(a_), abs(b_)), lang)

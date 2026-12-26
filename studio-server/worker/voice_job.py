@@ -182,16 +182,67 @@ def too_short(wav, clean):
     return len(wav) / S3GEN_SR < len(clean) / 16.0
 
 
+# ✂️ Dec 26 (Fik: "when the sentence is long it's cut at the very end", 9:44 of his film: ይኽእላ stopped in 20 ms, after 8 seconds without a breath)
+HARD_ENDS = set("ትክቅጥጽብድግፕችጭ") | set("tkpbdgqc")  # these letters stop suddenly by nature
+
+
+def stop_ms(wav, sr=None):
+    """How long the very last sound of the line takes to fade away (ms). A person's voice needs about 35–150; under 26 = it was cut off."""
+    hop = int((sr or S3GEN_SR) * 0.005)
+    n = len(wav) // hop
+    if n < 20:
+        return 999
+    r = 20 * np.log10(np.sqrt((np.asarray(wav[:n * hop], dtype=np.float64).reshape(n, hop) ** 2).mean(1)) + 1e-7)
+    top = np.percentile(r[r > -60], 90) if (r > -60).any() else 0
+    loud = np.nonzero(r >= top - 38)[0]
+    if not len(loud):
+        return 999
+    k = last = int(loud[-1])
+    while k > 0 and r[k] < top - 12:
+        k -= 1
+    return (last - k) * 5 if last < n - 2 else min(20, (last - k) * 5)  # (still loud when the file ends = cut)
+
+
+def cut_off(wav, clean):
+    last = "".join(clean.split())[-1:].lower()
+    return bool(last) and last not in HARD_ENDS and stop_ms(wav) < 26
+
+
+def last_letter(clean, h):
+    """Was the LAST letter heard too (its consonant; the listening AI often mixes up the vowel)?"""
+    a, b = "".join(clean.split())[-1:], "".join(str(h).split())[-2:]
+    fam = lambda c: (ord(c) - 0x1200) // 8 if 0x1200 <= ord(c) < 0x1358 else c.lower()
+    return not a or fam(a) in {fam(c) for c in b}
+
+
+def soft_end(wav):
+    """The last 40 ms before the voice stops fade out (only used when the best reading still stops suddenly)."""
+    wav = np.array(wav, dtype=np.float32)
+    lim = float(np.abs(wav).max() or 0) * 0.02
+    at = np.nonzero(np.abs(wav) > lim)[0]
+    if len(at):
+        e = int(at[-1]) + 1
+        n = min(e, int(0.04 * S3GEN_SR))
+        wav[e - n:e] *= np.cos(np.linspace(0, np.pi / 2, n)).astype(np.float32)
+        wav[e:] = 0
+    return wav
+
+
 def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
     """Make one line; our listening AI checks it and it is made again (up to 4 tries) if words are missing.
     🛟 Dec 20: if it still skips words, the line is read in two halves (each checked the same way) and joined —
     short pieces are much harder for the voice model to cut short."""
     clean = "".join(c for c in text if c not in "።፡፣?!.,\"“”")
-    best = None
-    for attempt in range(4 if check else 1):
+    best, rank = None, None
+    for attempt in range(4 if check else 3):
         wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000, lang)
-        if not check:
-            return polish(wav), "", None, 1
+        cut = cut_off(wav, clean)
+        if not check:  # (no listening AI for this language: only the sudden stop is checked)
+            if best is None or not cut:
+                best = (wav, "", None, attempt + 1)
+            if not cut:
+                break
+            continue
         h = heard(wav)
         pct = right_pct(clean, h)
         if too_short(wav, clean):
@@ -200,10 +251,16 @@ def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
             pct = min(pct, 40)
         if not ends_right(clean, h):  # 🗣️ Dec 20: the voice often stops early — the LAST word must be heard
             pct = min(pct, 60)
-        if best is None or pct > best[2]:
-            best = (wav, h, pct, attempt + 1)
-        if pct >= 85:
+        # ✂️ the same words, but the end cut off or its last letter missing = a worse reading; it is read again (at most 2 more times for this alone)
+        flaws = 6 * cut + 4 * (not last_letter(clean, h))
+        if best is None or pct - flaws > rank:
+            best, rank = (wav, h, pct, attempt + 1), pct - flaws
+        if pct >= 85 and (not flaws or attempt >= 2):
             break
+    if cut_off(best[0], clean):
+        best = (soft_end(best[0]), *best[1:])
+    if not check:
+        return polish(best[0]), "", None, best[3]
     words = text.split()
     if best[2] < 80 and len(words) >= 4 and depth < 2:
         mid = len(words) // 2
@@ -274,6 +331,32 @@ def clauses(sentence, min_words=3):
     return out or [sentence]
 
 
+BREATH = 60  # letters: about 5 seconds of reading
+
+
+def breaths(text):
+    """🌬️ Dec 26: many writers use ፡ like a comma ("ሓደ፡ ክልተ፡ ሰለስተ"). It was read as a plain space, so 8 seconds came in one breath. Now it is a
+    comma. In old-style writing with ፡ between ALL words it stays a space."""
+    t = re.sub(r"\s*፡\s*", lambda m: "፡ " if m.group() != "፡" else "፡", str(text))
+    if len(re.findall(r"፡", t)) > 0.6 * max(1, len(re.findall(r"[^\s፡]+", t))):
+        return text
+    return re.sub(r"፡(?=\s|$)", "፣", t)
+
+
+def short_breaths(sentence, own):
+    """A long sentence is read in parts of at most ~5 seconds, cut only at its commas; short neighbours stay together (own = every comma is a cut,
+    for a writer who used real commas ፣)."""
+    if own:
+        return clauses(sentence)
+    out = []
+    for p in clauses(sentence):
+        if out and len(out[-1]) + len(p) <= BREATH:
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return out
+
+
 
 import sys
 
@@ -316,10 +399,12 @@ def main():
             lang = it.get("lang") or "ti"
             # our listening AI checks Tigrinya only; numbers are written out in Tigrinya words only for Tigrinya
             check = lang == "ti"
-            for s in sentences(normalize(it["text"]) if lang == "ti" else it["text"]):
+            said = normalize(it["text"]) if lang == "ti" else it["text"]
+            own = not re.search(r"፡(\s|$)", said)  # (a text with real commas ፣ only: cut at every one, as before)
+            for s in sentences(breaths(said)):
                 if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
                     s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
-                cl = clauses(s) if len(breath) and mode == "split" else [s]
+                cl = short_breaths(s, own) if len(breath) and mode == "split" else [s]
                 for k, c in enumerate(cl):
                     w, _h, pct, _tries = say(c, cond, ref, cfg, temp, check, lang)
                     pieces += [w, breath if k < len(cl) - 1 else pause]
