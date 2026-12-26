@@ -256,6 +256,9 @@ session, not here.
   SignInWithApple. go.sh done 08:32 (771c3f9 live). Next: no-reply@hehulab.org registered at Apple (Services → Email Communication) → Keren test → one real payment + refund → staging_lock.sh → remove the password.
 - 📌 **NEXT BUILD (Fik, Dec 26 10:02: "remember to add apple as well in next build, not now"):** the sign-up window says "Sign up free (Google or email)" → "(Google, Apple or email)" (Create signGate, every place
   that names the logins; grep "Google or email").
+- 📌 **NEXT BUILD (Fik, Dec 26 10:05: "please change prices in next build as well"):** prices must follow the place where the video is made. Today the Easy chat's "how many scenes move" chips (3 = 👑 $0.62) and
+  the owner's cost use Virginia ($2.24 / h) while oregon.json = test sends the owner's videos to Oregon (~$1.27 / h → ~$0.35). Owner in test mode → Oregon rate + "🏔️ Oregon"; customers → only when the switch is
+  "on" and only 🐢 No hurry (the chat may say "less with No hurry"). Every place with a price, Easy + Editor, new + edit; page = server. (Oregon switched to TEST Dec 26 09:57; only us-west-2a was under $1.80.)
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
