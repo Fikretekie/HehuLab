@@ -235,6 +235,11 @@ session, not here.
   10% off with a Studio plan (PLAN_OFF, customer_off = the bigger of plan / owner discount).
   40-min movie, 240 pictures, 10 clips: $24.89 → $18.43 (Flash + No hurry, sure) → less when learn_costs has seen 3 films (clips, film writing, Qwen text; clip_min 5.5 and text 0.02 NOT lowered by
   hand). STILL OPEN for "half": measure clips + text on the first film · faster voice (chatterbox-vllm, Tigrinya risk, not built) · Oregon Spot after January.
+- ⏸️ **OREGON SPOT — ON HOLD (Fik, Dec 26 07:18: "hold on, let's wait for it"): build nothing before AWS answers AND he says go.** Quota asked 07:11 (us-west-2, L-3819A6DF, 16 vCPUs; AWS support
+  is on it). Plan: only GPUs in Oregon (~$1.17/h), first for 🐢 No hurry; finished voice parts / clips / scenes saved as they come; 2-minute warning → back in line → a normal Virginia GPU goes on.
+- ✅ Dec 26 morning: go.sh done · Fik compared 5 RSF scenes and likes Flash ("its precision"), given painter.sh flash (answer not seen yet). Flash wrote a nonsense sign in scene 32.
+  Asked, no answer yet: 4K keeps Lite · Sudan's ARMY must not get the RSF head wrap (scene 73, both painters: our description) . Next: 1-min Keren test = real text + GPU cost (counted: planning
+  240 scenes with Qwen ~ $0.35–1.75, our formula says $4.90 → lower COST["text"] only after the real number).
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.
