@@ -212,6 +212,12 @@ session, not here.
   scenes = the news gets more scenes; own photos never get AI video by themselves. 🤖 `ai_mark` = "AI illustration" bottom right on AI pictures (assemble `ai_at`), switch under Your look (new + edit). ·
   ♻️ **4K goes on after a crash**: jobs/<id>/stage/ (HD film + YouTube copy + stage.json with stage_print); 2nd try starts at 4K, or after 4K; deleted when done. ·
   🐞 fixed: Easy chat, own picture for ONE scene + "Make it" built all scenes again and lost the drawn pictures (planSame instead of pics.length). Ask Fik: Tigrinya / Amharic words for "AI illustration".
+- ✅ **APPROVED for the NEXT build (Fik, Dec 26 05:56), not built yet:** ⭐ plans: (1) credit ALWAYS counts: $18 credit on a $20 video = pay only $2 by card (today credit is
+  used only when it covers the whole price; give it back when the payment is not finished) · (2) subscribers with a Studio plan (creator, both) get 10% off every video, on top of the credit.
+  Every kind, new + edit; Create, Make, Account + Showcase must show it; 👑 profit counts it. Weekly 10-min docu = $75.88 a month without, $73.37 with today's plan, about $65 with this.
+- 🔎 **GPU cost research (Dec 26, from our cost FORMULA, not a measured film):** 10-min docu, 3 clips = 88 GPU minutes $3.30: joining + finish 20 min $0.75 (libx264 = CPU only on a GPU
+  machine) · clips $0.62 · voice $0.60 · helpers starting $0.60 · start $0.37 · idle after $0.37. So 36 min ($1.34, 41%) make nothing. Ideas, waiting for his go: idle 10 → 3 min ·
+  ready-made machine · NVENC for joining · "No hurry" without helpers · later RunPod L40S $1.09/h.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.
