@@ -1661,7 +1661,7 @@ def test_title_ideas(api, monkeypatch):
 def test_true_cost_card_fee_and_too_long(api, monkeypatch):
     """👑 Dec 24: the cost counts the AI-video scenes really picked, Seedream pictures and the card fee; ⏳ a video of
     more than 10 GPU hours is stopped before paying."""
-    base = [{"text": "ሓደ ግዜ", "image": "studio/uploads/prev-a.jpg", "motion": False, "seconds": 6}] * 10
+    base = [{"text": "ሓደ ግዜ", "image": f"studio/uploads/prev-{c}.jpg", "motion": False, "seconds": 6} for c in "abcdefghij"]
     monkeypatch.setattr(api, "SHARE_GPUS", False)
     few = api.quote({"kind": "video", "style": "anim", "scenes": base})
     many = api.quote({"kind": "video", "style": "anim", "scenes": [{**x, "motion": True} for x in base]})
@@ -2083,3 +2083,51 @@ def test_stripe_adds_the_sales_tax(api, monkeypatch):
     refuse[0] = True
     assert api.pay_page({"mode": "payment"})["url"] == "https://pay" and "managed_payments[enabled]" not in sent[-1]
     assert "terms" in api._get(api.P + "config/stripe_tax.json")["why"]
+
+
+def test_fewer_pictures(api, monkeypatch):
+    """💰 Dec 25 (Fik: "add the fewer images"): one picture stays for two scenes next to each other; drawn and paid once, the camera turns halfway."""
+    drawn = []
+
+    class Lam:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            t = json.loads(Payload).get("hehu_preview")
+            if t["item"] != "describe":
+                drawn.append(t["item"])
+                k = int(t.get("try") or 0)
+                api._put(api._pv(t["pid"], f"items/{t['item']}.json"), {"status": "done", "key": f"studio/uploads/prev-{t['pid']}-{t['item']}-{k}.png", "try": k})
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: Lam() if svc == "lambda" else real(svc, **kw))
+    texts = [f"ሰላም {i}" for i in range(12)]
+    plan = lambda: {"characters": [], "opening": "", "closing": "", "lesson": "", "moment": None, "scenes": [
+        {"draw": f"scene {i}", "who": ["p1"], "value": 5 if i == 4 else 2, "joins": i in (2, 7), "caption": "ጋላባት" if i == 9 else "", "same_as": None} for i in range(12)]}
+    for kind in ("docu", "movie", "news", "ad", "anim"):
+        for few in (True, False):
+            drawn.clear()
+            code, b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": kind, "scenes": texts, "samples": False, "fewer": few,
+                                                           "draws": ["", "", "", "", "", "", "", "", "", "", "", "my own words"]})
+            pid = b["id"]
+            api._plan_done_or_next(pid, api._get(api._pv(pid, "state.json")), plan())
+            for _ in range(8):
+                code, v = call(api, "GET", f"/studio/preview/{pid}")
+            sc = v["scenes"]
+            assert all(x["status"] == "done" for x in sc)
+            if not few:
+                assert len(drawn) == 12 and v["shared"] == 0 and not any(x["turn"] for x in sc)
+                continue
+            twins = [i for i, x in enumerate(sc) if x.get("reused")]
+            assert 3 <= len(twins) <= 4 and len(drawn) == 12 - len(twins) and v["shared"] == len(twins) and {2, 7} <= set(twins)
+            assert not {4, 5, 9, 11} & set(twins) and sc[4]["value"] == 5  # big action, a new place and own words keep their own picture
+            for i in twins:
+                assert sc[i]["key"] == sc[i - 1]["key"] and {sc[i]["move"], sc[i - 1]["move"]} == {"pan_left", "pan_right"} and i - 1 not in twins and sc[i]["value"] == 1
+            job = {"kind": "video", "style": kind, "scenes": [{"text": t, "image": x["key"], "seconds": 8, "motion": False} for t, x in zip(texts, sc)], "pv_ids": []}
+            assert api.quote(job)["pictures"] == 12 - len(twins)
+            # 🔄 the picture is drawn again → both halves show the new one, still one drawing
+            call(api, "POST", f"/studio/preview/{pid}/redraw", {"item": "pic_1"})
+            code, v = call(api, "GET", f"/studio/preview/{pid}")
+            assert v["scenes"][1]["key"].endswith("-1.png") and v["scenes"][2]["key"] == v["scenes"][1]["key"]
+
+
+def test_fewer_pictures_samples(api):
+    scs = [{"draw": "x", "turn": True, "same_as": i - 1 if i % 2 else None} for i in range(20)]
+    assert all(i % 2 == 0 for i in api.sample_scenes(20, [], scs)) and len(api.sample_scenes(20, [], scs)) == api.SAMPLE_SCENES

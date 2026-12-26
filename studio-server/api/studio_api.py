@@ -326,8 +326,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     # (double our OpenAI cost); their own uploaded photos are free
     ai_pics = 0
     if kind != "voice":
-        ai_pics = sum(1 for sc in (job.get("scenes") or []) if (sc.get("draw") and not sc.get("image"))
-                      or "/uploads/prev-" in str(sc.get("image") or ""))  # (🔄 fixed pictures "fix-…" are free: Fik, Dec 18)
+        ai_pics = sum(1 for sc in (job.get("scenes") or []) if sc.get("draw") and not sc.get("image")) \
+            + len({sc["image"] for sc in (job.get("scenes") or []) if "/uploads/prev-" in str(sc.get("image") or "")})  # 💰 Dec 25: a shared picture is paid once  # (🔄 fixed pictures "fix-…" are free: Fik, Dec 18)
         ai_pics += sum(1 for v in (job.get("opening"), job.get("closing")) if isinstance(v, dict)
                        and ((v.get("draw") and not v.get("image")) or "/uploads/prev-" in str(v.get("image") or ""))
                        and str(v.get("image") or "-") not in {str(sc.get("image") or "") for sc in (job.get("scenes") or [])})  # (a scene's picture used again is free)
@@ -4585,6 +4585,10 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         "uniforms unless the story is set there.\n"
         "- 🙋 REAL PEOPLE who lived after about 1900 (presidents, commanders, politicians, stars) are NEVER drawn and never a "
         "character card, even when the story names them: show the place, the people around them or an object instead.")
+    if story.get("fewer"):  # 💰 Dec 25
+        rules += ("\n- FEWER PICTURES: the customer wants one picture to stay on screen for two scenes where that works. Give every scene 'joins': true "
+                  "when it happens at the same place and moment as the scene JUST BEFORE it and one picture tells both, else false. Before a scene "
+                  "with joins true, write the earlier scene's draw as a WIDE view that fits the words of BOTH scenes. same_as stays 0.")
     guides = story.get("guides") or []
     rules += guides_text(guides, story.get("guide_looks"))
     samples = guides_images(guides)
@@ -4636,12 +4640,13 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                         "value": max(1, min(5, int(x["value"]))) if isinstance(x.get("value"), (int, float)) else None,
                         "pick_why": str(x.get("pick_why") or "").strip()[:60],  # 🤖 Dec 21: "Our pick" reason
                         "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
+                        **({"joins": x.get("joins") is True} if story.get("fewer") else {}),
                         "shot": x.get("shot") if x.get("shot") in ("close", "medium", "wide") else "",
                         "people": x.get("people") if isinstance(x.get("people"), bool) else None,  # 📈 Dec 25: nobody there → graphics in the middle
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
                         # 🖼️ Dec 24 (Fik: "check the repeated pictures"): documentaries and news never show one picture twice
-                        "same_as": int(x["same_as"]) - 1 if story.get("kind") not in ("docu", "news") and isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= lo + k and lo + k - int(x["same_as"]) < 3 else None}
+                        "same_as": int(x["same_as"]) - 1 if not story.get("fewer") and story.get("kind") not in ("docu", "news") and isinstance(x.get("same_as"), (int, float)) and 1 <= int(x["same_as"]) <= lo + k and lo + k - int(x["same_as"]) < 3 else None}
                        for k, x in enumerate(sc)],
             "opening": str(plan.get("opening") or "")[:300], "closing": str(plan.get("closing") or "")[:300],
             "lesson": str(plan.get("lesson") or "")[:160],
@@ -4956,11 +4961,12 @@ def preview_start(data, user):
           "style": data.get("look") if isinstance(data.get("look"), str) and data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
                     "wish": re.sub(r"\s+", " ", str(data.get("wish") or "")).strip()[:300],  # 🗣️ Dec 19: one sentence for ALL pictures
-                    "kind_name": PRICES[kind]["label"], "kind": kind},
+                    "kind_name": PRICES[kind]["label"], "kind": kind, "fewer": bool(data.get("fewer"))},
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
           "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
           "own_open": str(data.get("opening") or "")[:300], "own_close": str(data.get("closing") or "")[:300],
           "bookends": bool(data.get("bookends")),
+          "fewer": bool(data.get("fewer")),  # 💰 Dec 25: one picture may stay for two scenes
           # 🎨 Dec 18: one picture whose colors, light and richness every picture copies (Fik: "like scene 61")
           "look_ref": str(data.get("look_ref") or "") if str(data.get("look_ref") or "").startswith(f"{P}uploads/") else "",
           # ✅ Dec 18: draw the characters + SAMPLE_SCENES scenes first; the rest only after the customer says "yes"
@@ -5143,7 +5149,7 @@ SAMPLE_SCENES = 6  # ✅ scenes drawn first so the customer can approve the look
 def sample_scenes(n_scenes, skip, planned=()):
     """The sample scenes: spread over the story (beginning, middle, end). 📷 With sample pictures: the first scene of
     every sample is always there (a short story: only those — one test picture per sample)."""
-    ok = [i for i in range(n_scenes) if not (i < len(skip) and skip[i])]
+    ok = [i for i in range(n_scenes) if not (i < len(skip) and skip[i]) and not (i < len(planned) and planned[i].get("turn") and planned[i].get("same_as") is not None)]
     first = {}
     for i in ok:
         for g in (planned[i].get("guides") or []) if i < len(planned) and not planned[i].get("photo") else []:
@@ -5272,6 +5278,39 @@ def _plan_own(st, plan):
     return plan
 
 
+# 💰 Dec 25 (Fik: "add the fewer images"): "Fewer pictures" — about one third of the scenes share the picture of the scene right before them.
+# Never a picture that comes back later: it stays on screen and the camera turns round halfway (pan left → pan right), so it never looks frozen.
+FEWER_MOST = 24  # seconds: one picture never stays longer than this
+
+
+def fewer_pictures(plan, st):
+    scs, texts, own, skip = plan["scenes"], st["story"]["scenes"], st.get("own") or [], st.get("skip") or []
+    kind = st.get("kind") or "movie"
+    secs = lambda i: read_seconds(texts[i], kind) if i < len(texts) else 3.0
+    alone = lambda i: (i < len(skip) and skip[i]) or (i < len(own) and own[i]) or scs[i].get("photo") or not scs[i].get("draw") or (scs[i].get("value") or 0) >= 4
+    can = []
+    for i in range(1, len(scs)):
+        a, b = scs[i - 1], scs[i]
+        if alone(i - 1) or alone(i) or b.get("caption") or secs(i - 1) + secs(i) > FEWER_MOST:
+            continue  # (a new place or time, a real photo, the customer's own words, big action: always its own picture)
+        wa, wb = set(a.get("who") or []), set(b.get("who") or [])
+        score = (3 if b.get("joins") else 0) + (2 * len(wa & wb) / len(wa | wb) if wa | wb else 0.5) - (secs(i - 1) + secs(i)) / 40
+        can.append((-score, i))
+    taken, left, turn = set(), len(scs) // 3, 0
+    for _, i in sorted(can):
+        if left and not {i - 1, i} & taken:
+            taken |= {i - 1, i}
+            left -= 1
+            scs[i]["same_as"] = i - 1
+    for i, sc in enumerate(scs):
+        if sc.get("same_as") == i - 1 and i in taken and i - 1 in taken:
+            go, back = ("pan_left", "pan_right") if turn % 2 else ("pan_right", "pan_left")
+            turn += 1
+            scs[i - 1].update(move=go, turn=True, value=min(2, scs[i - 1].get("value") or 2))
+            sc.update(move=back, turn=True, value=1, draw=scs[i - 1]["draw"], who=scs[i - 1].get("who") or [], guides=scs[i - 1].get("guides") or [])
+    return plan
+
+
 def _plan_done_or_next(pid, st, plan):
     """📏 Dec 22: after one part of the plan — the next part (its own Lambda run), or start drawing when all are planned."""
     if len(plan["scenes"]) < len(st["story"]["scenes"]):
@@ -5280,6 +5319,8 @@ def _plan_done_or_next(pid, st, plan):
                                                           Payload=json.dumps({"hehu_preview": {"pid": pid, "item": f"describe_{len(plan['scenes'])}"}}).encode())
         return
     plan = _plan_own(st, plan)
+    if st.get("fewer"):
+        plan = fewer_pictures(plan, st)
     _put(_pv(pid, "state.json"), {**st, "stage": "drawing", "plan": plan})
     _start_cards(pid, plan)
 
@@ -5567,6 +5608,11 @@ def preview_get(pid, user):
                  and (allowed is None or i in allowed)]
         old = (_now() - timedelta(minutes=6)).isoformat()  # a run that died (timeout) no longer blocks the line
         busy = sum(1 for v in items.values() if v.get("status") == "drawing" and (v.get("started") or "9") > old)
+        for name, v in items.items():  # 💰 Dec 25: the picture was drawn again → the scene that shares it shows the new one too
+            src = items.get(str(v.get("reused") or "")) or {}
+            if v.get("reused") and src.get("status") == "done" and src.get("key") and src["key"] != v.get("key"):
+                v["key"] = src["key"]
+                _put(_pv(pid, f"items/{name}.json"), v)
         for name in todo:
             if name not in items and name.startswith("pic_"):  # 💰 Dec 19: the same picture as an earlier scene — not drawn again
                 src = plan["scenes"][int(name[4:])].get("same_as")
@@ -5600,12 +5646,13 @@ def preview_get(pid, user):
     out.update({
         "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "people": sc.get("people"), "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "turn": bool(sc.get("turn")), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "people": sc.get("people"), "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),
         "pictures": sum(1 for v in items.values() if v.get("status") == "done"),
-        "reused": sum(1 for v in items.values() if v.get("reused")),
+        "reused": sum(1 for v in items.values() if v.get("reused")), "fewer": bool(st.get("fewer")),
+        "shared": sum(1 for i, x in enumerate(plan["scenes"]) if x.get("same_as") is not None and not (i < len(st.get("skip") or []) and st["skip"][i])),
         "cost_usd": round(sum(1 + int(v.get("try", 0)) for v in items.values() if not v.get("photo") and (not v.get("reused") or int(v.get("try", 0)))) * OPENAI_PICTURE, 2)})
     return _json(200, out)
 

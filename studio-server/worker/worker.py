@@ -2470,7 +2470,8 @@ def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video,
         return [], None, ""
     thumbs, short, note = [], None, ""
     try:
-        thumbs = promo.make_thumbs(me, picture, ids, job, scenes, logo, work)
+        once = [i for i in ids if not scenes[i].get("image") or next(k for k in ids if scenes[k].get("image") == scenes[i]["image"]) == i]  # 💰 a shared picture counts once
+        thumbs = promo.make_thumbs(me, picture, once, job, scenes, logo, work)
     except Exception as e:
         log(f"⚠️ designed thumbnails: {str(e)[-300:]}")
     try:
@@ -2843,13 +2844,16 @@ def do_video(jobs, jid, job, work):
         ref = work / f"look{Path(sync['key']).suffix}"
         try:
             s3.download_file(jobs.b, sync["key"], str(ref))
+            twin = {}  # 💰 Dec 25: scenes that share one picture get ONE repaint (two would jump in the middle)
+            for i in paint:
+                twin[i] = next((k for k in paint if k < i and scenes[i].get("image") and scenes[k].get("image") == scenes[i]["image"]), i)
             if sync.get("refine"):
                 jobs.status(jid, progress=27, message="Making every picture as rich as your look picture")
                 done = refine_pictures([{"init": str(full[i]), "prompt": str(scenes[i].get("draw") or scenes[i].get("prompt") or ""),
-                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in paint], work, picture_look(job))
+                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in paint if twin[i] == i], work, picture_look(job))
                 for i in paint:
-                    if str(work / f"pic_{i}_rich.jpg") in done:
-                        full[i] = work / f"pic_{i}_rich.jpg"
+                    if str(work / f"pic_{twin[i]}_rich.jpg") in done:
+                        full[i] = work / f"pic_{twin[i]}_rich.jpg"
             synced = 0
             if sync.get("color", True):
                 for i in paint:

@@ -198,6 +198,12 @@ session, not here.
   📈 learn_costs (watch, every 15 min): real cost of the last ≤ 12 videos ÷ our guess → config/cost_learned.json (needs 3; −40% / +60%); exact Stripe fee per payment. ·
   🏛️ pay_page asks Stripe for Managed Payments on every payment page (it never did before: no tax was added); refused → pays without tax + red line on Owner → Prices (config/stripe_tax.json).
   Fik must switch it on: Stripe → Settings → Managed Payments.
+- 🏗️ **BUILT Dec 25 23:00 (119 API + worker tests, browser clicks in Easy, phone and Editor; NOT live-tested) — Fik: "add the fewer images":** 💰 **Fewer pictures** — the draw question
+  shows two buttons with number + price (Easy chat act draw_pictures {few}; Editor: Idea page, storyboard, "Draw all again"); state fewPics / fewRef, draft field fewPics, preview field `fewer`,
+  planner field `joins`. API fewer_pictures(): about 1/3 of the scenes share the picture of the scene RIGHT BEFORE (same_as + `turn`; pan right → pan left, no jump), ≤ 24 s, never: new place / time
+  (caption), big action (value ≥ 4), real photo, own picture or own words. Never comes back later (his Dec 24 rule stays). Redraw = both halves follow. quote() counts a shared picture once
+  (server did not, the page did). Worker: one repaint per shared picture, thumbnails use it once. Edit mode draws no picture set, so nothing there. Every kind.
+  Offered, NOT approved yet: GPU off after 3 idle minutes (−$0.26) · "🐢 No hurry" = one GPU, no helpers (−$0.90 on a 17-min film). Rejected by me: fewer redraws, small Qwen for planning.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

@@ -511,6 +511,9 @@ export default function StudioCreate() {
   const setUiMode = (m) => { setUiModeState(m); try { localStorage.setItem("hehu-ui-mode", m); } catch (e) { /* fine */ } };
   const editor = uiMode === "editor";
   // 💬 Dec 19 (Fik): ⚡ Easy mode = the chat with Hehu (draft fields "hehuChat" + "chatLang"); English first
+  const [fewPics, setFewPicsState] = useState(false); // 💰 Dec 25 (Fik): fewer pictures = one picture stays for two scenes, the camera turns halfway
+  const fewRef = useRef(false);
+  const setFewPics = (v) => { fewRef.current = Boolean(v); setFewPicsState(Boolean(v)); };
   const [chatLang, setChatLang] = useState("en");
   const [voiceSaid, setVoiceSaid] = useState(false);
   const [musicBreaths, setMusicBreaths] = useState(true); // 🎵 Dec 24: music pauses after the title + between parts // 🪜 Dec 23: the step bar — the narrator was picked in the chat
@@ -769,7 +772,7 @@ export default function StudioCreate() {
   };
   const uploading = useRef(new Set());
   // 🆓 Dec 21: a guest's story is kept in this browser, so after signing up they come back to it
-  const guestDraft = () => ({ at: Date.now(), step, kind, lang, title, text, subs, subText, drawText, draws, delivery,
+  const guestDraft = () => ({ at: Date.now(), step, kind, lang, title, text, subs, subText, drawText, draws, delivery, fewPics: fewRef.current,
     opening: { ...opening, pic: null, key: null }, closing: { ...closing, pic: null, key: null },
     scenes: scenes.map((sc) => ({ ...sc, pic: null, pv: null, picKey: null })) });
   useEffect(() => {
@@ -827,6 +830,7 @@ export default function StudioCreate() {
     if ("ytSub" in d) { lookLoaded.current = true; setYtSub(Boolean(d.ytSub)); setOwnIntroState(d.ownIntro?.key ? d.ownIntro : null); setOwnOutro(d.ownOutro?.key ? d.ownOutro : null); } // 📼🔔 Dec 24
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
+    setFewPics(Boolean(d.fewPics));
     if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
     if (Array.isArray(d.hehuChat)) setHehuChat(d.hehuChat.filter((m) => m && typeof m.content === "string"));
     if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: ["left", "right"].includes(d.gfxLook.side) ? d.gfxLook.side : "auto",
@@ -872,7 +876,7 @@ export default function StudioCreate() {
   };
   const startNew = () => {
     clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
-    setDraftNote(null); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
+    setDraftNote(null); setFewPics(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
   };
   const [promoCode, setPromoCode] = useState("");
@@ -998,7 +1002,7 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, ytSub, ownIntro, ownOutro,
+        await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, fewPics, ytSub, ownIntro, ownOutro,
           guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
@@ -1006,7 +1010,7 @@ export default function StudioCreate() {
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -1211,7 +1215,7 @@ export default function StudioCreate() {
       try { skipCheck = localStorage.getItem("hehu-skip-samples") === "1"; } catch (e) { /* fine */ }
       const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null), samples: !skipCheck,
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
-        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "",
+        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "", fewer: fewRef.current,
         guides: guidesRef.current.sig === guideSig ? guideBody() : [], share_guides: shareGuides,
         cast: castOf(title), new_cast: again === true && !wish }); // 🎭 Dec 22: same characters in every part / episode of this video
       setPv({ id: r.id, stage: "describing", texts });
@@ -1227,7 +1231,8 @@ export default function StudioCreate() {
       const ps = j >= 0 ? v.scenes?.[j] : null;
       if (!ps) return x;
       const keep = { ...x, draw: x.draw || ps.draw || "", mood: x.mood || ps.mood || null, // 🎵 the AI's mood → the music
-        move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
+        ...(ps.turn && x.turnOf !== v.id ? { move: ps.move, turnOf: v.id, value: ps.value } : { move: x.move || ps.move || null, value: x.value || ps.value || null }), // 💰 (the two halves of one picture need their own camera moves)
+        // 🎥 the AI's camera move + how much AI video helps
         aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
         whatMoves: x.whatMoves || ps.what_moves || "", // 🎥 Dec 22: what really moves in this scene's AI video
         people: typeof ps.people === "boolean" ? ps.people : x.people ?? null, // 📈 Dec 25: nobody in the picture → graphics in the middle
@@ -1397,8 +1402,26 @@ export default function StudioCreate() {
     setScene(i, { pv: null, wasPv: before || null, fixOpen: false, fixAsk: "" }); // (wasPv: the old picture stays visible under the loading)
     redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i).then((ok) => { if (!ok) setScene(i, { pv: before }); });
   };
+  // 💰 Dec 25 (Fik): all pictures, or fewer — how many are drawn and what they cost, before anything is drawn
+  function picCount(few, n = scenes.length || planParts().parts.length) { return n - (few ? Math.floor(n / 3) : 0) + 3 + (hasBookends ? Number(Boolean(opening.on)) + Number(Boolean(closing.on)) : 0); } // (+ about 3 character / place cards, + opening and ending)
+  const picPay = (few, n) => { const k = picCount(few, n); return owner ? `👑 our cost ${money(k * pictureCost())}, customers pay ${money(k * picturePrice(kind))}` : account?.free_left > 0 ? "free" : money(k * picturePrice(kind)); };
+  function picAmount() {
+    const n = scenes.length || planParts().parts.length;
+    if (n < 4 || isVoice || editBase) return null;
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {[[false, "🖼️ All pictures"], [true, "💰 Fewer pictures"]].map(([few, name]) => (
+          <button key={name} type="button" className={`chip ${fewPics === few ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setFewPics(few)}>
+            {fewPics === few ? "✅ " : ""}{name} · about {picCount(few, n)} · {picPay(few, n)}</button>
+        ))}
+        <span className="w-full text-xs text-muted">Fewer: a picture can stay for two scenes, and the camera turns halfway. It never comes back later.</span>
+      </div>
+    );
+  }
   const pvFailed = pv?.stage === "drawing" ? (pv.scenes || []).filter((x) => x.draw && x.status === "failed").length + (pv.characters || []).filter((c) => c.status === "failed").length : 0;
   const pvReady = pv?.scenes ? pv.scenes.filter((x) => x.status === "done").length + (pv.characters || []).filter((c) => c.status === "done").length : 0;
+  const pvPay = (pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0) - (pv?.shared || 0); // 💰 really drawn (a shared picture once)
+  const pvAgain = scenes.length >= 4 && Boolean(pv?.fewer) !== fewPics ? picCount(fewPics) : pvPay + (hasBookends ? 2 : 0); // 🔄 what "Draw all again" draws now
   const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
   // ⏳ Dec 21 (Fik: "is it changing or done? add a loading"): what is drawn RIGHT NOW (only the samples until the OK)
   const pvNow = pv?.scenes ? pv.scenes.map((x, k) => ({ ...x, k })).filter((x) => x.draw && !(pv.approved === false && !(pv.samples || []).includes(x.k))) : [];
@@ -1479,6 +1502,7 @@ export default function StudioCreate() {
           <button className="btn-line py-2" onClick={() => setLookAt(scenes.findIndex((x) => x.pv?.url || (x.pic !== null && x.pic !== undefined)) + 1)}>👁️ View pictures one by one</button>
         )}
       </div>
+      {(!pv || pvFor !== storySig || pv.stage === "failed") && picAmount()}
       {guidesPanel()}
       {pv?.stage === "describing" && <p className="text-muted"><span className="inline-block animate-spin">⏳</span> Our AI is reading your story and meeting your characters…</p>}
       {pv?.characters?.length > 0 && (
@@ -1515,7 +1539,7 @@ export default function StudioCreate() {
       {pv?.stage === "drawing" && pv.approved === false && ( // ✅ Dec 18: approve the look on the sample scenes first
         <div className="mt-3 rounded-2xl border-2 border-sun p-3">
           <p className="font-bold">✅ First, {(pv.samples || []).length} sample scenes ({(pv.samples || []).map((x) => x + 1).join(", ")}) — check that the people, places and look are right.</p>
-          <p className="text-sm text-muted">Click a picture to see it big. Not right? Press 🔄 Fix under it. Only when you say yes are the other {Math.max(0, scenes.length - (pv.samples || []).length)} drawn.</p>
+          <p className="text-sm text-muted">Click a picture to see it big. Not right? Press 🔄 Fix under it. Only when you say yes are the other {Math.max(0, scenes.length - (pv.shared || 0) - (pv.samples || []).length)} drawn.</p>
           {/* 🧁 Dec 21 (Fik: "the samples are hidden between the scenes — let me check them one by one in one place") */}
           {renderSamples()}
           {samplePop && sampleZoom === null && (
@@ -1523,7 +1547,7 @@ export default function StudioCreate() {
               <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-[#111c33] p-6" onClick={(e) => e.stopPropagation()}>
                 <p className="text-2xl font-extrabold text-white">✅ Step 1 · Check your first {(pv.samples || []).length} pictures</p>
                 <p className="mt-1 text-sm text-white/80">These samples show how your whole video will look. Click a picture to see it big.
-                  All good? Press <b>Yes</b> and we draw the other {Math.max(0, scenes.length - (pv.samples || []).length)}. Not right? Press 🔄 Fix under it.</p>
+                  All good? Press <b>Yes</b> and we draw the other {Math.max(0, scenes.length - (pv.shared || 0) - (pv.samples || []).length)}. Not right? Press 🔄 Fix under it.</p>
                 {renderSamples()}
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button className="btn-brand py-2" onClick={approveSamples}>✅ Yes, these look right — draw the rest</button>
@@ -1571,9 +1595,10 @@ export default function StudioCreate() {
       )}
       {drawAllAsk && (
         <div className="mt-3 rounded-2xl border-2 border-sun p-3">
-          <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * picturePrice(kind))} to this video
-            {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * pictureCost())}</span> : null}.
+          <p className="font-bold">Draw all {pvAgain} pictures again? It adds {money(pvAgain * picturePrice(kind))} to this video
+            {owner ? <span className="text-muted"> · 👑 our cost {money(pvAgain * pictureCost())}</span> : null}.
             Your pictures now stay until each new one is ready.</p>
+          {picAmount()}
           <div className="mt-2 flex gap-2">
             <button className="btn-brand py-2" onClick={() => makePreview(true)}>Yes, draw them again</button>
             <button className="btn-line py-2" onClick={() => setDrawAllAsk(false)}>Cancel</button>
@@ -1590,8 +1615,8 @@ export default function StudioCreate() {
           </div>
           {wishAsk && (
             <div className="mt-2 rounded-xl border-2 border-sun p-3 text-sm">
-              <p className="font-bold">Draw all {pvTotal + (hasBookends ? 2 : 0)} pictures again with “{wishAll.trim()}”? It adds {money((pvTotal + (hasBookends ? 2 : 0)) * picturePrice(kind))} to this video
-                {owner ? <span className="text-muted"> · 👑 our cost {money((pvTotal + (hasBookends ? 2 : 0)) * pictureCost())}</span> : null}. Your pictures now stay until each new one is ready.</p>
+              <p className="font-bold">Draw all {pvAgain} pictures again with “{wishAll.trim()}”? It adds {money(pvAgain * picturePrice(kind))} to this video
+                {owner ? <span className="text-muted"> · 👑 our cost {money(pvAgain * pictureCost())}</span> : null}. Your pictures now stay until each new one is ready.</p>
               <div className="mt-2 flex gap-2">
                 <button className="btn-brand py-2" onClick={() => makePreview(true, wishAll.trim())}>Yes, change them all</button>
                 <button className="btn-line py-2" onClick={() => setWishAsk(false)}>Cancel</button>
@@ -1736,12 +1761,14 @@ export default function StudioCreate() {
     return { pick: { part, tracks: list }, ask: { text: `${part === "intro" ? "The opening song" : part === "outro" ? "The ending song" : "The background song"}: tap ▶ to listen, then ✅ Use this.`, chips: [] } };
   };
   const drawAskNow = () => {
-    const nPics = planParts().parts.length + 3; // the scenes + about 3 character / place cards
+    const n = planParts().parts.length, nPics = picCount(false, n); // the scenes + about 3 character / place cards
     const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
-    return { text: old + (owner ? `Shall I draw the pictures now? (about ${nPics} pictures · 👑 free for you)` : signedIn() && account?.free_left > 0
-        ? `Shall I draw the pictures now? (about ${nPics} pictures · free — ${account.free_left} free pictures left)`
-        : `Shall I draw the pictures now? (about ${nPics} pictures · ${money(nPics * picturePrice(kind))})`),
-      chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures" } }, { label: "✏️ Change something first", act: { do: "none" } }] };
+    const free = owner ? "👑 free for you" : signedIn() && account?.free_left > 0 ? `free — ${account.free_left} free pictures left` : "";
+    if (n < 4) return { text: `${old}Shall I draw the pictures now? (about ${nPics} pictures · ${free || money(nPics * picturePrice(kind))})`,
+      chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures", few: false } }, { label: "✏️ Change something first", act: { do: "none" } }] };
+    const one = (few, name) => ({ label: `${name} · about ${picCount(few, n)} · ${picPay(few, n)}`, act: { do: "draw_pictures", few } });
+    return { text: `${old}Shall I draw the pictures now?${free ? ` (${free})` : ""}\nFewer pictures costs less: a picture can stay for two scenes, and the camera turns halfway.`,
+      chips: [one(false, "🎨 Yes, all pictures"), one(true, "💰 Fewer pictures"), { label: "✏️ Change something first", act: { do: "none" } }] };
   };
   async function guideStep() { // 📷 Dec 23 (Fik): real soldiers, places, leaders → sample pictures, before the drawing
     if (!signedIn()) return { ask: drawAsk() };
@@ -2022,6 +2049,7 @@ export default function StudioCreate() {
           if (["photo", "cartoon", "bible", "book"].includes(a.look)) { setPicLook(a.look); return `Picture style: ${a.look}`; }
           return "";
         case "draw_pictures":
+          if (typeof a.few === "boolean") setFewPics(a.few); // 💰 Dec 25: all or fewer pictures
           if (!text.trim()) return "First the story, then the pictures.";
           if (!signedIn()) { openGate("draw"); return "Please make a free account first, so our AI can draw your pictures."; }
           { const g = await guideStep(); if (g.guides) return g; } // (when the AI helper asks to draw before the samples were asked)
@@ -2070,7 +2098,7 @@ export default function StudioCreate() {
     plan_failed: Boolean(pv?.stage === "failed" && pvFor === storySig), plan_percent: pv?.stage === "describing" && pv.plan_total ? Math.round((100 * (pv.planned || 0)) / pv.plan_total) : 0, drawn: pvReady, total: pvTotal, reading: pv?.stage === "describing",
     pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv) && pvFor === storySig && pv.approved !== false && !noPicture),
     samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig),
-    waiting_for_ok: pv?.approved === false ? Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.samples || []).length) : 0,
+    waiting_for_ok: pv?.approved === false ? Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.shared || 0) - (pv.samples || []).length) : 0,
     eta_minutes: pv && pv.stage === "drawing" && !pvDone(pv) ? Math.max(1, Math.ceil(((pvNowTotal - pvNowReady) / 5) * 0.7)) : 0,
     ready: hehuReady,
   };
@@ -2091,7 +2119,7 @@ export default function StudioCreate() {
     if (!nextPart) return;
     const no = partOf(title) + 1;
     try {
-      localStorage.setItem(GUEST_KEY, JSON.stringify({ at: Date.now(), step: 1, kind, lang, title: `${baseTitle(title) || "My video"} · Part ${no}`,
+      localStorage.setItem(GUEST_KEY, JSON.stringify({ at: Date.now(), step: 1, fewPics, kind, lang, title: `${baseTitle(title) || "My video"} · Part ${no}`,
         text: nextPart.text, subs, subText: nextPart.sub, drawText: "", draws: nextPart.draws, delivery, scenes: [] }));
     } catch (e) { /* fine */ }
     window.location.href = `/studio/create/?kind=${kind}`;
@@ -2712,6 +2740,12 @@ export default function StudioCreate() {
                   </div>
                 </div>
               )}
+              {picAmount() && ( // 💰 Dec 25: before the storyboard, because the drawing starts there
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="font-extrabold">🖼️ How many pictures?</p>
+                  {picAmount()}
+                </div>
+              )}
               {!isVoice && (
                 <div className="mt-5 border-t border-line pt-4">
                   <p className="mb-2 font-extrabold">🔤 Subtitles</p>
@@ -3071,7 +3105,7 @@ export default function StudioCreate() {
                         : s.draw ? <span className="p-2 text-center text-sm font-bold text-brand">🎨 Our AI draws this picture</span>
                         : <span className="text-sm text-muted">No picture</span>}
                     </div>
-                    {s.pv?.reused && s.pic === null && <p className="mt-2 text-xs font-bold text-good">💰 Same picture as scene {s.pv.reused}, with a different camera move (no extra drawing)</p>}
+                    {s.pv?.reused && s.pic === null && <p className="mt-2 text-xs font-bold text-good">💰 Same picture as scene {s.pv.reused}, the camera moves another way (no extra drawing)</p>}
                     {s.pic === null && s.pv?.key && pv?.id && !s.fixOpen && !realPic(s) && ( // 🔄 not right? say what's wrong, the AI draws just this one again
                       <button className="mt-2 text-sm font-extrabold text-brand disabled:opacity-40" disabled={pvBusyFor(i)}
                         onClick={() => setScene(i, { fixOpen: true })}>🔄 Fix the picture{s.pv.left !== undefined ? ` (${Math.max(0, s.pv.left)} left)` : ""}</button>
