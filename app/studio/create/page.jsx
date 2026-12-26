@@ -1,6 +1,6 @@
 "use client";
 
-import { readBig, bigScenes, sayIn } from "../../../components/bigGraphic";
+import { readBig, bigScenes, sayIn, noNumber } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
@@ -590,6 +590,7 @@ export default function StudioCreate() {
       const use = (st.graphics || []).filter((g) => !off.includes(g.gfx.type));
       setScenes((list) => list.map((x, i) => {
         const g = use.find((y) => y.n === i + 1);
+        if (g && uiMode === "easy" && noNumber(g.gfx, g.ask)) return x.gfx ? x : { ...x, gfxOff: { gfx: g.gfx, ask: g.ask || "" } }; // ❓ no exact number: it waits in the box
         return g ? { ...x, gfx: { ...g.gfx, ...(x.gfx?.spot && x.gfx.type === g.gfx.type ? { spot: x.gfx.spot } : {}) }, gfxAsk: g.ask || "" } : only ? { ...x, gfx: null, gfxAsk: "" } : x;
       }));
       setGfxRun({ off, busy: false, found: use.length, unread: st.unread || 0 });
@@ -1867,7 +1868,7 @@ export default function StudioCreate() {
   // 📈 Dec 26 (Fik: "the big graphic in the center… ask us on the prompt: numbers, or X and Y"): its own question, with a picture of each
   const BIG = { ring: ["⭕", "circle with %"], count: ["🔢", "counting number"], line: ["📈", "graph with X and Y"] };
   const BIG_DEMO = [{ type: "ring", percent: 67 }, { type: "count", to: 250 }, { type: "line", points: [{ x: "2023", y: 10 }, { x: "2024", y: 25 }, { x: "2025", y: 45 }] }].map((g) => ({ demo: true, gfx: { ...g, spot: "middle" } }));
-  const bigOnes = (list) => (list.some((x) => x.gfx) ? list.map((x, i) => ({ n: i + 1, gfx: x.gfx })) : gfxFound.current).filter((x) => BIG[x.gfx?.type]);
+  const bigOnes = (list) => (list.some((x) => x.gfx) ? list.map((x, i) => ({ n: i + 1, gfx: x.gfx, ask: x.gfxAsk })) : gfxFound.current).filter((x) => BIG[x.gfx?.type] && !noNumber(x.gfx, x.ask));
   const bigAsk = (list = scenes) => {
     const l = bigOnes(list), kinds = Object.keys(BIG).filter((k) => l.some((x) => x.gfx.type === k)), it = l.length === 1 ? "it" : `all ${l.length}`;
     return { text: l.length ? `📈 BIG moving graphic in the MIDDLE of the picture: your video has ${kinds.map((k) => `${l.filter((x) => x.gfx.type === k).length} ${BIG[k][1]}`).join(" + ")}. Show ${it} big in the middle?`
@@ -2049,11 +2050,11 @@ export default function StudioCreate() {
       }
       gfxRunning.current = null;
       if (st.status !== "done") throw new Error(st.error || "no graphics");
-      const found = st.graphics || [];
+      const blank = (st.graphics || []).filter((g) => noNumber(g.gfx, g.ask)), found = (st.graphics || []).filter((g) => !blank.includes(g)); // ❓ Dec 26: "hundreds of flights" has no number → no big "0" on the film
       gfxFound.current = found;
-      setScenes((list) => list.map((x, i) => { const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
+      setScenes((list) => list.map((x, i) => { const e = blank.find((y) => y.n === i + 1); if (e) return { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: e.gfx, ask: e.ask || "" } }; const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
       setGfxRun({ off: [], busy: false, found: found.length, unread: st.unread || 0 });
-      const missed = st.unread ? ` · ⚠️ ${st.unread} scenes could not be read` : "";
+      const missed = (blank.length ? ` · left out scene ${blank.map((g) => g.n).join(", ")}: your story gives no exact number there` : "") + (st.unread ? ` · ⚠️ ${st.unread} scenes could not be read` : "");
       const few = Boolean(st.unread) || (["docu", "news"].includes(kd) && found.length < Math.floor(parts.length / 10));
       if (!found.length && st.unread) return { note: `No graphics yet${missed}`, preview: [], side: gfxLook.side, ask: { text: "Our AI could not read a part of your story. Read it again?", chips: [{ label: "🔁 Read my story again", act: { do: "gfx_again" } }, { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] } };
       if (!found.length) return { note: "No dates, places or numbers to show as graphics", ...(await guideStep()) };
@@ -2427,12 +2428,12 @@ export default function StudioCreate() {
   const gfxSpot = (i, spot) => setScenes((l) => l.map((x, k) => (k === i && x.gfx ? { ...x, gfx: { ...x.gfx, spot } } : x)));
   const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
   const gfxList = scenes.map((x, i) => ({ i, gfx: x.gfx || capCards[i] || null, own: Boolean(x.gfx), ask: x.gfxAsk || "" })).filter((x) => x.gfx);
-  const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx })).filter((x) => x.gfx);
+  const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx, ask: noNumber(x.gfxOff?.gfx, x.gfxOff?.ask) ? x.gfxOff.ask || "The number is missing" : "" })).filter((x) => x.gfx);
   const removedBox = () => gfxGone.length > 0 && (
     <details className="mt-3 rounded-xl border-2 border-dashed border-line p-3">
       <summary className="cursor-pointer text-sm font-extrabold">🗑️ Removed graphics ({gfxGone.length}) — not in the video</summary>
       <ul className="mt-2 grid gap-2">{gfxGone.map((x) => (
-        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez text-muted">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}</span>
+        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez text-muted">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block font-body text-accent">❓ {x.ask} Bring it back, then type the number in the 🎛️ Editor.</b>}</span>
           <button type="button" className="shrink-0 font-extrabold text-brand" onClick={() => gfxBack(x.i)}>↩ Bring back</button></li>))}</ul>
     </details>
   );
@@ -2544,7 +2545,7 @@ export default function StudioCreate() {
             // never gets the old caption too (a real photo keeps its credit line)
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !realPic(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
             people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
-            ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
+            ...((s.gfx && !noNumber(s.gfx, s.gfxAsk)) || capCard(s) ? { gfx: noNumber(s.gfx, s.gfxAsk) ? capCard(s) : s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
           youtube_copy: ytCopy, upright_copy: uprightCopy, thumb_text: thumbText.trim(),

@@ -45,3 +45,6 @@ export function bigScenes(g, scenes) {
   return best.sort((a, b) => a.i - b.i);
 }
 export const sayIn = (g, text) => [g.percent, g.to, ...String(g.label || g.title || "").split(" ").filter((w) => w.length >= 3)].filter(Boolean).map(String).find((w) => String(text || "").includes(w)) || "";
+// ❓ Dec 26 (Fik's film: a big "0" for "hundreds of flights"): the story gives no exact number → never on the video like this
+export const noNumber = (g, ask = "") => Boolean(g) && (g.type === "count" ? !g.from && !g.to : g.type === "ring" ? !g.percent
+  : g.type === "line" ? Boolean(ask) && (g.points || []).some((p) => !p.y) : g.type === "bar" ? Boolean(ask) && (g.bars || []).some((b) => !b.value) : false);

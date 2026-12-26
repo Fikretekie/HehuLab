@@ -277,6 +277,8 @@ session, not here.
   `use_story`; it only sees the first 120 letters → the 67-part script became 2 lines → 1 graphic (26 ታሕሳስ) and a film of 2 scenes. Now HehuChat drops use_story / write_script after a paste, takes a typed story only when the words are the
   customer's own, and asks "Keep my story / Write a new one" before replacing a story. The graphics note says "in your N scenes" so a short story is seen at once. The 14:17 case (1 graphic) was probably this too.
 - 📌 **ASKED (Dec 26 15:00, waiting for his yes):** after the kind is picked the chat always asks "Do you have your script?" 📋 I will paste it / ✍️ Write it for me, instead of the AI's own invented topic buttons (History, Nature…).
+- ❓✅ **FIXED Dec 26 15:40 (his film, scene 35: a big "0" for "ኣማኢት በረራታት", hundreds of flights; clicked in a browser, NOT deployed):** a count / ring / graph / bar without an exact number (bigGraphic.js noNumber) never goes on a film: the chat
+  leaves it out and says which scene, it waits in "Removed graphics" with its question, the order drops it too (Editor). ✅ LIVE Dec 26 15:27: 74 scenes kept, big middle question works (67% ring scene 38), fewer pictures 78 → 54.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
