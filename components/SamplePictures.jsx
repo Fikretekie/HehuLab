@@ -34,7 +34,9 @@ async function shrink(file) { // a phone photo → at most 1600 px (quick to upl
 
 export default function SamplePictures({ items, change, onDone, doneLabel, busy, canAdd, videoTitle, share, setShare }) {
   const [up, setUp] = useState("");    // the name of the question a picture is being added to
-  const [err, setErr] = useState("");
+  const [err, setErrAt] = useState(null); // {who, text}: shown under the question it belongs to (Dec 26, Fik: "I don't know what happened")
+  const setErr = (text, who = "") => setErrAt(text ? { who, text } : null);
+  const errLine = (keep = "") => <p role="alert" className="mt-2 rounded-lg border-2 border-accent p-2 text-sm font-bold text-accent">⚠️ {err.text}{keep}</p>;
   const [name, setName] = useState("");
   const pasteTo = useRef("");          // the question whose "Find it on Google" was pressed last
   const asked = useRef({});
@@ -59,17 +61,18 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
       const small = await shrink(file);
       const key = await uploadPicture(small);
       put(who, { key, url: URL.createObjectURL(small) });
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(e.message, who); }
     setUp("");
   }
   async function tap(g, p) { // ✓ yes, this one is right (tap again = no)
     const on = (g.pics || []).find((x) => x.from === p.title);
     if (on) return set(g.name, (o) => ({ pics: o.pics.filter((x) => x.from !== p.title) }));
-    if (!room(g)) return setErr(total >= MAX_PICS ? `${MAX_PICS} pictures are enough. Tap one again to remove it.` : `${MOST[g.type]} pictures are enough here.`);
+    if (!room(g)) return setErr(total >= MAX_PICS ? `${MAX_PICS} pictures are enough. Tap one again to remove it.` : `${MOST[g.type]} pictures are enough here.`, g.name);
     setUp(g.name); setErr("");
-    try { const r = await takeSample(p.title); put(g.name, { key: r.key, url: p.thumb, from: p.title }, r.credit); } catch (e) { setErr(e.message); }
+    try { const r = await takeSample(p.title); put(g.name, { key: r.key, url: p.thumb, from: p.title }, r.credit); } catch (e) { setErr(e.message, g.name); }
     setUp("");
   }
+  const openRef = useRef(null);
   const addRef = useRef(null);
   addRef.current = (file) => { // where a pasted picture goes: the question of the last Google search, else the first open one
     const g = items.find((x) => x.name === pasteTo.current && room(x)) || items.find((x) => !answered(x));
@@ -90,8 +93,8 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
         const t = it.types.find((x) => x.startsWith("image/"));
         if (t) return add(g.name, await it.getType(t));
       }
-      setErr("No picture was copied yet. On Google, right-click a picture → Copy image, then come back.");
-    } catch (e) { setErr("Press Ctrl + V now to paste your picture."); }
+      setErr("No picture was copied yet. On Google, right-click a picture → Copy image, then come back.", g.name);
+    } catch (e) { setErr("Press Ctrl + V now to paste your picture.", g.name); }
     return undefined;
   }
   const file = (g, cls, label) => (
@@ -106,7 +109,7 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
       {file(g, "btn-line", "⬆️ Upload one")}
     </div>
   );
-  const left = items.filter((g) => !answered(g)).length;
+  const left = items.filter((g) => !answered(g)).length, firstOpen = items.find((g) => !answered(g)); // the open question has a gold frame
   return (
     <div className="grid gap-3 rounded-2xl border-2 border-brand p-4">
       <div>
@@ -117,7 +120,7 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
         const own = (g.pics || []).filter((p) => !(g.found || []).some((f) => f.title === p.from));
         const none = g.found && !g.found.length;
         return (
-          <div key={`${g.type}-${g.name}`} className="rounded-xl bg-soft p-3">
+          <div key={`${g.type}-${g.name}`} ref={g === firstOpen ? openRef : null} className={`rounded-xl bg-soft p-3 ${g === firstOpen ? "ring-2 ring-sun" : ""}`}>
             <p className="font-geez font-bold">{ICON[g.type]} {g.q || g.name}</p>
             <p className="text-xs text-muted">{HELP[g.type]}</p>
             {g.library && (g.pics || []).length > 0 && ( // 📚 Dec 23: another customer taught HehuLab this one — checked by HehuLab
@@ -159,6 +162,7 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
               </div>
             )}
             {up === g.name && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Adding your picture…</p>}
+            {err?.who === g.name && errLine(answered(g) && !g.skipped ? " The green ✓ picture stays." : "")}
             {none && !answered(g) && !g.warn && ( // Fik: "go to Google and find me a picture, or upload one"
               <p className="mt-2 text-sm font-bold">I could not find a good photo of {g.name}. Please find one on Google: right-click it → <b>Copy image</b>, come back and paste it here. Or upload one.</p>
             )}
@@ -202,9 +206,10 @@ export default function SamplePictures({ items, change, onDone, doneLabel, busy,
           <span>📚 Let my sample pictures help other HehuLab creators as a guide (never shown in their videos; HehuLab checks them first). Family photos and my own photos are never shared.</span>
         </label>
       )}
-      {err && <p className="text-sm font-bold text-accent">⚠️ {err}</p>}
-      <button type="button" className="btn-brand py-2 disabled:opacity-40" disabled={busy || Boolean(up) || left > 0 || (canAdd && !total)} onClick={onDone}>
-        {left > 0 ? `Pick or skip ${left} more` : doneLabel}</button>
+      {err && !items.some((g) => g.name === err.who) && errLine()}
+      <button type="button" className="btn-brand py-2 disabled:opacity-40" disabled={busy || Boolean(up) || (!left && canAdd && !total)}
+        onClick={() => (left > 0 ? openRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }) : onDone())}>{/* still open → it takes you there */}
+        {left > 0 ? `👆 Still open: ${items.filter((g) => !answered(g)).map((g) => g.name).join(", ")} · tap to go there` : doneLabel}</button>
     </div>
   );
 }

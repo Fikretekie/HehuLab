@@ -4724,19 +4724,27 @@ def guides_take(data, user):
     title = str(data.get("title") or "")[:250]
     if not title.startswith("File:") or "|" in title:
         return _json(400, {"error": "bad picture"})
-    try:
-        pages = _commons({"titles": title, "prop": "imageinfo", "iiprop": "url|mime|size|extmetadata", "iiurlwidth": 1280,
-                          "iiextmetadatafilter": "Artist|LicenseShortName"})
-        v = _commons_view(pages[0])
-        if urllib.parse.urlparse(v["thumb"]).hostname != "upload.wikimedia.org" or not v["thumb"].startswith("https://"):
-            raise RuntimeError("no picture")
-        with urllib.request.urlopen(urllib.request.Request(v["thumb"], headers={"User-Agent": COMMONS_AGENT}), timeout=15) as r:
-            raw = r.read(15_000_001)
-        if len(raw) > 15_000_000 or not (raw[:3] == b"\xff\xd8\xff" or raw[:4] == b"\x89PNG" or raw[8:12] == b"WEBP"):
-            raise RuntimeError("not a picture")
-    except Exception as e:
-        print("ERROR guides take", title[:80], str(e)[:150])
-        return _json(503, {"error": "This picture could not be opened. Please pick another one."})
+    raw, t0 = None, time.time()
+    for wide in (1280, 1280, 960):  # Dec 26 (Fik: "I don't know what happened"): Wikimedia sometimes says no for a moment → tried again, then a smaller copy
+        try:
+            pages = _commons({"titles": title, "prop": "imageinfo", "iiprop": "url|mime|size|extmetadata", "iiurlwidth": wide,
+                              "iiextmetadatafilter": "Artist|LicenseShortName"})
+            v = _commons_view(pages[0])
+            if urllib.parse.urlparse(v["thumb"]).hostname != "upload.wikimedia.org" or not v["thumb"].startswith("https://"):
+                raise RuntimeError("no picture")
+            with urllib.request.urlopen(urllib.request.Request(v["thumb"], headers={"User-Agent": COMMONS_AGENT}), timeout=8) as r:
+                got = r.read(15_000_001)
+            if len(got) > 15_000_000 or not (got[:3] == b"\xff\xd8\xff" or got[:4] == b"\x89PNG" or got[8:12] == b"WEBP"):
+                raise RuntimeError("not a picture")
+            raw = got
+            break
+        except Exception as e:
+            print("ERROR guides take", title[:80], wide, str(e)[:150])
+            if time.time() - t0 > 14:  # (the web answer must come within 29 s)
+                break
+            time.sleep(1)
+    if raw is None:
+        return _json(503, {"error": "Wikimedia did not give us this picture. Please tap another one."})
     key = f"{P}uploads/wm-{uuid.uuid4().hex[:12]}.{ {'image/jpeg': 'jpg', 'image/webp': 'webp'}.get(_mime(raw), 'png') }"
     s3.put_object(Bucket=BUCKET, Key=key, Body=raw, ContentType=_mime(raw))
     return _json(200, {"key": key, "url": _link(key), "credit": v["credit"]})

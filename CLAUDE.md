@@ -268,6 +268,8 @@ session, not here.
   count (ክልተ ሲሶ = 67 % ring), a name strip for every named person · `unread` = scenes nobody could read → chat + Editor say it, "🔁 Read my story again" (act gfx_again; also in "Graphics on the video"; keeps Middle / Corner).
 - 👩✅ **FIXED Dec 26 14:45 (Fik: "I selected Zuri, again got asked"; clicked in a browser, NOT deployed):** a narrator picked in the Easy chat BEFORE the story is kept (voiceEarly / afterStory in Create): after the paste
   or a written script the chat goes on to the logo (news: photos). Only for that one story; a man with another language than Tigrinya = asked again.
+- 📷✅ **BUILT Dec 26 14:50 (Fik: "I can't proceed, I selected Abiy's image"; 133 API tests + clicked in a browser, NOT deployed):** sample pictures: the open question has a gold frame and the big button names it ("Still open: Sudan
+  Shield Forces · tap to go there", scrolls to it) · a message stands under its own question · a Wikimedia photo that is refused is tried 3 times. The new graphics reading worked live: 22 graphics instead of 1.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
