@@ -589,9 +589,9 @@ export default function StudioCreate() {
       const use = (st.graphics || []).filter((g) => !off.includes(g.gfx.type));
       setScenes((list) => list.map((x, i) => {
         const g = use.find((y) => y.n === i + 1);
-        return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : only ? { ...x, gfx: null, gfxAsk: "" } : x;
+        return g ? { ...x, gfx: { ...g.gfx, ...(x.gfx?.spot && x.gfx.type === g.gfx.type ? { spot: x.gfx.spot } : {}) }, gfxAsk: g.ask || "" } : only ? { ...x, gfx: null, gfxAsk: "" } : x;
       }));
-      setGfxRun({ off, busy: false, found: use.length });
+      setGfxRun({ off, busy: false, found: use.length, unread: st.unread || 0 });
     } catch (e) {
       setGfxRun({ off, busy: false, error: e.message });
     }
@@ -1997,10 +1997,10 @@ export default function StudioCreate() {
     ? { text: "Shall I put your logo on this video?", chips: [{ label: "✅ Yes, my logo", act: { do: "logo_choice", on: true } },
       { label: "⬆️ A new logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] }
     : { text: "Do you want to add your logo?", chips: [{ label: "⬆️ Upload my logo", act: { do: "pick_logo" } }, { label: "🚫 No logo", act: { do: "logo_choice", on: false } }] });
-  const gfxAskNow = (side) => ({ text: `Shall I put these graphics on your video? They pop up when the narrator says it — on the ${side === "left" ? "left" : side === "right" ? "right" : "side without faces (auto)"}.`,
+  const gfxAskNow = (side, again = false) => ({ text: `Shall I put these graphics on your video? They pop up when the narrator says it — on the ${side === "left" ? "left" : side === "right" ? "right" : "side without faces (auto)"}.`,
     chips: [{ label: "✅ Yes, add these", act: { do: "gfx_choice", pick: "all" } }, { label: "📅 Only dates & places", act: { do: "gfx_choice", pick: "dp" } },
       { label: "◀ Left side", act: { do: "gfx_side", side: "left" } }, { label: "Right side ▶", act: { do: "gfx_side", side: "right" } },
-      { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] });
+      { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }, ...(again ? [{ label: "🔁 Read my story again", act: { do: "gfx_again" } }] : [])] }); // (📊 Dec 26: only when a part could not be read or very few were found)
   async function gfxStep(yes = false, say = null) { // 📊 read the script, find dates / places / numbers, show them before anything is drawn
     const kd = kindRef.current || kind;
     if (!POINT_KINDS.includes(kd)) return guideStep();
@@ -2023,10 +2023,13 @@ export default function StudioCreate() {
       const found = st.graphics || [];
       gfxFound.current = found;
       setScenes((list) => list.map((x, i) => { const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
-      setGfxRun({ off: [], busy: false, found: found.length });
+      setGfxRun({ off: [], busy: false, found: found.length, unread: st.unread || 0 });
+      const missed = st.unread ? ` · ⚠️ ${st.unread} scenes could not be read` : "";
+      const few = Boolean(st.unread) || (["docu", "news"].includes(kd) && found.length < Math.floor(parts.length / 10));
+      if (!found.length && st.unread) return { note: `No graphics yet${missed}`, preview: [], side: gfxLook.side, ask: { text: "Our AI could not read a part of your story. Read it again?", chips: [{ label: "🔁 Read my story again", act: { do: "gfx_again" } }, { label: "🚫 No graphics", act: { do: "gfx_choice", pick: "none" } }] } };
       if (!found.length) return { note: "No dates, places or numbers to show as graphics", ...(await guideStep()) };
-      if (yes) return { note: `📊 ${found.length} graphics added`, ...(await guideStep()) }; // ⚡ my usual settings: no question
-      return { note: `Found ${found.length} graphics in your script`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side) };
+      if (yes) return { note: `📊 ${found.length} graphics added${missed}`, ...(await guideStep()) }; // ⚡ my usual settings: no question
+      return { note: `Found ${found.length} graphic${found.length === 1 ? "" : "s"} in your script${missed}`, preview: found, side: gfxLook.side, ask: gfxAskNow(gfxLook.side, few) };
     } catch (e) {
       gfxRunning.current = null;
       setGfxRun({ off: [], busy: false, error: e.message });
@@ -2178,6 +2181,7 @@ export default function StudioCreate() {
           return { note: n ? `${n} sample picture${n === 1 ? "" : "s"} saved — a guide for the drawing (they are not shown in the video). Nothing is drawn yet: first two quick questions.` : "No sample pictures",
             thumbs: guidesRef.current.items.flatMap((g) => (g.pics || []).map((p) => p.url)).filter(Boolean).slice(0, 8), ask: drawAsk() };
         }
+        case "gfx_again": return gfxStep(false, a.onProgress); // 🔁 Dec 26 (Fik: "why only one graphics?")
         case "gfx_side": {
           const side = a.side === "left" ? "left" : "right";
           setGfxLook((g) => ({ ...g, side }));
@@ -2383,6 +2387,9 @@ export default function StudioCreate() {
           {["line", "ring", "count"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
             <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}</span>
           <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
+      {gfxRun?.unread > 0 && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.unread} scenes could not be read.</p>}
+      <button type="button" className="btn-line mt-2 text-sm" disabled={gfxRun?.busy} onClick={() => runGfx()}>{gfxRun?.busy ? "⏳ Reading your story…" : "🔁 Read my story again for more"}</button>
+      {gfxRun?.error && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.error}</p>}
       {removedBox()}
     </details>
   );
@@ -3241,6 +3248,7 @@ export default function StudioCreate() {
                     </div>
                   )}
                   {gfxOpen && removedBox()}
+                  {gfxRun?.unread > 0 && !gfxRun.busy && <p className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold">⚠️ {gfxRun.unread} scenes could not be read — press ✨ again.</p>}
                   {gfxRun?.found === 0 && <p className="mt-3 text-sm font-bold text-muted">The AI found no good places for graphics in this story.</p>}
                 </div>
               )}

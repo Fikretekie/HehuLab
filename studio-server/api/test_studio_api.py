@@ -1288,11 +1288,37 @@ def test_screen_graphics_long_film(api, monkeypatch):
         return {"choices": [{"message": {"content": json.dumps({"graphics": [{"n": n, "type": "place", "name": f"Darfur {n}", "say": "x"}]})}}]}
     monkeypatch.setattr(api, "_openai", fake)
     seen = []
-    out = api.gfx_suggest([{"text": f"scene {i}"} for i in range(93)], "ti", "docu", None, lambda k, n: seen.append((k, n)))
+    lost = []
+    out = api.gfx_suggest([{"text": f"scene {i}"} for i in range(93)], "ti", "movie", None, lambda k, n: seen.append((k, n)), lost)
+    assert lost == list(range(73, 94))  # 📊 Dec 26: the page is told which scenes nobody could read
     assert [g["n"] for g in out] == [1, 25, 49] and tries == {1: 1, 25: 2, 49: 1, 73: 2} and seen[-1] == (3, 4)
     monkeypatch.setattr(api, "_openai", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     with pytest.raises(RuntimeError):
         api.gfx_suggest([{"text": "x"}], "ti", "docu")
+
+
+def test_screen_graphics_too_few(api, monkeypatch):
+    """📊 Dec 26 (Fik: "why only one graphics?"): a very short answer in a documentary → OpenAI reads that part too; both answers
+    are kept, never two on one scene; a second reading that fails keeps the first; stories and "only dates" are not read twice."""
+    import re
+    asked = []
+
+    def fake(path, payload=None, **kw):
+        n, ai = int(re.search(r"\n(\d+)\. ", payload["messages"][1]["content"]).group(1)), payload.get("_ai")
+        asked.append((n, ai))
+        if ai == "openai" and n == 49:
+            raise RuntimeError("busy")
+        g = [{"n": k, "type": "lower", "name": f"{ai} {k}"} for k in range(n, n + 12, 2)] if ai else [{"n": 1, "type": "place", "when": "26"}] if n == 1 else []
+        return {"choices": [{"message": {"content": json.dumps({"graphics": g})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    film = [{"text": f"scene {i}"} for i in range(58)]
+    out = api.gfx_suggest(film, "ti", "docu")
+    assert sorted(asked, key=str) == sorted([(1, None), (25, None), (49, None), (1, "openai"), (25, "openai"), (49, "openai")], key=str)
+    assert len(out) == 12 and out[0]["gfx"]["type"] == "place" and len({g["n"] for g in out}) == 12
+    for kind, only in (("movie", None), ("docu", ["place"])):
+        asked.clear()
+        api.gfx_suggest(film, "ti", kind, only)
+        assert all(ai is None for _, ai in asked)
 
 
 def test_ai_video_scene_price_and_4k_edit(api, monkeypatch):

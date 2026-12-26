@@ -605,27 +605,32 @@ Each graphic: {"n": scene number, "type": one of points|count|line|ring|bar|time
 - lower: {"name": "the person's name", "role": "who they are, ≤6 words", "say": "..."} — the classic TV name strip, ONLY the
   first time a REAL, named person is introduced (news, documentaries); in movies, series and stories use only lower (for a
   named character, role = who they are in the story) and place — never charts or points there
+NUMBERS WRITTEN AS WORDS ARE NUMBERS TOO, in every language: ክልተ ሚእትን ሓምሳን = 250 (count), "two thirds" / ክልተ ሲሶ = 67 and ሓደ ሲሶ = 33 (ring).
+Documentaries and news: look in EVERY scene. Every real, named person gets a lower the first time they are introduced; a scene
+that lists 2 or more things gets points; a share gets a ring. One graphic for 20 scenes is a mistake.
 USE ONLY NUMBERS THAT ARE IN THE NARRATION — never invent a number. If a chart clearly needs a number the narration does
 not give, still add the graphic with that value as null and add "ask": "one short English question for the customer".
 "say" must be copied exactly from that scene's narration (2-5 words)."""
 
 
 GFX_PART = 24  # scenes per AI call; all calls of a story run at the same time
+GFX_FEW = 8    # 📊 Dec 26 (Fik: "why only one graphics?" on ~58 scenes): fewer than 1 graphic per 8 scenes in a documentary / news part → OpenAI reads that part too
+GFX_SECONDS = 200  # all the reading together (the Lambda stops at 240 s, the page waits 4 minutes)
 
 
-def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
+def gfx_suggest(scenes, lang, kind, only=None, on_part=None, unread=None):
     """🤖 The AI reads the narration and proposes graphics (Dec 25, Fik's 93 scenes: parts of 24 at the same time — 40 one after
     the other took longer than the page waits; one part that fails twice never loses the others). on_part(done, all). only = the types the customer wants
-    (Dec 23, Fik: "📅 dates & places only, no name strip")."""
+    (Dec 23, Fik: "📅 dates & places only, no name strip"). unread = a list that gets the numbers of the scenes nobody could read."""
     only = [t for t in (only or []) if t in GFX_TYPES] or None
-    out = []
+    out, began = [], time.time()
 
-    def read(start):
+    def read(start, ai=None):
         part = scenes[start:start + GFX_PART]
         body = "\n".join(f"{start + i + 1}. {str(sc.get('text') or '')[:500]}" for i, sc in enumerate(part))
-        res = _openai("/v1/chat/completions", {"_need": {"graphics": list}, "model": _openai_model("text"), "response_format": {"type": "json_object"},
+        res = _openai("/v1/chat/completions", {"_need": {"graphics": list}, **({"_ai": ai} if ai else {}), "model": _openai_model("text"), "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": GFX_RULES % LANG_NAMES.get(lang, "the narration's language")},
-                                   {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=95)
+                                   {"role": "user", "content": f"Video kind: {kind}.\n" + (f"USE ONLY THESE GRAPHIC TYPES: {', '.join(only)} (never any other type).\n" if only else "") + f"\n{body}"}]}, timeout=max(10, min(95, GFX_SECONDS - (time.time() - began))))
         return json.loads(res["choices"][0]["message"]["content"]).get("graphics") or []
 
     starts, got, last = list(range(0, len(scenes), GFX_PART)), {}, None
@@ -645,16 +650,38 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
                     on_part(len(got), len(starts))
     if not got and last:
         raise last
-    for start in sorted(got):
-        for g in got[start] if isinstance(got[start], list) else []:
-            if not isinstance(g, dict):
-                continue
+    if unread is not None:
+        unread.extend(n for s in starts if s not in got for n in range(s + 1, min(s + GFX_PART, len(scenes)) + 1))
+
+    def good(start, listed):  # the graphics of one part that can really be shown
+        end, ok = min(start + GFX_PART, len(scenes)), []
+        for g in listed if isinstance(listed, list) else []:
             try:
-                n = int(g.get("n") or 0)
+                n = int(g.get("n") or 0) if isinstance(g, dict) else 0
             except (TypeError, ValueError):
-                continue
-            if not 1 <= n <= len(scenes):
-                continue
+                n = 0
+            if start < n <= end and g.get("type") in GFX_TYPES:
+                ok.append(g)
+        return ok
+
+    if kind in ("docu", "news") and not only:  # 📊 a very short answer is no answer: OpenAI reads that part too, what both found is kept
+        thin = [s for s in got if len(good(s, got[s])) < min(GFX_PART, len(scenes) - s) // GFX_FEW]
+        if thin and GFX_SECONDS - (time.time() - began) > 20:
+            with ThreadPoolExecutor(8) as ex:
+                runs = {ex.submit(read, s, "openai"): s for s in thin}
+                for f in as_completed(runs):
+                    s = runs[f]
+                    try:
+                        more = good(s, f.result())
+                    except Exception as e:
+                        print(f"📊 graphics: the second reading of scenes {s + 1}+ failed: {str(e)[:200]}")
+                        continue
+                    have = {int(g["n"]) for g in good(s, got[s])}
+                    print(f"📊 graphics: scenes {s + 1}+ had {len(have)}, OpenAI found {len(more)}")
+                    got[s] = good(s, got[s]) + [g for g in more if int(g["n"]) not in have]
+    for start in sorted(got):
+        for g in good(start, got[start]):
+            n = int(g["n"])
             ask = _gtxt(g.get("ask"), 140)
             if g.get("type") == "bar":  # a missing number: keep the bar (value 0) and ask the customer
                 for b in g.get("bars") or []:
@@ -718,7 +745,8 @@ def gfx_task(task):
         return {"ok": False}
     try:
         said = lambda k, n: _put(f"{P}gfx/{gid}.json", {**st, "part": k, "parts": n})  # ⏳ the page shows a percent
-        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"], st.get("only"), said))
+        unread = []
+        st.update(status="done", graphics=gfx_suggest(st["scenes"], st["lang"], st["kind"], st.get("only"), said, unread), unread=len(unread))
     except Exception as e:
         st.update(status="failed", error=str(e)[:200])
     st.pop("scenes", None)
@@ -732,7 +760,7 @@ def gfx_get(gid, user):
         return _json(404, {"error": "not found"})
     if st.get("status") == "working" and st.get("created", "") < (_now() - timedelta(minutes=5)).isoformat():
         st.update(status="failed", error="took too long")
-    out = {"id": gid, "status": st["status"], "graphics": st.get("graphics") or [], "part": st.get("part", 0), "parts": st.get("parts", 0)}
+    out = {"id": gid, "status": st["status"], "graphics": st.get("graphics") or [], "part": st.get("part", 0), "parts": st.get("parts", 0), "unread": st.get("unread", 0)}
     if st.get("status") == "failed":
         out["error"] = "The AI could not suggest graphics right now — try again." + (f" (👑 {st.get('error')})" if user.get("admin") else "")
     return _json(200, out)
