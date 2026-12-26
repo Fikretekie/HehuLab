@@ -422,7 +422,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBac
           {kind && (
             <>
               <span className="font-display text-2xl font-bold">{owner ? `👑 ${money(q.cost)}` : money(q.price)}</span>
-              {owner && <span className="text-sm font-bold text-muted">our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</span>}
+              {owner && <span className="text-sm font-bold text-muted">our cost{q.oregon ? " in Oregon" : ""} · you pay $0 · a customer pays {money(q.price)} · your profit {signed(profitOf(q.price, q.cost))}</span>}
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               {!owner && creditUsed > 0 && <span className="text-sm font-bold text-good">⭐ − {money(creditUsed)} of your credit = you pay {money(q.price - creditUsed)}</span>}
@@ -1103,16 +1103,16 @@ export default function StudioCreate() {
         const voiceNew = (brand.voice || editBase.job.voice) !== editBase.job.voice; // 👩 Dec 21: a new voice re-reads every scene
         const changed = voiceNew ? sc.map((_, i) => i) : editChanges(now, editBase.job.scenes);
         const keptSecs = sc.reduce((n, x, i) => (changed.includes(i) ? n : n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", editBase.job.speed || 1) : 0, 3)), 0);
-        return { kind: "video", style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
+        return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
           scenes: changed.map((i) => sc[i]), changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.plain && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
-      return { kind: "video", style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
+      return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
   };
   const jobForQuote = useMemo(
     () => quoteJobFor(scenes),
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets, account?.own_rate],
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
@@ -1921,7 +1921,7 @@ export default function StudioCreate() {
     setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
     setLogoSaid(true); setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
-  const clipCost = clipCostUsd();
+  const clipCost = account?.own_rate && delivery !== "fast" ? clipCostUsd(account.own_rate) : clipCostUsd(); // 🏔️ the owner's films are made in Oregon while it is tested
   // 🎥 Dec 25 (Fik: "what if there are 1000 pictures? 10, 50, 100… it should adjust"): the buttons grow with the film; any number can be typed
   const motionSteps = (n) => (n <= 10 ? [1, 3, 5] : n <= 50 ? [3, 5, 10, 20] : n <= 150 ? [5, 10, 25, 50] : [10, 25, 50, 100]).filter((k) => k < n);
   const motionWait = (k) => { // about 4 minutes a clip; other GPU machines help a film with much work (like helpers_worth on the server)
@@ -3911,9 +3911,9 @@ export default function StudioCreate() {
                   )}
                   {!isVoice && tooLong(q) && <p className="mt-4 rounded-2xl border-2 border-accent bg-accent/10 p-4 text-sm font-bold text-accent">⏳ {tooLong(q)}</p>}
                   <button className="btn-brand mt-4 w-full text-lg" disabled={!isVoice && Boolean(tooLong(q))} onClick={make}>
-                    ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : creditUsed ? (toPay ? `pay ${money(toPay)}` : "paid with your credit") : money(q.price)}
+                    ✨ Make my {isVoice ? "voice" : "video"} · {owner ? "👑 free for you" : creditUsed ? (toPay ? `pay ${money(toPay)}` : "paid with your credit") : money(q.price)}
                   </button>
-                  {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our cost is about {money(q.cost)}. A customer would pay {money(q.listPrice)} − card fee {money(cardFee(q.listPrice))} = your profit {signed(profitOf(q.listPrice, q.cost))}. The video page shows the real cost when it is done.</p>}
+                  {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 You pay $0. The numbers are in “Your order”, and the video page shows the real cost when it is done.</p>}
                   {!owner && q.discountPct > 0 && q.discountPct !== account?.plan_off && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
                   {!owner && account?.promo && (
                     <p className="mt-3 text-sm font-bold text-good">🎁 Promo {account.promo.code}: {account.promo.text}{account.promo.until ? ` · until ${new Date(account.promo.until).toLocaleDateString()}` : ""} ({money(q.listPrice)} → {money(q.price)})</p>
@@ -3975,12 +3975,20 @@ export default function StudioCreate() {
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(q.aiVideoUsd / q.aiVideoScenes)} = {money(q.aiVideoUsd)}</li>}
+                {q.making > 0 && (isVoice || q.pictures > 0 || q.aiVideoScenes > 0) && !q.minimumApplied && <li>🎙️ {isVoice ? "Reading the voice" : <>Voice, music and making the film{quality === "4k" ? " in 4K" : ""}{delivery === "fast" ? " (with 🚀 Fast)" : ""}</>} = {money(q.making)}</li>}
+                {q.minimumApplied && <li>📦 The smallest order is {money(q.edit ? 1 : MINIMUM)}</li>}
               </ul>
-              <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
+              <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? <><span className="block font-body text-sm font-extrabold">👑 You pay</span>$0</> : <><span className="block font-body text-sm font-extrabold">Total</span>{money(q.price)}</>}</p>
               {!owner && creditUsed > 0 && <p className="mt-1 rounded-xl bg-good-soft p-2 text-sm font-bold text-good">⭐ Your credit − {money(creditUsed)}<br />You pay {money(toPay)}{toPay ? " by card" : ""}</p>}
               {!owner && account?.plan_off > 0 && q.discountPct === account.plan_off && <p className="mt-1 text-xs font-bold text-good">⭐ {account.plan_off}% off with your plan ({money(q.listPrice)} → {money(q.price)})</p>}
               {!owner && account && !account.plan_off && q.price >= 10 && <p className="mt-1 text-xs text-muted">⭐ With Studio Creator you get {PLAN_OFF}% off every video + {money(PLANS.creator.credit)} credit a month. <Link href="/account/" className="font-bold text-brand">See plans</Link></p>}
-              {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</p>}
+              {owner && ( // 👑 Dec 26 (Fik: "the price confusing", the same numbers stood here three times): once, one number a line
+                <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-xl bg-soft p-3 text-sm">
+                  <dt>A customer pays</dt><dd className="text-right font-bold">{money(q.price)}</dd>
+                  <dt className="text-muted">− our cost{q.oregon ? " (🏔️ Oregon)" : ""}</dt><dd className="text-right">{money(q.cost)}</dd>
+                  <dt className="text-muted">− Stripe&apos;s card fee</dt><dd className="text-right">{money(cardFee(q.price))}</dd>
+                  <dt className="font-extrabold">= your profit</dt><dd className="text-right font-extrabold">{signed(profitOf(q.price, q.cost))}</dd>
+                </dl>)}
               {owner && <p className="mt-1 text-xs text-muted">Price = {PRICES[kind].times} × all our costs (GPU, pictures, text AI, Stripe's fee){q.minimumApplied ? ` · minimum ${money(q.edit ? 1 : MINIMUM)}` : ""}</p>}
               <p className="text-xs text-muted">{delivery === "fast" ? `🚀 with Fast (+${Math.round(FAST_EXTRA * 100)}%) · ` : delivery === "nohurry" ? "🐢 No hurry price · " : ""}Sales tax for your place, if any, is added at checkout.</p>
             </aside>

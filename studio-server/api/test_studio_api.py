@@ -2508,6 +2508,27 @@ def test_oregon_price_and_true_cost(api, monkeypatch, west_off):
     assert api.real_cost(job, st) == 2.24 and api.real_cost(job, {**st, "gpu_rate": 1.17, "oregon_usd": 0.5}) == 1.67
 
 
+def test_owner_sees_the_oregon_cost(api, monkeypatch, west_off):
+    """🏔️ Dec 26 (Fik: "is this price correct with Oregon?"): his own film costs less there; the customer price never moves, and a cheap
+    Oregon film does not teach Virginia's prices to be too low."""
+    a, b = api.quote(_film()), api.quote(_film(), own_rate=1.44)
+    assert b["price_usd"] == a["price_usd"] and b["cost_usd"] == a["cost_usd"] and "cost_own_usd" not in a and b["cost_own_usd"] < a["cost_usd"]
+    slow, same = api.quote(_film(delivery="nohurry"), own_rate=1.44), api.quote(_film(delivery="nohurry"), own_rate=api.GPU_RATE)
+    assert same["cost_own_usd"] == same["cost_usd"] and slow["cost_own_usd"] == b["cost_own_usd"]  # no helpers in Oregon, Standard or No hurry
+    film = _film(delivery="nohurry")
+    q = api.quote(film)
+    secs = 3600
+    for k in range(3):
+        api._put(f"studio/jobs/1226-1000{k}0-aaaaaa/job.json", {**film, "quote": q})
+        api._put(f"studio/jobs/1226-1000{k}0-aaaaaa/status.json", {"status": "done", "took_seconds": secs, "gpu_rate": 1.1})
+    assert api.learn_costs() == 3
+    cheap = api._get("studio/config/cost_learned.json")["fix"]
+    for k in range(3):
+        api._put(f"studio/jobs/1226-1000{k}0-aaaaaa/status.json", {"status": "done", "took_seconds": secs})
+    api.learn_costs()
+    assert api._get("studio/config/cost_learned.json")["fix"] == cheap
+
+
 def test_oregon_machine_disappears(api, monkeypatch, west_off):
     west, east = _oregon(api, monkeypatch, "on")
     a, b = _slow(api, 1), _slow(api, 2)

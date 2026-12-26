@@ -330,7 +330,8 @@ def too_long(q):
     return f"This video would take about {round(work / 60)} hours to make — too long for one video. Please make it as Part 1 and Part 2."
 
 
-def quote(job, discount_pct=0, promo=None, minimum=None):
+def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
+    """own_rate = 🏔️ Dec 26: the owner's own film is made in Oregon (test): what it costs US there (cost_own_usd). The customer price and cost_usd stay."""
     minimum = MINIMUM if minimum is None else minimum
     kind = job.get("kind")
     if kind == "voice":
@@ -372,8 +373,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     # 💲 all our costs, except the pictures and AI clips (they have their own lines)
     base_min = 10 + COST["idle_min"] + minutes * (2 + COST["voice_min"])
     nohurry = kind != "voice" and job.get("delivery") == "nohurry"  # 🐢 Dec 26 (long movies, seasons): one machine, no helpers = cheapest
-    if SHARE_GPUS and kind != "voice" and not nohurry:
-        base_min += helpers_for(minutes, ai_clips) * COST["helper_min"]
+    help_min = helpers_for(minutes, ai_clips) * COST["helper_min"] if SHARE_GPUS and kind != "voice" and not nohurry else 0
+    base_min += help_min
     if kind != "voice" and job.get("presenter"):  # 🎤 lip sync
         base_min += 5 + (minutes * 15 if corner else 0)
     if uhd:
@@ -422,6 +423,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min), "card_fee_usd": card_fee(price),
             "pictures": ai_pics, "pictures_usd": pictures_usd,
+            **({"cost_own_usd": round(cost - (base_min * rate - (base_min - help_min) * own_rate + ai_clips * CLIP_GPU_MIN * (rate - own_rate)) / 60 * fix, 2)} if own_rate else {}),
             "cost_usd": round(cost, 2), "cost_fix": fix, "gpu_rate": rate}  # 👑 all our costs before Stripe's fee
 
 
@@ -1542,7 +1544,8 @@ def me(user, data=None):
                 "get_object", Params={"Bucket": BUCKET, "Key": out["brand"][part]["key"]}, ExpiresIn=7200)}}
     out.update({"can_order": can_order(prof) or user["admin"], "payments": PAYMENTS, "admin": user["admin"],
                 "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": customer_off(prof),
-                "plan_off": PLAN_OFF if opens(prof, "studio") else 0})
+                "plan_off": PLAN_OFF if opens(prof, "studio") else 0,
+                **({"own_rate": OREGON["rate"]} if user["admin"] and OREGON["mode"] == "test" else {})})  # 🏔️ the owner's own films are made there
     pr = active_promo(prof, "studio")
     out["promo"] = {**pr, "text": promo_text(pr), "until": prof["promo"].get("until")} if pr else None
     out["opens"] = ["education", "studio"] if user["admin"] else PLANS.get(prof.get("plan") or "", {}).get("opens", [])
@@ -2542,13 +2545,14 @@ def create_job(data, user, site=SITES[0]):
     if not user["admin"] and not voice_public(job.get("voice", DEFAULT_VOICE)):
         return _json(400, {"error": "This voice is not available yet. Please pick another voice."})
     promo = None if user["admin"] else active_promo(prof, "studio")
+    here = OREGON["rate"] if user["admin"] and OREGON["mode"] == "test" and job.get("kind") == "video" and not job.get("presenter") and job.get("delivery") != "fast" else None  # 🏔️
     if job.get("base"):  # ✏️ an edit: the price counts only the new / changed scenes
         try:
             _, changed = edit_check(job, user)
         except ValueError as e:
             return _json(400, {"error": str(e)})
         paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "own_intro": None, "own_outro": None, "transitions": False}
-        q = quote(paid, 0 if user["admin"] else customer_off(prof), promo, minimum=EDIT_MINIMUM)
+        q = quote(paid, 0 if user["admin"] else customer_off(prof), promo, minimum=EDIT_MINIMUM, own_rate=here)
         q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
         if job.get("quality") == "4k":  # 📺 Dec 19: 4K sharpens the WHOLE video again (also the kept scenes) → their 4K part is paid too
             style = job.get("style", "news")
@@ -2562,8 +2566,10 @@ def create_job(data, user, site=SITES[0]):
                 q["list_price_usd"] = round(q.get("list_price_usd", q["price_usd"]) + extra, 2)
                 q["uhd_kept_usd"] = extra
                 q["cost_usd"] = round(q["cost_usd"] + more / 60.0 * q["gpu_rate"] * COST_FIX["fix"], 2)
+                if here:
+                    q["cost_own_usd"] = round(q["cost_own_usd"] + more / 60.0 * here * COST_FIX["fix"], 2)
     else:
-        q = quote(job, 0 if user["admin"] else customer_off(prof), promo)
+        q = quote(job, 0 if user["admin"] else customer_off(prof), promo, own_rate=here)
     if user["admin"]:
         q["owner_video"] = True  # made at our cost, never charged
     today = _now().strftime("%Y-%m-%d")
@@ -2823,7 +2829,12 @@ def learn_costs():
         q = job.get("quote") or {}
         if job.get("kind") != "video" or job.get("base") or not q.get("cost_fix") or len(ratios) >= 12:
             continue
-        real = real_cost(job, _get(f"{P}jobs/{jid}/status.json") or {})
+        st = _get(f"{P}jobs/{jid}/status.json") or {}
+        if st.get("gpu_rate") or st.get("oregon_usd"):  # 🏔️ Dec 26: a cheap Oregon film must not make Virginia's prices too low: only the minutes are compared
+            if job.get("delivery") != "nohurry" or st.get("oregon_usd"):
+                continue  # (our guess had helping machines, or two machines worked one after the other)
+            st = {**st, "gpu_rate": q.get("gpu_rate") or GPU_RATE}
+        real = real_cost(job, st)
         if real and q.get("cost_usd"):
             ratios.append(real / (q["cost_usd"] / q["cost_fix"]))
     if len(ratios) >= 3:
@@ -2866,9 +2877,9 @@ def get_job(jid, user):
     st.update({"title": job.get("title", ""), "kind": job.get("kind"), "style": job.get("style", "voice"),
                "created": job.get("created"), "scenes": len(job.get("scenes") or []),
                "motion": sum(1 for x in job.get("scenes") or [] if x.get("motion")),
-               "price_usd": (job.get("quote") or {}).get("price_usd"),
+               "price_usd": (job.get("quote") or {}).get("price_usd"), "film_seconds": (job.get("quote") or {}).get("seconds"),  # ⏳ how long the voice takes
                # 👑 Dec 17 (Fik's rule 10): the owner also sees our cost (and the profit) on the video page
-               **({"cost_usd": (job.get("quote") or {}).get("cost_usd"), "cost_real_usd": real_cost(job, st),
+               **({"cost_usd": (job.get("quote") or {}).get("cost_own_usd") or (job.get("quote") or {}).get("cost_usd"), "cost_real_usd": real_cost(job, st),
                    "card_fee_usd": card_fee(float((job.get("quote") or {}).get("price_usd") or 0)),
                    "gpu_minutes": round((float(st["took_seconds"]) + float(st.get("helper_seconds") or 0)) / 60) if st.get("took_seconds") else None} if user["admin"] else {}),
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),

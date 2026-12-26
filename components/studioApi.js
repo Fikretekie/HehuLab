@@ -119,7 +119,8 @@ export function quote(job, discountPct = 0, promo = null) {
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   // 💲 all our costs (the same rule as the server's quote)
   let baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min);
-  if (style !== "voice" && !nohurry) baseMin += helpersFor(minutes, aiClips) * COST.helper_min;
+  const helpMin = style !== "voice" && !nohurry ? helpersFor(minutes, aiClips) * COST.helper_min : 0;
+  baseMin += helpMin;
   if (job.presenter) baseMin += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) baseMin += uhdMinutes(minutes, fast, job.youtubeCopy);
   const rate = nohurry && !job.presenter ? COST.slow_rate || GPU_RATE : GPU_RATE; // 🏔️ Dec 26: No hurry films are made on cheaper machines in Oregon
@@ -130,12 +131,15 @@ export function quote(job, discountPct = 0, promo = null) {
   if (fast) price = r2(price * (1 + FAST_EXTRA));
   const minimumApplied = price < minimum;
   price = Math.max(minimum, price);
-  let cost = baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate);
+  // 🏔️ Dec 26 (Fik: "is this price correct with Oregon?"): the owner's own film is made in Oregon (test) → what it costs US there; the customer price stays
+  const ownRate = style !== "voice" && !fast && !job.presenter && job.ownRate > 0 ? job.ownRate : 0;
+  let cost = ownRate ? (((baseMin - helpMin) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate)
+    : baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate);
   // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
   if (uhd && job.uhdKeptSeconds) {
     const more = ((uhdMinutes(minutes + job.uhdKeptSeconds / 60, fast) - uhdMinutes(minutes, fast)) / 60) * rate * COST.fix;
     price = r2(price + r2(more * timesCost(style)));
-    cost += more;
+    cost += ownRate ? (more / rate) * ownRate : more;
   }
   const listPrice = price;
   if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
@@ -154,6 +158,8 @@ export function quote(job, discountPct = 0, promo = null) {
     listPrice,
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
+    oregon: Boolean(ownRate),
+    making: r2(listPrice - picturesUsd - aiVideoUsd), // 🎙️ voice, music, joining, Stripe's fee: so the lines add up to the price
     cost: r2(cost), // 👑 everything a video costs us, before Stripe's fee
     minimumApplied,
     pictures: draws,

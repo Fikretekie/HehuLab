@@ -256,7 +256,7 @@ session, not here.
   SignInWithApple. go.sh done 08:32 (771c3f9 live). Next: no-reply@hehulab.org registered at Apple (Services → Email Communication) → Keren test → one real payment + refund → staging_lock.sh → remove the password.
 - ✅ **BUILT Dec 26 15:00 (Fik, Dec 26 10:02: "remember to add apple as well in next build, not now"):** the sign-up window says "Sign up free (Google or email)" → "(Google, Apple or email)" (Create signGate, every place
   that names the logins; grep "Google or email").
-- 📌 **NEXT BUILD (Fik, Dec 26 10:05: "please change prices in next build as well"):** prices must follow the place where the video is made. Today the Easy chat's "how many scenes move" chips (3 = 👑 $0.62) and
+- ✅ **BUILT Dec 26 16:55, waits for go.sh (Fik, Dec 26 10:05: "please change prices in next build as well"; see 💰 below):** prices must follow the place where the video is made. Today the Easy chat's "how many scenes move" chips (3 = 👑 $0.62) and
   the owner's cost use Virginia ($2.24 / h) while oregon.json = test sends the owner's videos to Oregon (~$1.27 / h → ~$0.35). Owner in test mode → Oregon rate + "🏔️ Oregon"; customers → only when the switch is
   "on" and only 🐢 No hurry (the chat may say "less with No hurry"). Every place with a price, Easy + Editor, new + edit; page = server. (Oregon switched to TEST Dec 26 09:57; only us-west-2a was under $1.80.)
 - ✅ **FIRST REAL OREGON FILM (Dec 26, order 1226-151139-3703bb, 15-scene Tigrinya bedtime cartoon, 3 clips, from oregon.sh log):** ordered 15:11:39, machine at work 15:13:57, done 15:39:08 (1507 s), off 15:42:11
@@ -280,6 +280,11 @@ session, not here.
 - ❓✅ **FIXED Dec 26 15:40 (his film, scene 35: a big "0" for "ኣማኢት በረራታት", hundreds of flights; clicked in a browser, NOT deployed):** a count / ring / graph / bar without an exact number (bigGraphic.js noNumber) never goes on a film: the chat
   leaves it out and says which scene, it waits in "Removed graphics" with its question, the order drops it too (Editor). ✅ LIVE Dec 26 15:27: 74 scenes kept, big middle question works (67% ring scene 38), fewer pictures 78 → 54.
 - ✕✅ **BUILT Dec 26 15:45 (Fik 15:29: "there is no remove button… next push"; clicked in a browser, NOT deployed):** ✕ Remove stays on every graphic card in the chat after the question is answered (was only on the last message).
+- 💰✅ **BUILT Dec 26 16:55 (Fik 15:59 "the price confusing", 16:31 "in the next push"; 135 API tests, page = server, Make page clicked as owner + customer; NOT deployed, NOT live-tested):** "Your order" has a line "Voice, music and making
+  the film" (quote().making), so the lines add up to the price · 👑 numbers once: customer − our cost − Stripe = profit, "You pay $0" · 🏔️ owner's own films in Oregon test mode: our cost at Oregon's last rate (me.own_rate, quote ownRate / own_rate,
+  job quote cost_own_usd), also the moving-scene chips; customer price unchanged · learn_costs: a cheap Oregon film no longer pushes Virginia's prices down · Making page: voice time for this film (film_seconds), 5 min per clip.
+- 🏔️ **GALLABAT FILM (order 1226-205928-fdd9cb, 74 scenes, 3 clips, HD):** Make 15:59, Oregon at work 16:01, $1.44 / h, voice of 74 parts done after ~20–25 min (2 voices at once). End time + real cost: ask him.
+- 💡 **ASKED Dec 26 16:33, waiting for his go AFTER this film:** 2 Oregon machines on ONE long film (sharing is Virginia only today; guess −15 min, +$0.20); 4 machines there need 32 vCPUs from AWS.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL

@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 const MAKING_STEPS = [
   ["📤", "Uploading your pictures", "a few seconds"],
   ["🖥️", "Starting the studio machine", "up to 10 minutes if it was off"],
-  ["🎙️", "Making the voice", "about 1 minute"],
-  ["🎥", "Making the AI motion", "2–4 minutes per moving scene"],
+  ["🎙️", "Making the voice", "about 2 minutes for each minute of film"],
+  ["🎥", "Making the AI motion", "about 5 minutes per moving scene"],
   ["🎬", "Putting it together", "logo, subtitles, music"],
 ];
 function makingStage(job) {
@@ -58,6 +58,7 @@ export default function MakingCard({ job, onRetry }) {
             <span className="flex-1 font-bold">{name}</span>
             <span className="text-sm text-muted">{i === stage && job.message && i > 1 ? job.message
               : i === 1 && stage === 1 && job.line?.before > 0 ? `${job.line.before} video${job.line.before > 1 ? "s" : ""} before yours · starts in about ${Math.max(1, job.line.starts_in_min)} min`
+              : i === 2 && job.film_seconds > 0 ? (stage > 2 ? "" : `about ${1 + Math.round((job.film_seconds / 60) * 1.8)} minutes for this film`)
               : note}</span>
           </li>
         ))}
