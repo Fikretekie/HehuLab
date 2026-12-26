@@ -259,6 +259,10 @@ session, not here.
 - 📌 **NEXT BUILD (Fik, Dec 26 10:05: "please change prices in next build as well"):** prices must follow the place where the video is made. Today the Easy chat's "how many scenes move" chips (3 = 👑 $0.62) and
   the owner's cost use Virginia ($2.24 / h) while oregon.json = test sends the owner's videos to Oregon (~$1.27 / h → ~$0.35). Owner in test mode → Oregon rate + "🏔️ Oregon"; customers → only when the switch is
   "on" and only 🐢 No hurry (the chat may say "less with No hurry"). Every place with a price, Easy + Editor, new + edit; page = server. (Oregon switched to TEST Dec 26 09:57; only us-west-2a was under $1.80.)
+- ✅ **FIRST REAL OREGON FILM (Dec 26, order 1226-151139-3703bb, 15-scene Tigrinya bedtime cartoon, 3 clips, from oregon.sh log):** ordered 15:11:39, machine at work 15:13:57, done 15:39:08 (1507 s), off 15:42:11
+  (3 idle minutes work), AWS did not take it back. Voice 3.5 min · AI video install 2.6 · 3 clips 14.5 (250 / 287 / 290 s each, offload none, no out-of-memory; NOT the 66 s we hoped, 58% of the film) · final film
+  by the GPU works. About 30 machine minutes = ~$0.64 in Oregon, ~$1.14 at the Virginia rate (our estimate, his Owner page number not seen yet). natten 404 + "no uv.lock" lines are harmless. NOT tested:
+  a machine taken back by AWS, a long film. Next: his picture / sound check, one ~10-min film, then oregon.sh on.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
