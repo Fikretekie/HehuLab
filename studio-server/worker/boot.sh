@@ -5,10 +5,10 @@
 # when the worker stops (no jobs for 10 minutes) — and at the latest 4 hours after starting.
 B=$1; P=$2; MODE=${3:-work}   # 📀 Dec 19: MODE=prepare installs everything for the ready-made machine (ami_build.sh)
 LOG=/var/log/hehu-studio.log
-LOGKEY=log.txt; [ "$MODE" = "prepare" ] && LOGKEY=ami_log.txt   # (the ready-made machine never mixes into the video log)
+LOGKEY=log.txt; [ "$HEHU_PLACE" = "oregon" ] && LOGKEY=log_oregon.txt; [ "$MODE" = "prepare" ] && LOGKEY=ami_log.txt   # (the ready-made machine never mixes into the video log)
 # 👥 Dec 25: every machine has its own log; log.txt (time_check.sh …) = a machine that makes a video, never a helper
 ( while true; do
-    aws s3 cp $LOG s3://$B/${P}worker/logs/$(hostname).txt --only-show-errors
+    aws s3 cp $LOG s3://$B/${P}worker/logs/${WORKER_ID:-$(hostname)}.txt --only-show-errors
     if [ "$MODE" = "prepare" ] || [ -f /tmp/hehu_main ]; then aws s3 cp $LOG s3://$B/${P}worker/$LOGKEY --only-show-errors; fi
     sleep 20; done ) &
 echo "$(date +%H:%M:%S) 🖥️ GPU: $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)"

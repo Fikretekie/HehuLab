@@ -235,8 +235,13 @@ session, not here.
   10% off with a Studio plan (PLAN_OFF, customer_off = the bigger of plan / owner discount).
   40-min movie, 240 pictures, 10 clips: $24.89 → $18.43 (Flash + No hurry, sure) → less when learn_costs has seen 3 films (clips, film writing, Qwen text; clip_min 5.5 and text 0.02 NOT lowered by
   hand). STILL OPEN for "half": measure clips + text on the first film · faster voice (chatterbox-vllm, Tigrinya risk, not built) · Oregon Spot after January.
-- ⏸️ **OREGON SPOT — ON HOLD (Fik, Dec 26 07:18: "hold on, let's wait for it"): build nothing before AWS answers AND he says go.** Quota asked 07:11 (us-west-2, L-3819A6DF, 16 vCPUs; AWS support
-  is on it). Plan: only GPUs in Oregon (~$1.17/h), first for 🐢 No hurry; finished voice parts / clips / scenes saved as they come; 2-minute warning → back in line → a normal Virginia GPU goes on.
+- 🏔️ **OREGON SPOT — BUILT Dec 26 (AWS approved 16 vCPUs = 2 machines at 09:20; Fik: "let's start implementing now"; 132 API + 48 worker tests, page prices = server prices; NOT tested on a
+  real Spot machine, NOT deployed; switch is OFF until he runs it):** deploy/oregon.sh (look | test | on | off | log) → config/oregon.json mode. test = only the owner's videos, prices stay · on = every
+  🐢 No hurry film, priced with slow_rate() = Oregon price + 25%. Own line `queue_oregon/` (API for_oregon, ensure_oregon, 2nd machine from 3 films on, cheapest zone, never over $1.80 / h); no machine /
+  no start in 25 min → `queue_slow/` = Virginia. Never there: presenter videos, Fast, voice only. Machine: HEHU_PLACE=oregon, files + keys stay in Virginia, name "oregon-…", worker oregon_main();
+  2-minute warning (watch_for_warning → taken_back → hand_back) or any error there → back in line for Virginia; vanished machine → oregon_lost() in watch (5 min). ♻️ class Keep: jobs/<id>/keep/ voice
+  parts, clips, drawings saved one by one (Oregon + No hurry), read by every video, deleted at the end. True cost: status gpu_rate + oregon_usd. Log: oregon.sh log. Later: copy the ready-made machine
+  to Oregon (SSM /hehulab/worker_ami_oregon is read already). 40-min film: about $3.80 less GPU cost if AWS doesn't take the machine back.
 - ✅ Dec 26 morning: go.sh done · Fik compared 5 RSF scenes and likes Flash ("its precision"), given painter.sh flash (answer not seen yet). Flash wrote a nonsense sign in scene 32.
   Asked, no answer yet: 4K keeps Lite · Sudan's ARMY must not get the RSF head wrap (scene 73, both painters: our description) . Next: 1-min Keren test = real text + GPU cost (counted: planning
   240 scenes with Qwen ~ $0.35–1.75, our formula says $4.90 → lower COST["text"] only after the real number).

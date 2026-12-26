@@ -8,6 +8,8 @@ import sys
 
 import boto3
 import pytest
+from datetime import datetime, timezone
+
 from moto import mock_aws
 
 HERE = os.path.dirname(__file__)
@@ -589,7 +591,7 @@ def test_owner_login_can_upload_even_if_new(acc):
 def test_warm_up_gpu(acc, monkeypatch):
     import studio_api
     started = []
-    monkeypatch.setattr(studio_api, "ensure_worker", lambda: started.append(1) or "starting")
+    monkeypatch.setattr(studio_api, "ensure_worker", lambda **k: started.append(1) or "starting")
     w = token(acc, str(uuid.uuid4()), "wait@test.com")
     assert ucall(acc, "POST", "/studio/warm", w, {})[0] == 403  # waiting accounts cannot start the GPU
     code, r = call(acc, "POST", "/studio/warm", {})
@@ -661,7 +663,7 @@ def test_chain_waits_then_queues(api, monkeypatch):
     put("studio/chain/A.json", {"after": "A", "fresh_gpu": True,
                                 "jobs": [{"id": "B1", "kind": "dataset"}, {"id": "B2", "kind": "train"}]})
     started, running = [], [True]
-    monkeypatch.setattr(api, "ensure_worker", lambda: started.append(1) or "starting")
+    monkeypatch.setattr(api, "ensure_worker", lambda **k: started.append(1) or "starting")
     monkeypatch.setattr(api, "worker_running", lambda: running[0])
     assert api.run_chains() == []  # A still running
     put("studio/jobs/A/status.json", {"status": "done"})
@@ -2337,3 +2339,136 @@ def test_open_website_with_the_fake_card_gives_nothing_away(acc, monkeypatch):
     assert ucall(acc, "POST", "/studio/jobs", t, {"kind": "voice", "text": "ሰላም"})[1]["checkout_url"]
     monkeypatch.setattr(acc, "PAYMENTS", "live")  # real money: everybody may order
     assert ucall(acc, "GET", "/studio/me", token(acc, str(uuid.uuid4()), "new@test.com"))[1]["can_order"] is True
+
+
+# ---------- 🏔️ Dec 26: Oregon ----------
+class West:
+    """A pretend Oregon."""
+    def __init__(self, fail=""):
+        self.on, self.asked, self.fail = [], [], fail
+
+    def describe_instances(self, **kw):
+        return {"Reservations": [{"Instances": [{"InstanceId": i} for i in self.on]}]}
+
+    def describe_subnets(self, **kw):
+        return {"Subnets": [{"SubnetId": f"sn-{z}", "AvailabilityZone": f"us-west-2{z}"} for z in "abc"]}
+
+    def describe_spot_price_history(self, **kw):
+        now = datetime.now(timezone.utc)
+        return {"SpotPriceHistory": [{"InstanceType": t, "AvailabilityZone": f"us-west-2{z}", "SpotPrice": p, "Timestamp": now}
+                                     for t, z, p in (("g6e.2xlarge", "a", "1.31"), ("g6e.2xlarge", "b", "1.17"), ("g6e.2xlarge", "c", "2.10"), ("g6e.xlarge", "a", "0.90"))]}
+
+    def describe_images(self, **kw):
+        return {"Images": [{"ImageId": "ami-west", "CreationDate": "2026", "State": "available"}]}
+
+    def run_instances(self, **kw):
+        self.asked.append(kw)
+        if self.fail:
+            raise RuntimeError(self.fail)
+        self.on.append(f"i-{len(self.asked)}")
+
+
+def _oregon(api, monkeypatch, mode, fail=""):
+    west, east = West(fail), []
+    monkeypatch.setattr(api, "_WEST", [west])
+    monkeypatch.setattr(api, "ASYNC_WAKE", False)
+    monkeypatch.setattr(api, "workers_on", lambda: len(east))
+
+    class East:
+        def describe_subnets(self, **kw):
+            return {"Subnets": [{"SubnetId": "e"}]}
+
+        def run_instances(self, **kw):
+            east.append(kw)
+    monkeypatch.setattr(api, "ec2", East())
+    monkeypatch.setattr(api, "latest_ami", lambda: "ami-east")
+    api._put("studio/config/oregon.json", {"mode": mode})
+    api.load_prices(force=True)
+    return west, east
+
+
+def _slow(api, n, **more):
+    jid = f"1226-09000{n}-cccc0{n}"
+    job = _film(delivery="nohurry", owner="u1", **more)
+    job["quote"] = {**api.quote(job), **({"owner_video": True} if more.get("mine") else {})}
+    api._put(f"studio/jobs/{jid}/job.json", job)
+    api.start_job(jid, job["quote"])
+    return jid
+
+
+def _line(api, q):
+    return [o["Key"].rsplit("/", 1)[-1] for o in api.s3.list_objects_v2(Bucket=api.BUCKET, Prefix=f"studio/{q}/").get("Contents", [])]
+
+
+@pytest.fixture()
+def west_off(api):
+    yield
+    api._put("studio/config/oregon.json", {"mode": "off"})
+    api._put("studio/worker/oregon.json", {})
+    api.load_prices(force=True)
+
+
+def test_oregon_makes_the_no_hurry_films(api, monkeypatch, west_off):
+    west, east = _oregon(api, monkeypatch, "on")
+    jid = _slow(api, 1)
+    assert _line(api, "queue_oregon") == [jid] and not _line(api, "queue_slow") and len(west.asked) == 1 and not east  # no Virginia machine for it
+    ask = west.asked[0]
+    assert ask["SubnetId"] == "sn-b" and ask["InstanceMarketOptions"]["MarketType"] == "spot" and ask["ImageId"] == "ami-west"  # the cheapest zone
+    ud = ask["UserData"]
+    assert ud.startswith("#!/bin/bash\nexport AWS_DEFAULT_REGION=us-east-1") and "HEHU_PLACE=oregon HEHU_RATE=1.17 WORKER_ID=oregon-$(hostname)" in ud and "boot.sh" in ud
+    assert api.line_position(jid)["before"] == 0
+    _slow(api, 2)
+    assert len(west.asked) == 1  # one after another on the same machine
+    api.oregon_note(started_at=0)
+    _slow(api, 3)
+    assert len(west.asked) == 2 and not east  # three films: a second machine
+    normal = _film(4)
+    normal["scenes"] = [{**x, "motion": False} for x in normal["scenes"]]
+    api._put("studio/jobs/1226-090009-dddddd/job.json", {**normal, "quote": api.quote(normal)})
+    api.start_job("1226-090009-dddddd", {})
+    assert len(east) == 1 and _line(api, "queue") == ["1226-090009-dddddd"]  # a normal customer: Virginia, as always
+
+
+def test_oregon_has_no_machine_then_virginia(api, monkeypatch, west_off):
+    west, east = _oregon(api, monkeypatch, "on", fail="InsufficientInstanceCapacity")
+    a = _slow(api, 1)
+    assert len(west.asked) == 3 and all(x["SubnetId"] != "sn-c" for x in west.asked)  # every zone, never the one over $1.80
+    assert _line(api, "queue_slow") == [a] and not _line(api, "queue_oregon") and len(east) == 1
+    _slow(api, 2)
+    assert len(west.asked) == 3 and len(_line(api, "queue_slow")) == 2  # it rests 30 minutes before Oregon is asked again
+
+
+def test_oregon_test_mode_only_for_the_owner(api, monkeypatch, west_off):
+    west, east = _oregon(api, monkeypatch, "test")
+    assert api.quote(_film(delivery="nohurry"))["gpu_rate"] == api.GPU_RATE  # prices stay
+    _slow(api, 1)
+    assert not west.asked and len(east) == 1
+    _slow(api, 2, mine=True)
+    assert len(west.asked) == 1 and len(_line(api, "queue_oregon")) == 1
+    assert json.loads(api.warm({"sub": "o", "admin": True})["body"])["worker"] == "oregon"
+
+
+def test_oregon_price_and_true_cost(api, monkeypatch, west_off):
+    before = api.quote(_film(delivery="nohurry"))
+    _oregon(api, monkeypatch, "on")
+    q, std = api.quote(_film(delivery="nohurry")), api.quote(_film())
+    assert q["gpu_rate"] == 1.46 and q["cost_usd"] < before["cost_usd"] and q["price_usd"] < before["price_usd"] and std["gpu_rate"] == api.GPU_RATE
+    assert api.quote(_film(delivery="nohurry", presenter={"mode": "ends"}))["gpu_rate"] == api.GPU_RATE and not api.for_oregon(_film(delivery="nohurry", presenter={"id": "x"}))
+    st = {"status": "done", "took_seconds": 3600 - 180}
+    job = {"kind": "video"}
+    assert api.real_cost(job, st) == 2.24 and api.real_cost(job, {**st, "gpu_rate": 1.17, "oregon_usd": 0.5}) == 1.67
+
+
+def test_oregon_machine_disappears(api, monkeypatch, west_off):
+    west, east = _oregon(api, monkeypatch, "on")
+    a, b = _slow(api, 1), _slow(api, 2)
+    now = time.time()
+    for jid in (a, b):
+        api.s3.delete_object(Bucket=api.BUCKET, Key=f"studio/queue_oregon/{jid}")
+        api._put(f"studio/jobs/{jid}/status.json", {"id": jid, "status": "running", **({"oregon_left_at": now - 100} if jid == b else {})})
+    api._put("studio/worker/on/oregon-1.json", {"job": a, "place": "oregon", "iid": "i-gone", "since": now - 3800, "at": now - 200, "rate": 1.2})
+    api._put("studio/worker/on/oregon-2.json", {"job": b, "place": "oregon", "iid": "i-gone2", "since": now - 3800, "at": now - 200, "rate": 1.2})
+    assert api.jobs_running() == [] and api.oregon_lost() == [a]  # b was handed back already: Virginia is making it
+    st = api._get(f"studio/jobs/{a}/status.json")
+    assert st["status"] == "queued" and st["oregon_usd"] == pytest.approx(1.2, abs=0.01) and _line(api, "queue_slow") == [a]
+    assert not api.oregon_beats()

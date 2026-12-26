@@ -23,9 +23,9 @@ const r4 = (n) => Math.round(n * 10000) / 10000;
 const r2 = (n) => Math.round((n + 1e-9) * 100) / 100;
 const timesCost = (style) => { const t = PRICES[style || "docu"].times; return t / (1 - t * COST.fee_pct); };
 export const pictureCost = () => (COST.picture + COST.text) * COST.fix; // 👑 one AI picture: drawing, redraws, planning and checking
-export const clipCostUsd = () => (COST.clip_min / 60) * GPU_RATE * COST.fix;
+export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * COST.fix;
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
-export const clipPrice = (style) => r4(clipCostUsd() * timesCost(style));
+export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
 const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
 const uhdMinutes = (minutes, fast, copy) => 3 + Math.min(minutes * 6, fast ? 15 : 40) + (copy ? 8 : 0);
 export const uhdPrice = (style, minutes, fast = false, copy = false) => r2((uhdMinutes(minutes, fast, copy) / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 4K for this video
@@ -122,17 +122,18 @@ export function quote(job, discountPct = 0, promo = null) {
   if (style !== "voice" && !nohurry) baseMin += helpersFor(minutes, aiClips) * COST.helper_min;
   if (job.presenter) baseMin += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) baseMin += uhdMinutes(minutes, fast, job.youtubeCopy);
-  const baseCost = ((baseMin / 60) * GPU_RATE + (style === "voice" ? 0 : COST.text_base)) * COST.fix;
+  const rate = nohurry && !job.presenter ? COST.slow_rate || GPU_RATE : GPU_RATE; // 🏔️ Dec 26: No hurry films are made on cheaper machines in Oregon
+  const baseCost = ((baseMin / 60) * rate + (style === "voice" ? 0 : COST.text_base)) * COST.fix;
   const picturesUsd = r2(draws * picturePrice(style));
-  const aiVideoUsd = r2(aiClips * clipPrice(style));
+  const aiVideoUsd = r2(aiClips * clipPrice(style, rate));
   let price = r2((baseCost + COST.fee_usd) * timesCost(style) + picturesUsd + aiVideoUsd);
   if (fast) price = r2(price * (1 + FAST_EXTRA));
   const minimumApplied = price < minimum;
   price = Math.max(minimum, price);
-  let cost = baseCost + draws * pictureCost() + aiClips * clipCostUsd();
+  let cost = baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate);
   // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
   if (uhd && job.uhdKeptSeconds) {
-    const more = ((uhdMinutes(minutes + job.uhdKeptSeconds / 60, fast) - uhdMinutes(minutes, fast)) / 60) * GPU_RATE * COST.fix;
+    const more = ((uhdMinutes(minutes + job.uhdKeptSeconds / 60, fast) - uhdMinutes(minutes, fast)) / 60) * rate * COST.fix;
     price = r2(price + r2(more * timesCost(style)));
     cost += more;
   }
@@ -435,7 +436,7 @@ export const clearDraft = (keep = true) => call("/studio/me/draft", { method: "P
 export const bringBackDraft = () => call("/studio/me/draft", { method: "POST", body: { restore: true } });
 
 // 🔥 start the GPU early while the creator works on Pictures / plan / Make (repeated every 3 minutes)
-export const warmGpu = () => call("/studio/warm", { method: "POST", body: {} }).catch(() => null);
+export const warmGpu = (delivery) => call("/studio/warm", { method: "POST", body: { delivery } }).catch(() => null);
 
 export const payAgain = (id) => call(`/studio/jobs/${id}/pay`, { method: "POST", body: {} });
 

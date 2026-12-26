@@ -13,7 +13,7 @@ done
 echo "$EMAIL" > ~/.hehu_email
 echo "👤 $EMAIL"
 echo "⬇️  Getting the newest scripts..."
-for f in studio_deploy studio_users studio_email studio_payments studio_social studio_auth deploy_staging ami_build; do
+for f in studio_deploy studio_users studio_email studio_payments studio_social studio_auth deploy_staging ami_build oregon; do
   curl -fsSL "$RAW/$f.sh" -o ~/$f.sh && echo "   ✓ $f.sh"
 done
 echo; echo "━━━ 1/4 Server ━━━";   bash ~/studio_deploy.sh $BRANCH

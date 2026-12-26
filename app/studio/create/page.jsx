@@ -504,6 +504,8 @@ export default function StudioCreate() {
   const [scenes, setScenes] = useState([]);
   const [planFor, setPlanFor] = useState("");
   const [delivery, setDelivery] = useState("standard");
+  const deliveryRef = useRef(delivery); // (the GPU warm-up asks it every 3 minutes)
+  deliveryRef.current = delivery;
   const [quality, setQuality] = useState("hd"); // 📺 "hd" (1280x720) or "4k" (3840x2160)
   // 🔤 Dec 15 (Fik): subtitles in the spoken language, in English, or both (English lines pasted one per scene)
   const [subs, setSubs] = useState("spoken");
@@ -1063,7 +1065,7 @@ export default function StudioCreate() {
   useEffect(() => {
     // Dec 17: not while the picture previews are still drawing (a long story = ~20 minutes of an idle GPU)
     if (!(step === 5 || (step === 4 && (!pv || pv.stage === "failed" || pvDone(pv)))) || isVoice || !account?.can_order || (job && job.status !== "failed")) return;
-    const ping = () => document.visibilityState === "visible" && warmGpu();
+    const ping = () => document.visibilityState === "visible" && warmGpu(deliveryRef.current);
     ping();
     const t = setInterval(ping, 3 * 60 * 1000);
     return () => clearInterval(t);
@@ -3906,7 +3908,7 @@ export default function StudioCreate() {
                 {!isVoice && <li>🔤 Subtitles{brand.logo && !noLogo ? " · 🏷️ your logo" : " · 🚫 no logo"}</li>}
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
-                {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(clipPrice(kind))} = {money(q.aiVideoUsd)}</li>}
+                {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(q.aiVideoUsd / q.aiVideoScenes)} = {money(q.aiVideoUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
               {!owner && creditUsed > 0 && <p className="mt-1 rounded-xl bg-good-soft p-2 text-sm font-bold text-good">⭐ Your credit − {money(creditUsed)}<br />You pay {money(toPay)}{toPay ? " by card" : ""}</p>}

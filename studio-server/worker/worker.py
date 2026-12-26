@@ -42,6 +42,9 @@ T0 = time.time()
 # card on the website shows what this machine is doing RIGHT NOW.
 LIVE = {"jobs": None, "jid": None, "lines": [], "at": 0.0}
 WORKER_ID = os.environ.get("WORKER_ID") or __import__("socket").gethostname()
+OREGON = os.environ.get("HEHU_PLACE") == "oregon"  # 🏔️ Dec 26: a cheap Spot machine that AWS may take back (2 minutes warning)
+RATE = float(os.environ.get("HEHU_RATE") or 1.17)  # $ an hour of this Oregon machine
+HOLD = threading.RLock()  # one change of a video's status at a time; the 2-minute warning keeps it for good
 
 
 def live_for(jobs, jid):
@@ -97,6 +100,10 @@ class Jobs:
         s3.put_object(Bucket=self.b, Key=key, Body=json.dumps(obj, ensure_ascii=False).encode(), ContentType="application/json")
 
     def status(self, jid, **kw):
+        with HOLD:
+            return self._status(jid, **kw)
+
+    def _status(self, jid, **kw):
         key = f"{self.p}jobs/{jid}/status.json"
         st = self.get(key, {"id": jid})
         if kw.get("message") and LIVE.get("jid") == jid and "live" not in kw:  # ⏱️ each step also shows as a live line
@@ -398,7 +405,7 @@ def shared_voice(film, py, items, work, env):
     return "\n".join(lines)
 
 
-def run_voice(items, work):
+def run_voice(items, work, on_done=None):
     """items: [{"text", "voice", "out"}] -> {out: seconds}. One process loads the voice model once."""
     if not items:
         return {}
@@ -407,7 +414,7 @@ def run_voice(items, work):
     if NOW["film"] and len(items) > 3:
         out = shared_voice(NOW["film"], py, items, work, env)
     else:
-        out = read_together(py, items, work, env, voice_readers(len(items)))
+        out = read_together(py, items, work, env, voice_readers(len(items)), on_done=on_done)
     done = {}
     for line in out.splitlines():
         if line.startswith("ITEM_DONE "):
@@ -565,7 +572,7 @@ def plain_clips(clips):
     return made
 
 
-def run_ltx(clips, work):
+def run_ltx(clips, work, on_done=None):
     """clips: [{"prompt", "image"|None, "seconds", "out"}] -> set of outs made. Model loaded once (ltx_batch.py);
     if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
     if not clips:
@@ -582,7 +589,7 @@ def run_ltx(clips, work):
     if not can:
         return set()
     try:
-        return make_clips(clips, work)
+        return make_clips(clips, work, on_done=on_done)
     except RuntimeError as e:
         log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
         return plain_clips(clips)
@@ -2320,6 +2327,120 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
 
 # ♻️ Dec 25 (Fik, asked Dec 20: "if it crashed, start right from the crash"): the finished HD film (voice, subtitles, music) is kept before the
 # long 4K step. 🔁 Try again of the SAME order then goes straight to 4K; a film that was 4K already goes straight to its thumbnails.
+class Keep:
+    """♻️ Dec 26 (🏔️ Oregon: AWS can take the machine back in the middle of a film): every voice part, AI clip and drawing goes to S3 the moment it
+    is finished (jobs/<id>/keep/), so the next machine only makes what is missing. Its name = a print of everything that decides it.
+    Read for every video; written for Oregon and 🐢 No hurry films (one machine, hours of work)."""
+
+    def __init__(self, jobs, jid, save):
+        self.jobs, self.pre, self.save, self.n = jobs, f"{jobs.p}jobs/{jid}/keep/", save, 0
+        self.have = {}
+        try:
+            for page in s3.get_paginator("list_objects_v2").paginate(Bucket=jobs.b, Prefix=self.pre):
+                for o in page.get("Contents", []):
+                    name = o["Key"].rsplit("/", 1)[-1]
+                    self.have["_".join(name.rsplit(".", 1)[0].split("_")[:2])] = o["Key"]
+        except Exception as e:
+            log(f"⚠️ kept parts: {str(e)[:150]}")
+
+    @staticmethod
+    def name(kind, what):
+        import hashlib
+        return f"{kind}_{hashlib.sha1(json.dumps(what, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:20]}"
+
+    def get(self, name, to):
+        """→ the file's name in S3 when it was kept (the file is at `to` then), else None"""
+        key = self.have.get(name)
+        if not key:
+            return None
+        try:
+            s3.download_file(self.jobs.b, key, str(to))
+            self.n += 1
+            return key.rsplit("/", 1)[-1]
+        except Exception as e:
+            log(f"⚠️ kept part {name}: {str(e)[:120]}")
+            return None
+
+    def put(self, name, file, more=""):
+        if not self.save:
+            return
+        try:
+            key = f"{self.pre}{name}{more}{Path(file).suffix}"
+            s3.upload_file(str(file), self.jobs.b, key)
+            self.have[name] = key
+        except Exception as e:  # never stop a film for its safety copy
+            log(f"⚠️ could not keep {name}: {str(e)[:120]}")
+
+    def voices(self, items, work):
+        done, left, names = {}, [], {}
+        for it in items:
+            names[str(it["out"])] = n = self.name("voice", {k: v for k, v in it.items() if k != "out"})
+            got = self.get(n, it["out"])
+            try:
+                done[it["out"]] = float(got.rsplit(".", 1)[0].split("_")[2]) if got else None
+            except (IndexError, ValueError):
+                done[it["out"]] = None
+            if done[it["out"]] is None:
+                done.pop(it["out"])
+                left.append(it)
+        if done:
+            log(f"♻️ {len(done)} of {len(items)} voice parts were read already — kept")
+
+        def on_done(ln):
+            if ln.startswith("ITEM_DONE "):
+                _, f, sec, _pct = ln.split(" ", 3)
+                self.put(names[f], f, f"_{sec}")
+        if left:
+            done.update(run_voice(left, work, **({"on_done": on_done} if self.save else {})))
+        return done
+
+    def clips(self, clips, work):
+        made, left, names = set(), [], {}
+        for c in clips:
+            names[c["out"]] = c["keep"]
+            if self.get(c["keep"], c["out"]):
+                made.add(c["out"])
+            else:
+                left.append(c)
+        if made:
+            log(f"♻️ {len(made)} of {len(clips)} AI clips were made already — kept")
+
+        def on_done(ln):
+            if ln.startswith("CLIP_DONE "):
+                f = ln.split(" ", 2)[1]
+                self.put(names[f], f)
+        if left:
+            made |= run_ltx(left, work, **({"on_done": on_done} if self.save else {}))
+        return made
+
+    def pictures(self, items, what, make):
+        """items like draw_pictures; what(item) = everything that decides the picture; make(the missing ones) → set of outs"""
+        done, left = set(), []
+        for it in items:
+            it_name = self.name("pic", what(it))
+            if self.get(it_name, it["out"]):
+                done.add(it["out"])
+            else:
+                left.append((it_name, it))
+        if done:
+            log(f"♻️ {len(done)} of {len(items)} pictures were made already — kept")
+        for k in range(0, len(left), 20 if self.save else max(1, len(left))):  # (20 at a time: a machine that is taken back loses at most 20)
+            part = left[k:k + (20 if self.save else len(left))]
+            new = make([it for _, it in part])
+            for n, it in part:
+                if it["out"] in new:
+                    self.put(n, it["out"])
+            done |= new
+        return done
+
+    def clear(self):
+        for key in self.have.values():
+            try:
+                s3.delete_object(Bucket=self.jobs.b, Key=key)
+            except Exception:
+                pass
+
+
 STAGE_SKIP = ("tries", "payment", "quote", "created", "started", "email", "promo", "updated")
 
 
@@ -2808,7 +2929,7 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, status="running", progress=4, message=f"♻️ {kept} of {len(scenes)} scenes already made — continuing from there")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     n_clips = sum(1 for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse)
-    if share.ON and NOW["machines"] and job.get("delivery") != "nohurry":  # 🐢 No hurry = this machine alone (cheapest) · 👥 from here on, free GPU machines may help this film
+    if share.ON and NOW["machines"] and job.get("delivery") != "nohurry" and not OREGON:  # 🐢 No hurry = this machine alone (cheapest) · 👥 from here on, free GPU machines may help this film
         NOW["film"] = share.Film(NOW["machines"], jid, time.time_ns())
         try:
             NOW["film"].open("soon", clips=n_clips, fast=job.get("delivery") == "fast")
@@ -2819,7 +2940,8 @@ def do_video(jobs, jid, job, work):
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
               "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
-    voiced = run_voice(voice_items(job, items), work)
+    keep = Keep(jobs, jid, OREGON or job.get("delivery") == "nohurry")
+    voiced = keep.voices(voice_items(job, items), work)
     owned = {}  # 📼 i -> (file, its real length)
     for i, sc in enumerate(scenes):
         if sc.get("card") == "own" and i not in reuse:
@@ -2916,8 +3038,8 @@ def do_video(jobs, jid, job, work):
     if want:
         jobs.status(jid, progress=25, message=f"Drawing {len(want)} picture(s) with our AI")
         OPENAI_USED[0] = 0
-        drawn = draw_pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i}
-                               for i in want], work, picture_look(job))
+        drawn = keep.pictures([{"prompt": scenes[i]["draw"], "out": str(work / f"pic_{i}_ai.jpg"), "seed": 7 + i} for i in want],
+                              lambda it: [it["prompt"], it["seed"], picture_look(job)], lambda part: draw_pictures(part, work, picture_look(job)))
         jobs.status(jid, drawn_openai=OPENAI_USED[0])  # 👑 how many pictures OpenAI drew (a few cents each)
         for i in want:
             src = work / f"pic_{i}_ai.jpg"
@@ -2953,8 +3075,10 @@ def do_video(jobs, jid, job, work):
                 twin[i] = next((k for k in paint if k < i and scenes[i].get("image") and scenes[k].get("image") == scenes[i]["image"]), i)
             if sync.get("refine"):
                 jobs.status(jid, progress=27, message="Making every picture as rich as your look picture")
-                done = refine_pictures([{"init": str(full[i]), "prompt": str(scenes[i].get("draw") or scenes[i].get("prompt") or ""),
-                                         "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in paint if twin[i] == i], work, picture_look(job))
+                done = keep.pictures([{"init": str(full[i]), "prompt": str(scenes[i].get("draw") or scenes[i].get("prompt") or ""),
+                                       "out": str(work / f"pic_{i}_rich.jpg"), "seed": 7 + i} for i in paint if twin[i] == i],
+                                     lambda it: ["rich", it["prompt"], it["seed"], picture_look(job), scenes[it["seed"] - 7].get("image")],
+                                     lambda part: refine_pictures(part, work, picture_look(job)))
                 for i in paint:
                     if str(work / f"pic_{twin[i]}_rich.jpg") in done:
                         full[i] = work / f"pic_{twin[i]}_rich.jpg"
@@ -2994,10 +3118,11 @@ def do_video(jobs, jid, job, work):
             if sc.get("gentle"):  # 🌿 Dec 17 (rabbit test: the bird turned into a squirrel while moving)
                 prompt = (what + ". " if what else "") + GENTLE
             clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
-                          "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4")})
+                          "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4"),
+                          "keep": Keep.name("clip", [i, prompt, round(dur[i], 1), sc.get("image"), sc.get("draw"), sync])})
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
-    made = run_ltx(clips, work)
+    made = keep.clips(clips, work)
     if NOW["film"]:  # 👥 the helpers are free now (their GPU time counts in our cost)
         film, NOW["film"] = NOW["film"], None
         film.close()
@@ -3015,6 +3140,7 @@ def do_video(jobs, jid, job, work):
         for c, c2 in zip(still, again):
             if c2["out"] in made2 and clip_motion(c2["out"]) > clip_motion(c["out"]):
                 shutil.move(c2["out"], c["out"])
+                keep.put(c["keep"], c["out"])
     # 🎥 Dec 20: scenes that should move but got no AI clip — marked, so a later try makes them again
     nomo = {i for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse and str(work / f"clip_{i}.mp4") not in made}
     if nomo:
@@ -3037,7 +3163,7 @@ def do_video(jobs, jid, job, work):
                 key = f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4"
                 s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
                 saved[i] = {"fp": prints[i], "key": key, "dur": dur[i], **({"nomo": True} if i in nomo else {})}
-            if last or len(saved) % 10 == 0:
+            if last or OREGON or len(saved) % 10 == 0:  # (🏔️ the list too: this machine can be gone in 2 minutes)
                 done = [reuse[k] | {"fp": prints[k]} if k in reuse else saved[k] for k in sorted(set(reuse) | set(saved))]
                 jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": done, "base": job.get("base"), "partial": not last})
         except Exception as e:
@@ -3314,6 +3440,7 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, **status_extra)
     if job.get("quality") == "4k":
         stage_clear(jobs, jid)
+    keep.clear()
     return keys, " ".join(notes)
 
 
@@ -3692,13 +3819,18 @@ def process(jobs, jid, root):
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
-                    took_seconds=round(time.time() - t))
+                    took_seconds=round(time.time() - t), **({"gpu_rate": RATE, "made_in": "oregon"} if OREGON else {}))
         log(f"✅ {jid} done in {time.time() - t:.0f} s")
     except CustomerError as e:  # 🛑 a clear reason for the customer, the technical one for the owner
         log(f"❌ {jid}: {e} | {e.owner}")
         jobs.status(jid, status="failed", message=str(e), owner_error=e.owner[-300:])
     except Exception as e:
         log(f"❌ {jid}: {e}")
+        if OREGON:  # 🏔️ a problem on a cheap machine is never the customer's problem: a normal one goes on from here
+            with HOLD:
+                hand_back(jobs, jid, t, str(e))
+                NOW["jid"] = None  # (a warning in this moment must not send it back twice)
+            return
         jobs.status(jid, status="failed", message="Something went wrong while making it. Press 🔁 Try again — no new payment, "
                     "nothing to set up again.", owner_error=str(e)[-300:])  # (the technical reason: owner only)
     finally:
@@ -3706,6 +3838,91 @@ def process(jobs, jid, root):
             NOW["film"].clean()
             NOW["film"] = None
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------- 🏔️ Oregon: AWS takes the machine back ----------
+def hand_back(jobs, jid, since, why):
+    """This film goes back in line; a normal machine in Virginia goes on where it stopped (finished scenes, voice parts, clips are in S3)."""
+    st = jobs.get(f"{jobs.p}jobs/{jid}/status.json", {}) or {}
+    if st.get("status") not in ("queued", "running"):
+        return False  # (it was finished in this very moment)
+    spent = max(0.0, time.time() - since) / 3600 * RATE
+    jobs._status(jid, status="queued", message="♻️ Moving to another machine. Nothing is lost, your video goes on from there.",
+                 oregon_usd=round(float(st.get("oregon_usd") or 0) + spent, 3), oregon_left=str(why)[-200:], oregon_left_at=time.time())
+    s3.put_object(Bucket=jobs.b, Key=f"{jobs.p}queue_slow/{jid}", Body=b"")
+    log(f"🏔️ {jid} goes back in line for Virginia: {str(why)[:150]}")
+    return True
+
+
+def aws_says(path):
+    """What AWS tells this machine about itself (None = nothing)."""
+    import urllib.request
+    base = "http://169.254.169.254/latest/"
+    try:
+        ask = urllib.request.Request(base + "api/token", method="PUT", headers={"X-aws-ec2-metadata-token-ttl-seconds": "300"})
+        key = urllib.request.urlopen(ask, timeout=2).read().decode()
+        return urllib.request.urlopen(urllib.request.Request(base + path, headers={"X-aws-ec2-metadata-token": key}), timeout=2).read().decode()
+    except Exception:  # (404 = no warning)
+        return None
+
+
+def taken_back(jobs, machines, leave=os._exit):
+    """The 2-minute warning came: hand the film back at once and stop, so nothing here writes over it any more."""
+    HOLD.acquire()  # (never given back: the main program can't change the status any more)
+    try:
+        if NOW.get("jid"):
+            hand_back(jobs, NOW["jid"], NOW["since"], "AWS took the cheap machine back")
+    except Exception as e:
+        print("hand back:", str(e)[:200], flush=True)
+    else:
+        machines.bye()  # (if it did not work, its last sign of life stays: the server then finds the film, oregon_lost)
+    leave(0)
+
+
+def watch_for_warning(jobs, machines):
+    def look():
+        while True:
+            if aws_says("meta-data/spot/instance-action"):
+                print("⏰ AWS takes this machine back in 2 minutes", flush=True)
+                return taken_back(jobs, machines)
+            time.sleep(5)
+    threading.Thread(target=look, daemon=True).start()
+
+
+def oregon_main(jobs, machines, root):
+    """🏔️ Only the films of its own line, one after another. No helping, no warm-up waiting: off after 3 idle minutes."""
+    NOW.update(jid=None, since=0)
+    machines.say(place="oregon", iid=aws_says("meta-data/instance-id"), rate=RATE)
+    watch_for_warning(jobs, machines)
+    log(f"🏔️ Oregon machine, ${RATE:.2f} an hour")
+    idle_since = time.time()
+    while True:
+        with HOLD:  # (taken and noted in one step: a warning in between would lose the film)
+            jid = jobs.claim(("queue_oregon/",))
+            if jid:
+                NOW.update(jid=jid, since=time.time())
+        if not jid:
+            if time.time() - idle_since > IDLE_MINUTES * 60:
+                log("💤 no jobs, switching off")
+                machines.bye()
+                return
+            time.sleep(15)
+            continue
+        machines.say(job=jid, since=NOW["since"])
+        Path("/tmp/hehu_main").touch()
+        live_for(jobs, jid)
+        log(f"🎬 job {jid}")
+        fresh_helpers(jobs)
+        safety_off(720)
+        try:
+            process(jobs, jid, root)
+        finally:
+            LIVE["jid"] = None
+            with HOLD:
+                NOW.update(jid=None)
+            machines.say(job=None)
+        safety_off(60)
+        idle_since = time.time()
 
 
 def safety_off(minutes):
@@ -3763,6 +3980,8 @@ def main(bucket, prefix):
     machines = share.Machines(s3, bucket, prefix, WORKER_ID)
     machines.start()
     NOW["machines"] = machines
+    if OREGON:
+        return oregon_main(jobs, machines, root)
     try:
         tag_new_music(jobs, root)
     except Exception as e:
