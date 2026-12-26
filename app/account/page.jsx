@@ -7,15 +7,15 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import SiteHeader from "../../components/SiteHeader";
-import { PLANS, buyPlan, getMe, loadPrices, money, signedIn } from "../../components/studioApi";
+import { COST, PLANS, PLAN_OFF, buyPlan, clipCostUsd, clipPrice, getMe, loadPrices, money, signedIn } from "../../components/studioApi";
 
 const CARDS = [
   { id: "education", icon: "📚", title: "Education", per: "a month · 1 child",
     points: ["Every level, lesson and game", "Homework, reading & writing", "Friday report for parents"] },
   { id: "creator", icon: "🎬", title: "Studio Creator", per: "a month",
-    points: ["credit", "Use it on any video: news, ads, cartoons, 4K…", "Unused credit carries over"] },
+    points: ["credit", "off", "Use it on any video: news, ads, cartoons, 4K…", "Unused credit carries over"] },
   { id: "both", icon: "⭐", title: "Education + Studio", per: "a month", best: true,
-    points: ["Everything in Education", "credit", "Cheaper than both apart"] },
+    points: ["Everything in Education", "credit", "off", "Cheaper than both apart"] },
 ];
 
 function Account() {
@@ -35,6 +35,8 @@ function Account() {
     setBusy(plan); setErr("");
     try { window.location.href = (await buyPlan(plan)).checkout_url; } catch (e) { setErr(e.message); setBusy(""); }
   }
+  const stripe = (p) => p.usd * COST.fee_pct + COST.fee_usd;
+  const creditCost = (p) => (p.credit / (1 - PLAN_OFF / 100)) * (clipCostUsd() / clipPrice("docu")); // 👑 what the videos bought with it cost us
   const apart = PLANS.education.usd + PLANS.creator.usd;
   return (
     <>
@@ -46,7 +48,7 @@ function Account() {
         {me && (
           <div className="card mt-6 flex flex-wrap items-center gap-6 p-6">
             <span className="text-lg">Your plan: <b>{me.plan ? `${CARDS.find((c) => c.id === me.plan)?.icon} ${CARDS.find((c) => c.id === me.plan)?.title}` : "none yet (Studio: pay per video)"}</b></span>
-            <span className="text-lg">Studio credit: <b>{money(me.credit_usd || 0)}</b></span>
+            <span className="text-lg">Studio credit: <b>{money(me.credit_usd || 0)}</b>{me.credit_waiting_usd > 0 && <span className="text-sm text-muted"> + {money(me.credit_waiting_usd)} waiting on a payment you didn't finish (it comes back by itself)</span>}</span>
             {me.plan && <span className="text-sm text-muted">To stop the plan, email us at hello@hehulab.org — it ends at the end of the month, your credit stays.</span>}
           </div>
         )}
@@ -62,13 +64,13 @@ function Account() {
                 <h3 className="mt-2 text-2xl font-bold">{c.title}</h3>
                 <p className="mt-1"><b className="font-display text-3xl">{money(p.usd)}</b> <span className="text-muted">{c.per}</span></p>
                 <ul className="my-5 space-y-1.5">
-                  {c.points.map((pt) => <li key={pt}>✓ {pt === "credit" ? `${money(p.credit)} of video credit every month` : pt}</li>)}
+                  {c.points.map((pt) => <li key={pt}>✓ {pt === "credit" ? `${money(p.credit)} of video credit every month` : pt === "off" ? `${PLAN_OFF}% off every video` : pt}</li>)}
                 </ul>
                 {owner && (
                   <p className="mb-4 rounded-xl bg-soft p-3 text-sm font-bold">
-                    👑 Stripe fee about {money(p.usd * 0.029 + 0.3)}.
-                    {p.credit > 0 ? ` Credit given ${money(p.credit)}: our GPU cost is about a third of that (≈${money(p.credit / 3)}).` : ""}
-                    {" "}Profit before tax ≈ {money(p.usd - (p.usd * 0.029 + 0.3) - p.credit / 3)} a month.
+                    👑 Stripe fee about {money(stripe(p))}.
+                    {p.credit > 0 ? ` The ${money(p.credit)} credit costs us about ${money(creditCost(p))}, and every video is ${PLAN_OFF}% cheaper for them.` : ""}
+                    {" "}Profit before tax ≈ {money(p.usd - stripe(p) - creditCost(p))} a month + what they pay for more videos.
                   </p>
                 )}
                 {signed ? (

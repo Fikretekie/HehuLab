@@ -27,7 +27,7 @@ import share  # 👥 Dec 25: the GPU machines help each other
 import gfx_motion  # 📈 Dec 25: the moving graphics
 
 HERE = Path(__file__).resolve().parent
-IDLE_MINUTES = float(os.environ.get("IDLE_MINUTES", "10"))
+IDLE_MINUTES = float(os.environ.get("IDLE_MINUTES", "3"))  # 💰 Dec 26 (was 10: we paid for waiting)
 W, H, FPS = 1920, 1080, 30             # finished video — 📺 Dec 18 (Fik: "pictures not super clear"): Full HD, was 1280x720
 S = H / 720                             # size factor for things measured on the old 720 screen
 LW, LH = 1344, 768                     # LTX clip size (divisible by 64), scaled to W x H at the end
@@ -107,12 +107,12 @@ class Jobs:
         self.put(key, st)
         return st
 
-    def claim(self):
+    def claim(self, lines=("queue_fast/", "queue/")):
         """The oldest waiting job (job ids start with the time), or None.
         👥 Dec 19 (several GPU machines): a job is taken with an S3 write that only ONE machine can win
         (IfNoneMatch="*" on jobs/<id>/claim/<time the job was queued>, so 🔁 Try again gets a new claim), so two machines never make the same video."""
         found = []
-        for line in ("queue_fast/", "queue/"):  # 🚀 Fast videos first
+        for line in lines:  # 🚀 Fast videos first (🐢 "queue_slow/" is asked for separately, when nothing else is to do)
             r = s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}{line}")
             found += sorted(r.get("Contents", []), key=lambda x: x["Key"])
         for o in found:
@@ -273,7 +273,9 @@ LTX_BASE = ["--transformer-path", LTX_FILES["transformer"], "--text-encoder-path
             # 🧠 Dec 12: every clip ran out of GPU memory on the L40S (44 GB): "CUDA out of memory ... 40 MiB free".
             # --offload cpu keeps the 22B model in the machine's RAM and streams it to the GPU layer by layer
             # (LTX docs: ~36 GB RAM + ~5 GB VRAM), leaving the GPU for the video itself. A bit slower, but it fits.
-            "--offload", os.environ.get("LTX_OFFLOAD", "cpu")]
+            # 💰 Dec 26: another team makes a clip in ~66 s on the same GPU with the whole model on it (ours took ~4 minutes, streaming it).
+            # So "none" is tried first; a clip that runs out of GPU memory is made again at once the old way (ltx_batch.py) — nothing is lost.
+            "--offload", os.environ.get("LTX_OFFLOAD", "none")]
 LTX_ENV = {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}  # LTX docs: less wasted GPU memory with fp8
 
 
@@ -499,6 +501,8 @@ def make_clips(clips, work, take=None, on_done=None, others=None, total=None):
     for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
         if ln.startswith("CLIP_FAIL "):
             log("   ⚠️ AI motion clip failed: " + ln[10:][:400])
+        elif ln.startswith(("CLIP_TIME ", "⚠️ the AI video model")):  # 💰 the real minutes of a clip (deploy/time_check.sh reads them)
+            log("🎥 " + ln.replace("CLIP_TIME ", "AI clip made in "))
     return {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
 
 
@@ -554,7 +558,7 @@ def plain_clips(clips):
     made = set()
     for c in clips:
         try:
-            sh(["uv", "run", "--no-sync", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *ltx_args(c)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
+            sh(["uv", "run", "--no-sync", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE[:-1], "cpu", *ltx_args(c)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
             made.add(c["out"])
         except RuntimeError as e2:
             log("   ⚠️ clip failed: " + str(e2)[-200:])
@@ -803,6 +807,18 @@ def _ssm(name):
 
 
 SEEDREAM_MODELS = ["bytedance-seed/seedream-5-0-lite", "bytedance-seed/seedream-5-0-pro"]  # Dec 21 (Fik): Lite first ($0.035)
+
+
+def seedream_models():
+    """💰 Dec 26: the owner's painter switch (deploy/painter.sh → config/painter.json): "flash" = Seedream 5 Flash first, at half the price."""
+    try:
+        if (Jobs(BUCKET, "studio/").get("studio/config/painter.json", {}) or {}).get("painter") == "flash":
+            return ["bytedance-seed/seedream-5-0-flash", *SEEDREAM_MODELS]
+    except Exception as e:
+        log(f"⚠️ painter switch: {str(e)[:120]}")
+    return SEEDREAM_MODELS
+
+
 SEEDREAM_USED = [0]
 
 
@@ -819,7 +835,7 @@ def seedream_draw(items, style="photo"):
 
     def one(it, model):
         body = json.dumps({"model": model, "prompt": look + it["prompt"].strip() + " Wide 16:9 scene. One single picture filling the frame: never a collage, split screen, panels or several pictures side by side. No text, no letters, no logo.",
-                           "aspect_ratio": "3:2", "n": 1}).encode()
+                           "aspect_ratio": "3:2", "n": 1, **({"resolution": "2K"} if model.endswith("-flash") else {})}).encode()
         req = urllib.request.Request("https://openrouter.ai/api/v1/images", data=body, method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json",
             "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
@@ -832,7 +848,7 @@ def seedream_draw(items, style="photo"):
         return it["out"]
 
     model, done = None, set()
-    for m in SEEDREAM_MODELS:
+    for m in seedream_models():
         try:
             done = {one(items[0], m)}
             model = m
@@ -1102,6 +1118,36 @@ def media_seconds(path):
 
 ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
+_GPU_ENC = {}
+
+
+def final_encoder():
+    """💰 Dec 26: the finished film is written by the GPU's own video chip (measured: in this last step 2/3 of the time is writing the video).
+    Only for whole films: the scene pieces stay libx264, because pieces are joined without writing them again (also old ones, in an edit)."""
+    if "enc" not in _GPU_ENC:
+        t = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={FPS}:d=1",
+                            "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
+        _GPU_ENC["enc"] = ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "21", "-b:v", "0"] if t.returncode == 0 else CPU_FINAL
+        log(f"🎞️ The film is written by the {'GPU' if t.returncode == 0 else 'processor'}")
+    return _GPU_ENC["enc"]
+
+
+CPU_FINAL = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+
+
+def write_film(before, after):
+    """ffmpeg …before… <encoder> …after… : with the GPU, and once more with the processor if the GPU can't."""
+    enc = final_encoder()
+    try:
+        sh([*before, *enc, *after])
+    except RuntimeError as e:
+        if enc is CPU_FINAL:
+            raise
+        log(f"⚠️ the GPU could not write the film, the processor does it: {str(e)[-200:]}")
+        _GPU_ENC["enc"] = CPU_FINAL
+        sh([*before, *CPU_FINAL, *after])
+
+
 FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
 
 
@@ -2267,10 +2313,9 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
         filters.append(f"[{n_in}:v]scale={LOGO_BOX[0]}:{LOGO_BOX[1]}:force_original_aspect_ratio=decrease[lg];"
                        f"{v}[lg]overlay=W-w-{int(28 * S)}:{int(28 * S)}" + (f":enable='{show}'" if show else "") + "[vl]")
         v = "[vl]"
-    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, *audio,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)",  # 🤖 honest label inside the file
-        "-movflags", "+faststart", str(out)])
+    write_film(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters), "-map", v, *audio],
+               ["-pix_fmt", "yuv420p", "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)",  # 🤖 honest label inside the file
+                "-movflags", "+faststart", str(out)])
 
 
 # ♻️ Dec 25 (Fik, asked Dec 20: "if it crashed, start right from the crash"): the finished HD film (voice, subtitles, music) is kept before the
@@ -2763,7 +2808,7 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, status="running", progress=4, message=f"♻️ {kept} of {len(scenes)} scenes already made — continuing from there")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     n_clips = sum(1 for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse)
-    if share.ON and NOW["machines"]:  # 👥 from here on, free GPU machines may help this film
+    if share.ON and NOW["machines"] and job.get("delivery") != "nohurry":  # 🐢 No hurry = this machine alone (cheapest) · 👥 from here on, free GPU machines may help this film
         NOW["film"] = share.Film(NOW["machines"], jid, time.time_ns())
         try:
             NOW["film"].open("soon", clips=n_clips, fast=job.get("delivery") == "fast")
@@ -3541,9 +3586,9 @@ def upright_copy(video, title, lang, out, work, main=gfx_motion.RED):
                        "Style: T,%s,%d,&H00FFFFFF,&H00140F0A,&H80000000,1,1,5,0,2,50,50,%d\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n"
                        "Dialogue: 0,0:00:00.00,9:59:59.00,T,%s\n" % (ew, eh, FONT, size, eh - vy + 60, lines), encoding="utf-8")
         vf += f",subtitles='{ass}'"
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", vf + "[v]", "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-        "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)", "-movflags", "+faststart", str(out)])
+    write_film(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", vf + "[v]", "-map", "[v]", "-map", "0:a?"],
+               ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)", "-movflags", "+faststart", str(out)])
     return out
 
 
@@ -3722,8 +3767,9 @@ def main(bucket, prefix):
         tag_new_music(jobs, root)
     except Exception as e:
         log(f"⚠️ music feel: {str(e)[:200]}")
+    slow = None
     while True:
-        jid = jobs.claim()
+        jid, slow = jobs.claim() or slow, None
         if jid:
             machines.say(job=jid, helps=None)
             Path("/tmp/hehu_main").touch()  # (boot.sh: this machine's log is the video log)
@@ -3754,6 +3800,9 @@ def main(bucket, prefix):
                     time.sleep(8)
                 idle_since = time.time()
                 continue
+        slow = jobs.claim(("queue_slow/",))  # 🐢 Dec 26: No hurry videos, one after another on a machine that is on anyway
+        if slow:
+            continue
         if time.time() - idle_since > (min(IDLE_MINUTES, 3) if only_helped else IDLE_MINUTES) * 60:
             warm_until = float((jobs.get(f"{jobs.p}worker/warm.json", {}) or {}).get("until", 0))
             if time.time() < warm_until:  # 🔥 someone is picking pictures: their order is coming

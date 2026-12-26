@@ -175,7 +175,7 @@ function Orders() {
               <td className="p-3">{(PRICES[o.style] || PRICES.voice).icon} {o.title || (PRICES[o.style] || PRICES.voice).label}</td>
               <td className="p-3">{o.seconds ? `${o.seconds} s` : "—"}</td>
               <td className="p-3">{o.owner_video ? "—" : money(o.price_usd || 0)}</td>
-              <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}</td>
+              <td className="p-3 font-bold">{o.paid_usd ? money(o.paid_usd) : "—"}{o.credit_usd > 0 && <><br /><span className="text-xs text-muted">+ ⭐ {money(o.credit_usd)} credit</span></>}</td>
               <td className="p-3">{o.cost_real_usd != null ? <span title="The GPU minutes it really used + its pictures">{money(o.cost_real_usd)} <span className="text-xs text-muted">real</span></span> : o.cost_usd != null ? `about ${money(o.cost_usd)}` : "—"}
                 {o.paid_usd > 0 && <><br /><span className="text-xs text-muted">Stripe {money(o.card_fee_usd)}{o.fee_exact ? "" : " (about)"}{o.tax_usd > 0 ? ` · tax ${money(o.tax_usd)} (not yours)` : ""}</span><br /><span className="text-xs font-bold">profit {signed(Math.round((o.paid_usd - o.card_fee_usd - (o.cost_real_usd ?? o.cost_usd ?? 0)) * 100) / 100)}</span></>}</td>
               <td className="p-3" title={o.message}>{STATUS_ICON[o.status] || ""} {o.status}</td>

@@ -1465,7 +1465,7 @@ def _samples_world(api, monkeypatch, plan):
         if path == "/v1/chat/completions":
             seen["chat"].append(payload)
             sysm = payload["messages"][0]["content"]
-            res = {"ok": True} if "You check one picture" in sysm else plan(sysm)
+            res = {"ok": True} if "You check one picture" in sysm else plan(sysm + str(payload["messages"][1]["content"]))  # (💰 Dec 26: the part "for scenes 21 to 36" is said last)
             return {"choices": [{"message": {"content": json.dumps(res)}}]}
         seen["edits" if path == "/v1/images/edits" else "plain"].append((payload["prompt"], len(files or [])))
         return {"data": [{"b64_json": png}]}
@@ -1666,7 +1666,7 @@ def test_true_cost_card_fee_and_too_long(api, monkeypatch):
     few = api.quote({"kind": "video", "style": "anim", "scenes": base})
     many = api.quote({"kind": "video", "style": "anim", "scenes": [{**x, "motion": True} for x in base]})
     assert few["ai_clips"] == 0 and many["ai_clips"] == 10 and many["cost_usd"] - few["cost_usd"] == pytest.approx(10 * 5.5 / 60 * api.GPU_RATE, abs=0.02)
-    assert few["cost_usd"] == pytest.approx(23.6 / 60 * api.GPU_RATE + 0.10 + 10 * (0.0455 + 0.02), abs=0.02)
+    assert few["cost_usd"] == pytest.approx(16.6 / 60 * api.GPU_RATE + 0.10 + 10 * (0.0455 + 0.02), abs=0.02)
     assert few["card_fee_usd"] == round(few["price_usd"] * 0.064 + 0.30, 2) and api.card_fee(0) == 0
     same = api.quote({"kind": "video", "style": "docu", "scenes": base[:1], "closing": {"image": "studio/uploads/prev-a.jpg", "seconds": 6}})
     assert same["pictures"] == 1  # the closing uses a scene's picture again: free
@@ -2012,7 +2012,7 @@ def test_prices_learn_from_real_costs(api):
             assert api.learn_costs() == n
             jid = f"1225-10000{n}-abcde{n}"
             api._put(f"{api.P}jobs/{jid}/job.json", {"kind": "video", "quote": before})
-            secs = (want / api.GPU_RATE * 3600) - 600 - (before.get("pictures") or 0) * 0.035 / api.GPU_RATE * 3600
+            secs = (want / api.GPU_RATE * 3600) - 180 - (before.get("pictures") or 0) * 0.035 / api.GPU_RATE * 3600
             api._put(f"{api.P}jobs/{jid}/status.json", {"status": "done", "took_seconds": secs})
         assert api.learn_costs() == 3
         api.load_prices()
@@ -2162,3 +2162,157 @@ def test_similar_pictures(api, monkeypatch):
         raise RuntimeError("busy")
     monkeypatch.setattr(api, "_gpt_text", down)
     assert call(api, "POST", "/studio/picture/similar", {"n": 3, "fix": "x", "scenes": rows}) == (200, {"about": "", "scenes": []})
+
+
+# ---------- 💰 Dec 26: half the cost for long movies · ⭐ credit always counts · 10% off with a plan ----------
+def _film(n=60, **kw):
+    return {"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሰላም ዓለም " * 9, "image": None, "draw": "a hill", "motion": i < 3, "seconds": 10} for i in range(n)], **kw}
+
+
+def test_painter_switch_changes_painter_and_price(api, monkeypatch):
+    api.load_prices(force=True)
+    lite = api.quote(_film())
+    asked = []
+
+    class R:
+        def __init__(self, b): self.b = b
+        def read(self): return self.b
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def web(req, timeout=0):
+        asked.append(json.loads(req.data))
+        if asked[-1]["model"].endswith("flash") and len(asked) > 2:
+            raise OSError("busy")
+        return R(json.dumps({"data": [{"b64_json": base64.b64encode(b"\x89PNGx").decode()}], "usage": {}}).encode())
+    monkeypatch.setattr(api.urllib.request, "urlopen", web)
+    monkeypatch.setattr(api, "_SECRETS", {"openrouter_key": "k"})
+    api._seedream("a hill")
+    assert asked[-1]["model"].endswith("lite") and "resolution" not in asked[-1]
+    api._put("studio/config/painter.json", {"painter": "flash"})
+    api.load_prices(force=True)
+    api._seedream("a hill")
+    assert asked[-1]["model"].endswith("flash") and asked[-1]["resolution"] == "2K"
+    api._seedream("a hill")  # Flash does not answer → Lite draws it
+    assert [a["model"].rsplit("-", 1)[-1] for a in asked[-2:]] == ["flash", "lite"]
+    flash = api.quote(_film())
+    assert lite["cost_usd"] - flash["cost_usd"] == pytest.approx(60 * 0.017 * 1.3, abs=0.02) and flash["price_usd"] < lite["price_usd"]
+    assert api.prices_public()["painter"] == "flash"
+    api._put("studio/config/painter.json", {"painter": "lite"})
+    api.load_prices(force=True)
+
+
+def test_no_hurry_is_cheaper_and_uses_one_machine(api, monkeypatch):
+    api.load_prices(force=True)
+    monkeypatch.setattr(api, "ASYNC_WAKE", False)
+    std, slow = api.quote(_film()), api.quote(_film(delivery="nohurry"))
+    assert slow["delivery"] == "nohurry" and slow["price_usd"] < std["price_usd"] and slow["ready_in_minutes"] > std["ready_in_minutes"]
+    assert api.validate(_film(3, delivery="nohurry"))["delivery"] == "nohurry" and api.validate(_film(3, delivery="x"))["delivery"] == "standard"
+    for k in range(3):
+        jid = f"1226-06000{k}-aaaaa{k}"
+        api._put(f"studio/jobs/{jid}/job.json", _film(delivery="nohurry", quote=slow))
+        api.put_in_line(jid)
+    assert api.videos_waiting() == 3 and api.machines_wanted() == 1  # three long films: still one machine
+    short = _film(4)
+    short["scenes"] = [{**x, "motion": False} for x in short["scenes"]]  # (a film nobody has to help with)
+    api._put("studio/jobs/1226-060009-bbbbbb/job.json", {**short, "quote": api.quote(short)})
+    api.put_in_line("1226-060009-bbbbbb")
+    assert api.machines_wanted() == 2  # a normal customer never waits for them
+    assert api.line_position("1226-060002-aaaaa2")["before"] == 3 and api.line_position("1226-060009-bbbbbb")["before"] == 0
+
+
+def _stripe_books(acc, monkeypatch):
+    """A pretend Stripe: payment pages are open until paid or closed."""
+    pages = {}
+
+    def fake(path, fields):
+        if path.endswith("/expire"):
+            sid = path.split("/")[2]
+            if pages[sid]["status"] != "open":
+                raise RuntimeError(f'Stripe: Only Checkout Sessions with a status in ["open"] can be expired. This Session has a status of `{pages[sid]["status"]}`.')
+            pages[sid]["status"] = "expired"
+            return {}
+        sid = f"cs_{len(pages)}"
+        pages[sid] = {"status": "open", "cents": int(fields["line_items[0][price_data][unit_amount]"]), "job": fields.get("metadata[job_id]")}
+        return {"id": sid, "url": "https://checkout.stripe.com/c/pay/" + sid}
+    monkeypatch.setattr(acc, "stripe", fake)
+    monkeypatch.setattr(acc, "PAYMENTS", "test")
+    monkeypatch.setattr(acc, "ASYNC_WAKE", False)
+    monkeypatch.setattr(acc, "_SECRETS", {"stripe_secret": "x", "stripe_webhook": "whsec_abc"})
+
+    def pay(sid):
+        assert pages[sid]["status"] == "open"
+        pages[sid]["status"] = "complete"
+        raw, ts = json.dumps({"type": "checkout.session.completed", "data": {"object": {"id": sid, "payment_status": "paid", "amount_total": pages[sid]["cents"],
+                              "metadata": {"job_id": pages[sid]["job"]}}}}), str(int(time.time()))
+        sig = hmac.new(b"whsec_abc", f"{ts}.{raw}".encode(), hashlib.sha256).hexdigest()
+        r = acc.handler({"rawPath": "/studio/stripe/webhook", "requestContext": {"http": {"method": "POST"}}, "headers": {"stripe-signature": f"t={ts},v1={sig}"}, "body": raw})
+        assert r["statusCode"] == 200
+    return pages, pay
+
+
+def test_credit_always_counts_and_comes_back(acc, monkeypatch):
+    """⭐ $18 credit on a dearer video: the card pays the rest; an unfinished payment gives the credit back; nothing is used twice."""
+    pages, pay = _stripe_books(acc, monkeypatch)
+    sub = str(uuid.uuid4())
+    t = token(acc, sub, "plan@test.com")
+    ucall(acc, "GET", "/studio/me", t)
+    sub = next(p["sub"] for p in acc.all_profiles() if p["email"] == "plan@test.com")
+    acc.set_plan(sub, "creator", credit_add=18.0)
+    money = lambda: (lambda m: (m["credit_usd"], m["credit_waiting_usd"]))(ucall(acc, "GET", "/studio/me", t)[1])
+    assert ucall(acc, "GET", "/studio/me", t)[1]["discount_pct"] == 10
+    monkeypatch.setattr(acc, "validate", lambda d: _film(80))
+    code, a = ucall(acc, "POST", "/studio/jobs", t, {})
+    full = acc.quote(_film(80))["price_usd"]
+    price = a["quote"]["price_usd"]
+    assert code == 200 and price == pytest.approx(full * 0.9, abs=0.01) and price > 18  # 10% off with the plan
+    assert pages["cs_0"]["cents"] == round((price - 18) * 100) and money() == (0, 18)
+    # a second order while the first payment page is still open: the first page is closed, its credit moves over
+    a2 = ucall(acc, "POST", "/studio/jobs", t, {})[1]
+    assert pages["cs_0"]["status"] == "expired" and pages["cs_1"]["cents"] == pages["cs_0"]["cents"] and money() == (0, 18)
+    # the first one again → counted again, never two open pages with the same credit
+    b = ucall(acc, "POST", f"/studio/jobs/{a['id']}/pay", t)[1]
+    assert b["checkout_url"] and [p["status"] for p in pages.values()] == ["expired", "expired", "open"]
+    pay("cs_2")
+    assert money() == (0, 0)  # really used
+    job = acc._get(f"studio/jobs/{a['id']}/job.json")
+    assert job["payment"]["credit_usd"] == 18 and acc.paid_view(job["payment"])["credit_usd"] == 18
+    # paid but Stripe's message is late: the page can't be closed, so the credit is NOT given back
+    acc.set_plan(sub, None, credit_add=18.0)
+    c = ucall(acc, "POST", f"/studio/jobs/{a2['id']}/pay", t)[1]
+    assert c["checkout_url"] and money() == (0, 18)
+    pages["cs_3"]["status"] = "complete"
+    assert ucall(acc, "POST", f"/studio/jobs/{a2['id']}/pay", t)[0] == 409 and money() == (0, 18)
+    ucall(acc, "POST", "/studio/jobs", t, {})
+    assert pages["cs_4"]["cents"] == round(price * 100)  # no credit left for this one
+    # a payment that was never finished: after a day the credit is back by itself
+    pages["cs_3"]["status"] = "expired"
+    prof = acc._get(f"studio/users/{sub}/profile.json")
+    prof["holds"][a2["id"]]["at"] -= 25 * 3600
+    acc._put(f"studio/users/{sub}/profile.json", prof)
+    assert money() == (18, 0)
+    # enough credit for everything: no card at all, also from "Pay again"
+    acc.set_plan(sub, None, credit_add=100.0)
+    d = ucall(acc, "POST", f"/studio/jobs/{a2['id']}/pay", t)[1]
+    assert d["paid_with_credit"] == price and money()[0] == pytest.approx(118 - price, abs=0.01)
+
+
+def test_credit_part_never_makes_a_tiny_card_payment(api):
+    assert api.credit_part(20, 18) == 18 and api.credit_part(18.2, 18) == 17.7 and api.credit_part(5, 18) == 5 and api.credit_part(5, 0) == 0
+    assert api.customer_off({"plan": "creator", "discount_pct": 25}) == 25 and api.customer_off({"plan": "education"}) == 0
+
+
+def test_every_part_of_a_long_story_starts_with_the_same_words(api, monkeypatch):
+    """💰 the AI charges ~5% for words it just read: so the part's own instruction comes last."""
+    seen = []
+
+    def fake(path, payload, timeout=0):
+        seen.append(payload["messages"])
+        return {"choices": [{"message": {"content": json.dumps({"scenes": [{"draw": "x"}] * 16})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    story = {"lang": "ti", "title": "T", "scenes": [f"ሰላም {i}" for i in range(60)]}
+    for lo in (20, 36):
+        api.describe_pictures(story, lo, lo + 16, known=[{"id": "c1", "name": "Ruby", "look": "a rabbit"}])
+    a, b = seen
+    assert a[0] == b[0] and a[1]["content"].split("THIS PART ONLY")[0] == b[1]["content"].split("THIS PART ONLY")[0]
+    assert "scenes 21 to 36" in a[1]["content"] and "scenes 37 to 52" in b[1]["content"]

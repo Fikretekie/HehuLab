@@ -150,8 +150,8 @@ export default function MyVideos() {
                   )}
                   {j.status === "awaiting_payment" && (
                     <button className="btn-brand mt-3 py-2" onClick={async () => {
-                      try { window.location.href = (await payAgain(j.id)).checkout_url; } catch (e) { setError(e.message); }
-                    }}>💳 Pay {j.price_usd ? money(j.price_usd) : ""} and make it</button>
+                      try { const r = await payAgain(j.id); if (r.checkout_url) window.location.href = r.checkout_url; else window.location.reload(); } catch (e) { setError(e.message); }
+                    }}>💳 Pay and make it{j.price_usd ? ` · ${money(j.price_usd)}` : ""}</button>
                   )}
                   {j.status === "done" && (
                     <div className="mt-3 flex flex-wrap gap-2">

@@ -110,6 +110,14 @@ MINIMUM = 5.0          # every order is at least $5 (GPU start-up and card fees)
 FAST_EXTRA = 0.15      # Fast delivery: +15%
 OPENAI_PICTURE = float(os.environ.get("OPENAI_PICTURE", "0.05"))  # an OpenAI drawing (previews tests, voices pictures)
 SEEDREAM_PICTURE = float(os.environ.get("SEEDREAM_PICTURE", "0.035"))  # 👑 Dec 24: our real cost per story picture (Seedream 5 Lite)
+FLASH_PICTURE = float(os.environ.get("FLASH_PICTURE", "0.018"))  # 💰 Dec 26: Seedream 5 Flash (half the price), when the owner switches it on
+PAINTER_NOW = {"painter": "lite"}  # the owner's switch config/painter.json (deploy/painter.sh flash / lite), read once a minute
+
+
+def picture_usd():
+    return FLASH_PICTURE if PAINTER_NOW["painter"] == "flash" else SEEDREAM_PICTURE
+
+
 # 💳 what Stripe keeps of every payment: card 2.9% + 30¢, and 3.5% more for Managed Payments (Stripe works out, collects and pays the
 # sales tax / VAT of every place for us; the tax itself comes ON TOP of the price at checkout and is never ours)
 CARD_FEE_PCT, CARD_FEE_USD = float(os.environ.get("STRIPE_FEE_PCT", "0.064")), 0.30
@@ -169,6 +177,8 @@ def load_prices(force=False):
         PRICES[k] = {**v, "times": float((cfg.get("prices", {}).get(k) or {}).get("times", v["times"]))}
     COST_FIX["info"] = _get(P + "config/cost_learned.json", {}) or {}
     COST_FIX["fix"] = min(1.6, max(0.6, float(COST_FIX["info"].get("fix", 1))))
+    PAINTER_NOW["painter"] = "flash" if (_get(P + "config/painter.json", {}) or {}).get("painter") == "flash" else "lite"
+    COST["picture"] = picture_usd() * 1.3
     MINIMUM = float(cfg.get("minimum_usd", DEFAULT_MINIMUM))
     FAST_EXTRA = float(cfg.get("fast_extra", DEFAULT_FAST))
     _PRICES_AT[0] = time.time()
@@ -194,7 +204,7 @@ def save_prices(data, user):
 
 def prices_public():
     return {"prices": {k: {**v, "per_min": per_minute(k)} for k, v in PRICES.items()}, "cost": cost_cfg(), "learned": COST_FIX["info"], "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "gpu_rate": GPU_RATE,
-            "plans": plan_cfg()}
+            "plans": plan_cfg(), "plan_off": PLAN_OFF, "painter": PAINTER_NOW["painter"]}
 
 
 # ---------- price ----------
@@ -244,7 +254,7 @@ CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Go
 # price = `times` (2) x EVERYTHING a video costs us: GPU (start-up, voice, joining, waiting), pictures (also the thrown-away ones), text AI and
 # checks, helping GPUs, and Stripe's fee. The sales tax of the customer's place is added by Stripe at checkout, on top.
 # The website shows the same numbers (components/studioApi.js quote): the rules here come to it through /studio/prices.
-COST = {"idle_min": 10.0, "voice_min": 1.6, "picture": SEEDREAM_PICTURE * 1.3, "text": 0.02, "text_base": 0.10, "helper_min": 8.0}
+COST = {"idle_min": 3.0, "voice_min": 1.6, "picture": SEEDREAM_PICTURE * 1.3, "text": 0.02, "text_base": 0.10, "helper_min": 8.0}
 COST_FIX = {"fix": 1.0, "info": {}}  # 📈 learned from the real costs of the last finished videos (learn_costs, every 15 minutes)
 
 
@@ -344,7 +354,8 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
     # 💲 all our costs, except the pictures and AI clips (they have their own lines)
     base_min = 10 + COST["idle_min"] + minutes * (2 + COST["voice_min"])
-    if SHARE_GPUS and kind != "voice":
+    nohurry = kind != "voice" and job.get("delivery") == "nohurry"  # 🐢 Dec 26 (long movies, seasons): one machine, no helpers = cheapest
+    if SHARE_GPUS and kind != "voice" and not nohurry:
         base_min += helpers_for(minutes, ai_clips) * COST["helper_min"]
     if kind != "voice" and job.get("presenter"):  # 🎤 lip sync
         base_min += 5 + (minutes * 15 if corner else 0)
@@ -381,11 +392,13 @@ def quote(job, discount_pct=0, promo=None, minimum=None):
         work_min += 3 + min(minutes * 6, 15 if fast else 40)  # 📺 Dec 19: the AI 4K sharpening has a time limit
     if kind != "voice" and (job.get("look_sync") or {}).get("refine"):  # ✨ quality sync: install + ~8 s a picture
         work_min += 6 + len(job.get("scenes") or []) * 0.15
+    if nohurry:  # nobody helps with the voice
+        work_min += minutes * COST["voice_min"]
     ready_min = int(round(work_min))  # 🚀 Dec 19: Fast = first in line + its own machine + a shorter 4K step
     return {"style": style, "seconds": round(seconds), "minutes": round(minutes, 2), "price_usd": price,
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
             "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
-            "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "standard",
+            "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "nohurry" if nohurry else "standard",
             "ai_video_scenes": ai_clips, "ai_video_usd": ai_video_usd,
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min), "card_fee_usd": card_fee(price),
@@ -840,7 +853,7 @@ def validate(job):
     if music:  # 🎵 background music from our library (automatic, one song, or a song per part)
         ends["music"] = music
     return {"kind": "video", "voice": voice, "style": job.get("style", "news"), "title": str(job.get("title") or "")[:120],
-            "logo": logo, "scenes": clean, "delivery": "fast" if job.get("delivery") == "fast" else "standard",
+            "logo": logo, "scenes": clean, "delivery": job["delivery"] if job.get("delivery") in ("fast", "nohurry") else "standard",
             "subtitles": bool(job.get("subtitles", True)),
             "transitions": bool(job.get("transitions")) and job.get("style", "news") == "news", "speed": speed_of(job),
             "quality": "4k" if job.get("quality") == "4k" else "hd",
@@ -912,7 +925,7 @@ def worker_running():
 def videos_waiting():
     """👥 How many videos wait in line (normal + 🚀 Fast)."""
     n = 0
-    for q in ("queue/", "queue_fast/"):
+    for q in ("queue/", "queue_fast/", "queue_slow/"):
         n += s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q).get("KeyCount", 0)
     return n
 
@@ -920,7 +933,7 @@ def videos_waiting():
 def put_in_line(jid):
     """🚀 Fast videos wait in their own line, which every machine checks first."""
     job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
-    line = "queue_fast/" if FAST_READY and job.get("delivery") == "fast" else "queue/"
+    line = "queue_fast/" if FAST_READY and job.get("delivery") == "fast" else "queue_slow/" if job.get("delivery") == "nohurry" else "queue/"
     s3.put_object(Bucket=BUCKET, Key=f"{P}{line}{jid}", Body=b"")
 
 
@@ -983,7 +996,7 @@ def helpers_worth(jid):
     """👥 How many extra machines are worth starting for one video: a machine needs a few minutes to get ready, so a short video
     is quicker alone. Work = its voice (about 1 minute per minute of speech) + its AI clips (about 4 minutes each)."""
     job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
-    if job.get("kind") != "video":
+    if job.get("kind") != "video" or job.get("delivery") == "nohurry":
         return 0
     clips = sum(1 for x in job.get("scenes") or [] if x.get("motion"))
     minutes = float((job.get("quote") or {}).get("seconds") or 0) / 60 + 4 * clips
@@ -998,7 +1011,11 @@ def machines_wanted():
     for q in ("queue_fast/", "queue/"):
         waiting += [o["Key"].rsplit("/", 1)[-1] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q).get("Contents", [])]
     films = list(dict.fromkeys(jobs_running() + waiting))
-    want = max(1, len(films))
+    slow = [o["Key"].rsplit("/", 1)[-1] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=P + "queue_slow/").get("Contents", [])]
+    now_slow = [j for j in films if (_get(f"{P}jobs/{j}/job.json", {}) or {}).get("delivery") == "nohurry"]
+    # 🐢 all No hurry videos together get ONE machine, one after another (every extra machine costs ~13 minutes of starting and waiting)
+    films = [j for j in films if j not in now_slow]
+    want = max(1, len(films) + (1 if slow or now_slow else 0))
     if SHARE_GPUS and want < MAX_WORKERS:
         want += sum(helpers_worth(j) for j in films)
     return min(MAX_WORKERS, want)
@@ -1063,12 +1080,15 @@ def ensure_worker():
 def line_position(jid):
     """👥 For the progress card: how many videos are before this one, and about when it starts."""
     keys = []
-    for q in ("queue_fast/", "queue/"):
+    slow = _exists(f"{P}queue_slow/{jid}")
+    for q in ("queue_fast/", "queue/", "queue_slow/") if slow else ("queue_fast/", "queue/"):
         r = s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q)
         keys += sorted(o["Key"].rsplit("/", 1)[-1] for o in r.get("Contents", []))
     if jid not in keys:
         return None
     before = keys.index(jid)
+    if slow:  # 🐢 one after another, when nothing else waits
+        return {"before": before, "starts_in_min": 0 if not before and not jobs_running() else 40 * max(1, before)}
     free = max(0, MAX_WORKERS - max(len(jobs_running()), 0))  # 👥 a helper leaves its film as soon as a customer waits
     return {"before": before, "starts_in_min": 0 if before < max(1, free) else int(25 * (before - free + 1))}
 
@@ -1298,6 +1318,8 @@ def me(user, data=None):
                          "usual": usual_clean(b.get("usual")) or (prof.get("brand") or {}).get("usual")}
         if user["sub"] != "admin":
             _put(f"{P}users/{user['sub']}/profile.json", prof)
+    if prof.get("holds"):  # ⭐ the credit of a payment that was never finished comes back by itself
+        prof = free_holds(user["sub"], prof, all_=False)
     out = dict(prof)
     if out.get("brand") and out["brand"].get("logo"):
         out["brand"] = {**out["brand"], "logo_url": s3.generate_presigned_url(
@@ -1307,13 +1329,16 @@ def me(user, data=None):
             out["brand"] = {**out["brand"], part: {**out["brand"][part], "play": s3.generate_presigned_url(
                 "get_object", Params={"Bucket": BUCKET, "Key": out["brand"][part]["key"]}, ExpiresIn=7200)}}
     out.update({"can_order": can_order(prof) or user["admin"], "payments": PAYMENTS, "admin": user["admin"],
-                "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": prof.get("discount_pct", 0)})
+                "role": user.get("role"), "areas": user.get("areas") or [], "discount_pct": customer_off(prof),
+                "plan_off": PLAN_OFF if opens(prof, "studio") else 0})
     pr = active_promo(prof, "studio")
     out["promo"] = {**pr, "text": promo_text(pr), "until": prof["promo"].get("until")} if pr else None
     out["opens"] = ["education", "studio"] if user["admin"] else PLANS.get(prof.get("plan") or "", {}).get("opens", [])
     out["credit_usd"] = round(float(prof.get("credit_usd") or 0), 2)
     out["free_left"] = max(0, FREE_PICTURES - free_used(user["sub"])) if is_trial(user) else None  # 🆓 Dec 21
+    out["credit_waiting_usd"] = round(sum(float(h.get("usd") or 0) for h in (prof.get("holds") or {}).values()), 2)
     out.pop("history", None)
+    out.pop("holds", None)
     return _json(200, out)
 
 
@@ -2027,6 +2052,70 @@ PLANS = {
 }
 
 
+PLAN_OFF = 10.0  # ⭐ Dec 26 (Fik): a Studio plan gives 10% off every video, on top of its credit
+
+
+def customer_off(prof):
+    """The % off this customer gets: the owner's own discount or the plan's, whichever is bigger (never both)."""
+    return max(float(prof.get("discount_pct") or 0), PLAN_OFF if opens(prof, "studio") else 0.0)
+
+
+# ⭐ Dec 26 (Fik: "ok add that"): credit ALWAYS counts — $18 credit on a $20 video = $2 by card (before, it was used only when it covered the
+# whole price). The credit is set aside while the payment page is open (prof["holds"]) and comes back when the payment is not finished.
+CARD_LEAST = 0.50  # the smallest card payment Stripe takes
+HOLD_HOURS = 24.5  # a Stripe payment page is dead after 24 hours
+
+
+def credit_part(price, credit):
+    """How much of the credit pays for a video, so the card part is 0 or at least 50 cents."""
+    price, credit = round(float(price), 2), round(max(0.0, float(credit)), 2)
+    if credit >= price:
+        return price
+    return max(0.0, round(min(credit, price - CARD_LEAST), 2))
+
+
+def close_page(session):
+    """Close an open Stripe payment page. False = it can't be closed (already paid, or Stripe did not answer) → its credit stays set aside."""
+    if not session:
+        return True
+    try:
+        stripe(f"checkout/sessions/{session}/expire", {})
+        return True
+    except Exception as e:
+        print("closing a payment page:", str(e)[:200])
+        return bool(re.search(r"status of\W+expired", str(e)))  # (a finished payment answers "… status of `complete`": that one stays)
+
+
+def free_holds(sub, prof, all_=True):
+    """Give back the credit of payments that were not finished (all_=False: only the ones whose payment page is dead by now)."""
+    holds, changed = dict(prof.get("holds") or {}), False
+    for jid, h in list(holds.items()):
+        st = _get(f"{P}jobs/{jid}/status.json") or {}
+        if st and st.get("status") != "awaiting_payment":  # paid: that credit is really used
+            holds.pop(jid)
+            changed = True
+            continue
+        dead = time.time() - float(h.get("at") or 0) > HOLD_HOURS * 3600
+        if dead or (all_ and close_page((_get(f"{P}jobs/{jid}/job.json") or {}).get("checkout_session"))):
+            prof["credit_usd"] = round(float(prof.get("credit_usd") or 0) + float(h.get("usd") or 0), 2)
+            holds.pop(jid)
+            changed = True
+    if changed:
+        prof["holds"] = holds
+        _put(f"{P}users/{sub}/profile.json", prof)
+    return prof
+
+
+def hold_credit(sub, prof, jid, price):
+    """Set aside the credit for one video. → $ of credit used"""
+    use = credit_part(price, prof.get("credit_usd") or 0)
+    if use > 0:
+        prof["credit_usd"] = round(float(prof["credit_usd"]) - use, 2)
+        prof["holds"] = {**(prof.get("holds") or {}), jid: {"usd": use, "at": time.time()}}
+        _put(f"{P}users/{sub}/profile.json", prof)
+    return use
+
+
 def plan_cfg():
     cfg = _get(P + "config/plans.json", {}) or {}  # the owner can change prices on the Owner page later
     return {k: {**v, **{x: float(cfg[k][x]) for x in ("usd", "credit") if x in cfg.get(k, {})}} for k, v in PLANS.items()}
@@ -2082,19 +2171,21 @@ def opens(prof, area):
 
 def checkout(job, user, site):
     q = job["quote"]
+    credit = float(job.get("credit_used") or 0)
     what = PRICES[q["style"]]["label"]
     name = f"HehuLab Studio · {what}" + (f" · {job['title']}" if job.get("title") else "")
     fields = {
         "mode": "payment",
         "line_items[0][quantity]": 1,
         "line_items[0][price_data][currency]": "usd",
-        "line_items[0][price_data][unit_amount]": int(round(q["price_usd"] * 100)),
+        "line_items[0][price_data][unit_amount]": int(round((q["price_usd"] - credit) * 100)),
         "line_items[0][price_data][product_data][name]": name[:120],
         # Stripe Managed Payments (Stripe handles sales tax/VAT, Dec 12) needs a digital-goods tax code on every product:
         # AI as a Service, cloud based, business use (creators and shops make videos with our AI tools).
         "line_items[0][price_data][product_data][tax_code]": STUDIO_TAX_CODE,
         "line_items[0][price_data][product_data][description]":
-            f"{q['seconds']} seconds · {'Fast' if q['delivery'] == 'fast' else 'Standard'} delivery · ready in about {q['ready_in_minutes']} min",
+            f"{q['seconds']} seconds · { {'fast': 'Fast', 'nohurry': 'No hurry'}.get(q['delivery'], 'Standard')} delivery · ready in about {q['ready_in_minutes']} min"
+            + (f" · price ${q['price_usd']:.2f} − ${credit:.2f} of your Studio credit" if credit else ""),
         "client_reference_id": job["id"],
         "metadata[job_id]": job["id"],
         "success_url": f"{site}/studio/video/?id={job['id']}&paid=1",
@@ -2143,7 +2234,7 @@ def stripe_webhook(event):
     if not st or st.get("status") != "awaiting_payment":
         return _json(200, {"ok": True, "already": st and st.get("status")})
     job = _get(f"{P}jobs/{jid}/job.json")
-    job["payment"] = {"session": sess.get("id"), "amount_usd": (sess.get("amount_total") or 0) / 100,
+    job["payment"] = {**({"credit_usd": job["credit_used"]} if job.get("credit_used") else {}), "session": sess.get("id"), "amount_usd": (sess.get("amount_total") or 0) / 100,
                       "tax_usd": ((sess.get("total_details") or {}).get("amount_tax") or 0) / 100,  # 🏛️ the customer's sales tax: never ours
                       "intent": sess.get("payment_intent"), "paid": _now().isoformat()}
     _put(f"{P}jobs/{jid}/job.json", job)
@@ -2233,7 +2324,7 @@ def create_job(data, user, site=SITES[0]):
         except ValueError as e:
             return _json(400, {"error": str(e)})
         paid = {**job, "scenes": [job["scenes"][i] for i in changed], "intro": None, "outro": None, "opening": None, "closing": None, "own_intro": None, "own_outro": None, "transitions": False}
-        q = quote(paid, 0 if user["admin"] else prof.get("discount_pct", 0), promo, minimum=EDIT_MINIMUM)
+        q = quote(paid, 0 if user["admin"] else customer_off(prof), promo, minimum=EDIT_MINIMUM)
         q["edit"] = {"base": job["base"], "changed": len(changed), "kept": len(job["scenes"]) - len(changed)}
         if job.get("quality") == "4k":  # 📺 Dec 19: 4K sharpens the WHOLE video again (also the kept scenes) → their 4K part is paid too
             style = job.get("style", "news")
@@ -2248,7 +2339,7 @@ def create_job(data, user, site=SITES[0]):
                 q["uhd_kept_usd"] = extra
                 q["cost_usd"] = round(q["cost_usd"] + more / 60.0 * GPU_RATE * COST_FIX["fix"], 2)
     else:
-        q = quote(job, 0 if user["admin"] else prof.get("discount_pct", 0), promo)
+        q = quote(job, 0 if user["admin"] else customer_off(prof), promo)
     if user["admin"]:
         q["owner_video"] = True  # made at our cost, never charged
     today = _now().strftime("%Y-%m-%d")
@@ -2260,6 +2351,8 @@ def create_job(data, user, site=SITES[0]):
                 "promo": q.get("promo")})
     _put(f"{P}jobs/{jid}/job.json", job)
     s3.put_object(Bucket=BUCKET, Key=f"{P}users/{user['sub']}/jobs/{jid}", Body=b"")
+    if not user["admin"] and prof.get("holds"):  # credit that waits on an unfinished payment comes back first
+        prof = free_holds(user["sub"], prof)
     # ⭐ Creator credit pays first (no card needed) when it covers the whole price
     credit = float(prof.get("credit_usd") or 0)
     if not user["admin"] and q["price_usd"] > 0 and credit >= q["price_usd"]:
@@ -2275,10 +2368,12 @@ def create_job(data, user, site=SITES[0]):
     if PAYMENTS in ("test", "live") and not user["admin"] and q["price_usd"] > 0:
         _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "awaiting_payment", "progress": 0,
                                              "message": "Waiting for the payment", "outputs": [], "quote": q})
+        job["credit_used"] = hold_credit(user["sub"], prof, jid, q["price_usd"])
+        _put(f"{P}jobs/{jid}/job.json", job)
         sess = checkout(job, user, site)
         job["checkout_session"] = sess.get("id")
         _put(f"{P}jobs/{jid}/job.json", job)
-        return _json(200, {"id": jid, "status": "awaiting_payment", "checkout_url": sess["url"], "quote": q,
+        return _json(200, {"id": jid, "status": "awaiting_payment", "checkout_url": sess["url"], "quote": q, "credit_used": job["credit_used"],
                            "test_mode": PAYMENTS == "test"})
     w = start_job(jid, q)
     return _json(200, {"id": jid, "status": "queued", "worker": w, "quote": q})
@@ -2294,6 +2389,18 @@ def pay_again(jid, user, site):
         return _json(404, {"error": "job not found"})
     if st.get("status") != "awaiting_payment" or PAYMENTS not in ("test", "live"):
         return _json(400, {"error": "this order does not need a payment"})
+    if job.get("checkout_session") and not close_page(job["checkout_session"]):  # never two open payment pages for one video
+        return _json(409, {"error": "This payment is being finished right now. Please look again in a minute."})
+    prof = free_holds(user["sub"], profile(user))  # ⭐ the credit is counted again (it may have come back, or be more by now)
+    credit, price = float(prof.get("credit_usd") or 0), float(job["quote"]["price_usd"])
+    if credit >= price:  # the credit pays everything now
+        prof.update(credit_usd=round(credit - price, 2), paid_once=True)
+        _put(f"{P}users/{user['sub']}/profile.json", prof)
+        job.update(credit_used=price, payment={"credit_usd": price, "paid": _now().isoformat()})
+        _put(f"{P}jobs/{jid}/job.json", job)
+        start_job(jid, job["quote"])
+        return _json(200, {"id": jid, "status": "queued", "paid_with_credit": price})
+    job["credit_used"] = hold_credit(user["sub"], prof, jid, price)
     sess = checkout(job, user, site)
     job["checkout_session"] = sess.get("id")
     _put(f"{P}jobs/{jid}/job.json", job)
@@ -2466,7 +2573,7 @@ def real_cost(job, st):
         return None
     ai = spent_on(job.get("pv_ids"))  # 💲 Dec 25: every AI call + every drawing, from their own bills
     if ai is None:
-        ai = int((job.get("quote") or {}).get("pictures") or 0) * SEEDREAM_PICTURE
+        ai = int((job.get("quote") or {}).get("pictures") or 0) * picture_usd()
     secs = float(st["took_seconds"]) + float(st.get("helper_seconds") or 0) + (COST["idle_min"] * 60 if job.get("kind") in ("video", "voice") else 0)
     return round(secs / 3600.0 * GPU_RATE + ai, 2)  # 👥 + the helping machines
 
@@ -2514,9 +2621,10 @@ def stripe_fee(intent):
 
 def paid_view(pay):
     """💳 One payment, honestly split: what the customer paid, the tax in it (not ours), Stripe's fee."""
+    # ⭐ credit was paid for with the monthly plan ($15 → $18): it is shown on its own, never as card money
     total, tax = float(pay.get("amount_usd") or 0), float(pay.get("tax_usd") or 0)
     ours = round(total - tax, 2)
-    return {"paid_usd": ours, "tax_usd": tax, "card_fee_usd": pay["fee_usd"] if pay.get("fee_usd") is not None else card_fee(ours), "fee_exact": pay.get("fee_usd") is not None}
+    return {"paid_usd": ours, "credit_usd": round(float(pay.get("credit_usd") or 0), 2), "tax_usd": tax, "card_fee_usd": pay["fee_usd"] if pay.get("fee_usd") is not None else card_fee(ours), "fee_exact": pay.get("fee_usd") is not None}
 
 
 def get_job(jid, user):
@@ -3933,8 +4041,9 @@ _OPENAI_PICK = {}
 PAINTER = os.environ.get("STUDIO_PAINTER", "seedream")  # seedream (OpenAI back-up) · openai
 SEEDREAM_MODELS = [m.strip() for m in os.environ.get(
     "STUDIO_SEEDREAM_MODELS", "bytedance-seed/seedream-5-0-lite,bytedance-seed/seedream-5-0-pro").split(",") if m.strip()]
+SEEDREAM_FLASH = "bytedance-seed/seedream-5-0-flash"
 SEEDREAM_REFS = 10  # Seedream 5 Pro reads up to 10 reference pictures
-PAINTED = {"seedream": 0, "openai": 0, "seedream_usd": 0.0, "last_error": ""}  # this Lambda run (for the logs)
+PAINTED = {"model": "", "seedream": 0, "openai": 0, "seedream_usd": 0.0, "last_error": ""}  # this Lambda run (for the logs)
 
 
 def _mime(raw):
@@ -3951,8 +4060,9 @@ def _seedream(prompt, refs=()):
     if not key:
         raise RuntimeError("Seedream: no OpenRouter key")
     last = ""
-    for m in SEEDREAM_MODELS:
-        body = {"model": m, "prompt": prompt, "aspect_ratio": "3:2", "n": 1}
+    load_prices()  # 💰 (the painter switch: a drawing runs alone, without a web request before it)
+    for m in ([SEEDREAM_FLASH] if PAINTER_NOW["painter"] == "flash" else []) + SEEDREAM_MODELS:
+        body = {"model": m, "prompt": prompt, "aspect_ratio": "3:2", "n": 1, **({"resolution": "2K"} if m == SEEDREAM_FLASH else {})}  # (Flash: 2K costs the same as 1K, and the film is Full HD)
         if refs:
             body["input_references"] = [{"type": "image_url", "image_url": {
                 "url": f"data:{_mime(r)};base64," + base64.b64encode(r).decode()}} for r in list(refs)[:SEEDREAM_REFS]]
@@ -3975,8 +4085,9 @@ def _seedream(prompt, refs=()):
             urllib.request.urlopen(d["url"], timeout=60).read() if d.get("url") else b""
         if raw:
             PAINTED["seedream"] += 1
+            PAINTED["model"] = m
             PAINTED["seedream_usd"] += float((out.get("usage") or {}).get("cost") or 0)
-            _spend(float((out.get("usage") or {}).get("cost") or 0) or SEEDREAM_PICTURE)
+            _spend(float((out.get("usage") or {}).get("cost") or 0) or (FLASH_PICTURE if m == SEEDREAM_FLASH else SEEDREAM_PICTURE))
             return raw
         last = f"{m}: no picture in the answer"
     raise RuntimeError("Seedream " + last)
@@ -4612,14 +4723,16 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                   "use its EXACT id in 'who' and do NOT list it again in 'characters', 'places' or 'things'. List only NEW "
                   "people, places and things, with ids that are not in this list:\n"
                   + "\n".join(f"  {c['id']} = {c['name']}: {c['look']}" for c in reuse))
+    tail = ""
     if lo > 0 or hi < n_all:
-        rules += (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
+        # 💰 Dec 26: said LAST, after the story — so every part starts with the same words, and the AI charges only ~5% for words it just read
+        tail = (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
                   "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
                   "same_as and moment still use the scene numbers of the whole story.")
     out = _openai("/v1/chat/completions", {"_need": {"scenes": list}, "_ai": story.get("ai"), "model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
-                                                        {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples)
-                                                         if samples else "Title: " + story.get("title", "") + "\n" + scenes}]},
+                                                        {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples + ([{"type": "text", "text": tail.strip()}] if tail else []))
+                                                         if samples else "Title: " + story.get("title", "") + "\n" + scenes + tail}]},
                   timeout=DESCRIBE_TIMEOUT)
     plan = json.loads(out["choices"][0]["message"]["content"])
     n = hi - lo
@@ -5402,6 +5515,38 @@ def cast_save(st, c, key):
               "at": _now().isoformat()})
 
 
+def scene_job(pid, st, item):
+    """🎨 Everything the painter gets for one picture of a set → (words, reference pictures, what each one is for, the people's cards, samples).
+    (Also used by deploy/painter_compare.sh, so a new painter is tested with exactly the same job.)"""
+    plan = st["plan"]
+    if item == "open":
+        prompt, who = plan["opening"], []
+    elif item == "close":
+        prompt, who = plan["closing"], [c["id"] for c in plan["characters"]]
+    else:
+        sc = plan["scenes"][int(item[4:])]
+        prompt, who = sc["draw"], sc["who"]
+    gids = (sc.get("guides") or []) if item.startswith("pic_") else []
+    refs, jobs = [], []
+    look_png = _look_png(st)
+    if look_png:
+        refs.append(look_png)
+        jobs.append("the LOOK only: copy its colors, light, painting detail and richness — not its people or place")
+    faces = []  # 🎭 the people's cards, for the same-face check
+    for i, c in enumerate(plan["characters"]):
+        if c["id"] in who and len(refs) < 6:
+            it = _get(_pv(pid, f"items/char_{i}.json"), {})
+            if it.get("key"):
+                refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
+                if not c.get("kind"):
+                    faces.append((c["name"], refs[-1]))
+                jobs.append({"place": f"the place {c['name']}", "thing": f"the object {c['name']}"}.get(c.get("kind"), f"{c['name']} (keep this exact person)"))
+    r2, j2, words = guide_refs(st, gids, 3)  # 📷 only the samples seen in THIS scene
+    samples = [(j.split(":")[0].replace("a SAMPLE PHOTO of ", ""), r) for r, j in zip(r2, j2)]
+    refs, jobs, prompt = refs + r2, jobs + j2, prompt + words
+    return prompt, refs, jobs, faces, samples
+
+
 def preview_task(task):
     """A background run: 'describe', or one picture ('char_0', 'pic_3', 'open', 'close')."""
     pid, item = task["pid"], task["item"]
@@ -5459,31 +5604,7 @@ def preview_task(task):
                 refs, jobs, prompt = refs + r2, jobs + j2, prompt + words
             png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs or None))
         else:
-            if item == "open":
-                prompt, who = plan["opening"], []
-            elif item == "close":
-                prompt, who = plan["closing"], [c["id"] for c in plan["characters"]]
-            else:
-                sc = plan["scenes"][int(item[4:])]
-                prompt, who = sc["draw"], sc["who"]
-            gids = (sc.get("guides") or []) if item.startswith("pic_") else []
-            refs, jobs = [], []
-            look_png = _look_png(st)
-            if look_png:
-                refs.append(look_png)
-                jobs.append("the LOOK only: copy its colors, light, painting detail and richness — not its people or place")
-            faces = []  # 🎭 the people's cards, for the same-face check
-            for i, c in enumerate(plan["characters"]):
-                if c["id"] in who and len(refs) < 6:
-                    it = _get(_pv(pid, f"items/char_{i}.json"), {})
-                    if it.get("key"):
-                        refs.append(s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read())
-                        if not c.get("kind"):
-                            faces.append((c["name"], refs[-1]))
-                        jobs.append({"place": f"the place {c['name']}", "thing": f"the object {c['name']}"}.get(c.get("kind"), f"{c['name']} (keep this exact person)"))
-            r2, j2, words = guide_refs(st, gids, 3)  # 📷 only the samples seen in THIS scene
-            samples = [(j.split(":")[0].replace("a SAMPLE PHOTO of ", ""), r) for r, j in zip(r2, j2)]
-            refs, jobs, prompt = refs + r2, jobs + j2, prompt + words
+            prompt, refs, jobs, faces, samples = scene_job(pid, st, item)
             png = _with_retry(lambda: draw_one(prompt, st["style"], refs, jobs))  # (look + people + 📍 place + 🧺 things)
             if item.startswith("pic_") and not task.get("checked"):  # 🔍 the AI checks it; one free redraw if it's wrong
                 i = int(item[4:])

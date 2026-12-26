@@ -8,9 +8,11 @@ clips.json = {"base": [model flags...], "clips": [{"args": ["--prompt", "...", "
 Prints "CLIP_DONE <out>" or "CLIP_FAIL <out> <reason>" per clip; worker.py falls back to the plain CLI if
 this whole program fails to start.
 """
+import gc
 import json
 import logging
 import sys
+import time
 
 import torch
 import ltx_pipelines.distilled as D
@@ -34,6 +36,40 @@ _infer = torch.inference_mode()
 _infer.__enter__()
 
 pipe = None
+
+
+def out_of_memory(e):
+    return isinstance(e, torch.cuda.OutOfMemoryError) or "out of memory" in str(e).lower()
+
+
+def make(clip):
+    global pipe
+    args = parser.parse_args(base + clip["args"])
+    hdr = D.resolve_hdr_color_space(images=args.images, hdr=args.hdr)
+    video_marker, audio_marker = D.markers_from_args(args, device=D.get_device(), color_space=hdr)
+    if pipe is None:
+        pipe = D.DistilledPipeline(
+            model_paths=args.model_paths,
+            spatial_upsampler_path=args.spatial_upsampler_path,
+            loras=tuple(args.lora) if args.lora else (),
+            quantization=args.quantization,
+            compilation_config=args.compile,
+            offload_mode=args.offload_mode,
+            prompt_enhancer_gemma_root=args.prompt_enhancer_gemma_root,
+            diffvae_optimization=args.diffvae_optimization,
+        )
+    chunks, _, _ = pipe.stream_chunks(
+        prompt=args.prompt, seed=args.seed, height=args.height, width=args.width,
+        num_frames=args.num_frames, frame_rate=args.frame_rate, images=args.images,
+        vae_dtype=D.vae_dtype_for_hdr(hdr, torch.bfloat16), color_space=hdr,
+        enhance_prompt=args.enhance_prompt, enhance_static_cache=args.enhance_static_cache,
+        tiling_config=D.AUTO_TILING, generated_keyframes=args.num_generated_keyframes,
+        decode_with_keyframes=args.decode_with_keyframes, chunk_config=D.chunk_config_from_args(args),
+    )
+    D.encode_media_segments(chunks, fps=args.frame_rate, output_path=args.output_path, video_chunks_number=None,
+                            color_space=hdr, video_marker=video_marker, audio_marker=audio_marker)
+
+
 for clip in clips:
     out = clip["out"]
     if spec.get("ask"):  # 👥 Dec 25: another GPU machine may have taken this clip already
@@ -44,30 +80,20 @@ for clip in clips:
         if a != "yes":
             continue
     try:
-        args = parser.parse_args(base + clip["args"])
-        hdr = D.resolve_hdr_color_space(images=args.images, hdr=args.hdr)
-        video_marker, audio_marker = D.markers_from_args(args, device=D.get_device(), color_space=hdr)
-        if pipe is None:
-            pipe = D.DistilledPipeline(
-                model_paths=args.model_paths,
-                spatial_upsampler_path=args.spatial_upsampler_path,
-                loras=tuple(args.lora) if args.lora else (),
-                quantization=args.quantization,
-                compilation_config=args.compile,
-                offload_mode=args.offload_mode,
-                prompt_enhancer_gemma_root=args.prompt_enhancer_gemma_root,
-                diffvae_optimization=args.diffvae_optimization,
-            )
-        chunks, _, _ = pipe.stream_chunks(
-            prompt=args.prompt, seed=args.seed, height=args.height, width=args.width,
-            num_frames=args.num_frames, frame_rate=args.frame_rate, images=args.images,
-            vae_dtype=D.vae_dtype_for_hdr(hdr, torch.bfloat16), color_space=hdr,
-            enhance_prompt=args.enhance_prompt, enhance_static_cache=args.enhance_static_cache,
-            tiling_config=D.AUTO_TILING, generated_keyframes=args.num_generated_keyframes,
-            decode_with_keyframes=args.decode_with_keyframes, chunk_config=D.chunk_config_from_args(args),
-        )
-        D.encode_media_segments(chunks, fps=args.frame_rate, output_path=args.output_path, video_chunks_number=None,
-                                color_space=hdr, video_marker=video_marker, audio_marker=audio_marker)
+        t0, again = time.time(), False
+        try:
+            make(clip)
+        except Exception as e:
+            if not out_of_memory(e) or base[-2:] == ["--offload", "cpu"]:
+                raise
+            again = True  # (made again outside this block: the error itself keeps the GPU memory busy)
+        if again:  # 💰 Dec 26: too big for the GPU at full speed → the old, slower way for this clip and all the next ones
+            print("⚠️ the AI video model does not fit on the GPU at full speed — using the slower way", flush=True)
+            pipe, base = None, base[:-1] + ["cpu"]
+            gc.collect()
+            torch.cuda.empty_cache()
+            make(clip)
+        print(f"CLIP_TIME {time.time() - t0:.0f} s ({base[-1]})", flush=True)
         print(f"CLIP_DONE {out}", flush=True)
     except Exception as e:  # one bad clip never stops the others
         import traceback

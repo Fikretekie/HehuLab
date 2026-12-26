@@ -212,7 +212,7 @@ session, not here.
   scenes = the news gets more scenes; own photos never get AI video by themselves. 🤖 `ai_mark` = "AI illustration" bottom right on AI pictures (assemble `ai_at`), switch under Your look (new + edit). ·
   ♻️ **4K goes on after a crash**: jobs/<id>/stage/ (HD film + YouTube copy + stage.json with stage_print); 2nd try starts at 4K, or after 4K; deleted when done. ·
   🐞 fixed: Easy chat, own picture for ONE scene + "Make it" built all scenes again and lost the drawn pictures (planSame instead of pics.length). Ask Fik: Tigrinya / Amharic words for "AI illustration".
-- ✅ **APPROVED for the NEXT build (Fik, Dec 26 05:56), not built yet:** ⭐ plans: (1) credit ALWAYS counts: $18 credit on a $20 video = pay only $2 by card (today credit is
+- ✅ **BUILT Dec 26 (approved 05:56; see below):** ⭐ plans: (1) credit ALWAYS counts: $18 credit on a $20 video = pay only $2 by card (today credit is
   used only when it covers the whole price; give it back when the payment is not finished) · (2) subscribers with a Studio plan (creator, both) get 10% off every video, on top of the credit.
   Every kind, new + edit; Create, Make, Account + Showcase must show it; 👑 profit counts it. Weekly 10-min docu = $75.88 a month without, $73.37 with today's plan, about $65 with this.
 - 🔎 **GPU cost research (Dec 26, from our cost FORMULA, not a measured film):** 10-min docu, 3 clips = 88 GPU minutes $3.30: joining + finish 20 min $0.75 (libx264 = CPU only on a GPU
@@ -225,6 +225,16 @@ session, not here.
   4 faster voice: chatterbox-vllm (multilingual early, has quality losses → Tigrinya blind test) = -1.19 · 5 "No hurry": no helpers + idle 3 min = -1.16 · 6 text AI: fixed rules FIRST in
   every prompt (Qwen4 Max cached input = 5% of the price) = about -1.50. Sum about $13.10 (-47%); + Oregon Spot (us-west-2 ~$1.17/h) about $11.20 (-55%).
   Later idea: FLUX.2 klein 4B (Apache 2.0, 4 references) on our own GPU, weaker hands. Rejected: hosted LTX API, AWS China, Asia.
+- 🏗️ **BUILT Dec 26 07:30 — Fik 06:21: "lets configure now… once and for all" (126 API + 43 worker tests, prices page = server, browser clicks as plan / no plan / owner / phone; NOT live-tested
+  on a real GPU or real Stripe). In studio-v1 together with studio-next (similar pictures, news photos, 4K after a crash):**
+  🎨 painter switch config/painter.json (deploy/painter.sh flash | lite; API PAINTER_NOW / picture_usd(), worker seedream_models(); prices follow within a minute; default LITE until Fik likes the
+  faces) + deploy/painter_compare.sh (6 real scenes, scene_job(), ~11 cents) · 🎥 LTX `--offload none` first, a clip out of GPU memory is made again with cpu (ltx_batch make / again; log
+  "AI clip made in N s (none|cpu)") · 🎞️ final film + upright copy by NVENC (final_encoder / write_film, processor as back-up; scene pieces STAY libx264 because of concat copy + edits; measured:
+  scenes are only ~15% encoding, the last step 2/3) · idle 10 → 3 min · 🐢 delivery "nohurry" (queue_slow/, claimed last, no helpers, all of them share ONE machine; offered on the Make screen only
+  when it saves money) · 💲 planner says "THIS PART ONLY" last (cached words) · ⭐ credit always counts (credit_part, holds in profile.json, close_page expires the old Stripe page, back after 24.5 h) ·
+  10% off with a Studio plan (PLAN_OFF, customer_off = the bigger of plan / owner discount).
+  40-min movie, 240 pictures, 10 clips: $24.89 → $18.43 (Flash + No hurry, sure) → less when learn_costs has seen 3 films (clips, film writing, Qwen text; clip_min 5.5 and text 0.02 NOT lowered by
+  hand). STILL OPEN for "half": measure clips + text on the first film · faster voice (chatterbox-vllm, Tigrinya risk, not built) · Oregon Spot after January.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

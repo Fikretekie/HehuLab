@@ -18,7 +18,7 @@ export let FAST_EXTRA = 0.15;
 export let GPU_RATE = 2.24; // $ per GPU hour, for "our cost"
 // 💲 Dec 25 (Fik): price = 2 × (GPU + pictures + text AI + Stripe's fee). The server's numbers replace these (/studio/prices → cost);
 // fix = what the last finished videos really cost, compared with our guess. Sales tax comes on top at checkout (Stripe).
-export const COST = { idle_min: 10, voice_min: 1.6, picture: 0.0455, text: 0.02, text_base: 0.1, helper_min: 8, clip_min: 5.5, fee_pct: 0.064, fee_usd: 0.3, fix: 1 };
+export const COST = { idle_min: 3, voice_min: 1.6, picture: 0.0455, text: 0.02, text_base: 0.1, helper_min: 8, clip_min: 5.5, fee_pct: 0.064, fee_usd: 0.3, fix: 1 };
 const r4 = (n) => Math.round(n * 10000) / 10000;
 const r2 = (n) => Math.round((n + 1e-9) * 100) / 100;
 const timesCost = (style) => { const t = PRICES[style || "docu"].times; return t / (1 - t * COST.fee_pct); };
@@ -46,6 +46,12 @@ export const PLANS = {
   creator: { usd: 15, credit: 18, name: "Studio Creator", opens: ["studio"] },
   both: { usd: 24.99, credit: 18, name: "Education + Studio", opens: ["education", "studio"] },
 };
+export let PLAN_OFF = 10; // ⭐ Dec 26: a Studio plan = this many % off every video (the server's number replaces it)
+// ⭐ Dec 26: Studio credit always counts, the card pays only the rest (the card part is 0 or at least 50 cents) — same rule as the server
+export function creditPart(price, credit) {
+  const p = Math.round(price * 100), c = Math.round(Math.max(0, credit || 0) * 100);
+  return (c >= p ? p : Math.max(0, Math.min(c, p - 50))) / 100;
+}
 export const buyPlan = (plan) => call("/studio/plan", { method: "POST", body: { plan } });
 
 import { getIdToken, currentUser } from "./auth";
@@ -99,6 +105,7 @@ export function quote(job, discountPct = 0, promo = null) {
   }
   const minutes = seconds / 60;
   const fast = job.delivery === "fast";
+  const nohurry = style !== "voice" && job.delivery === "nohurry"; // 🐢 Dec 26: one machine, no helpers = cheapest
   const uhd = style !== "voice" && job.quality === "4k";
   const minimum = job.minimum ?? MINIMUM; // ✏️ an edit of a finished video: at least $1 (EDIT_MINIMUM)
   // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
@@ -110,7 +117,7 @@ export function quote(job, discountPct = 0, promo = null) {
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   // 💲 all our costs (the same rule as the server's quote)
   let baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min);
-  if (style !== "voice") baseMin += helpersFor(minutes, aiClips) * COST.helper_min;
+  if (style !== "voice" && !nohurry) baseMin += helpersFor(minutes, aiClips) * COST.helper_min;
   if (job.presenter) baseMin += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) baseMin += uhdMinutes(minutes, fast, job.youtubeCopy);
   const baseCost = ((baseMin / 60) * GPU_RATE + (style === "voice" ? 0 : COST.text_base)) * COST.fix;
@@ -137,6 +144,7 @@ export function quote(job, discountPct = 0, promo = null) {
   let work = 10 + clips * 5.5 + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) work += 3 + Math.min(minutes * 6, fast ? 15 : 40); // 📺 Dec 19: the AI 4K sharpening has a time limit
+  if (nohurry) work += minutes * COST.voice_min; // nobody helps with the voice
   return {
     seconds: Math.round(seconds),
     price,
@@ -297,6 +305,7 @@ export function loadPrices() {
         Object.assign(COST, d.cost || {});
         MINIMUM = d.minimum_usd;
         FAST_EXTRA = d.fast_extra;
+        PLAN_OFF = d.plan_off ?? PLAN_OFF;
         GPU_RATE = d.gpu_rate || GPU_RATE;
         fillPerMin();
         for (const [k, v] of Object.entries(d.plans || {})) if (PLANS[k]) Object.assign(PLANS[k], { usd: v.usd, credit: v.credit });

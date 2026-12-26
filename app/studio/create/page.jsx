@@ -18,7 +18,7 @@ import {
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
-  studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS,
+  studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS, creditPart, PLANS, PLAN_OFF,
 } from "../../../components/studioApi";
 
 // 🎬 HehuLab Studio — guided creation for people who have never edited a video (Fik, Dec 7).
@@ -400,7 +400,7 @@ function motionPlan(n, kind) {
   return Array.from({ length: n }, (_, i) => (want >= n ? true : i % Math.max(1, Math.round(n / Math.max(1, want))) === 0 && want > 0));
 }
 
-function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBack }) {
+function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBack, creditUsed = 0 }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-white shadow-2xl">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
@@ -412,6 +412,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBac
               {owner && <span className="text-sm font-bold text-muted">our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</span>}
               {!owner && q.discountPct > 0 && <span className="text-sm font-bold text-good">🎁 {q.discountPct}% off</span>}
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
+              {!owner && creditUsed > 0 && <span className="text-sm font-bold text-good">⭐ − {money(creditUsed)} of your credit = you pay {money(q.price - creditUsed)}</span>}
               <span className="text-sm text-muted">
                 {minutesText(q.seconds)}{q.pictures ? ` · 🎨 ${q.pictures} AI picture${q.pictures > 1 ? "s" : ""}` : ""} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
               </span>
@@ -879,7 +880,7 @@ export default function StudioCreate() {
       }).catch(() => {}).finally(() => { pvRestoring.current = false; });
     }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
-    setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
+    setScenes(d.scenes || []); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : d.delivery === "nohurry" ? "nohurry" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
     if (d.brand) {
@@ -1082,6 +1083,12 @@ export default function StudioCreate() {
   );
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
+  // ⭐ Dec 26: the plan's credit always counts; what waits on an unfinished payment comes back with the next order
+  const creditUsed = account?.admin || !account ? 0 : creditPart(q.price, (account.credit_usd || 0) + (account.credit_waiting_usd || 0));
+  const toPay = Math.round((q.price - creditUsed) * 100) / 100;
+  // 🐢 Dec 26: "No hurry" is offered only when it really saves money (long videos: no helping machines)
+  const slowSaves = isVoice ? 0 : Math.round((quote({ ...jobForQuote, delivery: "standard" }).price - quote({ ...jobForQuote, delivery: "nohurry" }).price) * 100) / 100;
+  useEffect(() => { if (delivery === "nohurry" && scenes.length && slowSaves <= 0) setDelivery("standard"); }, [delivery, slowSaves, scenes.length]);
   const owner = Boolean(account?.admin); // owner/admin: made at our cost, never charged
   const [sampleZoom, setSampleZoom] = useState(null);
   const [fixAt, setFixAt] = useState(false); // ✏️ the viewer opens with "change this picture"
@@ -2248,7 +2255,7 @@ export default function StudioCreate() {
   };
   const canMakeNow = (hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking;
   const goMake = () => { if (!planSame()) buildPlan(); setStep(5); };
-  const makeAsk = () => { const l = `✨ Make it · ${owner ? "👑 Free for you" : money(q.price)}`;
+  const makeAsk = () => { const l = `✨ Make it · ${owner ? "👑 Free for you" : creditUsed ? `${money(toPay)} (+ ${money(creditUsed)} credit)` : money(q.price)}`;
     return { text: `Everything is ready: ${hehuSummary.kind_name || "your video"} · ${hehuSummary.lang_name} · ${scenes.length} scenes${gfxList.length ? ` · ${gfxList.length} graphics` : ""}. Shall we make it?`, chips: [{ label: l, act: { do: "make_now" } }] }; };
   const saidReady = useRef("");
   useEffect(() => { // ✨ Dec 25: the Make button comes IN the chat, not only beside it
@@ -2624,7 +2631,7 @@ export default function StudioCreate() {
             cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : null)} extraCard={simPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
-            price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
+            price={creditUsed && !owner ? `${money(q.price)} − ⭐ ${money(creditUsed)} credit = ${money(toPay)}` : money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
             showMake={canMakeNow} onMake={goMake}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
@@ -3763,7 +3770,8 @@ export default function StudioCreate() {
                   {[["standard", "📦 Standard", `Ready in about ${quote({ ...jobForQuote, delivery: "standard" }).readyMinutes} minutes — we email you`],
                     // 🚀 Dec 17 (Fik): Fast is switched OFF until AWS allows more GPUs (it promised 4× sooner on the same one GPU).
                     // FAST_READY = true turns it back on once Fast really uses 2 GPUs and Fastest 4.
-                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, FAST_READY ? `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes · first in line, its own studio machine` : "Coming soon — we're adding more GPUs so it's really faster"]].map(([id, name, note]) => (
+                    ["fast", `🚀 Fast (+${Math.round(FAST_EXTRA * 100)}%)`, FAST_READY ? `Ready in about ${quote({ ...jobForQuote, delivery: "fast" }).readyMinutes} minutes · first in line, its own studio machine` : "Coming soon — we're adding more GPUs so it's really faster"],
+                    ...(slowSaves > 0 ? [["nohurry", `🐢 No hurry (saves ${money(slowSaves)})`, `Best price for long movies and seasons · about ${Math.max(1, Math.round(quote({ ...jobForQuote, delivery: "nohurry" }).readyMinutes / 30) / 2)} hour(s) of work, after the videos before it · we email you`]] : [])].map(([id, name, note]) => (
                     <label key={id} className={`mb-2 flex items-center gap-3 rounded-2xl border-2 p-4 ${delivery === id ? "border-brand bg-soft" : "border-line"} ${isVoice && id === "fast" ? "hidden" : ""} ${id === "fast" && !FAST_READY ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
                       <input type="radio" name="delivery" checked={delivery === id} disabled={id === "fast" && !FAST_READY} onChange={() => setDelivery(id)} />
                       <span><b>{name}</b><br /><span className="text-sm text-muted">{note}</span></span>
@@ -3801,10 +3809,10 @@ export default function StudioCreate() {
                   )}
                   {!isVoice && tooLong(q) && <p className="mt-4 rounded-2xl border-2 border-accent bg-accent/10 p-4 text-sm font-bold text-accent">⏳ {tooLong(q)}</p>}
                   <button className="btn-brand mt-4 w-full text-lg" disabled={!isVoice && Boolean(tooLong(q))} onClick={make}>
-                    ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : money(q.price)}
+                    ✨ Make my {isVoice ? "voice" : "video"} · {owner ? `owner · cost about ${money(q.cost)}` : creditUsed ? (toPay ? `pay ${money(toPay)}` : "paid with your credit") : money(q.price)}
                   </button>
                   {owner && <p className="mt-3 rounded-2xl bg-soft p-3 text-sm font-bold">👑 Owner video: never charged. Our cost is about {money(q.cost)}. A customer would pay {money(q.listPrice)} − card fee {money(cardFee(q.listPrice))} = your profit {signed(profitOf(q.listPrice, q.cost))}. The video page shows the real cost when it is done.</p>}
-                  {!owner && q.discountPct > 0 && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
+                  {!owner && q.discountPct > 0 && q.discountPct !== account?.plan_off && <p className="mt-3 text-sm font-bold text-good">🎁 Your discount: {q.discountPct}% off ({money(q.listPrice)} → {money(q.price)})</p>}
                   {!owner && account?.promo && (
                     <p className="mt-3 text-sm font-bold text-good">🎁 Promo {account.promo.code}: {account.promo.text}{account.promo.until ? ` · until ${new Date(account.promo.until).toLocaleDateString()}` : ""} ({money(q.listPrice)} → {money(q.price)})</p>
                   )}
@@ -3867,9 +3875,12 @@ export default function StudioCreate() {
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(clipPrice(kind))} = {money(q.aiVideoUsd)}</li>}
               </ul>
               <p className="mt-4 border-t-2 border-line pt-3 font-display text-3xl font-bold">{owner ? money(q.cost) : money(q.price)}</p>
+              {!owner && creditUsed > 0 && <p className="mt-1 rounded-xl bg-good-soft p-2 text-sm font-bold text-good">⭐ Your credit − {money(creditUsed)}<br />You pay {money(toPay)}{toPay ? " by card" : ""}</p>}
+              {!owner && account?.plan_off > 0 && q.discountPct === account.plan_off && <p className="mt-1 text-xs font-bold text-good">⭐ {account.plan_off}% off with your plan ({money(q.listPrice)} → {money(q.price)})</p>}
+              {!owner && account && !account.plan_off && q.price >= 10 && <p className="mt-1 text-xs text-muted">⭐ With Studio Creator you get {PLAN_OFF}% off every video + {money(PLANS.creator.credit)} credit a month. <Link href="/account/" className="font-bold text-brand">See plans</Link></p>}
               {owner && <p className="text-xs font-bold text-muted">👑 our cost · not charged · customers pay {money(q.price)} · card fee {money(cardFee(q.price))} · your profit {signed(profitOf(q.price, q.cost))}</p>}
               {owner && <p className="mt-1 text-xs text-muted">Price = {PRICES[kind].times} × all our costs (GPU, pictures, text AI, Stripe's fee){q.minimumApplied ? ` · minimum ${money(q.edit ? 1 : MINIMUM)}` : ""}</p>}
-              <p className="text-xs text-muted">{delivery === "fast" ? `🚀 with Fast (+${Math.round(FAST_EXTRA * 100)}%) · ` : ""}Sales tax for your place, if any, is added at checkout.</p>
+              <p className="text-xs text-muted">{delivery === "fast" ? `🚀 with Fast (+${Math.round(FAST_EXTRA * 100)}%) · ` : delivery === "nohurry" ? "🐢 No hurry price · " : ""}Sales tax for your place, if any, is added at checkout.</p>
             </aside>
           </section>
         )}
@@ -3909,7 +3920,7 @@ export default function StudioCreate() {
       </main>
 
       {step !== 6 && !(step === 5 && job) && !chatOn && ( // 💬 the chat has its own Make button (the bar hid the message box)
-        <PriceBar
+        <PriceBar creditUsed={creditUsed}
           owner={owner}
           q={q}
           kind={kind}
