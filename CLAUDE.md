@@ -247,6 +247,8 @@ session, not here.
 - 💳 **STRIPE IS LIVE (Dec 26 08:20, studio_payments.sh live):** Managed Payments "ready to use" and ON BY DEFAULT in the account, refunds = "Email me for approval" (48 h to answer, else Stripe
   refunds), tax on top; the key has full access except moving money out. Support email hehulabai@gmail.com. The bank shows LINK.COM* HEHULAB AI (CARD_STATEMENT, on Make + /account/). Built 08:25, waits for
   go.sh: Education plan = txcd_10103000 (SaaS, personal use), videos + creator + both = txcd_10105002; back-up page says managed_payments false itself. NOT tested: a real payment, a real monthly plan.
+- 🍎 **APPLE LOGIN WORKS (Dec 26 09:06, Fik tested it on staging):** App ID org.hehulab.app (primary), Services ID org.hehulab.signin, Team T7F65ZFA5T, key "HehuLab signin" (.p8 only with Fik), Cognito provider
+  SignInWithApple. go.sh done 08:32 (771c3f9 live). Next: no-reply@hehulab.org registered at Apple (Services → Email Communication) → Keren test → one real payment + refund → staging_lock.sh → remove the password.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
