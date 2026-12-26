@@ -14,7 +14,7 @@ import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
@@ -47,7 +47,7 @@ const CHIPS = {
 
 const IDEA = {
   news: { head: "📰 Daily news — write your news", help: "Pick how many news you have today, then write each one in its own box. Each news gets its own pictures and headline.",
-    title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…\n\n(empty line = next story)",
+    title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…",
     ex: ["ዜና ሎሚ · Today's news", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ይጽበ።\n\nሓድሽ ቤት ትምህርቲ ኣብ ከረን ተኸፊቱ።"] },
   ad: { head: "📣 Ad — what are you selling?", help: "Your shop or event, the offer, and how to reach you. Short and clear: 2–4 lines.",
     title: "Shop or event name", ph: "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም!…",
@@ -514,6 +514,15 @@ export default function StudioCreate() {
   const [fewPics, setFewPicsState] = useState(false); // 💰 Dec 25 (Fik): fewer pictures = one picture stays for two scenes, the camera turns halfway
   const fewRef = useRef(false);
   const setFewPics = (v) => { fewRef.current = Boolean(v); setFewPicsState(Boolean(v)); };
+  // 📷 Dec 25 (Fik, approved Dec 21): the customer's photos of each news story, our AI only draws where they say so
+  const [boxPics, setBoxPics] = useState([]); // [news box] = its photos (the same links as in pics)
+  const [newsMine, setNewsMineState] = useState(true); // 🖼️ only my photos (true) · 🎨 our AI draws the missing ones (false)
+  const newsMineRef = useRef(true);
+  const setNewsMine = (v) => { newsMineRef.current = Boolean(v); setNewsMineState(Boolean(v)); };
+  const [aiMark, setAiMark] = useState(true); // 🤖 "AI illustration" on the AI pictures of a news video
+  const [newsWarn, setNewsWarn] = useState(false);
+  const [boxBusy, setBoxBusy] = useState(-1);
+  const [simFix, setSimFix] = useState(null); // 🔁 after one fix: the other pictures that may have the same mistake {i, fix, about, rows, off}
   const [chatLang, setChatLang] = useState("en");
   const [voiceSaid, setVoiceSaid] = useState(false);
   const [musicBreaths, setMusicBreaths] = useState(true); // 🎵 Dec 24: music pauses after the title + between parts // 🪜 Dec 23: the step bar — the narrator was picked in the chat
@@ -644,7 +653,8 @@ export default function StudioCreate() {
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
         gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), whatMoves: sc.what_moves || "", // ✏️ Dec 18: keep everything the video had
-        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null, people: sc.people ?? null, noCap: Boolean(sc.date) })));
+        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null, people: sc.people ?? null, noCap: Boolean(sc.date), newsNo: sc.news_no || null })));
+      if (j.style === "news") setAiMark(Boolean(j.ai_mark));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
@@ -789,6 +799,10 @@ export default function StudioCreate() {
     if (kind !== "news") return;
     if (newsBoxes.map((x) => x.trim()).filter(Boolean).join("\n\n") === text.trim()) return;
     const parts = splitNews(text);
+    if (newsBoxes.some((x) => x.trim())) { // 📷 another text: a photo only stays with the same news
+      const old = newsBoxes.map((x) => x.trim());
+      setBoxPics((l) => (l.some((x) => x?.length) ? parts.map((x) => l[old.indexOf(x)] || []) : l));
+    }
     setNewsBoxes(parts.length ? parts : [""]);
   }, [text, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const setNewsBox = (i, v) => {
@@ -801,6 +815,7 @@ export default function StudioCreate() {
     if (n < newsBoxes.length && newsBoxes.slice(n).some((x) => x.trim()) && !window.confirm(`Remove news ${n + 1}${newsBoxes.length > n + 1 ? "–" + newsBoxes.length : ""} with its words?`)) return;
     const next = n > newsBoxes.length ? [...newsBoxes, ...Array(n - newsBoxes.length).fill("")] : newsBoxes.slice(0, n);
     setNewsBoxes(next);
+    setBoxPics((l) => l.slice(0, n));
     setText(next.map((x) => x.trim()).filter(Boolean).join("\n\n"));
   };
   // 🤖 the recommended plan: applied once when our AI has scored a NEW story's scenes (never on a saved draft)
@@ -830,7 +845,8 @@ export default function StudioCreate() {
     if ("ytSub" in d) { lookLoaded.current = true; setYtSub(Boolean(d.ytSub)); setOwnIntroState(d.ownIntro?.key ? d.ownIntro : null); setOwnOutro(d.ownOutro?.key ? d.ownOutro : null); } // 📼🔔 Dec 24
     const savedLook = typeof d.picLook === "string" ? d.picLook : ""; // (old drafts kept the brand under "look": never a picture style)
     if (savedLook) setPicLook(savedLook);
-    setFewPics(Boolean(d.fewPics));
+    setFewPics(Boolean(d.fewPics)); setNewsMine(d.newsMine !== false); setAiMark(d.aiMark !== false);
+    setBoxPics(Array.isArray(d.boxPics) ? d.boxPics.map((l) => (Array.isArray(l) ? l.map((n) => urls[n]).filter(Boolean) : [])) : []);
     if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
     if (Array.isArray(d.hehuChat)) setHehuChat(d.hehuChat.filter((m) => m && typeof m.content === "string"));
     if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: ["left", "right"].includes(d.gfxLook.side) ? d.gfxLook.side : "auto",
@@ -876,7 +892,7 @@ export default function StudioCreate() {
   };
   const startNew = () => {
     clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
-    setDraftNote(null); setFewPics(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
+    setDraftNote(null); setFewPics(false); setBoxPics([]); setNewsMine(true); setNewsWarn(false); setSimFix(null); setHehuReady(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
   };
   const [promoCode, setPromoCode] = useState("");
@@ -1002,7 +1018,7 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, fewPics, ytSub, ownIntro, ownOutro,
+        await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, fewPics, newsMine, aiMark, boxPics: kind === "news" ? boxPics.map((l) => (l || []).map((u) => newIndex[pics.indexOf(u)]).filter((n) => n !== undefined)) : [], ytSub, ownIntro, ownOutro,
           guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
@@ -1010,7 +1026,7 @@ export default function StudioCreate() {
       } catch { /* try again on the next change */ }
     }, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, newsMine, aiMark, boxPics, hehuChat, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -1041,7 +1057,7 @@ export default function StudioCreate() {
       // the saved intro / outro count in the price and length like one more scene each (no AI motion)
       const ends = (on, words) => (on ? [{ text: words, seconds: 4, motion: false }] : []);
       const body = sc.length ? sc : splitScenes(text || " ").map((t) => ({ text: t })); // before step 5: a guess from the text
-      const stings = (kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.length - 1) * STING_SECONDS : 0)
+      const stings = (kind === "news" && brand.use_sting !== false && body.length > 1 ? (body.filter((x, i) => i === 0 || !x.newsNo || x.newsNo !== body[i - 1].newsNo).length - 1) * STING_SECONDS : 0)
         + (hasBookends && !editBase ? (opening.on ? cardSecs("opening", sc) : 0) + (closing.on ? cardSecs("closing", sc) : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
@@ -1083,7 +1099,7 @@ export default function StudioCreate() {
   const pos = order.indexOf(step);
   const screen = screenOf(step);
   // next / back move a whole screen: Idea → Storyboard (the plan is built) → Make
-  const next = () => (screen === 0 ? (isVoice ? setStep(2) : goPlan()) : setStep(5));
+  const next = () => (screen === 0 && kind === "news" && newsGaps().length ? setNewsWarn(true) : screen === 0 ? (isVoice ? setStep(2) : goPlan()) : setStep(5));
   const back = () => (screen === 0 ? (setKind(null), setStep(0)) : setStep(screen === 2 ? (isVoice ? 2 : 4) : 1));
 
   // ---------- 🎨 picture previews (Dec 17) ----------
@@ -1366,14 +1382,15 @@ export default function StudioCreate() {
         const p = queue.shift();
         const i = p.n - 1;
         setChk((o) => ({ ...o, fixed: { ...o.fixed, [p.n]: "fixing" } }));
-        const ok = scenes[i].pic !== null ? await fixOwnPicture(i, p.why) : (redrawScene(i, p.why), true);
+        const ok = scenes[i].pic !== null ? await fixOwnPicture(i, p.why, false, true) : (redrawScene(i, p.why, true), true);
         setChk((o) => ({ ...o, fixed: { ...o.fixed, [p.n]: ok === false ? "failed" : "ok" } }));
       }
     };
     await Promise.all([one(), one(), one()]);
   }
-  async function fixOwnPicture(i, ask, fresh = false) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads); 🆕 fresh = new from the story
+  async function fixOwnPicture(i, ask, fresh = false, quiet = false) { // 🔄 Dec 18: fix ANY scene picture (edit mode, uploads); 🆕 fresh = new from the story
     const s = scenes[i];
+    if (!quiet) lookSimilar(i, ask);
     setScene(i, { pfBusy: true, pfErr: "", fixOpen: false, fixAsk: "" });
     try {
       const key = await sceneKey(s);
@@ -1394,20 +1411,112 @@ export default function StudioCreate() {
       throw new Error("It took too long. Please try again.");
     } catch (e) { setScene(i, { pfBusy: false, pfErr: e.message }); setPvErr(`Scene ${i + 1}: ${e.message}`); return false; }
   }
-  const redrawScene = (i, fix) => {
+  const redrawScene = (i, fix, quiet = false) => {
     const j0 = (pv?.texts || []).indexOf(scenes[i].text);
     const j = j0 >= 0 ? j0 : (pv?.texts || []).length === scenes.length ? i : -1; // (the scene's words were changed after drawing)
     if (j < 0) { setPvErr("This scene changed after the pictures were drawn — upload a picture, or draw the pictures again."); return; }
     const before = scenes[i].pv; // (refused, e.g. drawn again 3 times already → the old picture comes back)
     setScene(i, { pv: null, wasPv: before || null, fixOpen: false, fixAsk: "" }); // (wasPv: the old picture stays visible under the loading)
-    redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i).then((ok) => { if (!ok) setScene(i, { pv: before }); });
+    if (fix && !quiet) lookSimilar(i, fix);
+    return redrawItem(`pic_${j}`, fix ? "" : scenes[i].draw, fix, i).then((ok) => { if (!ok) setScene(i, { pv: before }); });
   };
+  // 📷 Dec 25: the photos of one news story (Editor: under its box · Easy: in the chat)
+  async function addBoxPics(i, files) {
+    if (!signedIn()) return openGate("upload");
+    const good = [...(files || [])].filter((f) => /^image\//.test(f.type));
+    if (!good.length) { if (files?.length) setPvErr("Only pictures here (JPG, PNG or WEBP)."); return undefined; }
+    setBoxBusy(i); setPvErr("");
+    const urls = [];
+    let bad = 0;
+    for (const f of good.slice(0, 10)) { try { urls.push(await fileToDataUrl(f)); } catch (e) { bad += 1; } }
+    if (bad) setPvErr(`${bad} picture${bad > 1 ? "s" : ""} could not be opened. Please save ${bad > 1 ? "them" : "it"} as JPG and try again.`);
+    picsRef.current = [...picsRef.current, ...urls.filter((u) => !picsRef.current.includes(u))].slice(0, 120);
+    setPics(picsRef.current);
+    setBoxPics((l) => newsBoxes.map((_, k) => (k === i ? [...new Set([...(l[k] || []), ...urls])].slice(0, 10) : l[k] || [])));
+    setBoxBusy(-1); setNewsWarn(false);
+    return undefined;
+  }
+  const newsPhotoRow = (i) => (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {(boxPics[i] || []).map((u) => (
+        <span key={u} className="relative block h-16 w-24 overflow-hidden rounded-lg border-2 border-line">
+          <img src={u} alt="" className="h-full w-full object-cover" />
+          <button type="button" aria-label="Remove this photo" className="absolute right-0.5 top-0.5 rounded-full bg-black/70 px-1.5 text-sm font-bold text-white" onClick={() => setBoxPics((l) => l.map((x, k) => (k === i ? x.filter((y) => y !== u) : x)))}>✕</button>
+        </span>
+      ))}
+      <label className={`btn-line cursor-pointer py-2 text-sm ${newsWarn && !(boxPics[i] || []).length ? "border-accent text-accent" : ""}`}>{boxBusy === i ? "⏳ Adding…" : (boxPics[i] || []).length ? "📷 Add more" : "📷 Add my photos"}
+        <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { const f = [...e.target.files]; e.target.value = ""; addBoxPics(i, f); }} />
+      </label>
+    </div>
+  );
+  const newsPhotosCard = () => ( // the same, for the Easy chat
+    <div className="mt-3 grid gap-3">
+      {newsBoxes.map((b, i) => b.trim() && (
+        <div key={i} className="rounded-2xl border-2 border-line p-3">
+          <p className="line-clamp-2 font-geez text-sm font-bold">📰 News {i + 1} · {b.trim().slice(0, 90)}</p>
+          {newsPhotoRow(i)}
+        </div>
+      ))}
+    </div>
+  );
+  const newsDrawPay = () => { const l = storyPics(), n = l.some((x) => x.length) ? l.filter((x) => !x.length).length : toDraw(); return owner ? `👑 our cost about ${money(n * pictureCost())}, customers pay ${money(n * picturePrice(kind))}` : account?.free_left > 0 ? "free" : `about ${money(n * picturePrice(kind))}`; };
+
+  // 🔁 Dec 25 (Fik): one picture fixed → the others with the same people, place or thing: "fix them too?" (ticks + price, nothing by itself)
+  const aiPic = (s) => (s.pic === null || s.pic === undefined ? Boolean(s.pv?.key) : /\/(prev|fix)-/.test(libKeys[pics[s.pic]] || ""));
+  const picIs = (s) => (s.pic === null || s.pic === undefined ? s.pv?.key : libKeys[pics[s.pic]]) || "";
+  async function lookSimilar(i, fix) {
+    setSimFix(null);
+    const was = picIs(scenes[i]); // (a shared picture is fixed together with its twin)
+    const can = scenes.map((s, k) => ({ s, k })).filter(({ s, k }) => k !== i && aiPic(s) && !realPic(s) && picIs(s) !== was);
+    if (!can.length) return;
+    try {
+      const g = await similarScenes({ n: i + 1, fix, scenes: scenes.map((s, k) => ({ n: k + 1, text: s.text, draw: s.draw || s.pv?.draw || "" })) });
+      const seen = new Set();
+      const rows = can.filter(({ s, k }) => { const key = picIs(s); if (!(g.scenes || []).includes(k + 1) || seen.has(key)) return false; seen.add(key); return true; }).map(({ k }) => k);
+      if (rows.length) setSimFix({ i, fix, about: g.about || "", rows, off: {} });
+    } catch (e) { /* only a help: the fix itself goes on */ }
+  }
+  async function fixSimilar() {
+    const { fix, rows, off } = simFix;
+    const queue = rows.filter((k) => !off[k]);
+    setSimFix(null);
+    const ask = `${fix.slice(0, 220)} (the same mistake as in another picture; keep everything else)`;
+    const one = async () => { while (queue.length) { const k = queue.shift(); if (scenes[k].pic === null || scenes[k].pic === undefined) await redrawScene(k, ask, true); else await fixOwnPicture(k, ask, false, true); } };
+    await Promise.all([one(), one(), one()]); // 3 at a time
+  }
+  function simPanel() {
+    const s = simFix && scenes[simFix.i];
+    if (!s || s.pfBusy || !picIs(s)) return null; // first the fixed picture, so they see that the fix is good
+    const go = simFix.rows.filter((k) => !simFix.off[k] && scenes[k]);
+    const paid = go.filter((k) => scenes[k].pic === null || scenes[k].pic === undefined).length;
+    return (
+      <div className="rounded-2xl border-2 border-sun bg-sun/5 p-4">
+        <p className="text-lg font-extrabold">🔁 {simFix.rows.length} other picture{simFix.rows.length > 1 ? "s" : ""} may have the same problem{simFix.about ? ` (${simFix.about})` : ""}. Fix {simFix.rows.length > 1 ? "them" : "it"} too?</p>
+        <p className="text-sm text-muted">First look at the new picture of scene {simFix.i + 1}. Then tap a picture that is good already, to leave it as it is.</p>
+        <div className="mt-3 grid max-h-80 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4">
+          {simFix.rows.filter((k) => scenes[k]).map((k) => (
+            <button key={k} type="button" aria-pressed={!simFix.off[k]} onClick={() => setSimFix((o) => ({ ...o, off: { ...o.off, [k]: !o.off[k] } }))}
+              className={`relative aspect-video overflow-hidden rounded-lg border-4 ${simFix.off[k] ? "border-line opacity-50" : "border-sun"}`}>
+              <img src={scenes[k].pic === null || scenes[k].pic === undefined ? scenes[k].pv?.url : pics[scenes[k].pic]} alt={`Scene ${k + 1}`} className="h-full w-full object-cover" />
+              <span className="absolute left-1 top-1 rounded bg-black/70 px-1 text-xs font-bold text-white">{simFix.off[k] ? "keep" : "✅ fix"} · scene {k + 1}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="btn-brand py-2" disabled={!go.length} onClick={fixSimilar}>🔁 Yes, fix {go.length} picture{go.length === 1 ? "" : "s"} · {owner ? "👑 free for you" : paid ? money(paid * picturePrice(kind)) : "free"}</button>
+          <button type="button" className="btn-line py-2" onClick={() => setSimFix(null)}>No, they are fine</button>
+        </div>
+        {owner && go.length > 0 && <p className="mt-1 text-xs font-bold text-muted">👑 our cost {money(go.length * pictureCost())} · customers pay {money(paid * picturePrice(kind))}</p>}
+      </div>
+    );
+  }
   // 💰 Dec 25 (Fik): all pictures, or fewer — how many are drawn and what they cost, before anything is drawn
-  function picCount(few, n = scenes.length || planParts().parts.length) { return n - (few ? Math.floor(n / 3) : 0) + 3 + (hasBookends ? Number(Boolean(opening.on)) + Number(Boolean(closing.on)) : 0); } // (+ about 3 character / place cards, + opening and ending)
+  const toDraw = () => (planSame() ? scenes.filter((x) => x.pic === null || x.pic === undefined).length : planParts().own.some(Boolean) ? planParts().own.filter((x) => !x).length : planParts().parts.length); // (scenes with an own photo cost nothing)
+  function picCount(few, n = toDraw()) { return n - (few ? Math.floor(n / 3) : 0) + 3 + (hasBookends ? Number(Boolean(opening.on)) + Number(Boolean(closing.on)) : 0); } // (+ about 3 character / place cards, + opening and ending)
   const picPay = (few, n) => { const k = picCount(few, n); return owner ? `👑 our cost ${money(k * pictureCost())}, customers pay ${money(k * picturePrice(kind))}` : account?.free_left > 0 ? "free" : money(k * picturePrice(kind)); };
   function picAmount() {
-    const n = scenes.length || planParts().parts.length;
-    if (n < 4 || isVoice || editBase) return null;
+    const n = toDraw();
+    if (n < 4 || isVoice || editBase || (kind === "news" && newsMine && step < 4)) return null;
     return (
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {[[false, "🖼️ All pictures"], [true, "💰 Fewer pictures"]].map(([few, name]) => (
@@ -1630,7 +1739,8 @@ export default function StudioCreate() {
   ) : null;
 
   function buildPlan(keepLong = noSplit) {
-    const { parts, drawsNow, nSplit, np } = planParts(keepLong);
+    const { parts, drawsNow, nSplit, np, story, own } = planParts(keepLong);
+    const mine = own.some(Boolean); // 📷 news with photos of its own
     setNextPart(np);
     setSplitCount(nSplit);
     // 🎥 Dec 24: the number of moving scenes picked in the chat also counts with own pictures ("None" still made one AI video)
@@ -1638,16 +1748,24 @@ export default function StudioCreate() {
     const aiDraw = (i) => drawsNow[i] || "";
     setScenes(parts.map((t, i) => ({
       text: t,
-      pic: pics.length ? i % pics.length : null,
-      draw: pics.length ? "" : aiDraw(i), // 🎨 no pictures of their own: our AI draws this one
-      motion: motion[i] && (pics.length > 0 || Boolean(aiDraw(i))),
+      pic: mine ? (own[i] ? pics.indexOf(own[i]) : null) : pics.length ? i % pics.length : null,
+      draw: mine ? (own[i] ? "" : aiDraw(i)) : pics.length ? "" : aiDraw(i), // 🎨 no pictures of their own: our AI draws this one
+      motion: motion[i] && (mine ? (own[i] ? motionWant.current !== null : Boolean(aiDraw(i))) : pics.length > 0 || Boolean(aiDraw(i))), // (a real news photo never moves by itself)
+      ...(mine && own[i] && (own[i] === own[i - 1] || own[i] === own[i + 1]) ? { move: parts.slice(0, i).filter((_, k) => own[k] === own[i]).length % 2 ? "pan_left" : "pan_right" } : {}), // one photo for several scenes: the camera turns
       prompt: "",
       seconds: 5,
-      headline: kind === "news" ? autoHeadline(t) : "",
+      headline: kind === "news" && story[i] !== story[i - 1] ? autoHeadline(t) : "",
+      newsNo: kind === "news" ? story[i] : null,
       sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
     })));
-    setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText);
+    setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText + newsSig());
   }
+  // 📷 the photos of each written news, in the order of the stories
+  function storyPics() { return ((kindRef.current || kind) === "news" ? newsBoxes.map((b, i) => [b, (boxPics[i] || []).filter((u) => pics.includes(u))]).filter(([b]) => b.trim()).map(([, l]) => l) : []); }
+  function newsSig() { const l = storyPics(); return l.some((x) => x.length) ? `|news:${l.map((x) => x.map((u) => pics.indexOf(u)).join(".")).join(",")}:${newsMineRef.current ? 1 : 0}` : ""; }
+  function newsGaps() { const l = storyPics(); return (l.some((x) => x.length) || !pics.length) && newsMineRef.current ? l.map((x, i) => (x.length ? 0 : i + 1)).filter(Boolean) : []; } // news without a photo
+  // 🐞 Dec 25: a picture added to ONE scene is no reason to build all scenes again (the drawn pictures were lost on "Make it")
+  function planSame() { return scenes.length > 0 && planFor.startsWith(text + "|") && planFor.endsWith("|" + subText + "|" + drawText + newsSig()) && (Boolean(newsSig()) || !/\|news:[\d.,]*:[01]$/.test(planFor)); }
   function planParts(keepLong = noSplit) { // 📏 the scenes the story becomes (Dec 23: the chat's graphics use the same ones)
     const all = splitScenes(text);
     let cut = all.length; // 📏 Dec 22: stop at 40 minutes — the rest is kept for the next part
@@ -1663,20 +1781,28 @@ export default function StudioCreate() {
     // ✂️ Dec 22 (approved Dec 21): a scene whose voice is longer than ~10 s is cut at a sentence into 2–3 scenes, so
     // every picture stays on screen a good time (each new scene gets its own picture). Undo: "Keep long scenes".
     let nSplit = 0;
+    const photos = storyPics();
+    const oneEach = photos.length === all.length; // (one long news without empty lines is cut into pieces: all the same story)
+    let story = parts.map((_, i) => (oneEach ? i + 1 : 1));
     if (!keepLong && !subText.trim() && !isVoice) {
-      const p2 = [], d2 = [];
+      const p2 = [], d2 = [], s2 = [];
       parts.forEach((t, i) => {
         const secs = readSeconds(t, kind || "movie", brand.speed || 1);
         const sents = t.match(/[^.!?።፧]+[.!?።፧]+["”’»]?\s*|[^.!?።፧]+$/g)?.map((x) => x.trim()).filter(Boolean) || [t];
-        if (secs <= 12 || sents.length < 2) { p2.push(t); d2.push(drawsNow[i] || ""); return; }
-        const pieces = Math.min(3, Math.ceil(secs / 10), sents.length);
+        const want = Math.ceil((photos[story[i] - 1]?.length || 0) / (oneEach ? 1 : parts.length)); // 📷 more photos than scenes: the news gets more scenes
+        if ((secs <= 12 && want < 2) || sents.length < 2) { p2.push(t); d2.push(drawsNow[i] || ""); s2.push(story[i]); return; }
+        const pieces = Math.min(sents.length, Math.max(want, secs > 12 ? Math.min(3, Math.ceil(secs / 10)) : 1));
         const per = Math.ceil(sents.length / pieces);
-        for (let k = 0; k < sents.length; k += per) { p2.push(sents.slice(k, k + per).join(" ")); d2.push(k === 0 ? drawsNow[i] || "" : ""); }
-        nSplit += 1;
+        for (let k = 0; k < sents.length; k += per) { p2.push(sents.slice(k, k + per).join(" ")); d2.push(k === 0 ? drawsNow[i] || "" : ""); s2.push(story[i]); }
+        if (secs > 12) nSplit += 1;
       });
-      parts = p2; drawsNow = draws.length ? d2 : [];
+      parts = p2; drawsNow = draws.length ? d2 : []; story = s2;
     }
-    return { parts, drawsNow, nSplit, np };
+    const own = parts.map((_, i) => { // 📷 which photo shows on which scene
+      const l = photos[story[i] - 1] || [], k = story.slice(0, i).filter((x) => x === story[i]).length, n = story.filter((x) => x === story[i]).length;
+      return !l.length ? null : l.length >= n ? l[k] : newsMineRef.current ? l[Math.floor((k * l.length) / n)] : l[k] || null;
+    });
+    return { parts, drawsNow, nSplit, np, story, own };
   }
 
   // 💬 Dec 23 (Fik): the Easy chat asks, one by one: 1 the script · 2 a woman or a man narrates · 3 the logo ·
@@ -1695,6 +1821,10 @@ export default function StudioCreate() {
     const mine = (titleRun.current += 1);
     titleIdeas(lg, kd, t).then((r) => { if (mine === titleRun.current) titleTips.current = r.titles || []; }).catch(() => {});
   }
+  function isNews() { return (kindRef.current || kind) === "news"; }
+  const allMine = () => { const o = planParts().own; return o.length > 0 && o.every(Boolean); }; // 📷 every scene has a photo of the customer
+  const newsPicsAsk = () => ({ text: "📷 Do you have photos for your news? Add them here, under each news.", card: "newsPhotos",
+    chips: [{ label: "✅ Go on with my photos", act: { do: "news_pics", mine: true } }, { label: `🎨 AI draws the missing ones · ${newsDrawPay()}`, act: { do: "news_pics", mine: false } }] });
   const ASKS = [["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
@@ -1761,7 +1891,8 @@ export default function StudioCreate() {
     return { pick: { part, tracks: list }, ask: { text: `${part === "intro" ? "The opening song" : part === "outro" ? "The ending song" : "The background song"}: tap ▶ to listen, then ✅ Use this.`, chips: [] } };
   };
   const drawAskNow = () => {
-    const n = planParts().parts.length, nPics = picCount(false, n); // the scenes + about 3 character / place cards
+    if (isNews() && allMine()) return { text: "Your photos are on every scene, so there is nothing to draw.", chips: [{ label: "✅ Show me my video", act: { do: "news_ready" } }] };
+    const n = toDraw(), nPics = picCount(false, n); // the scenes + about 3 character / place cards
     const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
     const free = owner ? "👑 free for you" : signedIn() && account?.free_left > 0 ? `free — ${account.free_left} free pictures left` : "";
     if (n < 4) return { text: `${old}Shall I draw the pictures now? (about ${nPics} pictures · ${free || money(nPics * picturePrice(kind))})`,
@@ -1771,6 +1902,7 @@ export default function StudioCreate() {
       chips: [one(false, "🎨 Yes, all pictures"), one(true, "💰 Fewer pictures"), { label: "✏️ Change something first", act: { do: "none" } }] };
   };
   async function guideStep() { // 📷 Dec 23 (Fik): real soldiers, places, leaders → sample pictures, before the drawing
+    if (isNews() && allMine()) return { ask: drawAsk() }; // (nothing is drawn: no samples needed)
     if (!signedIn()) return { ask: drawAsk() };
     const items = await loadGuides(planParts().parts);
     if (items?.length && guidesRef.current.known) { // 📚 the library knew them all: say so, offer 👎 if one is wrong
@@ -1880,7 +2012,7 @@ export default function StudioCreate() {
         case "use_story": {
           const t = String(a.text || "").trim();
           if (!t) return "";
-          setText(t); setDraws([]);
+          setText(t); setDraws([]); setHehuReady(false);
           askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           // 🎞️ Dec 23 (Fik, RSF: "documentary" + "Tigrinya" were written, the video came out a Story in English)
           const said = String(a.said || "");
@@ -1910,11 +2042,22 @@ export default function StudioCreate() {
           if (v) {
             setBrandState((b) => ({ ...b, voice: v.id }));
             setVoiceSaid(true);
-            if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: logoAsk() };
+            if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: isNews() && !askedRef.current.newsPics ? newsPicsAsk() : logoAsk() }; // 📷 photos first: they decide how many scenes there are
             return `Voice: ${v.name}`;
           }
           return "";
         }
+        case "news_pics": { // 📷 Dec 25
+          setNewsMine(a.mine);
+          const gaps = newsGaps();
+          if (a.mine && gaps.length) return { note: `⚠️ News ${gaps.join(", ")} ${gaps.length > 1 ? "have" : "has"} no photo yet. Add one, or let our AI draw ${gaps.length > 1 ? "them" : "it"}.`, ask: newsPicsAsk() };
+          askedRef.current.newsPics = true;
+          if (allMine()) { askedRef.current.motion = true; motionWant.current = 0; } // (real news photos stay real)
+          const u = askedRef.current.usualNext && usualOf("news", langNow);
+          if (u) { const g = u.gfx === "no" ? await guideStep() : await gfxStep(true, a.onProgress); return { ...g, note: ["Your photos are in", g.note].filter(Boolean).join(" · ") }; }
+          return { note: a.mine ? "Your photos are in" : "Our AI draws the missing pictures", ask: logoAsk() };
+        }
+        case "news_ready": goPlan(); setHehuReady(true); return { note: "Your video is ready to make", ask: makeAsk() };
         case "use_usual": { // ⚡ Dec 24
           const u = usualOf(kindRef.current || kind, langNow);
           if (!u) return { note: "", ask: voiceAsk(langNow) };
@@ -1923,6 +2066,7 @@ export default function StudioCreate() {
           if (savedClip("outro")) setOwnOutroOn(savedClip("outro"));
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
           if (u.gfx === "no") setGfxLook((x) => ({ ...x, none: true }));
+          if (isNews() && !askedRef.current.newsPics) { askedRef.current.usualNext = true; return { note: "Your usual settings are on", ask: newsPicsAsk() }; }
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true, a.onProgress);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
         }
@@ -2103,7 +2247,7 @@ export default function StudioCreate() {
     ready: hehuReady,
   };
   const canMakeNow = (hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking;
-  const goMake = () => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); };
+  const goMake = () => { if (!planSame()) buildPlan(); setStep(5); };
   const makeAsk = () => { const l = `✨ Make it · ${owner ? "👑 Free for you" : money(q.price)}`;
     return { text: `Everything is ready: ${hehuSummary.kind_name || "your video"} · ${hehuSummary.lang_name} · ${scenes.length} scenes${gfxList.length ? ` · ${gfxList.length} graphics` : ""}. Shall we make it?`, chips: [{ label: l, act: { do: "make_now" } }] }; };
   const saidReady = useRef("");
@@ -2126,7 +2270,8 @@ export default function StudioCreate() {
   }
 
   function goPlan() {
-    if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan();
+    if (!planSame()) buildPlan();
+    setNewsWarn(false);
     setStep(4);
   }
 
@@ -2295,9 +2440,10 @@ export default function StudioCreate() {
             // 📅 Dec 24 (Fik: the old "ዳርፉር · 2017" box still showed next to the new card): a scene with a screen graphic
             // never gets the old caption too (a real photo keeps its credit line)
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !realPic(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
-            people: s.people ?? null,
+            people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
             ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
+          ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
           youtube_copy: ytCopy, upright_copy: uprightCopy, thumb_text: thumbText.trim(),
           music_breaths: musicBreaths && ["docu", "movie", "series", "anim"].includes(kind),
           look: lookNow,
@@ -2475,6 +2621,7 @@ export default function StudioCreate() {
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
                   {v.play && <video src={v.play} controls preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black" />}
                 </div>))}</div>)}</>}
+            cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : null)} extraCard={simPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
@@ -2695,8 +2842,26 @@ export default function StudioCreate() {
                       <p className="mb-1 font-extrabold">📰 News {i + 1}</p>
                       <textarea className="input min-h-[140px] font-geez text-lg leading-relaxed" value={b} placeholder={i === 0 ? "ሎሚ ኣብ ኣስመራ…" : "ዝቕጽል ዜና…"}
                         onChange={(e) => setNewsBox(i, e.target.value)} />
+                      {newsPhotoRow(i)}
                     </div>
                   ))}
+                  <div className="rounded-2xl bg-soft p-4">
+                    <p className="font-extrabold">🖼️ A news without a photo?</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {[[true, "🖼️ Only my photos"], [false, "🎨 Our AI draws the missing ones"]].map(([v, name]) => (
+                        <button key={name} type="button" className={`chip ${newsMine === v ? "border-brand bg-soft text-brand" : ""}`} onClick={() => { setNewsMine(v); setNewsWarn(false); }}>{newsMine === v ? "✅ " : ""}{name}</button>
+                      ))}
+                    </div>
+                    {!newsMine && <p className="mt-2 text-sm text-muted">AI pictures in news carry a small “AI illustration” mark (you can switch it off under 🎨 Your look). Never use an AI picture to show something as if it was a real photo of the event.</p>}
+                  </div>
+                  {newsWarn && newsGaps().length > 0 && (
+                    <div role="alert" className="rounded-2xl border-2 border-accent bg-accent/15 p-4">
+                      <p className="font-extrabold text-accent">⚠️ News {newsGaps().join(", ")} {newsGaps().length > 1 ? "have" : "has"} no photo yet.</p>
+                      <p className="mt-1 text-sm">Add a photo under {newsGaps().length > 1 ? "them" : "it"}, or:</p>
+                      <button type="button" className="btn-brand mt-2 py-2" onClick={() => { setNewsMine(false); goPlan(); }}>🎨 Let our AI draw {newsGaps().length > 1 ? "them" : "it"} · {newsDrawPay()}</button>
+                    </div>
+                  )}
+                  {pvErr && <p className="text-sm font-bold text-accent">{pvErr}</p>}
                 </div>
               ) : (
               <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "ኣብዚ ጽሓፉ…"} value={text} onChange={(e) => setText(e.target.value)} />
@@ -3086,7 +3251,8 @@ export default function StudioCreate() {
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
               {scenes.map((s, i) => (
                 <div key={i} id={`scene-${i + 1}`} className={`grid gap-4 rounded-3xl ${lookPic?.scene === i + 1 ? "ring-4 ring-accent" : ""}`}>
-                {i > 0 && kind === "news" && brand.use_sting !== false && (
+                {simFix?.i === i && simPanel()}
+                {i > 0 && kind === "news" && brand.use_sting !== false && !(s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                   <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
                 )}
                 <div className="card grid gap-4 p-4 md:grid-cols-[220px_1fr_200px]">
@@ -3168,10 +3334,10 @@ export default function StudioCreate() {
                   </div>
                   <div>
                     <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
-                    {kind === "news" && (
+                    {kind === "news" && !(i > 0 && s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                       <label className="mb-1 block text-xs font-extrabold text-muted">📰 Headline on screen (top left, first 5 s) — change it or empty it</label>
                     )}
-                    {kind === "news" && (
+                    {kind === "news" && !(i > 0 && s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                       <input className="input mb-2 py-2 text-sm font-bold" maxLength={70} value={s.headline || ""} onChange={(e) => setScene(i, { headline: e.target.value })}
                         placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
                     )}
@@ -3533,6 +3699,12 @@ export default function StudioCreate() {
                     <label className="mt-4 flex items-start gap-2 text-sm font-bold">
                       <input type="checkbox" className="mt-1" checked={brand.use_sting !== false} onChange={(e) => setBrandState({ ...brand, use_sting: e.target.checked })} />
                       <span>📺 Short break between news stories <span className="font-semibold text-muted">(1.5 s: your logo, a swoosh, no voice — like TV news)</span></span>
+                    </label>
+                  )}
+                  {kind === "news" && ( // 🤖 Dec 25
+                    <label className="mt-4 flex items-start gap-2 text-sm font-bold">
+                      <input type="checkbox" className="mt-1" checked={aiMark} onChange={(e) => setAiMark(e.target.checked)} />
+                      <span>🤖 “AI illustration” on AI pictures <span className="font-semibold text-muted">(small, bottom right; your own photos never get it)</span></span>
                     </label>
                   )}
                   <label className="mt-4 flex items-center gap-2 text-sm">

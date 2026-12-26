@@ -204,6 +204,14 @@ session, not here.
   (caption), big action (value ≥ 4), real photo, own picture or own words. Never comes back later (his Dec 24 rule stays). Redraw = both halves follow. quote() counts a shared picture once
   (server did not, the page did). Worker: one repaint per shared picture, thumbnails use it once. Edit mode draws no picture set, so nothing there. Every kind.
   Offered, NOT approved yet: GPU off after 3 idle minutes (−$0.26) · "🐢 No hurry" = one GPU, no helpers (−$0.90 on a 17-min film). Rejected by me: fewer redraws, small Qwen for planning.
+- 🏗️ **BUILT Dec 26 00:00 on branch `studio-next` (NOT in studio-v1 yet: merge after Fik's go.sh + 1-minute test) — Fik 23:03: "yes" to the three open items. 121 API + worker tests, browser clicks
+  (Editor, Easy, phone, Continue); NOT live-tested:** 🔁 **Fix one → fix the similar ones** (list item 1 below): after a fix with words `lookSimilar` → POST /studio/picture/similar (Qwen, only words, no
+  pictures) → simPanel (above the fixed scene in the Editor / edit, in the Easy chat `extraCard`): pictures, tap = keep, price, nothing by itself; `quiet` = no offer after a group fix. ·
+  📷 **News photos** under each news box / in the Easy chat (message `card: newsPhotos`, act news_pics, asked right after the voice): state boxPics (links in pics), newsMine (only my photos = default),
+  red box when a news has no photo; scene newsNo → job `news_no`: one story with 3 photos = 3 scenes, ONE headline + number, no logo break inside (API story_starts, worker firsts); more photos than
+  scenes = the news gets more scenes; own photos never get AI video by themselves. 🤖 `ai_mark` = "AI illustration" bottom right on AI pictures (assemble `ai_at`), switch under Your look (new + edit). ·
+  ♻️ **4K goes on after a crash**: jobs/<id>/stage/ (HD film + YouTube copy + stage.json with stage_print); 2nd try starts at 4K, or after 4K; deleted when done. ·
+  🐞 fixed: Easy chat, own picture for ONE scene + "Make it" built all scenes again and lost the drawn pictures (planSame instead of pics.length). Ask Fik: Tigrinya / Amharic words for "AI illustration".
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

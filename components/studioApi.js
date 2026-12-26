@@ -231,6 +231,7 @@ export const retryPreview = (id) => call(`/studio/preview/${id}/retry`, { method
 export const approvePreview = (id) => call(`/studio/preview/${id}/approve`, { method: "POST", body: {} }); // ✅ Dec 18: draw the rest
 export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST", body }); // 🔄 Dec 18: {key, fix, text, style, look_ref}
 export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
+export const similarScenes = (d) => call("/studio/picture/similar", { method: "POST", body: d }); // 🔁 Dec 25: which other pictures may need the same fix
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
 export const askHehu = (messages, state, chatLang) => call("/studio/hehu", { method: "POST", body: { messages, state, chat_lang: chatLang } }); // 💬 Dec 19

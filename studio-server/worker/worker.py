@@ -2200,7 +2200,7 @@ def cues_split(srt, a, b):
     return "\n\n".join(inside), "\n\n".join(outside)
 
 
-def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None):
+def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None, ai_at=()):
     """Join the scenes, then put the logo in the corner and the subtitles at the bottom.
     hide_logo = [(from, to)]: no corner logo there (the opening / closing cards show the big one).
     🔔 sub = the Subscribe graphic {"at": [seconds], "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
@@ -2212,6 +2212,11 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
     filters, inputs = [f"[0:v]drawtext=font='DejaVu Sans':text='Made with AI · HehuLab':fontsize={int(18 * S)}:fontcolor=white@0.85:"
                        f"box=1:boxcolor=black@0.35:boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(20 * S)}[vm]"], ["-i", str(joined)]
     v, audio, n_in = "[vm]", ["-map", "0:a", "-c:a", "copy"], 1
+    if ai_at:  # 🤖 Dec 25: news with an AI picture says so while it shows (just above the small mark)
+        when = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in ai_at)
+        filters.append(f"[vm]drawtext=font='DejaVu Sans':text='AI illustration':fontsize={int(22 * S)}:fontcolor=white:box=1:boxcolor=black@0.55:"
+                       f"boxborderw={int(9 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(62 * S)}:enable='{when}'[vi]")
+        v = "[vi]"
     box = None
     if sub:
         bells, ev = [float(t) for t in (sub["at"] if isinstance(sub["at"], (list, tuple)) else [sub["at"]])], []
@@ -2266,6 +2271,58 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)",  # 🤖 honest label inside the file
         "-movflags", "+faststart", str(out)])
+
+
+# ♻️ Dec 25 (Fik, asked Dec 20: "if it crashed, start right from the crash"): the finished HD film (voice, subtitles, music) is kept before the
+# long 4K step. 🔁 Try again of the SAME order then goes straight to 4K; a film that was 4K already goes straight to its thumbnails.
+STAGE_SKIP = ("tries", "payment", "quote", "created", "started", "email", "promo", "updated")
+
+
+def stage_print(job, dur):
+    import hashlib
+    keep = {k: v for k, v in job.items() if k not in STAGE_SKIP}
+    return hashlib.sha1((json.dumps(keep, sort_keys=True, ensure_ascii=False, default=str) + json.dumps([round(d, 1) for d in dur])).encode()).hexdigest()[:20]
+
+
+def stage_load(jobs, jid, sign, work):
+    """What the last try of this order finished: {"hd", "clean", "extra", "uhd"} (files are here already), or None."""
+    pre = f"{jobs.p}jobs/{jid}/stage/"
+    try:
+        info = jobs.get(pre + "stage.json")
+        if not info or info.get("print") != sign:
+            return None
+        out = {"extra": info.get("extra") or {}, "clean": None, "uhd": info.get("uhd")}
+        out["hd"] = work / "video_stage.mp4"
+        s3.download_file(jobs.b, pre + "video.mp4", str(out["hd"]))
+        if info.get("clean"):
+            out["clean"] = work / "video_stage_clean.mp4"
+            s3.download_file(jobs.b, pre + "clean.mp4", str(out["clean"]))
+        if abs(media_seconds(out["hd"]) - info["seconds"]) > 1:
+            return None
+        log("♻️ the whole HD film was ready in the last try — continuing " + ("after 4K" if out["uhd"] else "with 4K"))
+        return out
+    except Exception as e:
+        log(f"⚠️ last try not used: {str(e)[-150:]}")
+        return None
+
+
+def stage_save(jobs, jid, sign, final, clean, extra):
+    pre = f"{jobs.p}jobs/{jid}/stage/"
+    try:
+        s3.upload_file(str(final), jobs.b, pre + "video.mp4")
+        if clean:
+            s3.upload_file(str(clean), jobs.b, pre + "clean.mp4")
+        jobs.put(pre + "stage.json", {"print": sign, "seconds": media_seconds(final), "clean": bool(clean), "extra": extra})  # (last: only a whole save counts)
+    except Exception as e:  # never lose a film because of its safety copy
+        log(f"⚠️ could not keep the HD film before 4K: {str(e)[-150:]}")
+
+
+def stage_clear(jobs, jid):
+    for name in ("stage.json", "video.mp4", "clean.mp4"):
+        try:
+            s3.delete_object(Bucket=jobs.b, Key=f"{jobs.p}jobs/{jid}/stage/{name}")
+        except Exception:
+            pass
 
 
 def without_music(parts, quiet):
@@ -2662,13 +2719,15 @@ def do_video(jobs, jid, job, work):
             scenes.insert(at, {"text": "", "card": "own", "own": o["key"], "seconds": float(o.get("seconds") or 5), "motion": False, "image": None})
     # 📺 news: a 1.5-second logo sting between stories + "2/4 · headline" at the top of each story
     body = [sc for sc in scenes if not sc.get("card")]
-    for k, sc in enumerate(body):
+    firsts = [sc for k, sc in enumerate(body) if k == 0 or not sc.get("news_no") or sc.get("news_no") != body[k - 1].get("news_no")]  # 📰 Dec 25: where a new
+    # story begins (one story with 3 photos = 3 scenes: one number, one headline, no logo break inside it)
+    for k, sc in enumerate(firsts):
         if sc.get("headline") and job.get("style") == "news":
-            sc["label"] = f"{k + 1}/{len(body)} · {sc['headline']}" if len(body) > 1 else sc["headline"]
+            sc["label"] = f"{k + 1}/{len(firsts)} · {sc['headline']}" if len(firsts) > 1 else sc["headline"]
     if job.get("transitions") and job.get("style") == "news" and len(body) > 1:
         with_stings = []
         for sc in scenes:
-            if not sc.get("card") and sc is not body[0]:
+            if sc is not body[0] and any(sc is f for f in firsts):
                 with_stings.append({"text": "", "card": "sting", "seconds": STING_SECONDS, "motion": False, "image": None})
             with_stings.append(sc)
         scenes = with_stings
@@ -3041,12 +3100,24 @@ def do_video(jobs, jid, job, work):
             bell = {"at": t_sub, "lang": job.get("lang", "ti"), "channel": (job["yt_sub"] or {}).get("channel", ""),
                     "side": "right" if corner else "left", "gfx": job.get("gfx_look")}
             log(f"   🔔 Subscribe graphic at {', '.join(f'{t:.0f}' for t in t_sub)} s")
-    assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell)
+    ai_at, at_ = [], 0.0
+    for i, sc in enumerate(scenes):  # 🤖 the scenes of a news video with a picture our AI made
+        if job.get("ai_mark") and not sc.get("card") and (not sc.get("image") or re.match(r"(prev|fix)-", Path(str(sc["image"])).name)):
+            ai_at.append((at_ + 0.2, at_ + dur[i] - 0.1))
+        at_ += dur[i]
+    sign = stage_print(job, dur)
+    stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
+    if stage:
+        final = stage["hd"]
+    else:
+        assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell, ai_at=ai_at)
     # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
     clean = None
-    if job.get("youtube_copy") and srt:
+    if stage:
+        clean = stage["clean"]
+    elif job.get("youtube_copy") and srt:
         clean = work / "video_youtube.mp4"
-        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell)
+        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell, ai_at=ai_at)
     mix = None  # the music mix, so the YouTube copy gets the same music
     status_extra = {}
     if job.get("music"):  # 🎵 background music from our library
@@ -3071,7 +3142,11 @@ def do_video(jobs, jid, job, work):
         made_music = {}
         if job["music"].get("ai"):  # 🎼 a NEW song made for this video (its intro + outro use it too)
             jobs.status(jid, progress=93, message="Making your own music with AI")
-            song = make_ai_music(job["music"]["ai"], ends["all"], work, seed=int(jid[-6:], 16) % 10000)
+            song = None
+            if stage and stage["extra"].get("music_key"):  # ♻️ the song of the last try (never a second, different one)
+                song = work / "music_ai.mp3"
+                s3.download_file(jobs.b, stage["extra"]["music_key"], str(song))
+            song = song or make_ai_music(job["music"]["ai"], ends["all"], work, seed=int(jid[-6:], 16) % 10000)
             if song:
                 made_music["@ai"] = song
                 mkey = f"{jobs.p}jobs/{jid}/out/music.mp3"
@@ -3088,14 +3163,16 @@ def do_video(jobs, jid, job, work):
         if parts:
             # keep a copy without music (and where each part starts), so "Change music" only mixes again
             master = f"{jobs.p}jobs/{jid}/master/"
-            s3.upload_file(str(final), jobs.b, master + "nomusic.mp4")
+            if not stage:
+                s3.upload_file(str(final), jobs.b, master + "nomusic.mp4")
             jobs.put(master + "times.json", {"starts": {str(k): v for k, v in starts.items()}, "ends": ends,
                                              "intro_i": intro_i, "outro_i": outro_i, "scenes": len(job["scenes"]), "quiet": quiet})
             with_music = work / "video_music.mp4"
             mix = (parts, music_files(jobs, parts, work, made_music), job["music"].get("volume", "low"))
-            add_music(final, *mix, with_music)
-            final = with_music
-            if clean:
+            if not stage:
+                add_music(final, *mix, with_music)
+                final = with_music
+            if clean and not stage:
                 clean_music = work / "video_youtube_music.mp4"
                 add_music(clean, *mix, clean_music)
                 clean = clean_music
@@ -3103,9 +3180,22 @@ def do_video(jobs, jid, job, work):
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
     hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
     thumb_src = clean if clean else hd_final  # 🖼️ Dec 23 (Fik, RSF): the copy WITHOUT subtitles when there is one
-    if job.get("quality") == "4k":  # 📺 Dec 14: 4K for every video kind
+    if job.get("quality") == "4k" and not stage:
+        jobs.status(jid, progress=95, message="Keeping your finished HD film safe")
+        stage_save(jobs, jid, sign, final, clean, status_extra)
+    made_4k = False
+    if stage and stage["uhd"]:  # ♻️ 4K was finished too
+        final = work / "video_4k_kept.mp4"
+        s3.download_file(jobs.b, keys[0], str(final))
+        if clean:
+            clean = work / "video_youtube_kept.mp4"
+            s3.download_file(jobs.b, f"{jobs.p}jobs/{jid}/out/video_youtube.mp4", str(clean))
+        if stage["uhd"].get("note"):
+            status_extra["uhd_note"] = stage["uhd"]["note"]
+    elif job.get("quality") == "4k":  # 📺 Dec 14: 4K for every video kind
         jobs.status(jid, progress=96, message="Making it 4K (AI sharpening every frame)")
         uhd = upscale_4k(final, work, jobs, jid, limit=15 if job.get("delivery") == "fast" else None)  # 🚀 Fast: shorter 4K
+        made_4k = bool(uhd)
         if uhd:
             final, was_fast = uhd
             if was_fast:
@@ -3131,6 +3221,10 @@ def do_video(jobs, jid, job, work):
             k = f"{jobs.p}jobs/{jid}/out/captions_{code}.srt"
             s3.put_object(Bucket=jobs.b, Key=k, Body=text.encode(), ContentType="text/plain; charset=utf-8")
             keys.append(k)
+    if job.get("quality") == "4k" and made_4k:  # ♻️ from here on a new try starts after 4K
+        info = jobs.get(f"{jobs.p}jobs/{jid}/stage/stage.json")
+        if info and info.get("print") == sign:
+            jobs.put(f"{jobs.p}jobs/{jid}/stage/stage.json", {**info, "uhd": {"note": status_extra.get("uhd_note", "")}})
     if job.get("upright_copy"):  # 📱 the whole film upright, for TikTok and Facebook
         jobs.status(jid, progress=97, message="Making your TikTok / Facebook copy")
         try:
@@ -3173,6 +3267,8 @@ def do_video(jobs, jid, job, work):
     jobs.status(jid, ai_clips_made=len(made), ai_drawn=len(want))  # 👑 for the owner's real cost
     if status_extra:
         jobs.status(jid, **status_extra)
+    if job.get("quality") == "4k":
+        stage_clear(jobs, jid)
     return keys, " ".join(notes)
 
 

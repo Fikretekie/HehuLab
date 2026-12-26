@@ -2131,3 +2131,34 @@ def test_fewer_pictures(api, monkeypatch):
 def test_fewer_pictures_samples(api):
     scs = [{"draw": "x", "turn": True, "same_as": i - 1 if i % 2 else None} for i in range(20)]
     assert all(i % 2 == 0 for i in api.sample_scenes(20, [], scs)) and len(api.sample_scenes(20, [], scs)) == api.SAMPLE_SCENES
+
+
+def test_news_story_with_several_photos(api):
+    """📰 Dec 25: 1 story with 3 photos = 3 scenes but no logo break inside; the AI mark only for news."""
+    sc = [{"text": "ሰላም", "image": f"studio/uploads/{i}.jpg", "seconds": 10, "motion": False, "news_no": n} for i, n in enumerate((1, 1, 1, 2))]
+    one = api.quote({"kind": "video", "style": "news", "scenes": sc, "transitions": True})
+    old = api.quote({"kind": "video", "style": "news", "scenes": [{k: v for k, v in x.items() if k != "news_no"} for x in sc], "transitions": True})
+    assert 2 <= old["seconds"] - one["seconds"] <= 3 and one["pictures"] == 0  # own photos are free
+    j = api.validate({"kind": "video", "style": "news", "scenes": sc, "ai_mark": True})
+    assert [x["news_no"] for x in j["scenes"]] == [1, 1, 1, 2] and j["ai_mark"] is True
+    j = api.validate({"kind": "video", "style": "docu", "scenes": sc, "ai_mark": True})
+    assert "ai_mark" not in j and "news_no" not in j["scenes"][0]
+    jid = "1225-230000-abcdef"
+    api._put(f"{api.P}jobs/{jid}/segs/index.json", {"pieces": [{"dur": 10}] * 3 + [{"dur": 1.5}, {"dur": 10}]})
+    got = api.scene_list(jid, {"style": "news", "transitions": True, "scenes": sc})
+    assert [x["n"] for x in got] == [1, 2, 3, None, 4]
+
+
+def test_similar_pictures(api, monkeypatch):
+    """🔁 Dec 25: after one fix — which other scenes show the same people? Never the fixed one, never a scene that isn't there."""
+    rows = [{"n": i, "text": f"scene {i}", "draw": "RSF fighters"} for i in range(1, 6)]
+    asked = []
+    monkeypatch.setattr(api, "_gpt_text", lambda s, m, *a, **k: asked.append(m[0]["content"]) or '{"about": "RSF fighters", "scenes": [2, 3, 4, 99, "x"]}')
+    code, r = call(api, "POST", "/studio/picture/similar", {"n": 3, "fix": "head wrap, no helmet", "scenes": rows})
+    assert code == 200 and r == {"about": "RSF fighters", "scenes": [2, 4]} and "no helmet" in asked[0]
+    assert call(api, "POST", "/studio/picture/similar", {"n": 1, "fix": "", "scenes": rows})[1]["scenes"] == []
+
+    def down(*a, **k):
+        raise RuntimeError("busy")
+    monkeypatch.setattr(api, "_gpt_text", down)
+    assert call(api, "POST", "/studio/picture/similar", {"n": 3, "fix": "x", "scenes": rows}) == (200, {"about": "", "scenes": []})

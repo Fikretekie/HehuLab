@@ -68,7 +68,7 @@ const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do);
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
@@ -95,7 +95,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const fileRef = useRef(null);
   const clipRef = useRef(null); // 📼 Dec 24: my own intro / outro video
   const clipPart = useRef("intro");
-  useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing]);
+  useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing, Boolean(extraCard)]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
 
   const lastMsg = messages[messages.length - 1];
@@ -121,7 +121,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     if (typeof o.note === "string" && o.note.startsWith("⚠️")) o = { ...o, warn: o.note.replace(/^⚠️\s*/, ""), note: "" }; // a problem never gets a ✓
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note || o.warn ? "" : "OK")].filter(Boolean).join("\n\n"),
-      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, typed: a?.typed || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, typed: a?.typed || "", card: a?.card || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
@@ -246,9 +246,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         if (nx?.ask) { ask2 = nx.ask; extra = { preview: nx.preview || null, side: nx.side, pick: nx.pick || null }; }
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra }
+        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra }
         : openQ && !moved // the open question comes back with its buttons (or its song list / sample card)
-          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, typed: openQ.typed, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
+          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, typed: openQ.typed, card: openQ.card, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
           : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
@@ -326,6 +326,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
                     <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} off={gfxOffList.includes(g.n)} onToggle={onGfx && k === shown.length - 1 ? () => onGfx(g.n) : null} />)}</div>
                   )}
+                  {m.card && k === shown.length - 1 && !busy && cardUI?.(m.card)}
                   {m.guides && k === shown.length - 1 && !busy && ( // 📷 Dec 23: the sample pictures, inside the chat
                     <div className="mt-3">{guidesUI(() => tapLocal("✅ Go on", { do: "guides_done" }))}</div>
                   )}
@@ -343,6 +344,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 </div>
               </div>
             ))}
+            {!busy && extraCard}
             {sampleCard && ( // ✅ Dec 23 (Fik: "approve the pictures is very confusing"): the check, right here in the chat
               <div className="flex gap-3">
                 <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-extrabold text-white">H</span>
