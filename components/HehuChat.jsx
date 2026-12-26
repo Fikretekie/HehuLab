@@ -115,6 +115,8 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const clipPart = useRef("intro");
   useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing, Boolean(extraCard)]);
   const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
+  // ✕ Dec 26 (Fik: "there is no remove button"): it stays on the graphics after the question is answered (only for the story of now)
+  const storyAt = shown.map((m) => m.role === "user" && String(m.content || "").length > 280).lastIndexOf(true);
 
   const lastMsg = messages[messages.length - 1];
   const waiting = !busy && lastMsg?.role === "assistant" && Boolean((lastMsg.acts && (lastMsg.chips || []).length) || lastMsg.guides || lastMsg.pick);
@@ -354,7 +356,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                     </div>
                   )}
                   {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
-                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} off={gfxOffList.includes(g.n)} onToggle={onGfx && k === shown.length - 1 ? () => onGfx(g.n) : null} />)}</div>
+                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} off={gfxOffList.includes(g.n)} onToggle={onGfx && !g.demo && k > storyAt ? () => onGfx(g.n) : null} />)}</div>
                   )}
                   {m.card && k === shown.length - 1 && !busy && cardUI?.(m.card)}
                   {m.guides && k === shown.length - 1 && !busy && ( // 📷 Dec 23: the sample pictures, inside the chat

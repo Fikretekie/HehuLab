@@ -279,6 +279,7 @@ session, not here.
 - 📌 **ASKED (Dec 26 15:00, waiting for his yes):** after the kind is picked the chat always asks "Do you have your script?" 📋 I will paste it / ✍️ Write it for me, instead of the AI's own invented topic buttons (History, Nature…).
 - ❓✅ **FIXED Dec 26 15:40 (his film, scene 35: a big "0" for "ኣማኢት በረራታት", hundreds of flights; clicked in a browser, NOT deployed):** a count / ring / graph / bar without an exact number (bigGraphic.js noNumber) never goes on a film: the chat
   leaves it out and says which scene, it waits in "Removed graphics" with its question, the order drops it too (Editor). ✅ LIVE Dec 26 15:27: 74 scenes kept, big middle question works (67% ring scene 38), fewer pictures 78 → 54.
+- ✕✅ **BUILT Dec 26 15:45 (Fik 15:29: "there is no remove button… next push"; clicked in a browser, NOT deployed):** ✕ Remove stays on every graphic card in the chat after the question is answered (was only on the last message).
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
