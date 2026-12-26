@@ -282,8 +282,16 @@ def main():
     items = json.load(open(sys.argv[1]))
     log(f"🎙️ {len(items)} voice item(s)")
     gap = np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)
+    ask = os.environ.get("HEHU_ASK") == "1"  # 👥 Dec 25: several programs / machines share this list — ask before each part
     for it in items:
         out = Path(it["out"])
+        if ask:
+            print(f"ITEM_ASK {out}", flush=True)
+            a = sys.stdin.readline().strip()
+            if a == "stop":
+                break
+            if a != "yes":
+                continue
         try:
             try:
                 cond, ref, cfg, temp = load_card(it.get("voice", "studio_same"))

@@ -36,6 +36,13 @@ _infer.__enter__()
 pipe = None
 for clip in clips:
     out = clip["out"]
+    if spec.get("ask"):  # 👥 Dec 25: another GPU machine may have taken this clip already
+        print(f"CLIP_ASK {out}", flush=True)
+        a = sys.stdin.readline().strip()
+        if a == "stop":
+            break
+        if a != "yes":
+            continue
     try:
         args = parser.parse_args(base + clip["args"])
         hdr = D.resolve_hdr_color_space(images=args.images, hdr=args.hdr)

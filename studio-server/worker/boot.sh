@@ -6,7 +6,11 @@
 B=$1; P=$2; MODE=${3:-work}   # 📀 Dec 19: MODE=prepare installs everything for the ready-made machine (ami_build.sh)
 LOG=/var/log/hehu-studio.log
 LOGKEY=log.txt; [ "$MODE" = "prepare" ] && LOGKEY=ami_log.txt   # (the ready-made machine never mixes into the video log)
-( while true; do aws s3 cp $LOG s3://$B/${P}worker/$LOGKEY --only-show-errors; sleep 20; done ) &
+# 👥 Dec 25: every machine has its own log; log.txt (time_check.sh …) = a machine that makes a video, never a helper
+( while true; do
+    aws s3 cp $LOG s3://$B/${P}worker/logs/$(hostname).txt --only-show-errors
+    if [ "$MODE" = "prepare" ] || [ -f /tmp/hehu_main ]; then aws s3 cp $LOG s3://$B/${P}worker/$LOGKEY --only-show-errors; fi
+    sleep 20; done ) &
 echo "$(date +%H:%M:%S) 🖥️ GPU: $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=600 update -qq

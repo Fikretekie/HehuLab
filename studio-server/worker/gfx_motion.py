@@ -23,8 +23,9 @@ def readable(rgb):
     return "#%02X%02X%02X" % tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h, s, v))
 
 
-def logo_color(path):
-    """🎨 The logo's strongest real color ("#RRGGBB"), or None (no logo, or only black / white / gray)."""
+def logo_color(path, real=False):
+    """🎨 The logo's strongest real color ("#RRGGBB"), or None (no logo, or only black / white / gray).
+    real = the color as it is in the logo (for solid boxes); else bright enough for letters on a picture."""
     if not path:
         return None
     try:
@@ -49,7 +50,7 @@ def logo_color(path):
         if not seen or sum(x[1] for x in bins.values()) < seen * 0.03:
             return None
         w, _, r, g, b = max(bins.values(), key=lambda x: x[0])
-        return readable((r / w, g / w, b / w))
+        return "#%02X%02X%02X" % (int(r / w), int(g / w), int(b / w)) if real else readable((r / w, g / w, b / w))
     except Exception:
         return None
 

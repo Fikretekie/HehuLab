@@ -23,6 +23,7 @@ from pathlib import Path
 import boto3
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import share  # 👥 Dec 25: the GPU machines help each other
 import gfx_motion  # 📈 Dec 25: the moving graphics
 
 HERE = Path(__file__).resolve().parent
@@ -288,42 +289,110 @@ def voice_readers(n):
     return max(1, min(4, int(free // 10), (os.cpu_count() or 2) // 2, n // 4))
 
 
-def read_together(py, items, work, env, readers):
-    """The scenes shared between `readers` voice programs (long ones spread evenly). What one program could not read
-    (it crashed) is read once more by a single one. → every program's lines. The page sees how many are read."""
-    groups = [[] for _ in range(max(1, readers))]
-    for it in sorted(items, key=lambda x: -len(x.get("text") or "")):
-        min(groups, key=lambda g: sum(len(x.get("text") or "") + 20 for x in g)).append(it)
-    lines, count, guard = [], [0], threading.Lock()
+NOW = {"film": None, "machines": None}  # 👥 the film whose parts other machines may take (set by do_video)
 
-    def read(k, group):
+
+def talk_to(cmd, prefix, answer, on_line, env=None, cwd=None, on_start=None):
+    """Run one AI program and answer its questions ("ITEM_ASK <file>" → yes / no / stop). → (exit code, its last lines)"""
+    p = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if on_start:
+        on_start(p)
+    said = []
+    for ln in p.stdout:
+        ln = ln.rstrip("\n")
+        if ln.startswith(prefix + "_ASK "):
+            try:
+                a = answer(ln.split(" ", 1)[1])
+            except Exception as e:
+                print("ask:", str(e)[:200], flush=True)
+                a = "no"
+            try:
+                p.stdin.write(a + "\n")
+                p.stdin.flush()
+            except OSError:
+                pass
+            continue
+        said.append(ln)
+        if ln.startswith((prefix + "_DONE ", prefix + "_FAIL ")):
+            on_line(ln)
+    return p.wait(), "\n".join(said)
+
+
+def read_together(py, items, work, env, readers, take=None, on_done=None, others=None, whole=None):
+    """🎙️ `readers` voice programs work through ONE list: each asks before every part, so nobody waits for a slow one.
+    take(id) → "yes" / "no" / "stop" (👥 other machines share the list too). → the ITEM_DONE / ITEM_FAIL lines of this machine."""
+    lines, guard, mine = [], threading.Lock(), set()
+    pid = lambda out: Path(out).stem
+    items = sorted(items, key=lambda x: -len(x.get("text") or "")) if readers > 1 else items
+    whole = whole or len(items)
+
+    def answer(out):
+        with guard:
+            if pid(out) in mine:
+                return "no"
+            a = take(pid(out)) if take else "yes"
+            if a == "yes":
+                mine.add(pid(out))
+            return a
+
+    def on_line(ln):
+        with guard:
+            lines.append(ln)
+            n = len(lines) + (others() if others and len(lines) % 5 == 0 else 0)
+            if len(lines) % 5 == 0 or n >= whole:
+                log(f"🎙️ {min(n, whole)} of {whole} voice parts read")
+        if on_done:
+            on_done(ln)
+
+    def read(k, group, ask=True):
         f = work / f"voice_items_{k}.json"
         f.write_text(json.dumps(group, ensure_ascii=False))
-        p = subprocess.Popen([str(py), str(HERE / "voice_job.py"), str(f)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        said = []
-        for ln in p.stdout:
-            said.append(ln.rstrip("\n"))
-            if ln.startswith(("ITEM_DONE ", "ITEM_FAIL ")):
-                with guard:
-                    lines.append(ln.rstrip("\n"))
-                    count[0] += 1
-                    if count[0] % 5 == 0 or count[0] == len(items):
-                        log(f"🎙️ {count[0]} of {len(items)} voice parts read")
-        return p.wait(), "\n".join(said[-40:])
+        return talk_to([str(py), str(HERE / "voice_job.py"), str(f)], "ITEM", answer, on_line, env={**env, "HEHU_ASK": "1" if ask else "0"})
 
     if readers > 1:
         log(f"🎙️ {readers} voices read at the same time")
-    with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
-        ends = list(pool.map(lambda x: read(*x), [(k, g) for k, g in enumerate(groups) if g]))
+    with concurrent.futures.ThreadPoolExecutor(max(1, readers)) as pool:
+        ends = list(pool.map(lambda k: read(k, items), range(max(1, readers))))
     seen = {ln.split(" ", 2)[1] for ln in lines}
-    left = [it for it in items if str(it["out"]) not in seen]
+    left = [it for it in items if str(it["out"]) not in seen and (pid(it["out"]) in mine or not take)]
     if left:
-        if readers <= 1:
+        if readers <= 1 and not take:
             raise RuntimeError(f"voice failed: {why_failed(ends[0][1])}")
         log(f"   🔁 {len(left)} voice part(s) again, one after the other")
-        code, tail = read("again", left)
+        code, tail = read("again", left, ask=False)
         if code and not {str(it["out"]) for it in left} <= {ln.split(" ", 2)[1] for ln in lines}:
             raise RuntimeError(f"voice failed: {why_failed(tail)}")
+    if take and not lines and any(c for c, _ in ends):  # the voice program itself does not start on this machine
+        raise RuntimeError(f"voice failed: {why_failed(ends[0][1])}")
+    return "\n".join(lines)
+
+
+def voice_env():
+    env = dict(os.environ, BUCKET=BUCKET)
+    base = (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
+    if base:  # 🧠 the language model the owner approved (Owner page / studio_base.sh); default: the Dec 4 one
+        env["BASE"] = base
+    return env
+
+
+def shared_voice(film, py, items, work, env):
+    """🎙️👥 The voice parts of a film, read by this machine and its helpers."""
+    by = {Path(it["out"]).stem: it for it in items}
+    film.post("voice", [{**it, "id": k} for k, it in by.items()])
+    out = read_together(py, items, work, env, voice_readers(len(items)), take=lambda k: "yes" if film.take("voice", k) else "no",
+                        others=lambda: len(film.finished("voice")))
+    lines = [ln for ln in out.splitlines()]
+    seen = {Path(ln.split(" ", 2)[1]).stem for ln in lines}
+
+    def fetch(k, note):
+        film.get_file("voice", k, by[k]["out"])
+        lines.append(f"ITEM_DONE {by[k]['out']} {note['sec']} {note['pct']}")
+    got = len(lines)
+    left = film.collect("voice", set(by) - seen, fetch)
+    if len(lines) > got:
+        log(f"👥 {len(lines) - got} voice part(s) were read by other GPU machines")
+    if left:
+        lines += read_together(py, [by[k] for k in sorted(left)], work, env, 1).splitlines()
     return "\n".join(lines)
 
 
@@ -332,11 +401,11 @@ def run_voice(items, work):
     if not items:
         return {}
     py = setup_tts()
-    env = dict(os.environ, BUCKET=BUCKET)
-    base = (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
-    if base:  # 🧠 the language model the owner approved (Owner page / studio_base.sh); default: the Dec 4 one
-        env["BASE"] = base
-    out = read_together(py, items, work, env, voice_readers(len(items)))
+    env = voice_env()
+    if NOW["film"] and len(items) > 3:
+        out = shared_voice(NOW["film"], py, items, work, env)
+    else:
+        out = read_together(py, items, work, env, voice_readers(len(items)))
     done = {}
     for line in out.splitlines():
         if line.startswith("ITEM_DONE "):
@@ -380,33 +449,116 @@ def clip_motion(path):
 CLIP_SILENCE = 25 * 60  # no news from the AI video program for this long = it hangs
 
 
-def clips_live(cmd, total):
+def clips_live(cmd, total, take=None, on_done=None, others=None):
     """⏳ Dec 25 (Fik saw 30 silent minutes): every finished AI clip is said at once ("AI clip 2 of 5 is ready"), and a program that
-    hangs is stopped: the clips made so far are kept, the other scenes get camera moves."""
-    p = subprocess.Popen(cmd, cwd=LTX, env=dict(os.environ, **LTX_ENV), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    said, n, last, hung = [], 0, [time.time()], []
+    hangs is stopped: the clips made so far are kept, the other scenes get camera moves. take(id) → "yes" / "no" / "stop"."""
+    n, last, hung = [0], [time.time()], []
 
-    def watch():
-        while p.poll() is None:
-            if time.time() - last[0] > CLIP_SILENCE:
-                hung.append(1)
-                p.kill()
-                return
-            time.sleep(min(5, CLIP_SILENCE / 4))
+    def started(p):
+        def watch():
+            while p.poll() is None:
+                if time.time() - last[0] > CLIP_SILENCE:
+                    hung.append(1)
+                    p.kill()
+                    return
+                time.sleep(min(5, CLIP_SILENCE / 4))
+        threading.Thread(target=watch, daemon=True).start()
 
-    threading.Thread(target=watch, daemon=True).start()
+    def answer(out):
+        last[0] = time.time()
+        return take(Path(out).stem) if take else "yes"
+
+    def on_line(ln):
+        n[0], last[0] = n[0] + 1, time.time()
+        k = min(total, n[0] + (others() if others else 0))
+        log(f"🎥 AI clip {k} of {total} is ready" if ln.startswith("CLIP_DONE") else f"🎥 AI clip {k} of {total} did not work — a camera move instead")
+        if on_done:
+            on_done(ln)
+
     log(f"🎥 The first of {total} AI clip(s) is being made")
-    for ln in p.stdout:
-        said.append(ln.rstrip("\n"))
-        if ln.startswith(("CLIP_DONE ", "CLIP_FAIL ")):
-            n, last[0] = n + 1, time.time()
-            log(f"🎥 AI clip {n} of {total} is ready" if ln.startswith("CLIP_DONE") else f"🎥 AI clip {n} of {total} did not work — a camera move instead")
-    code = p.wait()
+    code, said = talk_to(cmd, "CLIP", answer, on_line, env=dict(os.environ, **LTX_ENV), cwd=LTX, on_start=started)
     if hung:
-        log(f"⚠️ The AI video program stopped answering — {n} of {total} clips are kept, the other scenes use camera moves")
-    elif code and not n:
-        raise RuntimeError(f"ltx failed: {why_failed(chr(10).join(said))}")
-    return "\n".join(said)
+        log(f"⚠️ The AI video program stopped answering — {n[0]} of {total} clips are kept, the other scenes use camera moves")
+    elif code and not n[0]:
+        raise RuntimeError(f"ltx failed: {why_failed(said)}")
+    return said
+
+
+def ltx_args(c):
+    frames = 8 * max(1, round(c["seconds"] * 24 / 8)) + 1
+    args = ["--prompt", c["prompt"], "--height", str(LH), "--width", str(LW), "--num-frames", str(frames), "--output-path", c["out"]]
+    return args + (["--image", c["image"], "0", "1.0"] if c.get("image") else [])
+
+
+def make_clips(clips, work, take=None, on_done=None, others=None, total=None):
+    """The AI video program on THIS machine (model loaded once). → the outs it made"""
+    f = work / f"clips_{time.time_ns()}.json"
+    f.write_text(json.dumps({"base": LTX_BASE, "ask": bool(take), "clips": [{"args": ltx_args(c), "out": c["out"]} for c in clips]}, ensure_ascii=False))
+    shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
+    out = clips_live(["uv", "run", "--no-sync", "python", "ltx_batch.py", str(f)], total or len(clips), take, on_done, others)
+    for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
+        if ln.startswith("CLIP_FAIL "):
+            log("   ⚠️ AI motion clip failed: " + ln[10:][:400])
+    return {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
+
+
+def shared_clips(film, clips, work, can):
+    """🎥👥 The AI clips of a film, made by this machine and its helpers. can = this machine can make AI video itself."""
+    by = {Path(c["out"]).stem: c for c in clips}
+    tasks = []
+    for k, c in by.items():
+        if c.get("image"):
+            s3.upload_file(c["image"], film.m.b, f"{film.root}in/{k}.jpg")
+        tasks.append({"id": k, "prompt": c["prompt"], "seconds": c["seconds"], "image": f"{film.root}in/{k}.jpg" if c.get("image") else None})
+    film.post("clips", tasks)
+    made, tried, bad = set(), set(), None
+
+    def take(k):
+        ok = film.take("clips", k)
+        if ok:
+            tried.add(k)
+        return "yes" if ok else "no"
+    if can:
+        try:
+            made = make_clips(clips, work, take, others=lambda: len(film.finished("clips")))
+        except RuntimeError as e:
+            bad = e
+    else:  # nobody waits for a clip that no machine took
+        for k in by:
+            if film.take("clips", k):
+                tried.add(k)
+    mine = len(made)
+
+    def fetch(k, note):
+        film.get_file("clips", k, by[k]["out"])
+        made.add(by[k]["out"])
+    left = film.collect("clips", set(by) - tried, fetch)
+    if len(made) > mine:
+        log(f"👥 {len(made) - mine} AI clip(s) were made by other GPU machines")
+    if bad:
+        left |= tried
+    if left and can:
+        if bad:
+            log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(bad)[-300:])
+            made |= plain_clips([by[k] for k in sorted(left)])
+        else:
+            log(f"   🔁 {len(left)} AI clip(s) made here again (their machine stopped)")
+            try:
+                made |= make_clips([by[k] for k in sorted(left)], work)
+            except RuntimeError as e:
+                log("   ⚠️ " + str(e)[-300:])
+    return made
+
+
+def plain_clips(clips):
+    made = set()
+    for c in clips:
+        try:
+            sh(["uv", "run", "--no-sync", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *ltx_args(c)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
+            made.add(c["out"])
+        except RuntimeError as e2:
+            log("   ⚠️ clip failed: " + str(e2)[-200:])
+    return made
 
 
 def run_ltx(clips, work):
@@ -414,40 +566,120 @@ def run_ltx(clips, work):
     if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
     if not clips:
         return set()
+    can = True
     try:
         setup_ltx()
     except Exception as e:  # 🛟 Dec 19: AI video can't be installed → those scenes get camera moves, the video is still made
         log(f"⚠️ AI video could not be installed — those scenes use camera moves instead: {str(e)[-300:]}")
         LTX_ERROR[0] = str(e)[-300:]
+        can = False
+    if NOW["film"] and len(clips) > 1:
+        return shared_clips(NOW["film"], clips, work, can)
+    if not can:
         return set()
-    spec = {"base": LTX_BASE, "clips": []}
-    for c in clips:
-        frames = 8 * max(1, round(c["seconds"] * 24 / 8)) + 1
-        args = ["--prompt", c["prompt"], "--height", str(LH), "--width", str(LW), "--num-frames", str(frames),
-                "--output-path", c["out"]]
-        if c.get("image"):
-            args += ["--image", c["image"], "0", "1.0"]
-        spec["clips"].append({"args": args, "out": c["out"]})
-    f = work / "clips.json"
-    f.write_text(json.dumps(spec, ensure_ascii=False))
-    made = set()
     try:
-        shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
-        out = clips_live(["uv", "run", "--no-sync", "python", "ltx_batch.py", str(f)], len(clips))
-        made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
-        for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
-            if ln.startswith("CLIP_FAIL "):
-                log("   ⚠️ AI motion clip failed: " + ln[10:][:400])
+        return make_clips(clips, work)
     except RuntimeError as e:
         log("   ⚠️ batch video failed to start, using the plain LTX command: " + str(e)[-300:])
-        for c in spec["clips"]:
-            try:
-                sh(["uv", "run", "--no-sync", "python", "-m", "ltx_pipelines.distilled", *LTX_BASE, *c["args"]], cwd=LTX,
-                   env=dict(os.environ, **LTX_ENV))
-                made.add(c["out"])
-            except RuntimeError as e2:
-                log("   ⚠️ clip failed: " + str(e2)[-200:])
-    return made
+        return plain_clips(clips)
+
+
+# ---------- 👥 helping another machine's film ----------
+def help_film(machines, root):
+    """This machine has nothing of its own to make: help a film. → "worked" | "wait" (it will need help soon) | "" (nobody needs help)"""
+    got = share.choose(machines)
+    if not got:
+        machines.say(helps=None) if machines.now.get("helps") else None
+        return ""
+    film, door = got
+    machines.say(helps=film.jid)
+    began, kind, worked = time.time(), door.get("stage"), False
+    work = root / f"help_{film.jid}"
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        if kind in ("voice", "clips"):
+            tasks = film.todo(kind)
+            free = film.taken(kind)
+            tasks = [t for t in reversed(tasks) if t["id"] not in free]  # from the end: the main machine works from the front
+            if tasks:
+                log(f"👥 helping {film.jid}: {len(tasks)} {'voice parts' if kind == 'voice' else 'AI clips'} still free")
+                fresh_helpers(Jobs(machines.b, machines.p))
+                (help_voice if kind == "voice" else help_clips)(film, tasks, work)
+                worked = True
+        if not worked and door.get("clips") and not (LTX / ".ready").exists():
+            setup_ltx()  # ⏱️ while the voice is read: get the AI video program ready
+            worked = True
+    except Exception as e:
+        log(f"⚠️ helping {film.jid}: {str(e)[-300:]}")
+        time.sleep(10)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        if worked:
+            film.cost(time.time() - began)
+    return "worked" if worked else "wait"
+
+
+def helper_take(film, kind, mine):
+    def take(k):
+        if share.should_leave(film.m, film.jid) or not film.still_open():
+            return "stop"
+        if film.take(kind, k):
+            mine.add(k)
+            return "yes"
+        return "no"
+    return take
+
+
+def help_voice(film, tasks, work):
+    mine, told = set(), set()
+    items = [{**t, "out": str(work / f"{t['id']}.mp3")} for t in tasks]
+    py, env = setup_tts(), voice_env()
+
+    def on_done(ln):
+        k = Path(ln.split(" ", 2)[1]).stem
+        try:
+            if ln.startswith("ITEM_DONE "):
+                _, f, sec, pct = ln.split(" ", 3)
+                film.done("voice", k, f, ok=True, sec=sec, pct=pct)
+            else:
+                film.done("voice", k, ok=False, why=ln[-200:])
+            told.add(k)
+        except Exception as e:  # (told again as "not made" at the end → the main machine makes it)
+            log(f"⚠️ could not send {k}: {str(e)[:150]}")
+    try:
+        read_together(py, items, work, env, voice_readers(len(items)), take=helper_take(film, "voice", mine), on_done=on_done)
+    finally:
+        for k in mine - told:  # never leave the main machine waiting
+            film.done("voice", k, ok=False, why="helper stopped")
+
+
+def help_clips(film, tasks, work):
+    mine, told = set(), set()
+    setup_ltx()
+    clips = []
+    for t in tasks:
+        img = None
+        if t.get("image"):
+            img = str(work / f"{t['id']}.jpg")
+            s3.download_file(film.m.b, t["image"], img)
+        clips.append({"prompt": t["prompt"], "seconds": t["seconds"], "image": img, "out": str(work / f"{t['id']}.mp4")})
+
+    def on_done(ln):
+        f = ln.split(" ", 2)[1]
+        k = Path(f).stem
+        try:
+            if ln.startswith("CLIP_DONE "):
+                film.done("clips", k, f, ok=True)
+            else:
+                film.done("clips", k, ok=False, why=ln[-200:])
+            told.add(k)
+        except Exception as e:
+            log(f"⚠️ could not send {k}: {str(e)[:150]}")
+    try:
+        make_clips(clips, work, helper_take(film, "clips", mine), on_done)
+    finally:
+        for k in mine - told:
+            film.done("clips", k, ok=False, why="helper stopped")
 
 
 # ---------- 🎤 the talking AI presenter (LatentSync 1.6 by ByteDance, Apache 2.0) ----------
@@ -1400,7 +1632,8 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
         except Exception as e:
             log(f"   ⚠️ face side: {str(e)[:120]}")
     if moving:  # 📈 nobody in the picture → big in the middle; people → the top corner away from them
-        ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, middle=not look.get("_faces") and people is not True)
+        ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, 
+                                            middle={"middle": True, "corner": False}.get(g.get("spot"), not look.get("_faces") and people is not True))
         boxes = []
     else:
         with GFX_LOCK:
@@ -2469,6 +2702,14 @@ def do_video(jobs, jid, job, work):
         log(f"♻️ {kept} of {len(scenes)} scenes were already made in the last try — kept, only the rest is made")
         jobs.status(jid, status="running", progress=4, message=f"♻️ {kept} of {len(scenes)} scenes already made — continuing from there")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
+    n_clips = sum(1 for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse)
+    if share.ON and NOW["machines"]:  # 👥 from here on, free GPU machines may help this film
+        NOW["film"] = share.Film(NOW["machines"], jid, time.time_ns())
+        try:
+            NOW["film"].open("soon", clips=n_clips, fast=job.get("delivery") == "fast")
+        except Exception as e:
+            log(f"⚠️ sharing the GPUs: {str(e)[:150]}")
+            NOW["film"] = None
     # 1) voice per scene (at the style's pace)
     items = [{"text": sc["text"], "voice": job["voice"], "out": str(work / f"voice_{i}.mp3"), "tune": tune,
               "lang": job.get("lang", "ti")}
@@ -2649,6 +2890,13 @@ def do_video(jobs, jid, job, work):
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
     made = run_ltx(clips, work)
+    if NOW["film"]:  # 👥 the helpers are free now (their GPU time counts in our cost)
+        film, NOW["film"] = NOW["film"], None
+        film.close()
+        hs, hn = film.clean()
+        if hs:
+            jobs.status(jid, helper_seconds=hs, helpers=hn)
+            log(f"👥 {hn} other GPU machine(s) helped for {hs / 60:.0f} minutes together")
     # 🎥 Dec 24 (Fik: "I picked 3 AI videos, only 2 moved"): a clip that came out almost STILL is made once more with a
     # stronger "move" prompt; the one that moves more is kept (no extra cost to the customer)
     still = [c for c in clips if c["out"] in made and clip_motion(c["out"]) < STILL_CLIP]
@@ -2669,7 +2917,8 @@ def do_video(jobs, jid, job, work):
         logo = work / f"logo{Path(job['logo']).suffix}"
         s3.download_file(jobs.b, job["logo"], str(logo))
     # 🎨 Dec 25 (Fik: "if the logo is red the graphics should be red… no logo: red"): the automatic color of every graphic
-    job["gfx_look"] = {**(job.get("gfx_look") or {}), "_main": gfx_motion.logo_color(logo) or gfx_motion.RED, "_lang": job.get("lang", "ti")}
+    job["gfx_look"] = {**(job.get("gfx_look") or {}), "_main": gfx_motion.logo_color(logo) or gfx_motion.RED,
+                       "_logo": gfx_motion.logo_color(logo, real=True), "_lang": job.get("lang", "ti")}
     segs = []
     saved = {}  # i -> piece already in S3 (made in this try)
 
@@ -3308,6 +3557,9 @@ def process(jobs, jid, root):
         jobs.status(jid, status="failed", message="Something went wrong while making it. Press 🔁 Try again — no new payment, "
                     "nothing to set up again.", owner_error=str(e)[-300:])  # (the technical reason: owner only)
     finally:
+        if NOW["film"]:  # (the video stopped half-way: nobody helps it any more)
+            NOW["film"].clean()
+            NOW["film"] = None
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -3362,7 +3614,10 @@ def main(bucket, prefix):
     root = Path("/opt/dlami/nvme/studio") if Path("/opt/dlami/nvme").exists() else Path("/data/studio")
     root.mkdir(parents=True, exist_ok=True)
     log(f"🖥️ Studio worker ready (driver {gpu_driver()}) · switches off after {IDLE_MINUTES:.0f} idle minutes")
-    idle_since = time.time()
+    idle_since, only_helped = time.time(), False
+    machines = share.Machines(s3, bucket, prefix, WORKER_ID)
+    machines.start()
+    NOW["machines"] = machines
     try:
         tag_new_music(jobs, root)
     except Exception as e:
@@ -3370,6 +3625,8 @@ def main(bucket, prefix):
     while True:
         jid = jobs.claim()
         if jid:
+            machines.say(job=jid, helps=None)
+            Path("/tmp/hehu_main").touch()  # (boot.sh: this machine's log is the video log)
             live_for(jobs, jid)
             log(f"🎬 job {jid}")
             fresh_helpers(jobs)
@@ -3378,15 +3635,32 @@ def main(bucket, prefix):
                 process(jobs, jid, root)
             finally:
                 LIVE["jid"] = None
+                machines.say(job=None)
+            only_helped = False
             safety_off(60)   # back to a short safety limit; the idle timer still switches off sooner
             idle_since = time.time()
             continue
-        if time.time() - idle_since > IDLE_MINUTES * 60:
+        if share.ON:  # 👥 nothing in line: help the film of another customer (or the same one: one customer = all machines)
+            try:
+                state = help_film(machines, root)
+            except Exception as e:
+                state = ""
+                log(f"⚠️ helping: {str(e)[:200]}")
+            if state:
+                if state == "worked":
+                    safety_off(240)
+                    only_helped = True
+                else:
+                    time.sleep(8)
+                idle_since = time.time()
+                continue
+        if time.time() - idle_since > (min(IDLE_MINUTES, 3) if only_helped else IDLE_MINUTES) * 60:
             warm_until = float((jobs.get(f"{jobs.p}worker/warm.json", {}) or {}).get("until", 0))
             if time.time() < warm_until:  # 🔥 someone is picking pictures: their order is coming
                 time.sleep(15)
                 continue
             log("💤 no jobs, switching off")
+            machines.bye()
             return
         time.sleep(15)
 

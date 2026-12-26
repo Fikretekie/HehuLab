@@ -113,6 +113,7 @@ SEEDREAM_PICTURE = float(os.environ.get("SEEDREAM_PICTURE", "0.035"))  # 👑 De
 CARD_FEE_PCT, CARD_FEE_USD = 0.029, 0.30  # 💳 what the card company keeps of every payment
 AI_PICTURE_PRICE = float(os.environ.get("AI_PICTURE_PRICE", "0.10"))  # 💲 what the customer pays per AI picture  # 🎨 our cost per OpenAI drawing (high, 1536x1024)
 FAST_READY = os.environ.get("FAST_READY", "1") == "1"  # 🚀 Dec 19: ON — AWS approved 32 vCPUs (4 machines)
+SHARE_GPUS = os.environ.get("SHARE_GPUS", "1") != "0"  # 👥 Dec 25: free machines help the long films
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU machine per waiting video, up to the AWS limit
 #  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 UHD_EXTRA = 0.30       # 📺 4K video (Dec 14): +30% — every frame sharpened by AI on our GPU (~3 GPU-min per video min)
@@ -446,7 +447,14 @@ def _gnum(v):
 
 
 def gfx_clean(g):
-    """One scene graphic, checked (or None)."""
+    """One scene graphic, checked (or None). 📍 Dec 25: graph, circle and number can have their own place (spot: middle / corner; none = auto)."""
+    c = _gfx_clean(g)
+    if c and c["type"] in ("line", "ring", "count") and g.get("spot") in ("middle", "corner"):
+        c["spot"] = g["spot"]
+    return c
+
+
+def _gfx_clean(g):
     if not isinstance(g, dict) or g.get("type") not in GFX_TYPES:
         return None
     t = g["type"]
@@ -793,6 +801,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
+            "thumb_text": re.sub(r"\s+", " ", str(job.get("thumb_text") or "")).strip()[:60],  # 🖼️ the customer's own thumbnail words
             "upright_copy": bool(job.get("upright_copy")),  # 📱 Dec 25: the whole film upright, for TikTok and Facebook
             "music_breaths": job.get("music_breaths") is not False,  # 🎵 Dec 24: music pauses (after the title + every 4 scenes)
             "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
@@ -914,14 +923,51 @@ def warm(user):
     return _json(200, {"worker": state, "ready_minutes": 0 if state == "running" else 8})
 
 
+def jobs_running():
+    """👥 The videos being made right now (every GPU machine writes worker/on/<machine>.json each 30 seconds)."""
+    out = []
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=P + "worker/on/").get("Contents", []):
+        x = _get(o["Key"], {}) or {}
+        if x.get("job") and time.time() - float(x.get("at", 0)) < 150:
+            out.append(x["job"])
+    return out
+
+
+def helpers_worth(jid):
+    """👥 How many extra machines are worth starting for one video: a machine needs a few minutes to get ready, so a short video
+    is quicker alone. Work = its voice (about 1 minute per minute of speech) + its AI clips (about 4 minutes each)."""
+    job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
+    if job.get("kind") != "video":
+        return 0
+    clips = sum(1 for x in job.get("scenes") or [] if x.get("motion"))
+    minutes = float((job.get("quote") or {}).get("seconds") or 0) / 60 + 4 * clips
+    if job.get("base"):  # an edit makes only the changed scenes
+        minutes /= 3
+    return 0 if minutes < 10 else 1 if minutes < 18 else 2 if minutes < 28 else 3
+
+
+def machines_wanted():
+    """1 customer with a long film = all machines on it · 2 = 2 each · … · every customer has a machine before anyone gets helpers."""
+    waiting = []
+    for q in ("queue_fast/", "queue/"):
+        waiting += [o["Key"].rsplit("/", 1)[-1] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q).get("Contents", [])]
+    films = list(dict.fromkeys(jobs_running() + waiting))
+    want = max(1, len(films))
+    if SHARE_GPUS and want < MAX_WORKERS:
+        want += sum(helpers_worth(j) for j in films)
+    return min(MAX_WORKERS, want)
+
+
 def ensure_worker():
-    """Start GPU machines for the videos waiting in line: 👥 Dec 19 one machine per waiting video, up to MAX_WORKERS
-    (the AWS limit). A 3-minute note of what was just started stops two requests from starting the same machines."""
+    """Start GPU machines: 👥 one per customer's video (waiting AND being made: before Dec 25 a busy machine was counted as free, so a
+    2nd customer waited), plus helpers for long films, up to MAX_WORKERS (the AWS limit).
+    A 3-minute note of what was just started stops two requests from starting the same machines."""
     on = workers_on()
-    want = min(MAX_WORKERS, max(1, videos_waiting()))
+    want = machines_wanted()
     lock = _get(P + "worker/started.json", {}) or {}
-    recent = int(lock.get("n", 1)) if time.time() - float(lock.get("at", 0)) < 180 else 0
-    need = want - max(on, recent if on == 0 else 0)
+    ago = time.time() - float(lock.get("at", 0))
+    recent = int(lock.get("n", 1)) if ago < 180 and (on == 0 or ago < 30) else 0  # (AWS shows a new machine after a few seconds)
+    need = want - max(on, recent)
     if need <= 0:
         return "running" if on else "starting"
     _put(P + "worker/started.json", {"at": time.time(), "n": on + need})
@@ -977,7 +1023,7 @@ def line_position(jid):
     if jid not in keys:
         return None
     before = keys.index(jid)
-    free = max(0, MAX_WORKERS - workers_on())
+    free = max(0, MAX_WORKERS - max(len(jobs_running()), 0))  # 👥 a helper leaves its film as soon as a customer waits
     return {"before": before, "starts_in_min": 0 if before < max(1, free) else int(25 * (before - free + 1))}
 
 
@@ -2279,7 +2325,7 @@ def real_cost(job, st):
     ai = spent_on(job.get("pv_ids"))  # 💲 Dec 25: every AI call + every drawing, from their own bills
     if ai is None:
         ai = int((job.get("quote") or {}).get("pictures") or 0) * SEEDREAM_PICTURE
-    return round(float(st["took_seconds"]) / 3600.0 * GPU_RATE + ai, 2)
+    return round((float(st["took_seconds"]) + float(st.get("helper_seconds") or 0)) / 3600.0 * GPU_RATE + ai, 2)  # 👥 + the helping machines
 
 
 def get_job(jid, user):
@@ -2299,7 +2345,7 @@ def get_job(jid, user):
                # 👑 Dec 17 (Fik's rule 10): the owner also sees our cost (and the profit) on the video page
                **({"cost_usd": (job.get("quote") or {}).get("cost_usd"), "cost_real_usd": real_cost(job, st),
                    "card_fee_usd": card_fee(float((job.get("quote") or {}).get("price_usd") or 0)),
-                   "gpu_minutes": round(float(st["took_seconds"]) / 60) if st.get("took_seconds") else None} if user["admin"] else {}),
+                   "gpu_minutes": round((float(st["took_seconds"]) + float(st.get("helper_seconds") or 0)) / 60) if st.get("took_seconds") else None} if user["admin"] else {}),
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
                "can_upright": st.get("status") == "done" and job.get("kind") in ("video", "remix")
                and any(str(k).endswith("/video.mp4") for k in st.get("outputs") or []) and not any(str(k).endswith("/" + UPRIGHT) for k in st.get("outputs") or []),
@@ -2347,7 +2393,7 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "upright_copy", "look", "gfx_look", "own_intro", "own_outro", "yt_sub", "music_breaths")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "upright_copy", "thumb_text", "look", "gfx_look", "own_intro", "own_outro", "yt_sub", "music_breaths")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
     for part in ("own_intro", "own_outro"):  # 📼 Dec 24: with a play link
         if (job.get(part) or {}).get("key"):
@@ -4418,6 +4464,24 @@ def _guide_of(c, guides):
     return {"guide": c["guide"]} if c.get("guide") in {g["id"] for g in guides if g["type"] != "leader" and g["keys"]} else {}
 
 
+# 👥 Dec 25 (Fik: "it keeps adding Indians and West Africans", "RSF don't wear metal helmets"): only the picture PLANNER knew how
+# the people look. Now the painter and the checker get it with every picture that names them. The owner adds rows in
+# studio/config/people.json {"words that name them, split by commas": "how they look"}.
+PEOPLE_LOOKS = {
+    "RSF, Rapid Support Forces, Janjaweed": "RSF fighters = Sudanese men of Darfur in sand-colored desert camouflage, a long "
+    "sand-colored cotton cloth wrapped around head and neck, never a metal helmet",
+    "Sudan, Sudanese, Darfur, Darfuri, Khartoum, Kordofan, Omdurman, Gallabat, Metema, Mahdist, Mahdists": "Sudanese people = dark brown "
+    "skin, Sudanese faces, never South Asian and never West African faces or clothes",
+    "Eritrea, Eritrean, Eritreans, Ethiopia, Ethiopian, Ethiopians, Habesha, Tigray, Tigrinya, Asmara, Keren, Massawa, Amhara": "Eritrean and "
+    "Ethiopian people = East African faces, brown skin, dark curly or braided hair, never South Asian and never West African faces or clothes",
+}
+
+
+def people_looks(text):
+    rows = {**PEOPLE_LOOKS, **{k: v for k, v in (_get(f"{P}config/people.json", {}) or {}).items() if isinstance(v, str)}}
+    return [v for k, v in rows.items() if any(re.search(r"\b" + re.escape(x.strip()) + r"\b", text or "", re.I) for x in k.split(",") if x.strip())][:3]
+
+
 def draw_one(prompt, style, refs=(), jobs=None):
     """One picture (Seedream first since Dec 21, OpenAI as the back-up; 3:2 / 1536x1024). refs = PNG bytes of reference pictures; jobs = what each one is for, in the same
     order (🔢 Dec 18, from the research: give every reference ONE numbered job, e.g. 'look only — colors, light and
@@ -4433,6 +4497,7 @@ def draw_one(prompt, style, refs=(), jobs=None):
            if refs and jobs else
            (" Use the characters, places and objects EXACTLY as in the reference pictures (same kind, size, colors and look)." if refs else "")) \
         + "".join(f" Real place, draw it like this: {x}." for x in place_looks(prompt) if x.split(" = ", 1)[1][:60] not in prompt) \
+        + "".join(f" If people are in the picture: {x}." for x in people_looks(prompt)) \
         + " Wide 16:9 scene." + ONE_PICTURE + " No text, no letters, no logo."
     if PAINTER == "seedream":
         try:
@@ -4921,6 +4986,7 @@ def check_picture(png, scene_text, draw, cards=(), samples=(), ai=None):
                                     "does not count. "
                                     + ("📷 SAMPLE photos of a real group or place come last: uniform, headwear and land in the picture "
                                        "must match them; another country's uniform or turban is a mistake (different faces are right). " if samples else "") +
+                                    "".join(f"👥 {x} (clearly different-looking people are a mistake). " for x in people_looks(f"{scene_text} {draw or ''}")) +
                                     "Answer JSON {\"ok\": true/false, \"why\": \"<short English fix if not ok>\"}."},
                                    {"role": "user", "content": [
                                        {"type": "text", "text": f"Scene (any language): {scene_text}\nWhat should be drawn: {draw}"},

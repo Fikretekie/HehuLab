@@ -14,10 +14,12 @@ has() { # page, words that only the new page has, what it is
   grep -rq "$2" $T/js && ok "$3" || bad "$3 — not on the website yet"
 }
 has studio/create/index.html "as last time" "one question for the same logo and intro"
+has studio/create/index.html "type any number" "growing scene numbers (10, 25, 50, 100)"
+has studio/video/index.html "TikTok / Facebook copy" "the TikTok / Facebook copy on the video page"
 has studio/video/index.html "Your 30-second Short" "the place for your Short on the video page"
 
 echo "2/5 Video machine programs (same as GitHub?)"
-for f in worker.py promo.py gfx_motion.py; do
+for f in worker.py promo.py gfx_motion.py share.py; do
   curl -fsSL $RAW/worker/$f -o $T/g_$f; rm -f $T/s_$f; aws s3 cp s3://$B/studio/worker/$f $T/s_$f --quiet 2>/dev/null
   if [ ! -s $T/g_$f ]; then bad "$f — GitHub did not answer, run this check again"; elif cmp -s $T/g_$f $T/s_$f; then ok "$f is the newest"; else bad "$f is old or missing"; fi
 done
@@ -31,6 +33,13 @@ cmp -s $T/g_api.py "$(find $T/fn -name studio_api.py | head -1)" && ok "the serv
 echo "4/5 Is a video machine on now?"
 M=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'Reservations[].Instances[].[InstanceId,InstanceType,LaunchTime]' --output text 2>/dev/null)
 [ -n "$M" ] && echo "   🟡 yes: $M" || echo "   ⚪ no — the next video starts a fresh machine with the newest program"
+for K in $(aws s3 ls s3://$B/studio/worker/on/ 2>/dev/null | awk '{print $4}'); do  # 👥 who does what (GPU sharing)
+  aws s3 cp s3://$B/studio/worker/on/$K $T/on.json --quiet 2>/dev/null && python3 - "$K" $T/on.json <<'PY'
+import json, sys, time
+x = json.load(open(sys.argv[2])); ago = time.time() - float(x.get("at", 0))
+if ago < 150: print(f"      👥 {sys.argv[1][:-5]}: " + (f"makes {x['job']}" if x.get("job") else f"helps {x['helps']}" if x.get("helps") else "free"))
+PY
+done
 
 echo "5/5 Your last 3 orders"
 for J in $(aws s3 ls s3://$B/studio/jobs/ | awk '{print $2}' | tr -d / | sort | tail -3); do

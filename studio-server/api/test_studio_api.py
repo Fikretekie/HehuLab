@@ -1951,3 +1951,49 @@ def test_true_cost_counts_every_ai_call(api):
         api.SPEND["pid"] = None
     api._spend(5)  # no picture set: nothing is noted
     assert api.real_cost(job, st) == round(api.GPU_RATE + 0.42 + 0.30, 2)
+
+
+def test_gpus_shared_by_customers(api, monkeypatch):
+    """👥 Dec 25 (Fik): one long film = 4 machines · 2 customers = 2 each · a busy machine never counts as free · short = alone."""
+    film = lambda jid, sec, clips: api._put(f"studio/jobs/{jid}/job.json", {"kind": "video", "quote": {"seconds": sec},
+                                            "scenes": [{"motion": k < clips} for k in range(20)]})
+    film("long1", 1020, 5); film("long2", 1020, 5); film("short", 60, 1)
+    line = lambda jid: api.s3.put_object(Bucket=api.BUCKET, Key=f"studio/queue/{jid}", Body=b"")
+    assert api.machines_wanted() == 1  # warming up
+    line("short")
+    assert api.machines_wanted() == 1
+    line("long1")
+    assert api.machines_wanted() == 4
+    for j in ("short", "long1"):
+        api.s3.delete_object(Bucket=api.BUCKET, Key=f"studio/queue/{j}")
+    on = lambda m, job, at=0: api._put(f"studio/worker/on/{m}.json", {"job": job, "at": __import__("time").time() - at})
+    on("m1", "short")
+    line("short")  # (the same video never counts twice)
+    assert api.machines_wanted() == 1
+    api.s3.delete_object(Bucket=api.BUCKET, Key="studio/queue/short")
+    film("short2", 60, 0); line("short2")
+    assert api.machines_wanted() == 2  # the 1st customer's machine is busy → the 2nd gets a new one
+    on("m2", "gone", 999)  # a machine that stopped long ago
+    assert api.jobs_running() == ["short"]
+    for k in range(5):
+        film(f"x{k}", 60, 0); line(f"x{k}")
+    assert api.machines_wanted() == 4  # never over the AWS limit
+    assert api.real_cost({"quote": {}}, {"status": "done", "took_seconds": 1800, "helper_seconds": 1800}) == round(api.GPU_RATE, 2)
+
+
+def test_people_look_right_place_choice_and_thumbnail_words(api, monkeypatch):
+    """👥 The painter gets how the people look · 📍 graph / circle / number: middle or corner · 🖼️ own thumbnail words."""
+    seen = []
+    monkeypatch.setattr(api, "_seedream", lambda prompt, refs=(): seen.append(prompt) or b"x")
+    monkeypatch.setattr(api, "PAINTER", "seedream")
+    api.draw_one("RSF fighters ride through a village in Darfur", "photo")
+    assert "never a metal helmet" in seen[0] and "never South Asian" in seen[0]
+    api.draw_one("a cat on a roof", "photo")
+    assert "If people are in the picture" not in seen[1]
+    api._put("studio/config/people.json", {"Mahdist army": "white patched tunics"})
+    assert "white patched tunics" in api.people_looks("the Mahdist army at Gallabat")
+    g = {"type": "ring", "percent": 40, "label": "a"}
+    assert api.gfx_clean({**g, "spot": "middle"})["spot"] == "middle" and "spot" not in api.gfx_clean({**g, "spot": "left"})
+    assert "spot" not in api.gfx_clean({"type": "place", "name": "Asmara", "spot": "middle"})
+    job = api.validate({"kind": "video", "style": "docu", "thumb_text": "  ውግእ   ጋላባት ", "scenes": [{"text": "x", "motion": False}]})
+    assert job["thumb_text"] == "ውግእ ጋላባት"

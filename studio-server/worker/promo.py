@@ -3,6 +3,7 @@
   - make_short : a 30-second upright Short (1080x1920): the video's own strongest sentences in the narrator's voice,
                  quick cuts with whip / zoom / flash transitions, big captions, the music, the logo + "watch the full video"
 Called by worker.py after the video is ready (w = the worker module). Nothing here may ever stop a video."""
+import colorsys
 import json
 import math
 import re
@@ -27,14 +28,22 @@ LOOKS = {"docu": ("#FFC61A", "#111111", "#0B0F18"), "news": ("#E3202E", "#FFFFFF
          "anim": ("#FFD21F", "#1B1B3A", "#3A1D6E"), "movie": ("#F4B942", "#14110B", "#0E1420")}
 
 
+THEME_MAIN = {"gold": "#FFC93C", "sunset": "#FF8A3D", "forest": "#7BD389", "news": "#E63946", "bright": "#FF4FA3", "clean": "#FFFFFF"}
+
+
 def look_of(job):
+    """🎨 Dec 25 (Fik: "the color should be selected according to the logo of the content creator"): the creator's own colors →
+    a theme picked in the Editor → the LOGO's color (gfx_look _main, set by the worker; no logo = red) → the kind's color."""
     g = job.get("gfx_look") or {}
     cols = [c for c in (g.get("colors") or []) if re.fullmatch(r"#[0-9a-fA-F]{6}", str(c))]
     main, on, dark = LOOKS.get(job.get("style"), LOOKS["movie"])
-    if g.get("theme") == "custom" and cols:
-        main = cols[0]
-        r, gg, b = (int(main[i:i + 2], 16) for i in (1, 3, 5))
-        on = "#111111" if 0.3 * r + 0.59 * gg + 0.11 * b > 140 else "#FFFFFF"
+    theme = g.get("theme") or "ocean"
+    pick = cols[0] if theme == "custom" and cols else THEME_MAIN.get(theme) or g.get("_main")
+    if pick:
+        r, gg, b = (int(pick[i:i + 2], 16) for i in (1, 3, 5))
+        h, s, _ = colorsys.rgb_to_hsv(r / 255, gg / 255, b / 255)
+        main, on = pick, "#111111" if 0.3 * r + 0.59 * gg + 0.11 * b > 140 else "#FFFFFF"
+        dark = "#%02X%02X%02X" % tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h, min(s, 0.45), 0.075))
     return main, on, dark
 
 
@@ -150,7 +159,9 @@ def subject(w, path, img):
     e = cv2.GaussianBlur(np.abs(cv2.Laplacian(g, cv2.CV_32F)), (0, 0), 4) ** 2 + 1e-3
     ys, xs = np.mgrid[0:64, 0:96]
     x, y = float((xs * e).sum() / e.sum() / 95), float((ys * e).sum() / e.sum() / 63)
-    return 0.5 + (x - 0.5) * 1.3, min(0.6, max(0.35, y)), None
+    if img.shape[0] > img.shape[1]:  # an upright picture: people's heads are in its upper part
+        y = min(y, 0.3)
+    return 0.5 + (x - 0.5) * 1.3, min(0.6, max(0.35 if img.shape[0] <= img.shape[1] else 0.2, y)), None
 
 
 def cover(img, W, H, cx=0.5, cy=0.4, zoom=1.0, at=0.5, aty=0.5):
@@ -242,119 +253,275 @@ def paste_logo(img, logo, x, y, max_w, max_h, right=False, bottom=False, plate=T
 
 
 # ---------- 🖼️ the 4 thumbnails ----------
+# Dec 25 (Fik: "what the big media companies do — news should be different from documentaries, movies, animation; the color
+# from the creator's logo"): looked at Al Jazeera, CNN, DW Documentary, Netflix and CoComelon.
+#   news       = full picture + a small tag + the headline in a solid box · or two pictures in a colored frame
+#   docu       = one strong picture, dark at the bottom, 2–6 words with one part in the logo's color
+#   movie      = darker like a cinema poster, a thin color line, a very big title, a small "Part 1" above it
+#   anim       = big happy faces, bright, the logo BIG at the bottom left, one or two thick words
+#   ad         = the picture big, the offer in a solid box
+# The logo is on every one (no logo: the channel's name). Never on a face; the bottom right corner stays free (YouTube's time).
+SHORT_FROM = 30  # letters: a longer title gets short thumbnail words
+
+
+def lum(h):
+    r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.3 * r + 0.59 * g + 0.11 * b
+
+
+def short_title(w, title, job):
+    """The 2–5 words on the thumbnail: the customer's own (thumb_text), a short title as it is, else short words by our AI."""
+    own = clean(job.get("thumb_text"))
+    if own:
+        return " ".join(own.split()[:10])
+    if len(title) <= SHORT_FROM and len(title.split()) <= 6:
+        return title
+    key = w._ssm("/hehulab/openai_key")
+    if key:
+        ask = (f"This is the title of a {job.get('style') or 'video'}: \"{title}\". Write the words for its YouTube thumbnail: 2 to 5 words, at most "
+               f"{SHORT_FROM} letters, in EXACTLY the same language and script as the title, correct spelling. Keep names and places. Use words "
+               "of the title whenever you can. Never add a fact, a number or a claim that is not in it. Answer ONLY JSON: {\"words\": \"...\"}")
+        for model in ("gpt-6-sol", "gpt-6-luna", "gpt-5.5"):
+            try:
+                req = urllib.request.Request("https://api.openai.com/v1/chat/completions", method="POST",
+                                             data=json.dumps({"model": model, "messages": [{"role": "user", "content": ask}]}).encode(),
+                                             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=40) as r:
+                    said = json.loads(r.read())["choices"][0]["message"]["content"]
+                got = clean(json.loads(re.search(r"\{.*\}", said, re.S).group(0))["words"]).strip("\"“”.።")
+                geez = lambda t: bool(re.search("[\u1200-\u139f]", t))
+                if 2 <= len(got) <= SHORT_FROM + 10 and geez(got) == geez(title):
+                    return got
+            except Exception as e:
+                w.log(f"   (thumbnail words, {model}: {str(e)[:120]})")
+    return title
+
+
+def frame_of(p, W, H, zoom=1.0, at=0.5, aty=0.4):
+    """The picture cut to W x H like cover(), and where its faces are then: (image, (x0, y0, x1, y1) or None)."""
+    img = p["img"]
+    im = cover(img, W, H, p["x"], p["y"], zoom, at, aty)
+    f = p.get("faces")
+    if not f:
+        return im, None
+    h, w_ = img.shape[:2]
+    k = max(W / w_, H / h) * zoom
+    x = min(max(p["x"] * w_ * k - at * W, 0), w_ * k - W)
+    y = min(max(p["y"] * h * k - aty * H, 0), h * k - H)
+    return im, (f["left"] * w_ * k - x, f["top"] * h * k - y, f["right"] * w_ * k - x, f["bottom"] * h * k - y)
+
+
+def hits(a, b):
+    """How much of box a (a face) is covered by box b: 0..1"""
+    if not a:
+        return 0.0
+    ix, iy = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return max(0, ix) * max(0, iy) / max(1.0, (a[2] - a[0]) * (a[3] - a[1])) if ix > 0 and iy > 0 else 0.0
+
+
 def make_thumbs(w, picture, ids, job, scenes, logo, work):
-    """4 designs, 1920x1080. The bottom right corner stays free: YouTube puts the video's length there."""
-    W, H, M = 1920, 1080, 80
+    """4 thumbnails, 1920x1080, in the style of the video's kind and the color of the creator's logo."""
+    W, H, M = 1920, 1080, 78
     title, part = title_of(job, scenes)
+    title = short_title(w, title, job)
     main, on, dark = look_of(job)
-    lang = job.get("lang", "ti")
-    tag = " · ".join(x for x in (TAGS.get(job.get("style"), {}).get(lang, ""), f"{PART.get(lang, 'PART')} {part}" if part else "") if x)
+    raw = (job.get("gfx_look") or {}).get("_logo") if main == (job.get("gfx_look") or {}).get("_main") else None
+    panel = raw or main  # solid boxes: the logo's real color; letters on pictures: the same color, bright enough to read
+    on = "#111111" if lum(panel) > 150 else "#FFFFFF"
+    lang, style = job.get("lang", "ti"), job.get("style")
+    kind = {"series": "movie", "story": "movie"}.get(style, style) if style in ("docu", "news", "ad", "anim", "series", "story") else "movie"
+    small = f"{PART.get(lang, 'PART')} {part}" if part else ""
+    tag = " · ".join(x for x in (TAGS.get(kind, {}).get(lang, ""), small) if x)
+    name = clean((job.get("yt_sub") or {}).get("channel") or next((s.get("channel") for s in scenes if s.get("channel")), "").split(" · ")[0])
     best = best_pictures(w, picture, ids)
     if not best:
         return []
-    pick = lambda k: best[k % len(best)]
     gx, gy = np.meshgrid(np.linspace(0, 1, W, dtype=np.float32), np.linspace(0, 1, H, dtype=np.float32))
     smooth = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((v - a) / (b - a), 0, 1))
+    has_logo = bool(logo) and cv2.imread(str(logo), cv2.IMREAD_UNCHANGED) is not None
 
-    def photo(p, left=0.0, right=1.0, zoom=1.0, aty=0.42):
-        """The picture inside its own part of the frame (left..right), its subject in the middle of it."""
-        x0, x1 = int(W * left), int(W * right)
-        im = np.zeros((H, W, 3), np.uint8)
-        im[:] = bgr(dark)
-        im[:, x0:x1] = grade(cover(p["img"], x1 - x0, H, p["x"], p["y"], zoom, 0.5, aty))
-        return im
+    calm = lambda im: grade(im, 1.08, 1.06)  # (the drawings are colorful already)
 
-    def fitted(size, room, rows, high):
+    def closer(p):
+        """Small faces are brought nearer (a thumbnail is seen very small)."""
+        f = p.get("faces")
+        return min(1.45, max(1.0, 0.34 / max(0.05, f["bottom"] - f["top"]))) if f else 1.0
+
+    def mark(im, ev, face, big=False):
+        """The logo (or the channel's name): top left, top right when a face is there."""
+        lw, lh = (420, 330) if big else (300, 178)
+        left = big or hits(face, (0, 0, M + lw, 50 + lh)) <= hits(face, (W - M - lw, 0, W, 50 + lh)) + 0.02
+        if has_logo:
+            paste_logo(im, logo, M if left else W - M, H - 60 if big else 56, lw, lh, right=not left, bottom=big)
+        elif name:
+            size = min(54, int(54 * 640 / max(640, width(name, 54))))
+            ev += say(w, name, M + 16 if left else W - M - 16, 74, size, on, an=7 if left else 9, box=panel, pad=16)
+
+    def words(rows, room, high, size):
         """Letters as big as the width AND the height allow."""
         while True:
             z, ls = fit(title, size, room, rows)
-            if z * 1.02 * len(ls) <= high or size < 60:
+            if z * 1.12 * len(ls) <= high or size < 60:
                 return z, ls
-            size *= 0.93
+            size *= 0.94
 
-    def cinema(out):  # 1 · the title big on the left, the picture on the right
-        im = photo(pick(0), 0.30, 1.0)
-        im = shade(im, np.clip(1.0 - smooth(gx, 0.30, 0.68) + 0.5 * smooth(gy, 0.72, 1.0), 0, 1), bgr(dark))
-        size, lines = fitted(230, W * 0.52, 5, 690)
-        step, ev = size * 1.02, []
-        top = 220 + (690 - step * len(lines)) / 2
-        cv2.rectangle(im, (M, int(top + size * 0.12)), (M + 16, int(top + step * len(lines) - size * 0.02)), bgr(main), -1)
-        for k, l in enumerate(lines):
-            ev += say(w, l, M + 52, top + k * step, size, bright(main) if k == 0 and len(lines) > 1 else "#FFFFFF", heavy=0.012, shadow=12)
-        lh = paste_logo(im, logo, M, 56, 330, 150)
-        if tag:
-            ev += say(w, tag, M + 52 + 16, top + step * len(lines) + 34, 58, on, box=main, pad=16)
+    def best_for(k, text_box, zoom=1.0, at=0.5, aty=0.36, W2=W):
+        """The k-th best picture — or the next one, when the words would cover a face in it."""
+        order = best[k % len(best):] + best[:k % len(best)]
+        tried = []
+        for z, a_, ay in ((zoom, at, aty), (zoom * 1.12, at, aty * 0.8), (1.0, 0.66, 0.3)):
+            for p in order:
+                im, face = frame_of(p, W2, H, z, a_, ay)
+                bad = hits(face, text_box)
+                tried.append((round(bad, 2), len(tried), im, face))
+                if bad < 0.08:
+                    return calm(im), face
+        _, _, im, face = min(tried, key=lambda x: x[:2])
+        return calm(im), face
+
+    def color_part(lines, first=False):
+        """One part of the title in the logo's color: a line, or (one line only) its last word."""
+        c = bright_logo(main)
+        if len(lines) == 1:
+            ws = lines[0].split()
+            if len(ws) == 1:
+                return [lines[0]]
+            a, b = (ws[0], " ".join(ws[1:])) if first else (" ".join(ws[:-1]), ws[-1])
+            tint = f"\\c{w.ass_color(c)}\\3c{w.ass_color(c)}"
+            white = f"\\c{w.ass_color('#FFFFFF')}\\3c{w.ass_color('#FFFFFF')}"
+            return [f"{{{tint}}}{a}{{{white}}} {b}" if first else f"{a} {{{tint}}}{b}"]
+        return lines
+
+    def lines_at(lines, x, top, step, size, first=False, shadow=12):
+        ev, marked, c = [], color_part(lines, first), bright_logo(main)
+        hit = 0 if first else len(lines) - 1
+        for k, l in enumerate(marked):
+            col = c if len(lines) > 1 and k == hit else "#FFFFFF"
+            ev += say(w, lines[k], x, top + k * step, size, "#000000", heavy=0.012, shadow=shadow)[:1]  # the soft shadow
+            ev += say(w, l, x, top + k * step, size, col, heavy=0.012)
+        return ev
+
+    def strong(out, k, first=False):  # 🎞️ documentary: one strong picture, dark at the bottom, the words on it
+        size, lines = words(2, W * 0.64, 420, 260)
+        step, high = size * 1.12, size * 1.12 * len(lines)
+        top = H - 70 - high
+        im, face = best_for(k, (M, top, M + W * 0.6, H))
+        im = shade(im, np.clip(0.94 * smooth(gy, top / H - 0.24, top / H + 0.22) + 0.35 * (1 - smooth(gx, 0, 0.5)), 0, 0.95), bgr(dark))
+        ev = lines_at(lines, M, top, step, size, first)
+        if small:
+            ev += say(w, small, M + 14, top - 70, 46, on, box=panel, pad=13)
+        mark(im, ev, face)
         return burn(w, im, ev, out, work)
 
-    def slash(out):  # 2 · a slanted color panel with the title, a white line, the picture beside it
-        im = photo(pick(1), 0.50, 1.0)
-        size, lines = fitted(215, W * 0.46, 5, 720)
-        step = size * 1.02
-        edge = lambda d: np.array([[0, 0], [int(W * 0.63) + d, 0], [int(W * 0.51) + d, H], [0, H]], np.int32)
-        sh_ = np.zeros((H, W), np.float32)
-        cv2.fillPoly(sh_, [edge(46)], 0.75)
-        im = shade(im, cv2.GaussianBlur(sh_, (0, 0), 26))
-        cv2.fillPoly(im, [edge(20)], (255, 255, 255), cv2.LINE_AA)
-        panel = np.zeros((H, W), np.uint8)
-        cv2.fillPoly(panel, [edge(0)], 255, cv2.LINE_AA)
-        c1 = np.float32(bgr(main))
-        tone = (1.0 - 0.20 * gy)[..., None]
-        im = shade(im, panel.astype(np.float32) / 255, 0)
-        im = np.clip(im + (c1 * tone) * (panel.astype(np.float32) / 255)[..., None], 0, 255).astype(np.uint8)
-        top, ev = (H - step * len(lines)) / 2 + 20, []
-        for k, l in enumerate(lines):
-            ev += say(w, l, M, top + k * step, size, on, heavy=0.014)
-        if tag:
-            ev += say(w, tag, M + 16, top - 104, 52, "#FFFFFF" if on != "#FFFFFF" else "#111111", box="#111111" if on != "#FFFFFF" else "#FFFFFF", pad=16)
-        paste_logo(im, logo, W - M, 56, 330, 170, right=True)
-        return burn(w, im, ev, out, work)
-
-    def two(out):  # 3 · two pictures cut by a slanted line, the title across the bottom
-        a = photo(pick(0), 0.0, 0.57 if len(best) > 1 else 1.0, 1.0, 0.36)
-        if len(best) > 1:
-            b = photo(pick(1), 0.43, 1.0, 1.0, 0.36)
-            m = np.zeros((H, W), np.uint8)
-            cv2.fillPoly(m, [np.array([[int(W * 0.56), 0], [W, 0], [W, H], [int(W * 0.44), H]], np.int32)], 255, cv2.LINE_AA)
-            im = (a * (1 - m[..., None] / 255.0) + b * (m[..., None] / 255.0)).astype(np.uint8)
-            cv2.line(im, (int(W * 0.56), -20), (int(W * 0.44), H + 20), bgr(main), 14, cv2.LINE_AA)
+    def poster(out, k, side=False):  # 🎬 movie: darker, a color line, a very big title
+        size, lines = words(2 if not side else 3, W * (0.72 if not side else 0.46), 470, 330)
+        step, high = size * 1.12, size * 1.12 * len(lines)
+        top = H - 84 - high
+        if side:  # the person on the right, the words in the dark on the left
+            im, face = best_for(k, (M, top, M + W * 0.5, H), 1.0, 0.70, 0.36)
+            dim = np.clip(1.0 - smooth(gx, 0.16, 0.66), 0, 1) * 0.94 + 0.5 * smooth(gy, 0.6, 1.0)
         else:
-            im = a
-        size, lines = fit(title, 190, W - 2 * M - 40, 2 if len(title) < 60 else 3)
-        step = size * 1.02
-        top = H - 78 - step * len(lines)
-        im = shade(im, 0.96 * smooth(gy, max(0.2, top / H - 0.2), min(0.95, top / H + 0.16)), bgr(dark))
+            im, face = best_for(k, (M, top, M + W * 0.66, H), 1.0, 0.5, 0.34)
+            dim = 0.95 * smooth(gy, top / H - 0.3, top / H + 0.2) + 0.55 * np.clip(((gx - 0.5) / 0.62) ** 2 + ((gy - 0.38) / 0.75) ** 2 - 0.35, 0, 1)
+        im = shade(np.clip(im.astype(np.float32) * 0.84, 0, 255).astype(np.uint8), np.clip(dim, 0, 0.96), bgr(dark))
+        cv2.rectangle(im, (M, int(top - (54 if small else 0) + size * 0.10)), (M + 15, int(top + high - size * 0.05)), bgr(bright_logo(main)), -1)
         ev = []
-        for k, l in enumerate(lines):
-            ev += say(w, l, W / 2, top + k * step, size, "#FFFFFF" if k or len(lines) == 1 else bright(main), an=8, heavy=0.012, shadow=10)
-        if tag:
-            ev += say(w, tag, W / 2, top - 74, 50, on, an=8, box=main, pad=14)
-        im2 = im if len(best) == 1 else None  # the logo sits on the slanted line, never on a face
-        paste_logo(im, logo, M if im2 is not None else W * 0.55 + 90, 50, 180 if im2 is None else 320, 160, right=im2 is None)
+        for n, l in enumerate(lines):
+            ev += say(w, l, M + 50, top + n * step, size, "#FFFFFF", heavy=0.012, shadow=14)
+        if small:
+            ev += say(w, small, M + 52, top - 52, 52, bright_logo(main), shadow=8)
+        mark(im, ev, face)
         return burn(w, im, ev, out, work)
 
-    def boxes(out):  # 4 · a close picture, every line of the title in its own solid box
-        im = photo(pick(2 if len(best) > 2 else 0), 0.0, 1.0, 1.0)
-        im = shade(im, np.clip(0.75 * (1 - smooth(gx, 0.0, 0.6)) * smooth(gy, 0.15, 0.9) + 0.35 * smooth(gy, 0.75, 1), 0, 0.85), bgr(dark))
-        size, lines = fitted(180, W * 0.60, 5, 560)
-        pad = max(12, int(size * 0.10))
-        step = size + pad * 2 + 10
-        top, ev = H - 90 - step * len(lines), []
-        for k, l in enumerate(lines):
-            first = k == 0
-            ev += say(w, l, M + pad, top + pad + k * step, size, on if first else "#111111", box=main if first else "#FFFFFF", pad=pad)
+    def box(out, k):  # 📰 news / 📣 ad: the headline in a solid box in the logo's color, a small tag on top
+        size, lines = words(2, W * 0.60, 330, 165)
+        step, high = size * 1.16, size * 1.16 * len(lines)
+        wide = max(width(l, size) for l in lines) + 130
+        x0, y0, x1 = 90, H - high - 92, 90 + max(760, wide)
+        im, face = best_for(k, (x0, y0 - 90, x1, H), 1.0, 0.62, 0.34)
+        im = shade(im, 0.45 * smooth(gy, 0.55, 1.0))
+        r_ = 62
+        over = np.zeros((H, W), np.uint8)
+        cv2.rectangle(over, (x0, int(y0 + r_)), (int(x1), H), 255, -1)
+        cv2.rectangle(over, (x0, int(y0)), (int(x1 - r_), int(y0 + r_)), 255, -1)
+        cv2.circle(over, (int(x1 - r_), int(y0 + r_)), r_, 255, -1, cv2.LINE_AA)
+        im = shade(im, over.astype(np.float32) / 255, bgr(panel))
+        ev = []
+        for n, l in enumerate(lines):
+            ev += say(w, l, x0 + 62, y0 + 40 + n * step, size, on, heavy=0.008)
         if tag:
-            ev += say(w, tag, M + 4, top - 84, 56, "#FFFFFF", heavy=0.01, shadow=8)
-        paste_logo(im, logo, W - M, 56, 330, 170, right=True)
-        cv2.rectangle(im, (0, 0), (W - 1, H - 1), bgr(main), 14)
+            ev += say(w, tag, x0 + 78, y0 - 56, 50, "#111111", box="#FFFFFF", pad=17)
+        mark(im, ev, face)
         return burn(w, im, ev, out, work)
 
+    def two(out, a=0, b=1):  # 📰 two pictures side by side in a colored frame, short words on a strip
+        if len(best) < 2:
+            return box(out, 0) if kind in ("news", "ad") else strong(out, 0, True)
+        half = int(W * 0.57)
+        for big, zoom, ay in ((180, 1.0, 0.36), (150, 1.0, 0.28), (124, 1.0, 0.24), (104, 0.0, 0.22)):  # smaller words before a covered face
+            size, lines = words(2, W * 0.62, 380, big)
+            step, high = size * 1.36, size * 1.36 * len(lines)
+            top = H - 84 - high
+            near = lambda p: closer(p) if zoom else 1.0
+            ia, fa = frame_of(best[a % len(best)], half, H, near(best[a % len(best)]), 0.45, ay)
+            ib, fb = frame_of(best[b % len(best)], half, H, near(best[b % len(best)]), 0.55, ay)
+            strip = [(M, top + n * step - size * 0.2, M + 70 + width(l, size), H) for n, l in enumerate(lines)]
+            right = (fb[0] + W - half, fb[1], fb[2] + W - half, fb[3]) if fb else None
+            if max(max(hits(fa, x), hits(right, x)) for x in strip) < 0.08:
+                break
+        ia, ib = calm(ia), calm(ib)
+        im = np.zeros((H, W, 3), np.uint8)
+        im[:, W - half:] = ib
+        m = np.zeros((H, half), np.uint8)
+        cv2.fillPoly(m, [np.array([[0, 0], [int(W * 0.555), 0], [int(W * 0.445), H], [0, H]], np.int32)], 255, cv2.LINE_AA)
+        im[:, :half] = shade(im[:, :half].copy(), m.astype(np.float32) / 255, 0) + (ia * (m[..., None] / 255.0)).astype(np.uint8)
+        cv2.line(im, (int(W * 0.555), -20), (int(W * 0.445), H + 20), (255, 255, 255), 16, cv2.LINE_AA)
+        im = shade(im, 0.8 * smooth(gy, 0.58, 1.0))
+        ev = []
+        for n, l in enumerate(lines):
+            hot = n == len(lines) - 1
+            ev += say(w, l, M + 34, top + n * step, size, on if hot else "#111111", box=panel if hot else "#FFFFFF", pad=int(size * 0.14))
+        if kind == "news":
+            cv2.rectangle(im, (0, 0), (W - 1, H - 1), bgr(panel), 44)
+        mark(im, ev, fa)
+        return burn(w, im, ev, out, work)
+
+    def happy(out, k):  # 🎨 animation: big faces, bright colors, the logo BIG at the bottom left, few thick words
+        left = M + (450 if has_logo else 0)
+        size, lines = words(2, W * 0.88 - left, 430, 300)
+        step, high = size * 1.10, size * 1.10 * len(lines)
+        top = H - 66 - high
+        im, face = best_for(k, (0, H * 0.72, W * 0.7, H), 1.12, 0.55, 0.36)
+        im = grade(im, 1.12, 1.0)
+        ev, sun, edge = [], "#FFD93B", "#%02X%02X%02X" % tuple(int(c * 0.34) for c in (int(panel[i:i + 2], 16) for i in (1, 3, 5)))
+        for n, l in enumerate(lines):
+            x, y = left, top + n * step
+            for dy in (10, 0):  # a thick dark edge, a little deeper below: like a sticker
+                ev += [f"Dialogue: 1,{w.ts(0)},{w.ts(36000)},T,,0,0,0,,{{\\an7\\pos({x},{int(y + dy)})\\fs{int(size)}\\c{w.ass_color(edge)}\\3c{w.ass_color(edge)}\\bord{size * 0.11:.0f}\\shad0}}{l}"]
+            ev += say(w, l, x, y, size, sun if n == 0 else "#FFFFFF", heavy=0.02, layer=3)
+        mark(im, ev, face, big=has_logo)
+        return burn(w, im, ev, out, work)
+
+    plans = {"docu": (lambda o: strong(o, 0), lambda o: strong(o, 1, True), lambda o: poster(o, 2, True), lambda o: two(o)),
+             "movie": (lambda o: poster(o, 0), lambda o: poster(o, 1, True), lambda o: poster(o, 2), lambda o: two(o)),
+             "news": (lambda o: box(o, 0), lambda o: two(o), lambda o: box(o, 2), lambda o: strong(o, 1)),
+             "ad": (lambda o: box(o, 0), lambda o: strong(o, 1), lambda o: two(o), lambda o: poster(o, 2, True)),
+             "anim": (lambda o: happy(o, 0), lambda o: happy(o, 1), lambda o: happy(o, 2), lambda o: happy(o, 3))}
     outs = []
-    for n, design in enumerate((cinema, slash, two, boxes), 1):
+    for n, design in enumerate(plans[kind], 1):
         try:
             outs.append(design(work / f"thumb_{n}.jpg"))
         except Exception as e:
             w.log(f"⚠️ thumbnail {n}: {str(e)[-250:]}")
     return outs
+
+
+def bright_logo(h):
+    """The logo's color as letters on a dark picture: the same color, lighter when it is too dark to read (never another color)."""
+    r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+    while 0.3 * r + 0.59 * g + 0.11 * b < 118:
+        r, g, b = (int(c + (255 - c) * 0.10 + 1) for c in (r, g, b))
+    return "#%02X%02X%02X" % (min(255, r), min(255, g), min(255, b))
 
 
 # ---------- 📱 the 30-second Short ----------

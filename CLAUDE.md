@@ -178,7 +178,18 @@ session, not here.
   📱 TikTok / Facebook copy of the WHOLE film (video_tiktok_facebook.mp4: `upright_copy` at Make, or the free button on any finished video → job kind "upright") ·
   👁️ video page: thumbnails open big (◀ ▶), every video plays on the page, download is separate · 🎙️ up to 4 voice programs at once + 4 scenes joined at once.
   ⏱️ REAL minutes of the 17-min film (time_check.sh): 83 min = voice 36 · 5 AI clips 21 · joining 96 scenes 14 · music + finish 10 · LTX install 2.4 (so NOT the install: a
-  ready-made machine saves only ~3–5 min). STILL TO BUILD before the deploy: item 1 (fix similar pictures), item 2 (look guide: Fik checks the table first), 👥 GPU sharing.
+  ready-made machine saves only ~3–5 min). (👥 GPU sharing: built, see below.)
+- 🏗️ **BUILT Dec 25 20:40 (112 API + 28 worker + 4 sharing tests, browser clicks; NOT tested on real GPUs) — Fik 20:06: "now we are in business… color by the logo of the
+  content creator… push… add the gpu dynamically":** 👥 **GPU sharing** worker/share.py (S3: worker/on/<machine>.json, parts_open/<job>, parts/<job>/<run>/): voice parts + AI clips are
+  taken one by one (IfNoneMatch claim, ITEM_ASK / CLIP_ASK questions of voice_job.py / ltx_batch.py), main from the front, helpers from the end; a helper leaves after its part when a
+  customer waits or another film has 2 helpers less; dead helper = its part is made again; helpers switch off after 3 idle minutes; helper_seconds is in the true cost.
+  API machines_wanted() / helpers_worth(): 1 long film = 4 machines, 2 = 2 each, short video = alone. 🐞 fixed: a busy machine was counted as free, so a 2nd customer waited.
+  Off switch: env SHARE_GPUS=0 (API) and SHARE_GPUS=0 on the machine. Logs: every machine worker/logs/<host>.txt; log.txt only from a machine that makes a video. ·
+  🖼️ **Thumbnails per kind** (promo.make_thumbs: strong / poster / box / two / happy; docu ≈ DW, movie ≈ Netflix, news ≈ Al Jazeera + CNN frame, anim ≈ CoComelon — our own design), logo top left
+  (top right when a face is there), no logo = channel name, color = own color > Editor theme > LOGO (_main for letters, _logo real color for boxes) > red; title over 30 letters → short_title()
+  by our AI or the customer's own words (job thumb_text, "Your order" box) · 🎥 motionAsk numbers grow (…10, 25, 50, 100) + typed number + waiting time · 📍 gfx `spot` auto / middle / corner ·
+  👥 PEOPLE_LOOKS (RSF, Sudanese, Eritrean / Ethiopian; owner adds config/people.json) now goes to the PAINTER and the picture CHECK, not only the planner.
+  STILL OPEN: item 1 (fix similar pictures) · item 2 full clothes table (7 rows shown to Fik 19:50, he has not answered; add rows to config/people.json) · g7e test.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

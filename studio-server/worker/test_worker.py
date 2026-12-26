@@ -526,3 +526,34 @@ def test_robot_video_every_kind(env, style):
     assert "Short could not" not in (st.get("message") or "")
     # an edit that changes nothing reuses every piece (also the cards and the own intro)
     assert [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)] == [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)]
+
+
+def test_the_film_opens_for_helpers_and_cleans_up(env, monkeypatch):
+    """👥 Dec 25: a whole video through the machine loop: it says what it does, opens its parts for other machines, leaves nothing behind."""
+    worker, s3, tmp = env
+    seen = []
+    old = worker.run_ltx
+
+    def ltx(clips, work):
+        seen.append((worker.NOW["film"] is not None, sorted(o["Key"] for o in s3.list_objects_v2(Bucket="bkt", Prefix="studio/parts_open/").get("Contents", [])),
+                     json.loads(s3.get_object(Bucket="bkt", Key=f"studio/worker/on/{worker.WORKER_ID}.json")["Body"].read())["job"]))
+        return old(clips, work)
+    monkeypatch.setattr(worker, "run_ltx", ltx)
+    monkeypatch.setattr(worker, "IDLE_MINUTES", 0.0)
+    monkeypatch.setattr(worker, "safety_off", lambda m: None)
+    monkeypatch.setattr(worker, "fresh_helpers", lambda j: None)
+    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    real = worker.Path
+    monkeypatch.setattr(worker, "Path", lambda *a: real(tmp / "root") if a == ("/data/studio",) else real(*a))
+    add_job(s3, "1225-200000-aaaaaa", {"kind": "video", "style": "docu", "voice": "hana", "title": "ውግእ ጋላባት", "lang": "ti", "subtitles": True, "upright_copy": True,
+                                       "logo": "studio/uploads/logo.png", "scenes": [
+        {"text": "ሓደ።", "image": "studio/uploads/p.jpg", "motion": True, "prompt": "x", "seconds": 5},
+        {"text": "ክልተ።", "image": "studio/uploads/p.jpg", "motion": False, "gfx": {"type": "ring", "percent": 40, "label": "a", "spot": "corner"}, "people": False, "seconds": 5}]})
+    worker.main("bkt", "studio/")
+    st = json.loads(s3.get_object(Bucket="bkt", Key="studio/jobs/1225-200000-aaaaaa/status.json")["Body"].read())
+    assert st["status"] == "done", st
+    names = [k.rsplit("/", 1)[-1] for k in st["outputs"]]
+    assert "video_tiktok_facebook.mp4" in names and "thumb_4.jpg" in names
+    assert seen[0] == (True, ["studio/parts_open/1225-200000-aaaaaa"], "1225-200000-aaaaaa")
+    for left in ("parts_open/", "parts/", "worker/on/"):
+        assert not s3.list_objects_v2(Bucket="bkt", Prefix="studio/" + left).get("Contents"), left

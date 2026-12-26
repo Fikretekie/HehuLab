@@ -497,6 +497,7 @@ export default function StudioCreate() {
   const [subs, setSubs] = useState("spoken");
   const [subText, setSubText] = useState("");
   const [drawText, setDrawText] = useState(""); // 🎨 Dec 15: picture descriptions pasted once, one per scene
+  const [thumbText, setThumbText] = useState(""); // 🖼️ Dec 25: the words on the thumbnails (empty = our AI shortens a long title)
   const [uprightCopy, setUprightCopy] = useState(false); // 📱 Dec 25: the whole film upright, for TikTok and Facebook (free)
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
   const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
@@ -633,7 +634,7 @@ export default function StudioCreate() {
       const urls = j.pics.map((x) => x.url);
       const idx = Object.fromEntries(j.pics.map((x, i) => [x.key, i]));
       const body = j.scenes.map((sc) => sc.text).join("\n\n");
-      setKind(j.style); setLang(j.lang || "ti"); setTitle(j.title || ""); setQuality(j.quality === "4k" ? "4k" : "hd");
+      setKind(j.style); setLang(j.lang || "ti"); setTitle(j.title || ""); setThumbText(j.thumb_text || ""); setUprightCopy(Boolean(j.upright_copy)); setQuality(j.quality === "4k" ? "4k" : "hd");
       if (j.anim_type) setAnimType(j.anim_type);
       if (j.gfx_look) setGfxLook(j.gfx_look); // 📊 Dec 19
       setText(body); setPics(urls); setDraws([]);
@@ -821,7 +822,7 @@ export default function StudioCreate() {
 
   const restoreDraft = (d, m) => {
     const urls = d.pic_urls || [];
-    setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setText(d.text || "");
+    setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setThumbText(d.thumbText || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
     if (d.opening) setOpening((o) => ({ ...o, ...d.opening, pic: null }));
     if ("ytSub" in d) { lookLoaded.current = true; setYtSub(Boolean(d.ytSub)); setOwnIntroState(d.ownIntro?.key ? d.ownIntro : null); setOwnOutro(d.ownOutro?.key ? d.ownOutro : null); } // 📼🔔 Dec 24
@@ -872,7 +873,7 @@ export default function StudioCreate() {
   };
   const startNew = () => {
     clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
-    setDraftNote(null); setStep(0); setKind(null); setText(""); setTitle(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
+    setDraftNote(null); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
   };
   const [promoCode, setPromoCode] = useState("");
@@ -998,7 +999,7 @@ export default function StudioCreate() {
         setPendingDraft(null);
       }
       try {
-        await saveDraft({ step, kind, lang, title, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, ytSub, ownIntro, ownOutro,
+        await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, ytSub, ownIntro, ownOutro,
           guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
@@ -1708,12 +1709,17 @@ export default function StudioCreate() {
     setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
   const clipCost = AI_CLIP_PRICE / 1.3;
+  // 🎥 Dec 25 (Fik: "what if there are 1000 pictures? 10, 50, 100… it should adjust"): the buttons grow with the film; any number can be typed
+  const motionSteps = (n) => (n <= 10 ? [1, 3, 5] : n <= 50 ? [3, 5, 10, 20] : n <= 150 ? [5, 10, 25, 50] : [10, 25, 50, 100]).filter((k) => k < n);
+  const motionWait = (k) => { // about 4 minutes a clip; other GPU machines help a film with much work (like helpers_worth on the server)
+    const mach = k * 4 < 10 ? 1 : k * 4 < 18 ? 2 : k * 4 < 28 ? 3 : 4, m = (k * 4) / mach + (mach > 1 ? 3 : 0);
+    return m < 90 ? `~${Math.round(m)} min` : `~${Math.round(m / 6) / 10} hours`; };
   const motionAsk = () => {
     const n = planParts().parts.length;
-    const opts = [...new Set([0, 1, 2, 3, 4, 5, 6, n].filter((k) => k <= n))];
-    return { text: `How many scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick 3.`,
-      chips: opts.map((k) => ({ label: k === 0 ? "🚫 None · free" : `${k === n ? `🎬 All ${n}` : `🎥 ${k}`} · ${owner ? `👑 ${money(k * clipCost)}` : money(k * AI_CLIP_PRICE)}`,
-        act: { do: "motion_choice", k } })) };
+    const pay = (k) => (owner ? `👑 ${money(k * clipCost)}` : money(k * AI_CLIP_PRICE));
+    return { text: `How many of your ${n} scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick ${n > 50 ? "5 to 10" : "3"}. More moving scenes = more waiting.`, typed: "motion_typed",
+      chips: [{ label: "🚫 None · free", act: { do: "motion_choice", k: 0 } }, ...motionSteps(n).map((k) => ({ label: `🎥 ${k} · ${pay(k)} · ${motionWait(k)}`, act: { do: "motion_choice", k } })),
+        { label: `🎬 All ${n} · ${pay(n)} · ${motionWait(n)}`, act: { do: "motion_choice", k: n } }] };
   };
   const musicAsk = () => ({ text: "Which background music?",
     chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
@@ -1982,8 +1988,12 @@ export default function StudioCreate() {
           if (["spoken", "en", "both", "none"].includes(a.subs)) setSubs(a.subs);
           return { note: a.subs === "none" ? "No subtitles" : a.subs === "spoken" ? "Subtitles in the spoken language"
             : a.subs === "en" ? "English subtitles — our AI writes the English lines (you can fix them in the Editor)" : "Both subtitles — the English lines are written by our AI", ask: drawAsk() };
+        case "motion_typed":
         case "motion_choice": {
-          const k = Math.max(0, Number(a.k) || 0);
+          const n = planParts().parts.length;
+          const typed = a.do === "motion_typed" ? String(a.text || "").match(/\d+/)?.[0] : null;
+          if (a.do === "motion_typed" && !typed) return { note: `⚠️ Please type a number from 0 to ${n}, or tap a button.`, ask: motionAsk() };
+          const k = Math.min(n, Math.max(0, Number(typed ?? a.k) || 0));
           motionWant.current = k; askedRef.current.motion = true;
           if (scenes.length && scenes.some((x) => x.pv?.key || x.pic !== null)) { // pictures already there: apply now
             const f = tierFlags(scenes, 0, Math.min(scenes.length, k)); setScenes((cur) => cur.map((x, i) => ({ ...x, motion: f[i] })));
@@ -2142,6 +2152,7 @@ export default function StudioCreate() {
   const capCard = (s) => capCards[scenes.indexOf(s)] || null;
   // ✕ ↩ Dec 25 (Fik): take one graphic off the video — it waits in "Removed graphics" and can come back
   const gfxRemove = (i) => setScenes((l) => l.map((x, k) => { const g = x.gfx || capCards[k]; return k === i && g ? { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: g, ask: x.gfxAsk || "" } } : x; }));
+  const gfxSpot = (i, spot) => setScenes((l) => l.map((x, k) => (k === i && x.gfx ? { ...x, gfx: { ...x.gfx, spot } } : x)));
   const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
   const gfxList = scenes.map((x, i) => ({ i, gfx: x.gfx || capCards[i] || null, own: Boolean(x.gfx), ask: x.gfxAsk || "" })).filter((x) => x.gfx);
   const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx })).filter((x) => x.gfx);
@@ -2157,7 +2168,9 @@ export default function StudioCreate() {
     <details className="mt-3 rounded-2xl border-2 border-line p-3">
       <summary className="cursor-pointer text-sm font-extrabold">📊 Graphics on the video ({gfxList.length}) — ✕ takes one off</summary>
       <ul className="mt-2 grid max-h-72 gap-2 overflow-y-auto">{gfxList.map((x) => (
-        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}</span>
+        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}
+          {["line", "ring", "count"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
+            <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}</span>
           <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
       {removedBox()}
     </details>
@@ -2258,7 +2271,7 @@ export default function StudioCreate() {
             people: s.people ?? null,
             ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
-          youtube_copy: ytCopy, upright_copy: uprightCopy,
+          youtube_copy: ytCopy, upright_copy: uprightCopy, thumb_text: thumbText.trim(),
           music_breaths: musicBreaths && ["docu", "movie", "series", "anim"].includes(kind),
           look: lookNow,
           opening: await bookend(opening, title, "opening"),
@@ -2952,6 +2965,12 @@ export default function StudioCreate() {
                                 <input className="input w-36 py-1 text-sm" type="number" value={x.gfx.to} onChange={(e) => setScene(i, { gfx: { ...x.gfx, to: Number(e.target.value) || 0 }, gfxAsk: "" })} />
                               </label>
                             )}
+                            {["line", "ring", "count"].includes(x.gfx.type) && ( // 📍 Dec 25 (Fik: "which one comes in the center, which one in the corner?")
+                              <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-bold">Where:
+                                {[["auto", "🤖 Auto"], ["middle", "⏺️ Middle"], ["corner", "↗️ Corner"]].map(([id, nm]) => (
+                                  <button key={id} type="button" className={`chip px-2 py-0.5 text-xs ${(x.gfx.spot || "auto") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => gfxSpot(i, id)}>{nm}</button>))}
+                                <span className="font-semibold text-muted">{(x.gfx.spot || "auto") === "auto" ? "nobody in the picture → middle, people → corner" : ""}</span></span>
+                            )}
                             {x.gfx.type === "ring" && (
                               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Percent:"}
                                 <input className="input w-24 py-1 text-sm" type="number" min="0" max="100" value={x.gfx.percent} onChange={(e) => setScene(i, { gfx: { ...x.gfx, percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }, gfxAsk: "" })} /> %
@@ -3621,6 +3640,8 @@ export default function StudioCreate() {
               {!isVoice && ( // 📝 Dec 25: every video gets its title (Editor + edits too) — it is on the thumbnails and the Short
                 <label className="mb-4 block text-sm font-bold">📝 Title <span className="font-semibold text-muted">— the big text on your thumbnails and your Short</span>
                   <input className={`input mt-1 font-geez ${title.trim() ? "" : "border-sun"}`} maxLength={110} placeholder="Write the title here" value={title} onChange={(e) => setTitle(e.target.value)} />
+                  {(title.trim().length > 30 || thumbText) && <span className="mt-2 block">🖼️ Words on the thumbnail <span className="font-semibold text-muted">— 2 to 5 words are easy to read on a phone</span>
+                    <input className="input mt-1 font-geez" maxLength={60} placeholder="Leave empty: our AI makes it short" value={thumbText} onChange={(e) => setThumbText(e.target.value)} /></span>}
                 </label>
               )}
               <ul className="space-y-1 text-sm">
