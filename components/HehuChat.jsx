@@ -11,10 +11,10 @@ import { PictureLoading } from "./PictureFix";
 import { PlayButton } from "./MusicChooser";
 
 export const CHAT_LANGS = [
-  ["en", "English"], ["ti", "ትግርኛ"], ["so", "Soomaali"], ["am", "አማርኛ"], ["sw", "Kiswahili"],
+  ["en", "English"], ["ti", "Tigrinya · ትግርኛ"], ["so", "Somali · Soomaali"], ["am", "Amharic · አማርኛ"], ["sw", "Swahili · Kiswahili"],
 ];
 const HELLO = {
-  en: "Selam! 👋 I'm Hehu. Paste your story here, or tell me your idea — I'll make the video with you.",
+  en: "Hello! 👋 I'm Hehu. Paste your story here, or tell me your idea — I'll make the video with you.",
   ti: "ሰላም! 👋 ኣነ ሄሁ እየ። ዛንታኻ ኣብዚ ለጥፎ፡ ወይ ሓሳብካ ንገረኒ — ብሓባር ቪድዮ ክንሰርሕ ኢና።",
   am: "ሰላም! 👋 እኔ ሄሁ ነኝ። ታሪክህን እዚህ ለጥፍ፣ ወይም ሀሳብህን ንገረኝ — አብረን ቪዲዮውን እንሠራለን።",
   sw: "Habari! 👋 Mimi ni Hehu. Bandika hadithi yako hapa, au niambie wazo lako — tutatengeneza video pamoja.",
@@ -68,8 +68,9 @@ const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do);
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null, gate = null, firstWords = "" }) {
   const [input, setInput] = useState("");
+  useEffect(() => { if (firstWords) setInput((x) => x || firstWords); }, [firstWords]); // 💬 Dec 26: typed before signing up → still in the box
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
   const [fixFirst, setFixFirst] = useState(false); // ✏️ the viewer opens with its "change this picture" box
@@ -179,6 +180,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   async function send(text) {
     const t = String(text || "").trim();
     if (!t || busy) return;
+    if (gate?.(t)) return setInput(t); // 🆓 a visitor: the free-account window opens, the words stay in the box
     // ⏳ the question that is still open: the page asked it and nobody tapped an answer yet (buttons, a song list or the sample card)
     const lastQ = messages.map((m) => m.role === "assistant" && ((m.acts && (m.chips || []).length > 0) || m.guides || m.pick)).lastIndexOf(true);
     const openQ = lastQ >= 0 && !messages.slice(lastQ + 1).some((m) => m.tap) ? messages[lastQ] : null;

@@ -240,6 +240,10 @@ session, not here.
 - ✅ Dec 26 morning: go.sh done · Fik compared 5 RSF scenes and likes Flash ("its precision"), given painter.sh flash (answer not seen yet). Flash wrote a nonsense sign in scene 32.
   Asked, no answer yet: 4K keeps Lite · Sudan's ARMY must not get the RSF head wrap (scene 73, both painters: our description) . Next: 1-min Keren test = real text + GPU cost (counted: planning
   240 scenes with Qwen ~ $0.35–1.75, our formula says $4.90 → lower COST["text"] only after the real number).
+- 🏗️ **BUILT Dec 26 07:45 (127 API tests, browser clicks as visitor / phone / logged in; NOT deployed yet) — Fik: "all english", "default logo should be nothing":** a visitor's first chat message
+  opens the sign-up window (chatGate, words kept in `hehu-guest-words`; "Just look around first" = Editor) · the window promises 12 free pictures only when payments are live (prices `signup_open`,
+  SIGNUP_OPEN), else "we approve by hand" · 🔑 Beta key box hidden, /studio/create/?owner=1 shows it · Hehu says "Hello!" · English hints + examples by default (Tigrinya example only when Tigrinya is
+  picked; am / so / sw have none → English) · 🏷️ no logo for visitors, after log out the browser forgets it; logged in: the chat shows it only after the logo question (logoSaid).
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL

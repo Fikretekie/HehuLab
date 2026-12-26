@@ -16,7 +16,7 @@ import { currentUser } from "../../../components/auth";
 import {
   writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS, creditPart, PLANS, PLAN_OFF,
 } from "../../../components/studioApi";
@@ -45,24 +45,40 @@ const CHIPS = {
   anim: ["A clever goat outsmarts a hyena", "Counting to ten with Kokob the star", "A little donkey learns to share"],
 };
 
+const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
+
+ቅድሚ ቡና ምፍላሕ፡ ጥረ ቡና ይሕጸብን ይቁላዕን። ጨና ቡና ንብዘሎ ገዛ ይመልኦ።
+
+ቡና ሰለስተ ግዜ ይፈልሕ፡ ኣቦል፡ ቶና፡ በረኸት። ኩሉ ሰብ ብሓባር ተኣኪቡ ይዛረብ።`;
+const EXAMPLE_EN = `Coffee has a big place in our culture. Our mothers make it in a clay pot, the jebena.
+
+Before it is made, the green coffee is washed and roasted. Its smell fills the whole house.
+
+The coffee is served three times: awel, tona and bereka. Everyone sits together and talks.`;
+
 const IDEA = {
   news: { head: "📰 Daily news — write your news", help: "Pick how many news you have today, then write each one in its own box. Each news gets its own pictures and headline.",
-    title: "Bulletin name, e.g. ዜና ሎሚ · Today's news", ph: "ሎሚ ኣብ ኣስመራ…",
-    ex: ["ዜና ሎሚ · Today's news", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ይጽበ።\n\nሓድሽ ቤት ትምህርቲ ኣብ ከረን ተኸፊቱ።"] },
+    title: "Bulletin name, e.g. Today's news", ph: "Today in Asmara…",
+    ex: ["Today's news", "Good weather is expected in Asmara today.\n\nA new school has opened in Keren."],
+    ti: ["ዜና ሎሚ · Today's news", "ሎሚ ኣብ ኣስመራ ጽቡቕ ኣየር ይጽበ።\n\nሓድሽ ቤት ትምህርቲ ኣብ ከረን ተኸፊቱ።"] },
   ad: { head: "📣 Ad — what are you selling?", help: "Your shop or event, the offer, and how to reach you. Short and clear: 2–4 lines.",
-    title: "Shop or event name", ph: "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም!…",
-    ex: ["Mesob Restaurant · ad", "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም! ጥዑም ዝግኒ ምስ እንጀራ።\n\nሎሚ ቀዳመ ሰንበት ቅናሽ ኣሎ። ተራኸቡና!"] },
+    title: "Shop or event name", ph: "A new restaurant in your city!…",
+    ex: ["Mesob Restaurant · ad", "A new restaurant in your city! Tasty zigni with injera.\n\nA discount this weekend. Come and see us!"],
+    ti: ["Mesob Restaurant · ad", "ሓድሽ ቤት ብልዒ ኣብ ከተማኹም! ጥዑም ዝግኒ ምስ እንጀራ።\n\nሎሚ ቀዳመ ሰንበት ቅናሽ ኣሎ። ተራኸቡና!"] },
   docu: { head: "🎞️ Documentary — your topic, chapter by chapter", help: "Tell it calmly. An empty line starts a new chapter, and each chapter gets its own pictures.",
-    title: "Film title, e.g. ቡና · The coffee ceremony", ph: "ቡና ኣብ ባህልና…", ex: null },
+    title: "Film title, e.g. The coffee ceremony", ph: "Coffee has a big place in our culture…", ex: ["The coffee ceremony", EXAMPLE_EN], ti: ["ቡና · The coffee ceremony", EXAMPLE] },
   movie: { head: "🎬 Short movie — tell your story", help: "Scene by scene: an empty line starts a new scene. Who is in it, where, what happens.",
-    title: "Movie title", ph: "ሓደ ግዜ…",
-    ex: ["ሰናይትን ኣድጋን", "ሓደ ግዜ ኣብ ሓንቲ ንእሽቶ ዓዲ ሰናይት እትበሃል ጓል ነበረት።\n\nሓደ መዓልቲ ኣድጋ ጠፊኡ፡ ኣብ ጎቦ ክትደልዮ ከደት።"] },
+    title: "Movie title", ph: "Once upon a time…",
+    ex: ["Senait and the donkey", "Once upon a time, in a small village, there was a girl named Senait.\n\nOne day her donkey was lost, and she went up the hill to look for it."],
+    ti: ["ሰናይትን ኣድጋን", "ሓደ ግዜ ኣብ ሓንቲ ንእሽቶ ዓዲ ሰናይት እትበሃል ጓል ነበረት።\n\nሓደ መዓልቲ ኣድጋ ጠፊኡ፡ ኣብ ጎቦ ክትደልዮ ከደት።"] },
   anim: { head: "🎨 Animation — your cartoon", help: "Every scene moves like a cartoon. An empty line starts a new scene. Use cartoon-style pictures.",
-    title: "Cartoon title", ph: "ሓንቲ ጥበበኛ ጤል…",
-    ex: ["ጥበበኛ ጤል", "ሓንቲ ጥበበኛ ጤል ምስ ዝብኢ ተራኸበት።\n\nብጥበባ ናብ ገዛኣ ብደሓን ተመልሰት።"],
+    title: "Cartoon title", ph: "A clever goat…",
+    ex: ["The clever goat", "A clever goat met a hyena.\n\nShe used her wisdom and came home safely."],
+    lesson_en: ["Counting to three", "Let's count together!\n\nOne, two, three!"],
+    ti: ["ጥበበኛ ጤል", "ሓንቲ ጥበበኛ ጤል ምስ ዝብኢ ተራኸበት።\n\nብጥበባ ናብ ገዛኣ ብደሓን ተመልሰት።"],
     lesson: ["ሀ ሁ ሂ · Letters", "ሀ ሁ ሂ ሃ ሄ ህ ሆ።\n\nሓደ፡ ክልተ፡ ሰለስተ፡ ንቑጸር!"] },
   voice: { head: "🎙️ Voice only — what should we read?", help: "Type or paste the words our AI voice should read. You get an MP3 file.",
-    title: "Name of the file", ph: "ሰላም፡ እንቋዕ ብደሓን መጻእኩም…", ex: ["ሰላምታ · Greeting", "ሰላም፡ እንቋዕ ብደሓን መጻእኩም። ሰናይ መዓልቲ ይግበረልኩም።"] },
+    title: "Name of the file", ph: "Hello and welcome…", ex: ["Greeting", "Hello and welcome. Have a wonderful day."], ti: ["ሰላምታ · Greeting", "ሰላም፡ እንቋዕ ብደሓን መጻእኩም። ሰናይ መዓልቲ ይግበረልኩም።"] },
 };
 
 const KINDS = [
@@ -77,10 +93,10 @@ const KINDS = [
 
 const LANGS = [ // 🌍 Dec 22 (Fik): English first (default), then Tigrinya, Somali, Amharic, Swahili
   { id: "en", name: "English", ready: true }, // Dec 15: our model's English (from its base); first test with voice_try
-  { id: "ti", name: "ትግርኛ · Tigrinya", ready: true },
-  { id: "so", name: "Soomaali · Somali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
-  { id: "am", name: "አማርኛ · Amharic", ready: true },
-  { id: "sw", name: "Kiswahili · Swahili", ready: true },
+  { id: "ti", name: "Tigrinya · ትግርኛ", ready: true },
+  { id: "so", name: "Somali · Soomaali", ready: true }, // 🌍 Dec 13: our voice model learned it (free CC BY data); Dec 15: ~83%, live
+  { id: "am", name: "Amharic · አማርኛ", ready: true },
+  { id: "sw", name: "Swahili · Kiswahili", ready: true },
 ];
 
 // 👩 Dec 21 (Fik): Hana, Zuri, Ayana. The customer picks the girl; the kind of video picks the style (news → news
@@ -99,11 +115,6 @@ const VOICES = [
 const OLD_VOICES = ["studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher", "news_blend"];
 const newVoice = (v) => (!v || OLD_VOICES.includes(v) ? "hana" : v); // a saved look with an old voice → Hana (edits keep the video's own voice)
 
-const EXAMPLE = `ቡና ኣብ ባህልና ዓቢ ቦታ ኣለዎ። ኣደታትና ብጀበና ቡና የፍልሑ።
-
-ቅድሚ ቡና ምፍላሕ፡ ጥረ ቡና ይሕጸብን ይቁላዕን። ጨና ቡና ንብዘሎ ገዛ ይመልኦ።
-
-ቡና ሰለስተ ግዜ ይፈልሕ፡ ኣቦል፡ ቶና፡ በረኸት። ኩሉ ሰብ ብሓባር ተኣኪቡ ይዛረብ።`;
 
 const STEPS = ["What", "Your idea", "Your look", "Pictures", "Check the plan", "Make it", "Publish"];
 // 🍰 Dec 15 (Fik: "a piece of cake"): the 7 steps live inside 3 screens — 💡 Idea · 🎬 Storyboard · ✨ Make
@@ -186,10 +197,10 @@ function BookendCard({ part, value, set, title, onRedraw, scenePics = [], kind, 
           <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={value.on} onChange={(e) => set((v) => ({ ...v, on: e.target.checked }))} /> Use it</label>
         </div>
         {value.on && (<>
-          <input className="input" maxLength={80} value={value.big} placeholder={open ? `Big title (empty = your title${title ? ": " + title : ""})` : "Big words, e.g. መወዳእታ · The End"}
+          <input className="input" maxLength={80} value={value.big} placeholder={open ? `Big title (empty = your title${title ? ": " + title : ""})` : "Big words, e.g. The End"}
             onChange={(e) => set((v) => ({ ...v, big: e.target.value }))} />
           <textarea className="input" rows={2} maxLength={300} value={value.small}
-            placeholder={open ? "Small line under it, e.g. ኤርምያስ 38 · Jeremiah 38" : "The lesson and credits, e.g. ኣብ ኣምላኽ ተኣመን። · Made with HehuLab Studio"}
+            placeholder={open ? "Small line under it, e.g. Jeremiah 38" : "The lesson and credits, e.g. Trust in God. · Made with HehuLab Studio"}
             onChange={(e) => set((v) => ({ ...v, small: e.target.value }))} />
           {!open && kind === "docu" && ( // 📚 Dec 24: where the facts come from
             <input className="input text-sm" maxLength={300} value={value.sources || ""} placeholder={`${SOURCES_WORD[lang] || SOURCES_WORD.en} … (optional: where your facts come from)`}
@@ -364,6 +375,7 @@ const NEWS_MAX = 15;
 const splitNews = (t) => String(t || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 // 🆓 Dec 21 (Fik): no account yet = write and look; drawing, uploading or making asks for a free account first
 const GUEST_KEY = "hehu-guest-draft";
+const WORDS_KEY = "hehu-guest-words"; // 💬 what a visitor typed in the chat before signing up
 const PART_SECONDS = 40 * 60; // 📏 Dec 22 (Fik): one video = up to 40 minutes; a longer story becomes Part 1, Part 2, …
 const partOf = (t) => Number((String(t || "").match(/· Part (\d+)$/) || [])[1]) || 1;
 const baseTitle = (t) => String(t || "").replace(/\s*· Part \d+$/, "");
@@ -500,6 +512,7 @@ export default function StudioCreate() {
   const [thumbText, setThumbText] = useState(""); // 🖼️ Dec 25: the words on the thumbnails (empty = our AI shortens a long title)
   const [uprightCopy, setUprightCopy] = useState(false); // 📱 Dec 25: the whole film upright, for TikTok and Facebook (free)
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
+  const [logoSaid, setLogoSaid] = useState(false); // 🏷️ Dec 26 (Fik): the chat shows no logo until the customer said yes to it
   const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
   // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
   const [picLook, setPicLook] = useState(""); // (draft field "picLook" — "look" in a draft is the brand/Your look)
@@ -782,6 +795,22 @@ export default function StudioCreate() {
     try { const r = await bringBackDraft(); setPrevDraft(null); if (r.draft) restoreDraft(r.draft, account); } catch (e) { setError(e.message); }
   };
   const uploading = useRef(new Set());
+  // 💬 Dec 26 (Fik: a visitor's first chat message ended in "Please log in"): the free-account window opens, the words wait for them
+  const [firstWords, setFirstWords] = useState("");
+  const [oldKey, setOldKey] = useState(false); // 🔑 the owner's beta key box: hidden from visitors, /studio/create/?owner=1 shows it
+  useEffect(() => {
+    try {
+      setOldKey(Boolean(getKey()) || new URLSearchParams(window.location.search).get("owner") === "1");
+      const w = JSON.parse(localStorage.getItem(WORDS_KEY) || "null");
+      if (signedIn() && w?.text && Date.now() - w.at < 24 * 3600 * 1000) setFirstWords(w.text);
+    } catch (e) { /* fine */ }
+  }, []);
+  const chatGate = (words) => { // true = stop, the window is open
+    if (signedIn()) { try { localStorage.removeItem(WORDS_KEY); } catch (e) { /* fine */ } return false; }
+    try { localStorage.setItem(WORDS_KEY, JSON.stringify({ at: Date.now(), text: words })); } catch (e) { /* fine */ }
+    setSignGate("chat");
+    return true;
+  };
   // 🆓 Dec 21: a guest's story is kept in this browser, so after signing up they come back to it
   const guestDraft = () => ({ at: Date.now(), step, kind, lang, title, text, subs, subText, drawText, draws, delivery, fewPics: fewRef.current,
     opening: { ...opening, pic: null, key: null }, closing: { ...closing, pic: null, key: null },
@@ -893,7 +922,7 @@ export default function StudioCreate() {
   };
   const startNew = () => {
     clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
-    setDraftNote(null); setFewPics(false); setBoxPics([]); setNewsMine(true); setNewsWarn(false); setSimFix(null); setHehuReady(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
+    setLogoSaid(false); setDraftNote(null); setFewPics(false); setBoxPics([]); setNewsMine(true); setNewsWarn(false); setSimFix(null); setHehuReady(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
   };
   const [promoCode, setPromoCode] = useState("");
@@ -926,7 +955,7 @@ export default function StudioCreate() {
   const isVoice = kind === "voice";
 
   useEffect(() => {
-    const b = getBrand();
+    const b = signedIn() ? getBrand() : null; // 🏷️ Dec 26 (Fik): a visitor starts with NO logo — a saved look belongs to an account
     if (b) {
       setSavedBrand(b);
       setBrandState({ ...b, voice: newVoice(b.voice), save: true });
@@ -1867,7 +1896,7 @@ export default function StudioCreate() {
     u.subs === "none" ? "no subtitles" : u.subs === "both" ? "🔤 both subtitles" : u.subs === "en" ? "🔤 English subtitles" : "🔤 subtitles", u.yt_sub ? "🔔 Subscribe" : ""].filter(Boolean).join(" · ");
   const applyUsual = (u) => {
     setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
-    setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
+    setLogoSaid(true); setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
   const clipCost = clipCostUsd();
   // 🎥 Dec 25 (Fik: "what if there are 1000 pictures? 10, 50, 100… it should adjust"): the buttons grow with the film; any number can be typed
@@ -2098,6 +2127,7 @@ export default function StudioCreate() {
         }
         case "set_subscribe": setYtSub(a.on !== false); return a.on !== false ? "🔔 Subscribe graphic: on" : "No Subscribe graphic";
         case "same_look": { // 💾 Dec 25: one tap = my logo + my own intro / outro
+          setLogoSaid(true);
           if (!a.on && !a.none) return { note: "", ask: logoAsk(true) }; // ✏️ change: the separate questions
           setNoLogo(Boolean(a.none));
           askedRef.current.openClose = !a.none;
@@ -2126,7 +2156,7 @@ export default function StudioCreate() {
               { label: "➡️ No, go on", act: { do: "open_close", pick: "own" } }] } };
         }
         case "logo_choice": // 🏷️ Dec 23: the logo question in the chat
-          setNoLogo(!a.on);
+          setLogoSaid(true); setNoLogo(!a.on);
           { const g = await gfxStep(false, a.onProgress); return { ...g, note: [a.on ? "Your logo is on the video" : "No logo on this video", g.note].filter(Boolean).join(" · ") }; }
         case "after_logo": { const g = await gfxStep(false, a.onProgress); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
         case "gfx_choice": {
@@ -2513,13 +2543,15 @@ export default function StudioCreate() {
           {signGate && ( // 🆓 Dec 21 (Fik): drawing, uploading or making asks for a free account; the story stays
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setSignGate("")}>
               <div className="w-full max-w-md rounded-2xl bg-[#111c33] p-6 text-white" onClick={(e) => e.stopPropagation()}>
-                <p className="text-2xl font-extrabold">{signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
-                <p className="mt-2 text-white/80">Make a free account to {signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
-                  <b> 12 free AI pictures, no card needed.</b> Your story stays right here.</p>
+                <p className="text-2xl font-extrabold">{signGate === "chat" ? "💬 Let's make your video" : signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
+                <p className="mt-2 text-white/80">Make a free account to {signGate === "chat" ? "talk with Hehu, our AI video helper" : signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
+                  {SIGNUP_OPEN ? <b> 12 free AI pictures, no card needed.</b> : <b> no card needed. We approve new accounts by hand, usually within 1 day, and email you.</b>} {signGate === "chat" ? "Your words stay right here." : "Your story stays right here."}</p>
                 <div className="mt-4 grid gap-2">
                   <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google or email)</Link>
                   <Link href="/studio/login/" className="btn-line bg-white py-2 text-center text-ink">I have an account · Log in</Link>
-                  <button className="text-sm font-bold text-white/70" onClick={() => setSignGate("")}>Not now</button>
+                  {signGate === "chat"
+                    ? <button className="text-sm font-bold text-white/70" onClick={() => { setSignGate(""); setUiMode("editor"); }}>Just look around first (no account)</button>
+                    : <button className="text-sm font-bold text-white/70" onClick={() => setSignGate("")}>Not now</button>}
                 </div>
               </div>
             </div>
@@ -2595,7 +2627,7 @@ export default function StudioCreate() {
           </div>
         )}
         {chatOn && (
-          <HehuChat modeSwitch={(
+          <HehuChat gate={chatGate} firstWords={firstWords} modeSwitch={(
               <div className="flex rounded-full border border-line p-0.5">
                 {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
                   <button key={id} type="button" onClick={() => setUiMode(id)}
@@ -2631,8 +2663,8 @@ export default function StudioCreate() {
             cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : null)} extraCard={simPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
-            price={creditUsed && !owner ? `${money(q.price)} − ⭐ ${money(creditUsed)} credit = ${money(toPay)}` : money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
-            onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
+            price={creditUsed && !owner ? `${money(q.price)} − ⭐ ${money(creditUsed)} credit = ${money(toPay)}` : money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={(logoSaid || scenes.length > 0) && !noLogo ? brand.logo : null} onLogoError={logoBroke}
+            onLogo={async (f) => { const url = await fileToDataUrl(f); setLogoSaid(true); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
             showMake={canMakeNow} onMake={goMake}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
         )}
@@ -2658,7 +2690,7 @@ export default function StudioCreate() {
               </li>
             ))}
           </ol>
-          {!hasUser && <StudioKeyBox />}
+          {!hasUser && oldKey && <StudioKeyBox />}
         </div>
 
         {/* 1. What */}
@@ -2847,7 +2879,7 @@ export default function StudioCreate() {
                   {newsBoxes.map((b, i) => (
                     <div key={i}>
                       <p className="mb-1 font-extrabold">📰 News {i + 1}</p>
-                      <textarea className="input min-h-[140px] font-geez text-lg leading-relaxed" value={b} placeholder={i === 0 ? "ሎሚ ኣብ ኣስመራ…" : "ዝቕጽል ዜና…"}
+                      <textarea className="input min-h-[140px] font-geez text-lg leading-relaxed" value={b} placeholder={i === 0 ? "Today in Asmara…" : "The next news…"}
                         onChange={(e) => setNewsBox(i, e.target.value)} />
                       {newsPhotoRow(i)}
                     </div>
@@ -2871,15 +2903,17 @@ export default function StudioCreate() {
                   {pvErr && <p className="text-sm font-bold text-accent">{pvErr}</p>}
                 </div>
               ) : (
-              <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "ኣብዚ ጽሓፉ…"} value={text} onChange={(e) => setText(e.target.value)} />
+              <textarea className="input min-h-[300px] font-geez text-lg leading-relaxed" placeholder={IDEA[kind]?.ph || "Write here…"} value={text} onChange={(e) => setText(e.target.value)} />
               )}
               <div className="mt-3 flex flex-wrap gap-3">
                 <button className="btn-line py-2" onClick={() => {
                   setDraws([]);
-                  const ex = (kind === "anim" && animType === "lesson" ? IDEA.anim.lesson : IDEA[kind]?.ex) || ["ቡና · The coffee ceremony", EXAMPLE];
+                  const lesson = kind === "anim" && animType === "lesson"; // 🌍 Dec 26 (Fik): English is the default; the Tigrinya example only when Tigrinya is picked
+                  const ex = lang === "ti" ? (lesson ? IDEA.anim.lesson : IDEA[kind]?.ti || IDEA.docu.ti) : (lesson ? IDEA.anim.lesson_en : IDEA[kind]?.ex || IDEA.docu.ex);
+                  if (lang !== "ti") setLang("en"); // (we have no Amharic / Somali / Swahili example yet: never English words with their voice)
                   setText(ex[1]); setTitle(title || ex[0]);
-                }}>Use our example</button>
-                <button className="btn-line py-2 opacity-50" disabled title="Coming soon: speak your idea in Tigrinya">🎤 Speak it (soon)</button>
+                }}>{["ti", "en"].includes(lang) ? "Use our example" : "Use our English example"}</button>
+                <button className="btn-line py-2 opacity-50" disabled title="Coming soon: speak your idea">🎤 Speak it (soon)</button>
               </div>
             </div>
             <aside className="card h-fit p-5">
@@ -2974,7 +3008,7 @@ export default function StudioCreate() {
               {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
                 <div className="card border-2 border-sun p-5">
                   <p className="text-xl font-extrabold">🎨 Your storyboard is ready</p>
-                  <p className="mt-1 text-muted">Our AI can now draw a picture for every scene. Make a free account first: 12 free AI pictures, no card.</p>
+                  <p className="mt-1 text-muted">Our AI can now draw a picture for every scene. Make a free account first{SIGNUP_OPEN ? ": 12 free AI pictures, no card." : " (no card). We approve new accounts by hand, usually within 1 day."}</p>
                   <button className="btn-brand mt-3 py-2" onClick={() => openGate("draw")}>🎨 Draw my pictures</button>
                 </div>
               )}
@@ -3346,7 +3380,7 @@ export default function StudioCreate() {
                     )}
                     {kind === "news" && !(i > 0 && s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                       <input className="input mb-2 py-2 text-sm font-bold" maxLength={70} value={s.headline || ""} onChange={(e) => setScene(i, { headline: e.target.value })}
-                        placeholder="Headline on screen (optional), e.g. ኩነታት ኣየር · Weather" />
+                        placeholder="Headline on screen (optional), e.g. Weather" />
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
@@ -3583,7 +3617,7 @@ export default function StudioCreate() {
                       Start every video with my intro
                     </label>
                     {brand.use_intro && (
-                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. ሰላም! እዚ ዜና ፊክረ እዩ። Welcome to Fikre News." : kind === "movie" || kind === "anim" ? "e.g. ሓደ ግዜ… A cartoon from Fikre Films." : kind === "ad" ? "e.g. Mesob Store — groceries delivered." : "e.g. ሰላም! Welcome."}
+                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. Hello! Welcome to Fikre News." : kind === "movie" || kind === "anim" ? "e.g. A cartoon from Fikre Films." : kind === "ad" ? "e.g. Mesob Store — groceries delivered." : "e.g. Hello! Welcome."}
                         value={brand.intro} onChange={(e) => setBrandState({ ...brand, intro: e.target.value })} />
                     )}
                     <label className="flex items-center gap-2 text-sm font-bold">
@@ -3591,7 +3625,7 @@ export default function StudioCreate() {
                       End every video with my outro
                     </label>
                     {brand.use_outro && (
-                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. የቐንየልና! Subscribe for tomorrow's news." : kind === "movie" ? "e.g. የቐንየልና! Subscribe for more stories." : "e.g. የቐንየልና! Thank you for watching."}
+                      <textarea className="input" rows={2} maxLength={400} placeholder={kind === "news" ? "e.g. Subscribe for tomorrow's news." : kind === "movie" ? "e.g. Subscribe for more stories." : "e.g. Thank you for watching."}
                         value={brand.outro} onChange={(e) => setBrandState({ ...brand, outro: e.target.value })} />
                     )}
                   </div>

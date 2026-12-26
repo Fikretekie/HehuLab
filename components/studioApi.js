@@ -46,6 +46,7 @@ export const PLANS = {
   creator: { usd: 15, credit: 18, name: "Studio Creator", opens: ["studio"] },
   both: { usd: 24.99, credit: 18, name: "Education + Studio", opens: ["education", "studio"] },
 };
+export let SIGNUP_OPEN = false; // 🆓 Dec 26: true = a new account can start at once (payments live); false = the owner approves it first
 export let PLAN_OFF = 10; // ⭐ Dec 26: a Studio plan = this many % off every video (the server's number replaces it)
 // ⭐ Dec 26: Studio credit always counts, the card pays only the rest (the card part is 0 or at least 50 cents) — same rule as the server
 export function creditPart(price, credit) {
@@ -306,6 +307,7 @@ export function loadPrices() {
         MINIMUM = d.minimum_usd;
         FAST_EXTRA = d.fast_extra;
         PLAN_OFF = d.plan_off ?? PLAN_OFF;
+        SIGNUP_OPEN = Boolean(d.signup_open);
         GPU_RATE = d.gpu_rate || GPU_RATE;
         fillPerMin();
         for (const [k, v] of Object.entries(d.plans || {})) if (PLANS[k]) Object.assign(PLANS[k], { usd: v.usd, credit: v.credit });

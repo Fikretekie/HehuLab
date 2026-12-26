@@ -204,7 +204,7 @@ def save_prices(data, user):
 
 def prices_public():
     return {"prices": {k: {**v, "per_min": per_minute(k)} for k, v in PRICES.items()}, "cost": cost_cfg(), "learned": COST_FIX["info"], "minimum_usd": MINIMUM, "fast_extra": FAST_EXTRA, "gpu_rate": GPU_RATE,
-            "plans": plan_cfg(), "plan_off": PLAN_OFF, "painter": PAINTER_NOW["painter"]}
+            "plans": plan_cfg(), "plan_off": PLAN_OFF, "signup_open": PAYMENTS == "live", "painter": PAINTER_NOW["painter"]}
 
 
 # ---------- price ----------

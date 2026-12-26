@@ -109,6 +109,7 @@ export async function getIdToken() {
 
 export function signOut() {
   save(null);
+  try { ["hehu.studioBrand", "hehu-usual"].forEach((k) => localStorage.removeItem(k)); } catch {} // 🏷️ Dec 26: my logo + settings are on my account, not for the next person here
 }
 
 // ---------- Google / Facebook / Apple (Cognito's login pages, with PKCE) ----------
