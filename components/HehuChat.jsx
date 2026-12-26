@@ -199,7 +199,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       const story = said ? lines.slice(1).join("\n").trim() : t;
       const pn = await onAction({ do: "use_story", text: story, said });
       if (pn && typeof pn === "object") { pasteAsk = pn.ask || null; pasteNote = pn.note || ""; }
-      toAI = `[The customer pasted their whole story: ${story.split(/\n\s*\n/).filter(Boolean).length} parts, ${story.length} letters. It is saved on the page. First words: "${story.slice(0, 120)}"${said ? ` They also wrote: "${said}"` : ""}. The page now asks the narrator, the logo and the graphics by itself — do NOT ask those; answer in ONE short sentence.]`;
+      toAI = `[The customer pasted their whole story: ${story.split(/\n\s*\n/).filter(Boolean).length} parts, ${story.length} letters. It is saved on the page. First words: "${story.slice(0, 120)}"${said ? ` They also wrote: "${said}"` : ""}. The page now asks ${pasteNote.includes("Narrator:") ? "" : "the narrator, "}the logo and the graphics by itself — do NOT ask those; answer in ONE short sentence.]`;
     }
     const mine = { role: "user", content: t, ai: toAI };
     const list = [...messages, mine];

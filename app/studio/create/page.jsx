@@ -1861,8 +1861,8 @@ export default function StudioCreate() {
   }
   function isNews() { return (kindRef.current || kind) === "news"; }
   const allMine = () => { const o = planParts().own; return o.length > 0 && o.every(Boolean); }; // 📷 every scene has a photo of the customer
-  const newsPicsAsk = () => ({ text: "📷 Do you have photos for your news? Add them here, under each news.", card: "newsPhotos",
-    chips: [{ label: "✅ Go on with my photos", act: { do: "news_pics", mine: true } }, { label: `🎨 AI draws the missing ones · ${newsDrawPay()}`, act: { do: "news_pics", mine: false } }] });
+  const newsPicsAsk = (price = true) => ({ text: "📷 Do you have photos for your news? Add them here, under each news.", card: "newsPhotos",
+    chips: [{ label: "✅ Go on with my photos", act: { do: "news_pics", mine: true } }, { label: `🎨 AI draws the missing ones${price ? ` · ${newsDrawPay()}` : ""}`, act: { do: "news_pics", mine: false } }] });
   const ASKS = [["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
@@ -1954,6 +1954,15 @@ export default function StudioCreate() {
     const have = items.filter((g) => g.ready).map((g) => g.name);
     return { guides: true, note: have.length ? `📚 I already have pictures of ${have.join(", ")}` : "", ask: { text: "Your story has real people or places, so I need a few sample pictures before I draw. They help me draw precisely, so fewer pictures need to be drawn again.\n\nI searched for you. Tap the pictures that are right. If I could not find one, find it on Google and paste it here, or upload one.", chips: [] } };
   }
+  // 👩 Dec 26 (Fik: "I selected Zuri, again got asked"): a narrator picked in the chat BEFORE the story counts — the page goes on to the next question
+  const voiceEarly = useRef(null);
+  const afterStory = (lg, kd) => { // {ask, note}
+    const v = voiceEarly.current ? voices.find((x) => x.id === voiceEarly.current && !OLD_VOICES.includes(x.id) && (!x.langs || x.langs.includes(lg))) : null;
+    voiceEarly.current = null; // only for this story, the next one asks again
+    if (!v) return { ask: voiceAsk(lg), note: "" };
+    setVoiceSaid(true);
+    return { ask: kd === "news" ? newsPicsAsk(false) : logoAsk(), note: `Narrator: ${v.name}` }; // (news: no price yet, the story is only just saved; the draw question shows it before anything is paid)
+  };
   const voiceAsk = (lg) => {
     const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
     const men = list.filter((v) => v.langs);
@@ -2065,8 +2074,9 @@ export default function StudioCreate() {
           if (lg) { setLang(lg); langRef.current = lg; notes.push(`Voice language: ${LANGS.find((x) => x.id === lg)?.name}`); }
           if (step === 0) setStep(1);
           findTitles(t, lg || langRef.current || lang, kindRef.current || kind || "movie");
+          const nxt = afterStory(lg || langRef.current || lang, kindRef.current || kind); if (nxt.note) notes.push(nxt.note);
           return { note: [`Story saved (${splitScenes(t).length} parts)`, ...notes].join(" · "), // then the narrator, logo, graphics, pictures
-            ask: voiceAsk(lg || langRef.current || lang) };
+            ask: nxt.ask };
         }
         case "write_script": {
           const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
@@ -2074,15 +2084,17 @@ export default function StudioCreate() {
           askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           if (r.title) { setTitle(r.title); askedRef.current.title = true; } else findTitles(r.scenes.map((x) => x.text).join("\n"), langNow, kind || "movie");
           if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
-          return { note: `Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`,
+          const nxt = afterStory(langNow, kindRef.current || kind);
+          return { note: [`Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`, nxt.note].filter(Boolean).join(" · "),
             story: (r.title ? `📖 ${r.title}\n\n` : "") + r.scenes.map((x, i) => `${i + 1}. ${x.text}`).join("\n"),
-            ask: voiceAsk(langNow) }; // 📝 Dec 23: then the narrator, logo, graphics, pictures
+            ask: nxt.ask }; // 📝 Dec 23: then the narrator, logo, graphics, pictures
         }
         case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
           const v = voicesNow.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
           if (v) {
             setBrandState((b) => ({ ...b, voice: v.id }));
             setVoiceSaid(true);
+            voiceEarly.current = a.next === "logo" ? null : v.id;
             if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: isNews() && !askedRef.current.newsPics ? newsPicsAsk() : logoAsk() }; // 📷 photos first: they decide how many scenes there are
             return `Voice: ${v.name}`;
           }

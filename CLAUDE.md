@@ -266,6 +266,8 @@ session, not here.
 - 🐞✅ **FIXED Dec 26 14:40 (Fik 14:17: "why only one graphics?", "no fix it"; 133 API tests + clicked in a browser; NOT live-tested with the real AI):** his ~58-scene Gallabat documentary got 1 graphic (cause not
   proven, his gfx/<id>.json not seen). gfx_suggest: a docu / news part with fewer than 1 graphic per 8 scenes (GFX_FEW) is read a second time by OpenAI, both answers kept (200 s in all, GFX_SECONDS) · numbers written as WORDS
   count (ክልተ ሲሶ = 67 % ring), a name strip for every named person · `unread` = scenes nobody could read → chat + Editor say it, "🔁 Read my story again" (act gfx_again; also in "Graphics on the video"; keeps Middle / Corner).
+- 👩✅ **FIXED Dec 26 14:45 (Fik: "I selected Zuri, again got asked"; clicked in a browser, NOT deployed):** a narrator picked in the Easy chat BEFORE the story is kept (voiceEarly / afterStory in Create): after the paste
+  or a written script the chat goes on to the logo (news: photos). Only for that one story; a man with another language than Tigrinya = asked again.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
