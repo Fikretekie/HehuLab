@@ -2,7 +2,7 @@ import LegalPage from "../../components/LegalPage";
 
 export const metadata = { title: "Terms of Service: HehuLab" };
 
-const CONTACT = "mesobinternational@gmail.com";
+const CONTACT = "hehulabai@gmail.com";
 
 export default function Terms() {
   return (
