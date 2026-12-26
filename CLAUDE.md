@@ -254,7 +254,7 @@ session, not here.
   go.sh: Education plan = txcd_10103000 (SaaS, personal use), videos + creator + both = txcd_10105002; back-up page says managed_payments false itself. NOT tested: a real payment, a real monthly plan.
 - 🍎 **APPLE LOGIN WORKS (Dec 26 09:06, Fik tested it on staging):** App ID org.hehulab.app (primary), Services ID org.hehulab.signin, Team T7F65ZFA5T, key "HehuLab signin" (.p8 only with Fik), Cognito provider
   SignInWithApple. go.sh done 08:32 (771c3f9 live). Next: no-reply@hehulab.org registered at Apple (Services → Email Communication) → Keren test → one real payment + refund → staging_lock.sh → remove the password.
-- 📌 **NEXT BUILD (Fik, Dec 26 10:02: "remember to add apple as well in next build, not now"):** the sign-up window says "Sign up free (Google or email)" → "(Google, Apple or email)" (Create signGate, every place
+- ✅ **BUILT Dec 26 15:00 (Fik, Dec 26 10:02: "remember to add apple as well in next build, not now"):** the sign-up window says "Sign up free (Google or email)" → "(Google, Apple or email)" (Create signGate, every place
   that names the logins; grep "Google or email").
 - 📌 **NEXT BUILD (Fik, Dec 26 10:05: "please change prices in next build as well"):** prices must follow the place where the video is made. Today the Easy chat's "how many scenes move" chips (3 = 👑 $0.62) and
   the owner's cost use Virginia ($2.24 / h) while oregon.json = test sends the owner's videos to Oregon (~$1.27 / h → ~$0.35). Owner in test mode → Oregon rate + "🏔️ Oregon"; customers → only when the switch is
@@ -270,6 +270,9 @@ session, not here.
   or a written script the chat goes on to the logo (news: photos). Only for that one story; a man with another language than Tigrinya = asked again.
 - 📷✅ **BUILT Dec 26 14:50 (Fik: "I can't proceed, I selected Abiy's image"; 133 API tests + clicked in a browser, NOT deployed):** sample pictures: the open question has a gold frame and the big button names it ("Still open: Sudan
   Shield Forces · tap to go there", scrolls to it) · a message stands under its own question · a Wikimedia photo that is refused is tried 3 times. The new graphics reading worked live: 22 graphics instead of 1.
+- 📈✅ **BUILT Dec 26 15:00 (Fik 14:39: "the big graphic in the center… ask us on the prompt… numbers, or X and Y"; API tests + clicked on computer + phone size, NOT live-tested):** the Easy chat asks about the BIG MIDDLE graphic as its own
+  question right after the graphics (ASKS "big"; docu, news, ad): cards show it in the middle, ✅ all / only one type / ◥ corner, ➕ add a circle, a counting number or an X-Y graph: the customer TYPES the numbers (components/bigGraphic.js
+  readBig, never invented) and picks the scene. The picture planner hears `big` scenes: wide view, nobody close, nothing in the center. Editor already had this per scene (+ Middle / Corner).
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL

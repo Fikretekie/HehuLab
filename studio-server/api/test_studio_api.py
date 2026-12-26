@@ -2337,6 +2337,29 @@ def test_credit_part_never_makes_a_tiny_card_payment(api):
     assert api.customer_off({"plan": "creator", "discount_pct": 25}) == 25 and api.customer_off({"plan": "education"}) == 0
 
 
+def test_big_graphic_scenes_are_drawn_calm(api, monkeypatch):
+    """📈 Dec 26 (Fik): the painter leaves room for a big graphic, only in its own scenes; a strange list is harmless."""
+    said = []
+
+    def fake(path, payload=None, **kw):
+        said.append(payload["messages"][1]["content"])
+        return {"choices": [{"message": {"content": json.dumps({"characters": [], "scenes": [{"draw": "x"}] * 4})}}]}
+    monkeypatch.setattr(api, "_openai", fake)
+    story = {"title": "T", "lang": "ti", "kind": "docu", "scenes": [f"scene {i}" for i in range(8)], "big": [2, 6]}
+    api.describe_pictures(story, 0, 4)
+    api.describe_pictures(story, 4, 8, known=[])
+    api.describe_pictures({**story, "big": []}, 0, 4)
+    assert "BIG GRAPHIC: scene 2 will" in said[0] and "BIG GRAPHIC: scene 6 will" in said[1] and "BIG GRAPHIC" not in said[2]
+
+    class Later:
+        def invoke(self, **kw):
+            pass
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: Later() if svc == "lambda" else real(svc, **kw))
+    code, r = call(api, "POST", "/studio/preview", {"title": "T", "lang": "ti", "kind": "docu", "scenes": ["a", "b"], "big": [2, 9, "x", None, True, 2]})
+    assert code == 200 and api._get(api._pv(r["id"], "state.json"))["story"]["big"] == [2]
+
+
 def test_every_part_of_a_long_story_starts_with_the_same_words(api, monkeypatch):
     """💰 the AI charges ~5% for words it just read: so the part's own instruction comes last."""
     seen = []

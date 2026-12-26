@@ -39,6 +39,23 @@ function GfxCard({ g, side, off = false, onToggle = null }) {
     : x.type === "bar" ? <p className="text-sm font-bold">📊 {x.title || (x.bars || []).map((b) => b.label).join(" · ")}</p>
     : x.type === "quote" ? <p className="text-sm font-bold">“{x.text}” {x.who ? `— ${x.who}` : ""}</p>
     : x.type === "lower" ? <p className="text-sm font-bold">🏷️ {x.name}{x.role ? ` · ${x.role}` : ""}</p> : null;
+  if (x.spot === "middle" && ["ring", "count", "line"].includes(x.type)) { // 📈 Dec 26: big in the middle, like on the video
+    const p = x.points || [], top = Math.max(1, ...p.map((b) => Number(b.y) || 0)), at = (b, i) => [18 + (i * 78) / Math.max(1, p.length - 1), 46 - (38 * (Number(b.y) || 0)) / top];
+    return (
+      <div className="relative aspect-video w-56 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 text-white">
+        {onToggle && !g.demo && <button type="button" onClick={onToggle} className={`absolute bottom-1 right-1 z-10 rounded-full px-2 py-0.5 text-xs font-extrabold ${off ? "bg-sun text-[#102542]" : "bg-white text-ink shadow-lg"}`}>{off ? "↩ Bring back" : "✕ Remove"}</button>}
+        <div className={`absolute inset-x-2 top-1 flex h-[78%] flex-col items-center justify-center font-geez ${off ? "opacity-20" : ""}`}>
+          {x.type === "ring" ? <div className="relative h-16 w-16"><svg viewBox="0 0 36 36" className="h-full w-full -rotate-90"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.25)" strokeWidth="4" />
+            <circle cx="18" cy="18" r="15" fill="none" stroke="#FF3B3B" strokeWidth="4" strokeDasharray={`${(94.2 * x.percent) / 100} 95`} /></svg><b className="absolute inset-0 flex items-center justify-center text-base">{x.percent}%</b></div>
+            : x.type === "count" ? <b className="text-3xl">{Number(x.to || 0).toLocaleString()}{x.unit ? ` ${x.unit}` : ""}</b>
+            : <svg viewBox="0 0 110 60" className="h-24 w-full"><path d="M14 4V48H104" fill="none" stroke="#fff" strokeWidth="1.2" /><polyline points={p.map((b, i) => at(b, i).join(",")).join(" ")} fill="none" stroke="#FF3B3B" strokeWidth="2.5" />
+              {p.map((b, i) => <g key={i}><circle cx={at(b, i)[0]} cy={at(b, i)[1]} r="2" fill="#fff" /><text x={at(b, i)[0]} y="57" fontSize="7" textAnchor="middle" fill="#fff">{b.x}</text></g>)}<text x="12" y="10" fontSize="6" textAnchor="end" fill="#fff">{top >= 1000 ? `${Math.round(top / 1000)}k` : top}</text></svg>}
+          {(x.label || x.title) && <p className="max-w-full truncate text-xs font-bold">{x.label || x.title}</p>}
+        </div>
+        <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] font-bold">{g.demo ? (g.mine ? "Your graphic" : "Example") : `Scene ${g.n}`}</span>
+      </div>
+    );
+  }
   return (
     <div className="relative aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-700 to-slate-900">
       {onToggle && <button type="button" onClick={onToggle} title={off ? "Bring this graphic back" : "Remove this graphic"}
@@ -122,7 +139,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     if (typeof o.note === "string" && o.note.startsWith("⚠️")) o = { ...o, warn: o.note.replace(/^⚠️\s*/, ""), note: "" }; // a problem never gets a ✓
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note || o.warn ? "" : "OK")].filter(Boolean).join("\n\n"),
-      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, typed: a?.typed || "", card: a?.card || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || a?.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, typed: a?.typed || "", card: a?.card || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }
@@ -186,7 +203,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     const openQ = lastQ >= 0 && !messages.slice(lastQ + 1).some((m) => m.tap) ? messages[lastQ] : null;
     const hit = openQ ? typedChip(t, openQ.acts) : null;
     if (hit && !needsFile(openQ.acts[hit])) { setInput(""); await tapLocal(t, openQ.acts[hit]); return; }
-    if (openQ?.typed && t.length <= (openQ.typed === "title_is" ? 110 : 60) && !/\?\s*$/.test(openQ.typed === "title_is" ? "" : t)) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
+    if (openQ?.typed && t.length <= (openQ.typed === "title_is" ? 110 : openQ.typed === "big_numbers" ? 200 : 60) && !/\?\s*$/.test(openQ.typed === "title_is" ? "" : t)) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
     setInput(""); setErr(""); setBusyText("Hehu is reading your message…");
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
@@ -248,7 +265,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         if (nx?.ask) { ask2 = nx.ask; extra = { preview: nx.preview || null, side: nx.side, pick: nx.pick || null }; }
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra }
+        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra, preview: extra.preview || ask2.preview || null }
         : openQ && !moved // the open question comes back with its buttons (or its song list / sample card)
           ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, typed: openQ.typed, card: openQ.card, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
           : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
@@ -334,7 +351,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   )}
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && ( // 👉 Dec 25 (Fik: "nothing happens, we are stuck"): it must look like YOUR turn
                     <div className={`mt-3 ${m.acts ? "rounded-2xl border-2 border-sun bg-sun/10 p-4" : ""}`}>
-                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
+                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed", "big_scene"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
                         {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}</span>}</p>}
                       <div className="flex flex-wrap gap-2">
                         {m.chips.map((c) => <button key={c} type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
@@ -460,7 +477,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus
                 className="max-h-[220px] flex-1 resize-none bg-transparent py-2 font-geez outline-none placeholder:text-muted"
-                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? (lastMsg.typed === "title_is" ? "Tap a title above ☝️ or type your own here, then press Enter…" : lastMsg.typed === "motion_typed" ? "Tap one ☝️ or type any number, then press Enter…" : "Type your channel name here, then press Enter…") : "Tap an answer above ☝️ or type it here…"}
+                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? (lastMsg.typed === "title_is" ? "Tap a title above ☝️ or type your own here, then press Enter…" : lastMsg.typed === "motion_typed" ? "Tap one ☝️ or type any number, then press Enter…" : lastMsg.typed === "big_numbers" ? "Type it like the example above ☝️, then press Enter…" : lastMsg.typed === "big_scene" ? "Tap a scene ☝️ or type its number, then press Enter…" : "Type your channel name here, then press Enter…") : "Tap an answer above ☝️ or type it here…"}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
               <button type="button" title="Send" disabled={busy || !input.trim()} onClick={() => send(input)}

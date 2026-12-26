@@ -1,5 +1,6 @@
 "use client";
 
+import { readBig, bigScenes, sayIn } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
@@ -1269,7 +1270,7 @@ export default function StudioCreate() {
       try { skipCheck = localStorage.getItem("hehu-skip-samples") === "1"; } catch (e) { /* fine */ }
       const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map((x) => x.pic !== null), samples: !skipCheck,
         draws: scenes.map((x) => (drawText.trim() ? x.draw || "" : "")), bookends: hasBookends && (opening.on || closing.on),
-        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "", fewer: fewRef.current,
+        opening: opening.draw || "", closing: closing.draw || "", look_ref: lookPic?.key || "", wish: wish || "", fewer: fewRef.current, big: scenes.map((x, i) => (x.gfx?.spot === "middle" ? i + 1 : 0)).filter(Boolean), // 📈 nobody stands behind a big graphic
         guides: guidesRef.current.sig === guideSig ? guideBody() : [], share_guides: shareGuides,
         cast: castOf(title), new_cast: again === true && !wish }); // 🎭 Dec 22: same characters in every part / episode of this video
       setPv({ id: r.id, stage: "describing", texts });
@@ -1863,7 +1864,26 @@ export default function StudioCreate() {
   const allMine = () => { const o = planParts().own; return o.length > 0 && o.every(Boolean); }; // 📷 every scene has a photo of the customer
   const newsPicsAsk = (price = true) => ({ text: "📷 Do you have photos for your news? Add them here, under each news.", card: "newsPhotos",
     chips: [{ label: "✅ Go on with my photos", act: { do: "news_pics", mine: true } }, { label: `🎨 AI draws the missing ones${price ? ` · ${newsDrawPay()}` : ""}`, act: { do: "news_pics", mine: false } }] });
-  const ASKS = [["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
+  // 📈 Dec 26 (Fik: "the big graphic in the center… ask us on the prompt: numbers, or X and Y"): its own question, with a picture of each
+  const BIG = { ring: ["⭕", "circle with %"], count: ["🔢", "counting number"], line: ["📈", "graph with X and Y"] };
+  const BIG_DEMO = [{ type: "ring", percent: 67 }, { type: "count", to: 250 }, { type: "line", points: [{ x: "2023", y: 10 }, { x: "2024", y: 25 }, { x: "2025", y: 45 }] }].map((g) => ({ demo: true, gfx: { ...g, spot: "middle" } }));
+  const bigOnes = (list) => (list.some((x) => x.gfx) ? list.map((x, i) => ({ n: i + 1, gfx: x.gfx })) : gfxFound.current).filter((x) => BIG[x.gfx?.type]);
+  const bigAsk = (list = scenes) => {
+    const l = bigOnes(list), kinds = Object.keys(BIG).filter((k) => l.some((x) => x.gfx.type === k)), it = l.length === 1 ? "it" : `all ${l.length}`;
+    return { text: l.length ? `📈 BIG moving graphic in the MIDDLE of the picture: your video has ${kinds.map((k) => `${l.filter((x) => x.gfx.type === k).length} ${BIG[k][1]}`).join(" + ")}. Show ${it} big in the middle?`
+      : "📈 Do you want a BIG moving graphic in the MIDDLE of the picture? I found no numbers for one in your script, so you give me the numbers. This is how they look:",
+      preview: l.length ? l.map((x) => ({ ...x, gfx: { ...x.gfx, spot: "middle" } })) : BIG_DEMO,
+      chips: [...(l.length ? [{ label: `✅ Yes, show ${it} in the middle`, act: { do: "big_choice", pick: "middle" } }] : []),
+        ...(kinds.length > 1 ? kinds.map((k) => ({ label: `${BIG[k][0]} Only the ${BIG[k][1]} in the middle`, act: { do: "big_choice", pick: k } })) : []),
+        ...Object.keys(BIG).map((k) => ({ label: `➕ ${BIG[k][0]} Add a ${BIG[k][1]}`, act: { do: "big_add", type: k } })),
+        l.length ? { label: "◥ Small, in the corner", act: { do: "big_choice", pick: "corner" } } : { label: "🚫 No big graphic", act: { do: "big_choice", pick: "none" } }] };
+  };
+  const bigNumbersAsk = (type) => ({ typed: "big_numbers", text: type === "ring" ? "⭕ What percent, and what is it? Type it like this:\n67 ሰራዊት ሱዳን" : type === "count" ? "🔢 Which number, and what is it? Type it like this:\n250 ተሽከርከርቲ"
+    : "📈 Type 2 to 6 years with their numbers, then what it is. Type it like this:\n2023 = 10, 2024 = 25, 2025 = 45, ስደተኛታት", chips: [{ label: "← Back", act: { do: "big_back" } }] });
+  const bigSceneAsk = (g) => ({ typed: "big_scene", text: `On which scene should it show? Tap one, or type a scene number (1–${scenes.length}).`, preview: [{ demo: true, mine: true, gfx: g }],
+    chips: [...bigScenes(g, scenes).map((x) => ({ label: `Scene ${x.i + 1} · ${x.text.split(" ").slice(0, 7).join(" ")}…`, act: { do: "big_scene", text: String(x.i + 1), k: x.i + 1 } })), { label: "← Back", act: { do: "big_back" } }] });
+  const bigNew = useRef(null); // the graphic the customer is typing right now
+  const ASKS = [...(POINT_KINDS.includes(kindRef.current || kind) && !gfxLook.none ? [["big", () => bigAsk()]] : []), ["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()]];
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
     return open.length ? { ...open[0][1](), left: open.length } : drawAskNow();
@@ -2118,7 +2138,7 @@ export default function StudioCreate() {
           if (savedClip("intro")) setOwnIntro(savedClip("intro"));
           if (savedClip("outro")) setOwnOutroOn(savedClip("outro"));
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
-          if (u.gfx === "no") setGfxLook((x) => ({ ...x, none: true }));
+          if (u.gfx === "no") { askedRef.current.big = true; setGfxLook((x) => ({ ...x, none: true })); }
           if (isNews() && !askedRef.current.newsPics) { askedRef.current.usualNext = true; return { note: "Your usual settings are on", ask: newsPicsAsk() }; }
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true, a.onProgress);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
@@ -2178,6 +2198,7 @@ export default function StudioCreate() {
         case "after_logo": { const g = await gfxStep(false, a.onProgress); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
         case "gfx_choice": {
           setGfxLook((g) => ({ ...g, none: a.pick === "none" }));
+          if (a.pick !== "all") askedRef.current.big = true; // (no graphics, or only dates & places: no question about a big one)
           if (a.pick === "none") { setScenes((l) => l.map((x) => ({ ...x, gfx: null, gfxAsk: "" }))); return { note: "No graphics", ...(await guideStep()) }; }
           if (a.pick === "dp") setScenes((l) => l.map((x) => (x.gfx && !["place", "timeline"].includes(x.gfx.type) ? { ...x, gfx: null, gfxAsk: "" } : x)));
           return { note: a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${scenes.filter((x) => x.gfx).length} on the video`, ...(await guideStep()) };
@@ -2192,6 +2213,30 @@ export default function StudioCreate() {
           const n = guidesRef.current.items.reduce((k, g) => k + (g.pics || []).length, 0);
           return { note: n ? `${n} sample picture${n === 1 ? "" : "s"} saved — a guide for the drawing (they are not shown in the video). Nothing is drawn yet: first two quick questions.` : "No sample pictures",
             thumbs: guidesRef.current.items.flatMap((g) => (g.pics || []).map((p) => p.url)).filter(Boolean).slice(0, 8), ask: drawAsk() };
+        }
+        case "big_choice": { // 📈 Dec 26: which moving numbers come big in the middle
+          askedRef.current.big = true;
+          if (a.pick === "none") return { note: "No big graphic in the middle", ask: drawAsk() };
+          const mid = (t) => a.pick === "middle" || a.pick === t;
+          setScenes((l) => l.map((x) => (BIG[x.gfx?.type] ? { ...x, gfx: { ...x.gfx, spot: mid(x.gfx.type) ? "middle" : "corner" } } : x)));
+          const on = bigOnes(scenes).filter((x) => mid(x.gfx.type));
+          return { note: on.length ? `📈 Big in the middle: scene ${on.map((x) => x.n).join(", ")}` : "The numbers stay small, in the corner", ask: drawAsk() };
+        }
+        case "big_back": bigNew.current = null; return { note: "", ask: bigAsk() };
+        case "big_add": return { note: "", ask: bigNumbersAsk((bigNew.current = { type: a.type }).type) };
+        case "big_numbers": {
+          const type = bigNew.current?.type || "count", g = readBig(type, a.text);
+          if (!g) return { warn: `I could not read this: “${String(a.text || "").slice(0, 60)}”. Please type it like the example.`, ask: bigNumbersAsk(type) };
+          bigNew.current = g;
+          return { note: `${BIG[type][0]} ${gfxSummary(g)}`, ask: bigSceneAsk(g) };
+        }
+        case "big_scene": {
+          const g = bigNew.current, i = Number((String(a.text || "").match(/\d+/) || [])[0]) - 1;
+          if (!g?.spot) return { note: "", ask: bigAsk() };
+          if (!scenes[i]) return { warn: `This film has scenes 1 to ${scenes.length}.`, ask: bigSceneAsk(g) };
+          const put = (l) => l.map((x, k) => (k !== i ? x : { ...x, gfx: { ...g, say: sayIn(g, x.text) }, gfxAsk: "", ...(x.gfx ? { gfxOff: { gfx: x.gfx, ask: x.gfxAsk || "" } } : {}) }));
+          setScenes(put); bigNew.current = null;
+          return { note: `${BIG[g.type][0]} is on scene ${i + 1}, big in the middle${scenes[i].gfx ? " (the graphic that was there is in “Removed graphics”)" : ""}`, ask: bigAsk(put(scenes)) };
         }
         case "gfx_again": return gfxStep(false, a.onProgress); // 🔁 Dec 26 (Fik: "why only one graphics?")
         case "gfx_side": {
@@ -2568,7 +2613,7 @@ export default function StudioCreate() {
                 <p className="mt-2 text-white/80">Make a free account to {signGate === "chat" ? "talk with Hehu, our AI video helper" : signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
                   {SIGNUP_OPEN ? <b> 12 free AI pictures, no card needed.</b> : <b> no card needed. We approve new accounts by hand, usually within 1 day, and email you.</b>} {signGate === "chat" ? "Your words stay right here." : "Your story stays right here."}</p>
                 <div className="mt-4 grid gap-2">
-                  <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google or email)</Link>
+                  <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google, Apple or email)</Link>
                   <Link href="/studio/login/" className="btn-line bg-white py-2 text-center text-ink">I have an account · Log in</Link>
                   {signGate === "chat"
                     ? <button className="text-sm font-bold text-white/70" onClick={() => { setSignGate(""); setUiMode("editor"); }}>Just look around first (no account)</button>

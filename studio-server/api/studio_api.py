@@ -4975,6 +4975,11 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         tail = (f"\n\nTHIS PART ONLY: write 'scenes' for scenes {lo + 1} to {hi} (exactly {hi - lo} items, in order, the "
                   "first item = scene " + str(lo + 1) + "). The other scenes are only there so you know the story. "
                   "same_as and moment still use the scene numbers of the whole story.")
+    big = [n for n in story.get("big") or [] if lo < n <= hi]
+    if big:  # 📈 Dec 26 (Fik): a big number or graph stands in the middle of these scenes
+        tail += (f"\n\nBIG GRAPHIC: scene{'s' if len(big) > 1 else ''} {', '.join(map(str, big))} will have a large number or graph over the MIDDLE of the picture. "
+                 "There draw a calm, wide view of the place or the things of the scene, with NO people close to the camera and nothing important in the center: "
+                 "shot = wide, people = false. Never draw the number or the graph itself.")
     out = _openai("/v1/chat/completions", {"_need": {"scenes": list}, "_ai": story.get("ai"), "model": _openai_model("text"), "response_format": {"type": "json_object"},
                                            "messages": [{"role": "system", "content": rules},
                                                         {"role": "user", "content": ([{"type": "text", "text": "Title: " + story.get("title", "") + "\n" + scenes}] + samples + ([{"type": "text", "text": tail.strip()}] if tail else []))
@@ -5364,7 +5369,8 @@ def preview_start(data, user):
           "style": data.get("look") if isinstance(data.get("look"), str) and data.get("look") in PICTURE_STYLE else ("cartoon" if kind == "anim" else "photo"), "kind": kind,
           "story": {"title": str(data.get("title") or "")[:120], "lang": data.get("lang") or "ti", "scenes": scenes,
                     "wish": re.sub(r"\s+", " ", str(data.get("wish") or "")).strip()[:300],  # 🗣️ Dec 19: one sentence for ALL pictures
-                    "kind_name": PRICES[kind]["label"], "kind": kind, "fewer": bool(data.get("fewer"))},
+                    "kind_name": PRICES[kind]["label"], "kind": kind, "fewer": bool(data.get("fewer")),
+                    "big": sorted({n for n in (data.get("big") or []) if isinstance(n, int) and not isinstance(n, bool) and 0 < n <= len(scenes)}) if isinstance(data.get("big"), list) else []},  # 📈 Dec 26: scenes with a big graphic in the middle
           "own": [str(x or "").strip()[:400] for x in (data.get("draws") or [])][:len(scenes)],
           "skip": [bool(x) for x in (data.get("skip") or [])][:len(scenes)],  # scenes that already have the customer's own picture
           "own_open": str(data.get("opening") or "")[:300], "own_close": str(data.get("closing") or "")[:300],
