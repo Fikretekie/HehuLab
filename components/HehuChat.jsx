@@ -28,18 +28,22 @@ const withTime = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTime
 const ASK_LINE = /use this|word for word|make (a|me|it|this)|documentar|\bnews\b|cartoon|animation|tigrinya|english|amharic|somali|swahili|please|ዶክመንታሪ|ብትግርኛ/i;
 
 // 📊 a small look of one screen graphic, like it pops up on the video (the chat shows them before anything is made)
-function GfxCard({ g, side }) {
+function GfxCard({ g, side, off = false, onToggle = null }) {
   const x = g.gfx || {};
   const body = x.type === "place" ? <>{x.when && <p className="text-xs font-extrabold text-sun">{x.when}</p>}{x.name && <p className="font-extrabold">📍 {x.name}</p>}{x.sub && <p className="text-xs text-sun">{x.sub}</p>}</>
     : x.type === "timeline" ? <p className="text-sm font-bold">{(x.items || []).map((i) => `${i.when} ${i.what}`).join("  →  ")}</p>
     : x.type === "points" ? (x.items || []).map((i, k) => <p key={k} className="text-sm font-bold">● {i.text}</p>)
     : x.type === "count" ? <p className="font-extrabold">{x.to}{x.unit ? ` ${x.unit}` : ""} <span className="text-xs font-bold">{x.label}</span></p>
+    : x.type === "line" ? <><p className="text-xs font-bold">📈 {x.title}</p><p className="font-extrabold">{(x.points || []).map((b) => b.x).join(" → ")}</p></>
+    : x.type === "ring" ? <p className="font-extrabold">⭕ {x.percent}% <span className="text-xs font-bold">{x.label}</span></p>
     : x.type === "bar" ? <p className="text-sm font-bold">📊 {x.title || (x.bars || []).map((b) => b.label).join(" · ")}</p>
     : x.type === "quote" ? <p className="text-sm font-bold">“{x.text}” {x.who ? `— ${x.who}` : ""}</p>
     : x.type === "lower" ? <p className="text-sm font-bold">🏷️ {x.name}{x.role ? ` · ${x.role}` : ""}</p> : null;
   return (
     <div className="relative aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-700 to-slate-900">
-      <div className={`absolute top-2 w-[62%] rounded border-t-4 border-sun bg-[#0b1a33]/85 px-2 py-1 font-geez text-white ${side === "left" ? "left-2" : "right-2"}`}>{body}</div>
+      {onToggle && <button type="button" onClick={onToggle} title={off ? "Bring this graphic back" : "Remove this graphic"}
+        className={`absolute bottom-1 right-1 z-10 rounded-full px-2 py-0.5 text-xs font-extrabold ${off ? "bg-sun text-[#102542]" : "bg-white text-ink shadow-lg hover:bg-accent hover:text-white"}`}>{off ? "↩ Bring back" : "✕ Remove"}</button>}
+      <div className={`absolute top-2 w-[62%] ${off ? "opacity-20" : ""} rounded border-t-4 border-sun bg-[#0b1a33]/85 px-2 py-1 font-geez text-white ${side === "left" ? "left-2" : "right-2"}`}>{body}</div>
       <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] font-bold text-white">Scene {g.n}</span>
     </div>
   );
@@ -47,7 +51,7 @@ function GfxCard({ g, side }) {
 
 // 💬 Dec 24 (Fik: typed "no subtitle" → the chat stopped): a typed answer = the button it means, at once and without the AI
 const plain = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const YES = ["yes", "yeah", "yep", "ok", "okay", "sure", "እወ", "ሕራይ", "አዎ", "እሺ", "haa", "ndiyo"];
+const YES = ["continue", "go on", "go", "next", "ቀጽል", "ቀጥል", "yes", "yeah", "yep", "ok", "okay", "sure", "እወ", "ሕራይ", "አዎ", "እሺ", "haa", "ndiyo"];
 const NO = ["no", "none", "nope", "no thanks", "ኣይፋል", "ኣይፋሉን", "የለን", "አይ", "የለም", "maya", "hapana"];
 function typedChip(text, acts) {
   const t = plain(text), labels = Object.keys(acts || {});
@@ -64,7 +68,7 @@ const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do);
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, fixPrice = "", picErr = "", onPicErr }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState("");
@@ -141,7 +145,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       : ["gfx_choice", "draw_pictures"].includes(act.do) ? "Hehu is looking for real people and places in your story…" : "");
     try {
       let o = await withTime(Promise.resolve(onAction(act)), act.do === "clip_done" ? 3600000 : ["logo_choice", "after_logo", "use_usual", "same_look"].includes(act.do) ? 330000 : 150000, "That took too long — please tap it again.");
-      if (!(o && typeof o === "object" && (o.ask || o.guides)) && !["draw_pictures", "open_editor_motion", "approve_samples"].includes(act.do)) { // 💬 never a silent chat
+      if (!(o && typeof o === "object" && (o.ask || o.guides)) && !["draw_pictures", "open_editor_motion", "approve_samples", "motion_ok", "make_now"].includes(act.do)) { // 💬 never a silent chat
         const nx = await onAction({ do: "next_step" });
         if (nx?.ask) o = { ...nx, note: typeof o === "string" ? o : o?.note };
       }
@@ -320,7 +324,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                     </div>
                   )}
                   {m.preview?.length > 0 && ( // 📊 Dec 23: how the graphics will look on the video
-                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} />)}</div>
+                    <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.preview.map((g, i) => <GfxCard key={i} g={g} side={m.side} off={gfxOffList.includes(g.n)} onToggle={onGfx && k === shown.length - 1 ? () => onGfx(g.n) : null} />)}</div>
                   )}
                   {m.guides && k === shown.length - 1 && !busy && ( // 📷 Dec 23: the sample pictures, inside the chat
                     <div className="mt-3">{guidesUI(() => tapLocal("✅ Go on", { do: "guides_done" }))}</div>
@@ -489,7 +493,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   className={`group relative flex w-full aspect-video items-center justify-center overflow-hidden rounded-md bg-soft text-xs font-bold text-muted ${p.url ? "cursor-zoom-in" : "cursor-default"}`}>
                   {p.url ? <img src={p.url} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-125" />
                     : p.wait ? <span className="px-1 text-center text-[11px] leading-tight">⏳ waits for your yes</span>
-                    : p.busy ? <span className="animate-pulse">🎨 drawing…</span> : p.n}
+                    : p.busy ? <span className="animate-pulse">{summary.reading ? "⏳ waiting" : "🎨 drawing…"}</span> : p.n}
                   <span className="absolute left-1 top-1 rounded bg-ink/70 px-1 text-[10px] text-white">{p.n}</span>
                 </button>
                 {p.url && p.busy && <PictureLoading words={pictures.length <= 12 ? "Drawing the new picture…" : ""} />}
@@ -510,7 +514,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
             <p className="mt-1 font-geez text-lg font-extrabold">{summary.kind_name || "Video"} · {summary.lang_name}</p>
             {makeNote && <p className="text-xs font-bold text-muted">{makeNote}</p>}
             <p className="text-xs text-muted">{owner ? `👑 our cost about ${cost} · customers pay ${price}` : `Price: ${price} — you see everything before paying.`}</p>
-            <button type="button" className="btn-brand mt-3 w-full" onClick={onMake}>✨ Make it · {price}</button>
+            <button type="button" className="btn-brand mt-3 w-full" onClick={onMake}>✨ Make it · {owner ? "👑 Free for you" : price}</button>
           </div>
         )}
         <button type="button" className="text-left text-xs font-bold text-muted underline hover:text-brand" onClick={onOpenEditor}>🎛️ Open in Editor mode (every button)</button>

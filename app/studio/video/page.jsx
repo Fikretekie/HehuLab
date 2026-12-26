@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import MakingCard from "../../../components/MakingCard";
-import { PRICES, money, cardFee, profitOf, signed, getJob, signedIn, jobAgain } from "../../../components/studioApi";
+import PictureViewer from "../../../components/PictureViewer";
+import { PRICES, money, cardFee, profitOf, signed, getJob, signedIn, jobAgain, makeUpright } from "../../../components/studioApi";
+
+const UPRIGHT = "video_tiktok_facebook.mp4";
 
 // 🎞️ One video's own page (Fik, Dec 9): /studio/video/?id=<order>. Right after "Make" the creator lands here and
 // watches it being made, live (every 5 seconds). When it's ready: the player, the downloads and what to do next.
@@ -21,6 +24,8 @@ export default function VideoPage() {
   const [paid, setPaid] = useState(false);
   const player = useRef(null); // 🎞️ Dec 18: which scene is playing
   const [now, setNow] = useState(0);
+  const [big, setBig] = useState(null); // 👁️ Dec 25 (Fik: "all should be downloaded first to see them — that's not good")
+  const [copy, setCopy] = useState(null); // 📱 the TikTok / Facebook copy being made {id, progress, message, error}
 
   useEffect(() => {
     const jid = new URLSearchParams(window.location.search).get("id") || "";
@@ -47,11 +52,37 @@ export default function VideoPage() {
   }, []);
 
   const kind = job ? PRICES[job.kind === "voice" ? "voice" : job.style] || PRICES.news : null;
-  const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name) && d.name !== "short.mp4") || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
+  const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name) && !["short.mp4", UPRIGHT].includes(d.name)) || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
   const thumbs = (job?.downloads || []).filter((d) => /^thumb_\d\.jpg$/.test(d.name));
   const photos = (job?.downloads || []).filter((d) => /\.(jpg|png)$/.test(d.name) && !thumbs.includes(d)); // test pictures, presenter photos
   const sounds = (job?.downloads || []).filter((d) => /\.mp3$/.test(d.name) && d !== media);
   const short = (job?.downloads || []).find((d) => d.name === "short.mp4"); // 📱 Dec 25: the 30-second Short to share
+  const upright = (job?.downloads || []).find((d) => d.name === UPRIGHT);
+  const others = (job?.downloads || []).filter((d) => /\.mp4$/.test(d.name) && ![media, short, upright].includes(d)); // YouTube copy …
+  const names = { "video.mp4": "the video", "video_youtube.mp4": "the YouTube copy (no words on the picture)", "training.zip": "the files" };
+  const viewList = (l) => l.map((d) => ({ n: d.name, url: d.play || d.url, dl: d.url, label: d.name.replace(/^thumb_(\d)\.jpg$/, "Thumbnail $1") }));
+  const copyId = copy?.id || (job?.upright_job && !upright ? job.upright_job : "");
+  useEffect(() => { // 📱 follow the copy until it is ready, then show it here
+    if (!copyId) return undefined;
+    let stop = false;
+    const go = async () => {
+      try {
+        const st = await getJob(copyId);
+        if (stop) return;
+        if (st.status === "done") { const again = await getJob(id); if (!stop) { setJob(again); setCopy(null); } return; }
+        if (st.status === "failed") { setCopy({ error: "The copy could not be made. Please press the button again — it is free." }); setJob((j) => ({ ...j, upright_job: "" })); return; }
+        setCopy({ id: copyId, progress: st.progress || 0, message: st.message || "" });
+      } catch { /* a short lost connection: try again */ }
+      if (!stop) setTimeout(go, window.__studioPollMs || 5000);
+    };
+    go();
+    return () => { stop = true; };
+  }, [copyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startCopy = async () => {
+    setCopy({ busy: true });
+    try { const x = await makeUpright(id); if (x.status === "done") { setJob(await getJob(id)); setCopy(null); } else setCopy({ id: x.id, progress: 0, message: "" }); }
+    catch (e) { setCopy({ error: e.message }); }
+  };
   const making = job && ["queued", "running"].includes(job.status);
 
   return (
@@ -140,10 +171,10 @@ export default function VideoPage() {
               {photos.length > 0 && (
                 <div className="mt-6 grid grid-cols-2 gap-3">
                   {photos.map((d) => (
-                    <a key={d.name} href={d.url} download className="block overflow-hidden rounded-xl border-2 border-line hover:border-brand">
-                      <img src={d.play || d.url} alt={d.name} className="w-full" />
-                      <span className="block p-2 text-center text-sm font-bold">⬇️ {d.name}</span>
-                    </a>
+                    <div key={d.name} className="overflow-hidden rounded-xl border-2 border-line">
+                      <button type="button" className="block w-full" onClick={() => setBig({ list: photos, at: d.name })}><img src={d.play || d.url} alt={d.name} className="w-full" /></button>
+                      <a href={d.url} download className="block p-2 text-center text-sm font-bold hover:text-brand">⬇️ {d.name}</a>
+                    </div>
                   ))}
                 </div>
               )}
@@ -158,15 +189,38 @@ export default function VideoPage() {
                   </div>
                 </div>
               )}
+              {(upright || job.can_upright) && ( // 📱 Dec 25 (Fik): the whole film upright
+                <div className="mt-6 flex flex-wrap items-center gap-5 rounded-2xl border-2 border-line p-4">
+                  {upright && <video controls playsInline preload="metadata" src={(upright.play || upright.url) + "#t=1.5"} className="w-44 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />}
+                  <div className="min-w-[14rem] flex-1">
+                    <p className="text-lg font-extrabold">📱 TikTok / Facebook copy {upright ? "— ready" : ""}</p>
+                    <p className="mt-1 text-sm text-muted">Your whole video in an upright frame — nothing is cut off.</p>
+                    {upright ? <a href={upright.url} download className="btn-brand mt-3 inline-block">⬇️ Download the copy</a>
+                      : copy?.busy || copyId ? <p className="mt-3 rounded-xl bg-soft p-3 text-sm font-bold">⏳ Making your copy… {copy?.progress ? `${copy.progress}%` : ""} <span className="font-semibold text-muted">{copy?.message}</span><br /><span className="font-semibold text-muted">You can close this page; it will be here when you come back.</span></p>
+                        : <button type="button" className="btn-brand mt-3" onClick={startCopy}>📱 Make my copy — free</button>}
+                    {copy?.error && <p role="alert" className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold text-accent">⚠️ {copy.error}</p>}
+                  </div>
+                </div>
+              )}
+              {others.map((d) => ( // 📺 every video plays here first
+                <div key={d.name} className="mt-6 rounded-2xl border-2 border-line p-4">
+                  <p className="mb-2 text-lg font-extrabold">{d.name === "video_youtube.mp4" ? "📺 YouTube copy (no words on the picture)" : `🎬 ${d.name}`}</p>
+                  <video controls playsInline preload="metadata" src={d.play || d.url} className="w-full rounded-xl bg-black" />
+                  <a href={d.url} download className="btn-line mt-3 inline-block">⬇️ Download</a>
+                </div>
+              ))}
               {thumbs.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-2 text-lg font-extrabold">🖼️ Pick a thumbnail <span className="text-sm font-semibold text-muted">(the picture people see before they press play)</span></p>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid sm:grid-cols-2 gap-3">
                     {thumbs.map((d) => (
-                      <a key={d.name} href={d.url} download className="group block overflow-hidden rounded-xl border-2 border-line hover:border-brand">
-                        <img src={d.play || d.url} alt={d.name} className="w-full" />
-                        <span className="block p-2 text-center text-sm font-bold">⬇️ Download</span>
-                      </a>
+                      <div key={d.name} className="overflow-hidden rounded-xl border-2 border-line hover:border-brand">
+                        <button type="button" aria-label="See this thumbnail big" className="block w-full" onClick={() => setBig({ list: thumbs, at: d.name })}><img src={d.play || d.url} alt={d.name} className="w-full" /></button>
+                        <div className="flex">
+                          <button type="button" className="flex-1 p-2 text-sm font-bold hover:text-brand" onClick={() => setBig({ list: thumbs, at: d.name })}>👁️ See it big</button>
+                          <a href={d.url} download className="flex-1 border-l-2 border-line p-2 text-center text-sm font-bold hover:text-brand">⬇️ Download</a>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -183,7 +237,7 @@ export default function VideoPage() {
                 </div>
               )}
               <div className="mt-5 flex flex-wrap gap-3">
-                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d) && d !== short).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {d.name}</a>)}
+                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d) && ![short, upright, ...others].includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {names[d.name] || d.name}</a>)}
                 {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-brand">✏️ Edit my video</Link>}
                 {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
                 <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
@@ -193,6 +247,7 @@ export default function VideoPage() {
             </div>
           )}
         </div>
+        {big && <PictureViewer pictures={viewList(big.list)} at={big.at} setAt={(n) => setBig(n === null ? null : { ...big, at: n })} />}
       </main>
     </>
   );

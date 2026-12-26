@@ -497,6 +497,7 @@ export default function StudioCreate() {
   const [subs, setSubs] = useState("spoken");
   const [subText, setSubText] = useState("");
   const [drawText, setDrawText] = useState(""); // 🎨 Dec 15: picture descriptions pasted once, one per scene
+  const [uprightCopy, setUprightCopy] = useState(false); // 📱 Dec 25: the whole film upright, for TikTok and Facebook (free)
   const [ytCopy, setYtCopy] = useState(false); // 📺 optional YouTube copy without burned-in subtitles
   const [noLogo, setNoLogo] = useState(false); // 🚫 Dec 17 (Fik): this video without the logo (the saved logo stays for next time)
   // 🎨 Dec 17: the picture style for every AI picture of this video (empty = the kind's own: cartoon for Animation)
@@ -547,6 +548,7 @@ export default function StudioCreate() {
   const [gfxRun, setGfxRun] = useState(null); // {busy, error, found, kinds: [...]} while the AI reads the story
   const runGfx = async (only = null) => { // (only: the graphic types the customer wants, e.g. dates & places)
     const off = gfxRun?.off || [];
+    setGfxLook((g) => ({ ...g, none: false }));
     setGfxRun({ off, busy: true });
     try {
       const r = await startGraphics(lang, kind, scenes.map((x) => ({ text: x.text || "" })), only);
@@ -639,7 +641,7 @@ export default function StudioCreate() {
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
         gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), whatMoves: sc.what_moves || "", // ✏️ Dec 18: keep everything the video had
-        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null })));
+        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: sc.gfx || null, people: sc.people ?? null, noCap: Boolean(sc.date) })));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
       setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
@@ -811,7 +813,7 @@ export default function StudioCreate() {
       const picked = scenes.map((x, i) => (f[i] ? `${i + 1}${x.whatMoves || x.pickWhy ? ` (${(x.whatMoves || x.pickWhy).split(/[,.;]/)[0].slice(0, 40)})` : ""}` : null)).filter(Boolean);
       if (uiMode === "easy" && picked.length) { // 🎥 Dec 24 (Fik): say which scenes move, so the customer can change it
         setHehuChat((m) => [...m, { role: "assistant", content: `🎥 These scenes will move: ${picked.join(" · ")}. Close-ups and real photos stay still pictures.`,
-          chips: ["✏️ Choose them myself"], acts: { "✏️ Choose them myself": { do: "open_editor_motion" } } }]);
+          chips: ["✅ Continue", "✏️ Choose them myself"], acts: { "✅ Continue": { do: "motion_ok" }, "✏️ Choose them myself": { do: "open_editor_motion" } } }]);
       }
     } else applyTier(rec.pct);
   }, [pv?.id, rec?.id, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1228,6 +1230,7 @@ export default function StudioCreate() {
         move: x.move || ps.move || null, value: x.value || ps.value || null, // 🎥 the AI's camera move + how much AI video helps
         aiMove: ps.move || x.aiMove || null, pickWhy: ps.pick_why || x.pickWhy || "", // 🤖 Dec 21: "Our pick" + its reason
         whatMoves: x.whatMoves || ps.what_moves || "", // 🎥 Dec 22: what really moves in this scene's AI video
+        people: typeof ps.people === "boolean" ? ps.people : x.people ?? null, // 📈 Dec 25: nobody in the picture → graphics in the middle
         shot: ps.shot || x.shot || "", pickWhy: ps.pick_why || x.pickWhy || "", // 🎥 Dec 24: close-ups never get AI video
         date: x.date || (DATE_KINDS.includes(kind) ? ps.credit || ps.caption || "" : ""),
         ...(ps.photo && x.pic === null ? { motion: false } : {}),
@@ -1702,7 +1705,7 @@ export default function StudioCreate() {
     u.subs === "none" ? "no subtitles" : u.subs === "both" ? "🔤 both subtitles" : u.subs === "en" ? "🔤 English subtitles" : "🔤 subtitles", u.yt_sub ? "🔔 Subscribe" : ""].filter(Boolean).join(" · ");
   const applyUsual = (u) => {
     setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
-    setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
+    setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
   const clipCost = AI_CLIP_PRICE / 1.3;
   const motionAsk = () => {
@@ -1887,6 +1890,7 @@ export default function StudioCreate() {
           if (savedClip("intro")) setOwnIntro(savedClip("intro"));
           if (savedClip("outro")) setOwnOutroOn(savedClip("outro"));
           askedRef.current = { ...askedRef.current, music: true, subs: true, bell: true, openClose: true };
+          if (u.gfx === "no") setGfxLook((x) => ({ ...x, none: true }));
           const g = u.gfx === "no" ? await guideStep() : await gfxStep(true, a.onProgress);
           return { ...g, note: ["Your usual settings are on", g.note].filter(Boolean).join(" · ") };
         }
@@ -1943,9 +1947,10 @@ export default function StudioCreate() {
           { const g = await gfxStep(false, a.onProgress); return { ...g, note: [a.on ? "Your logo is on the video" : "No logo on this video", g.note].filter(Boolean).join(" · ") }; }
         case "after_logo": { const g = await gfxStep(false, a.onProgress); return { ...g, note: ["Your logo is on the video", g.note].filter(Boolean).join(" · ") }; }
         case "gfx_choice": {
+          setGfxLook((g) => ({ ...g, none: a.pick === "none" }));
           if (a.pick === "none") { setScenes((l) => l.map((x) => ({ ...x, gfx: null, gfxAsk: "" }))); return { note: "No graphics", ...(await guideStep()) }; }
           if (a.pick === "dp") setScenes((l) => l.map((x) => (x.gfx && !["place", "timeline"].includes(x.gfx.type) ? { ...x, gfx: null, gfxAsk: "" } : x)));
-          return { note: a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${gfxFound.current.length} on the video`, ...(await guideStep()) };
+          return { note: a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${scenes.filter((x) => x.gfx).length} on the video`, ...(await guideStep()) };
         }
         case "guide_wrong": { // 📚 👎 a library picture is wrong → tell HehuLab, ask this one again
           reportGuide(a.type, a.name).catch(() => {});
@@ -1963,6 +1968,11 @@ export default function StudioCreate() {
           setGfxLook((g) => ({ ...g, side }));
           return { note: `Graphics on the ${side}`, preview: gfxFound.current, side, ask: gfxAskNow(side) };
         }
+        case "motion_ok": // ✅ Dec 25 (Fik: "this is confusing, it should show continue")
+          return canMakeNow ? { note: "These scenes will move", ask: makeAsk() }
+            : hehuSummary.samples_waiting ? { note: "These scenes will move. Now look at the sample pictures below and say yes 👇" }
+            : { note: "These scenes will move. I am still working on your pictures — I will tell you here when everything is ready." };
+        case "make_now": goMake(); return { note: "Here is the Make screen" };
         case "open_editor_motion": // 🎥 the Editor's storyboard: each scene has its own 🎥 AI video switch
           setUiMode("editor");
           setTimeout(() => document.getElementById("scene-1")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200);
@@ -2048,13 +2058,26 @@ export default function StudioCreate() {
     title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
     style: lookNow, subtitles: subs, quality, logo: Boolean(brand.logo), voice: brand.voice, graphics: scenes.filter((x) => x.gfx).length,
     signed_in: signedIn(), drawing: Boolean(pv && pv.stage !== "failed" && !(pv.stage === "drawing" && pvDone(pv))),
-    plan_failed: Boolean(pv?.stage === "failed" && pvFor === storySig), plan_percent: pv?.stage === "describing" && pv.plan_total ? Math.round((100 * (pv.planned || 0)) / pv.plan_total) : 0, drawn: pvReady, total: pvTotal,
+    plan_failed: Boolean(pv?.stage === "failed" && pvFor === storySig), plan_percent: pv?.stage === "describing" && pv.plan_total ? Math.round((100 * (pv.planned || 0)) / pv.plan_total) : 0, drawn: pvReady, total: pvTotal, reading: pv?.stage === "describing",
     pictures_done: Boolean(pv && pv.stage === "drawing" && pvDone(pv) && pvFor === storySig && pv.approved !== false && !noPicture),
     samples_waiting: Boolean(pv?.approved === false && pv?.stage === "drawing" && pvDone(pv) && pvFor === storySig),
     waiting_for_ok: pv?.approved === false ? Math.max(0, (pv.scenes || []).filter((x) => x.draw).length - (pv.samples || []).length) : 0,
     eta_minutes: pv && pv.stage === "drawing" && !pvDone(pv) ? Math.max(1, Math.ceil(((pvNowTotal - pvNowReady) / 5) * 0.7)) : 0,
     ready: hehuReady,
   };
+  const canMakeNow = (hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking;
+  const goMake = () => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); };
+  const makeAsk = () => { const l = `✨ Make it · ${owner ? "👑 Free for you" : money(q.price)}`;
+    return { text: `Everything is ready: ${hehuSummary.kind_name || "your video"} · ${hehuSummary.lang_name} · ${scenes.length} scenes${gfxList.length ? ` · ${gfxList.length} graphics` : ""}. Shall we make it?`, chips: [{ label: l, act: { do: "make_now" } }] }; };
+  const saidReady = useRef("");
+  useEffect(() => { // ✨ Dec 25: the Make button comes IN the chat, not only beside it
+    const last = hehuChat[hehuChat.length - 1];
+    const open = last?.role === "assistant" && ((last.acts && (last.chips || []).length) || last.guides || last.pick);
+    if (!chatOn || !canMakeNow || !hehuSummary.pictures_done || !pv?.id || open || saidReady.current === pv.id) return;
+    saidReady.current = pv.id;
+    const a = makeAsk();
+    setHehuChat((m) => [...m, { role: "assistant", content: `✅ All your pictures are ready.\n\n${a.text}`, q: a.text, chips: a.chips.map((c) => c.label), acts: Object.fromEntries(a.chips.map((c) => [c.label, c.act])) }]);
+  }, [canMakeNow, pv?.id, hehuChat.length]); // eslint-disable-line react-hooks/exhaustive-deps
   function startNextPart() { // 📏 Dec 22: the rest of the story opens as the next part (same language, voice and look)
     if (!nextPart) return;
     const no = partOf(title) + 1;
@@ -2087,8 +2110,10 @@ export default function StudioCreate() {
 
   // 📅 Dec 23 (Fik, RSF: the old plain "ዳርፉር · 2003" box at the top left): the place/time caption becomes the new sliding
   // place + date card (not in 🎨 animation — no graphics there; a real photo's credit line stays as it is)
-  function capCard(s) {
-    if (!DATE_KINDS.includes(kind) || kind === "anim" || s.gfx || realPic(s)) return null;
+  // 📍 Dec 25 (Fik: "the graphic is a lot"): only when the place or the year is NEW, never beside another graphic, and never
+  // where he pressed ✕ (gfxOff)
+  function capOf(s) {
+    if (!DATE_KINDS.includes(kind) || kind === "anim" || s.noCap || realPic(s)) return null;
     const d = (s.date || "").trim();
     if (!d) return null;
     const parts = d.split(/\s*[·|•]\s*/).filter(Boolean);
@@ -2096,6 +2121,47 @@ export default function StudioCreate() {
     const name = parts.filter((x) => !/\d/.test(x)).join(", ");
     return { type: "place", name, sub: "", when, say: "" };
   }
+  const capCards = (() => {
+    const out = [];
+    let name = "", when = "", last = -9;
+    if (gfxLook.none) return out; // 🚫 "No graphics" also means no place cards
+    scenes.forEach((s, i) => {
+      if (s.gfx) {
+        if (s.gfx.type === "place") { name = s.gfx.name || name; when = s.gfx.when || when; }
+        last = i;
+        return;
+      }
+      const c = capOf(s);
+      if (!c || !((c.name && c.name !== name) || (c.when && c.when !== when))) return;
+      name = c.name || name; when = c.when || when;
+      if (s.gfxOff || i - last < 2 || scenes[i + 1]?.gfx) return;
+      out[i] = c; last = i;
+    });
+    return out;
+  })();
+  const capCard = (s) => capCards[scenes.indexOf(s)] || null;
+  // ✕ ↩ Dec 25 (Fik): take one graphic off the video — it waits in "Removed graphics" and can come back
+  const gfxRemove = (i) => setScenes((l) => l.map((x, k) => { const g = x.gfx || capCards[k]; return k === i && g ? { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: g, ask: x.gfxAsk || "" } } : x; }));
+  const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
+  const gfxList = scenes.map((x, i) => ({ i, gfx: x.gfx || capCards[i] || null, own: Boolean(x.gfx), ask: x.gfxAsk || "" })).filter((x) => x.gfx);
+  const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx })).filter((x) => x.gfx);
+  const removedBox = () => gfxGone.length > 0 && (
+    <details className="mt-3 rounded-xl border-2 border-dashed border-line p-3">
+      <summary className="cursor-pointer text-sm font-extrabold">🗑️ Removed graphics ({gfxGone.length}) — not in the video</summary>
+      <ul className="mt-2 grid gap-2">{gfxGone.map((x) => (
+        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez text-muted">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}</span>
+          <button type="button" className="shrink-0 font-extrabold text-brand" onClick={() => gfxBack(x.i)}>↩ Bring back</button></li>))}</ul>
+    </details>
+  );
+  const gfxPanel = () => gfxList.length + gfxGone.length > 0 && ( // 📊 Easy: every graphic with its ✕, beside the chat
+    <details className="mt-3 rounded-2xl border-2 border-line p-3">
+      <summary className="cursor-pointer text-sm font-extrabold">📊 Graphics on the video ({gfxList.length}) — ✕ takes one off</summary>
+      <ul className="mt-2 grid max-h-72 gap-2 overflow-y-auto">{gfxList.map((x) => (
+        <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}</span>
+          <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
+      {removedBox()}
+    </details>
+  );
   // 📷 Dec 18 / Dec 24 (Fik: "an edit, Google or upload before approve"): the customer's own picture for one scene —
   // the storyboard, the Editor's sample check and the Easy chat's check card all use this
   async function ownPicture(i, f) {
@@ -2188,10 +2254,11 @@ export default function StudioCreate() {
             ...(POINT_KINDS.includes(kind) ? { points: (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) } : {}),
             // 📅 Dec 24 (Fik: the old "ዳርፉር · 2017" box still showed next to the new card): a scene with a screen graphic
             // never gets the old caption too (a real photo keeps its credit line)
-            ...(DATE_KINDS.includes(kind) ? { date: capCard(s) || (s.gfx && kind !== "anim" && !realPic(s)) ? "" : (s.date || "").trim() } : {}),
+            ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !realPic(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
+            people: s.people ?? null,
             ...(s.gfx || capCard(s) ? { gfx: s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
-          youtube_copy: ytCopy,
+          youtube_copy: ytCopy, upright_copy: uprightCopy,
           music_breaths: musicBreaths && ["docu", "movie", "series", "anim"].includes(kind),
           look: lookNow,
           opening: await bookend(opening, title, "opening"),
@@ -2209,7 +2276,7 @@ export default function StudioCreate() {
             transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
       }
-      const usualNow = isVoice || editBase ? usual : { ...usual, [kind]: { voice: brand.voice, music: brand.music || "", music_volume: brand.music_volume, subs, yt_sub: ytSub, no_logo: noLogo, youtube_copy: ytCopy,
+      const usualNow = isVoice || editBase ? usual : { ...usual, [kind]: { voice: brand.voice, music: brand.music || "", music_volume: brand.music_volume, subs, yt_sub: ytSub, no_logo: noLogo, youtube_copy: ytCopy, upright_copy: uprightCopy,
         gfx: POINT_KINDS.includes(kind) ? (scenes.some((x) => x.gfx) ? "yes" : "no") : "" } };
       if (brand.save) try { localStorage.setItem("hehu-usual", JSON.stringify(usualNow)); } catch (e) { /* fine */ }
       // keep my look on my account too (logo, name, voice), so it is there on any computer
@@ -2362,17 +2429,17 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} sideExtra={<>{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
                   {v.play && <video src={v.play} controls preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black" />}
                 </div>))}</div>)}</>}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
-            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, scenes.some((x) => x.gfx) ? `📊 ${scenes.filter((x) => x.gfx).length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
+            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={brand.logo} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
-            showMake={(hehuReady || hehuSummary.pictures_done) && !noPicture && !pvWorking} onMake={() => { if (planFor !== text + "|" + pics.length + "|" + subText + "|" + drawText) buildPlan(); setStep(5); }}
+            showMake={canMakeNow} onMake={goMake}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
         )}
         {prevDraft && !draftNote && step === 0 && (
@@ -2814,9 +2881,9 @@ export default function StudioCreate() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <button type="button" className="text-left" onClick={() => setGfxOpen((v) => !v)}>
-                        <h2 className="text-lg font-bold">{gfxOpen ? "▾" : "▸"} 📊 Screen graphics <span className="text-sm font-semibold text-muted">(optional){scenes.some((x) => x.gfx) ? ` · ✅ on ${scenes.filter((x) => x.gfx).length} scenes` : ""}</span></h2>
+                        <h2 className="text-lg font-bold">{gfxOpen ? "▾" : "▸"} 📊 Screen graphics <span className="text-sm font-semibold text-muted">(optional){gfxList.length ? ` · ✅ on ${gfxList.length} scenes` : ""}</span></h2>
                       </button>
-                      {gfxOpen && <p className="text-sm text-muted">Points, numbers that count up, charts, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>}
+                      {gfxOpen && <p className="text-sm text-muted">Numbers that count up, growing graphs, circles, charts, points, a timeline, a place pin or a big quote — written by our AI from your story, in the story&apos;s language, appearing when the voice says it.</p>}
                     </div>
                     {gfxOpen && <button type="button" className="btn-brand" disabled={gfxRun?.busy} onClick={() => runGfx()}>
                       {gfxRun?.busy ? "⏳ Reading your story…" : scenes.some((x) => x.gfx) ? "✨ Suggest again" : "✨ Let the AI add graphics"}</button>}
@@ -2868,22 +2935,36 @@ export default function StudioCreate() {
                   </div>
                   </>)}
                   {gfxRun?.error && <p className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold">{gfxRun.error}</p>}
-                  {scenes.some((x) => x.gfx) && (
+                  {gfxList.length > 0 && (
                     <div className="mt-4">
-                      <p className="mb-2 text-sm font-extrabold">3 · {scenes.filter((x) => x.gfx).length} graphic{scenes.filter((x) => x.gfx).length > 1 ? "s" : ""} in your video — keep them or ✕ remove. Check every number.</p>
+                      <p className="mb-2 text-sm font-extrabold">3 · {gfxList.length} graphic{gfxList.length > 1 ? "s" : ""} in your video — keep them or ✕ remove. Check every number.</p>
                       <ul className="grid gap-2">
-                        {scenes.map((x, i) => x.gfx && (
+                        {gfxList.map((x) => ({ gfx: x.gfx, gfxAsk: x.ask, i: x.i })).map((x) => ({ x, i: x.i })).map(({ x, i }) => (
                           <li key={i} className="rounded-xl border border-line p-3 text-sm">
                             <div className="flex items-start gap-2">
                               <a href={`#scene-${i + 1}`} className="font-extrabold text-brand">Scene {i + 1}</a>
                               <span>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} <b>{GFX_KINDS.find((g) => g.id === x.gfx.type)?.name}</b> · <span className="font-geez">{gfxSummary(x.gfx)}</span></span>
-                              <button type="button" className="ml-auto font-bold text-muted hover:text-accent" onClick={() => setScene(i, { gfx: null, gfxAsk: "" })}>✕ remove</button>
+                              <button type="button" className="ml-auto font-bold text-muted hover:text-accent" onClick={() => gfxRemove(i)}>✕ remove</button>
                             </div>
                             {x.gfx.type === "count" && (
                               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
                                 <input className="input w-32 py-1 text-sm" type="number" value={x.gfx.from} onChange={(e) => setScene(i, { gfx: { ...x.gfx, from: Number(e.target.value) || 0 } })} /> →
                                 <input className="input w-36 py-1 text-sm" type="number" value={x.gfx.to} onChange={(e) => setScene(i, { gfx: { ...x.gfx, to: Number(e.target.value) || 0 }, gfxAsk: "" })} />
                               </label>
+                            )}
+                            {x.gfx.type === "ring" && (
+                              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Percent:"}
+                                <input className="input w-24 py-1 text-sm" type="number" min="0" max="100" value={x.gfx.percent} onChange={(e) => setScene(i, { gfx: { ...x.gfx, percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }, gfxAsk: "" })} /> %
+                              </label>
+                            )}
+                            {x.gfx.type === "line" && (
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
+                                {x.gfx.points.map((b, k) => (
+                                  <label key={k} className="flex items-center gap-1 font-geez">{b.x}
+                                    <input className="input w-32 py-1 text-sm" type="number" min="0" value={b.y} onChange={(e) => setScene(i, { gfx: { ...x.gfx, points: x.gfx.points.map((y, z) => (z === k ? { ...y, y: Math.max(0, Number(e.target.value) || 0) } : y)) }, gfxAsk: "" })} />
+                                  </label>
+                                ))}
+                              </div>
                             )}
                             {x.gfx.type === "bar" && (
                               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Numbers:"}
@@ -2899,6 +2980,7 @@ export default function StudioCreate() {
                       </ul>
                     </div>
                   )}
+                  {gfxOpen && removedBox()}
                   {gfxRun?.found === 0 && <p className="mt-3 text-sm font-bold text-muted">The AI found no good places for graphics in this story.</p>}
                 </div>
               )}
@@ -3474,6 +3556,10 @@ export default function StudioCreate() {
                         </label>
                       ))}
                       {!editBase && <p className="mb-2 text-sm font-semibold text-muted">💡 Tip: make it in <b>HD first</b> (a quick draft, ready much sooner). Watch it, fix any scene — then press <b>📺 Make the final 4K</b> on the video page. Only the 4K part is paid then.</p>}
+                      <label className={`mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 ${uprightCopy ? "border-brand bg-soft" : "border-line"}`}>
+                        <input type="checkbox" className="mt-1" checked={uprightCopy} onChange={(e) => setUprightCopy(e.target.checked)} />
+                        <span><b>📱 Also give me a TikTok / Facebook copy</b> <span className="text-good">free</span><br /><span className="text-sm text-muted">The whole video in an upright frame — nothing is cut off. (The 30-second Short always comes too.)</span></span>
+                      </label>
                       <label className={`mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 ${ytCopy ? "border-brand bg-soft" : "border-line"}`}>
                         <input type="checkbox" className="mt-1" checked={ytCopy} onChange={(e) => setYtCopy(e.target.checked)} />
                         <span><b>📺 Also give me a YouTube copy</b> <span className="text-sm font-semibold text-muted">(optional{quality === "4k" ? ` · +${Math.round(YT_4K_EXTRA * 100)}% in 4K` : " · free in HD"})</span><br />

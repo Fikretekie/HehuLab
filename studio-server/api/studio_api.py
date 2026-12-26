@@ -428,8 +428,8 @@ def look_sync_clean(v):
 
 
 # ---------- 📊 Dec 19 (Fik): ready-made screen graphics ----------
-GFX_TYPES = ("points", "count", "bar", "timeline", "place", "quote", "lower")  # 📺 Dec 23: + lower third (name strip)
-GFX_THEMES = ("ocean", "sunset", "forest", "news", "bright", "clean", "custom")
+GFX_TYPES = ("points", "count", "line", "ring", "bar", "timeline", "place", "quote", "lower")  # 📈 Dec 25: + growing graph, circle  # 📺 Dec 23: + lower third (name strip)
+GFX_THEMES = ("ocean", "gold", "sunset", "forest", "news", "bright", "clean", "custom")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -461,6 +461,14 @@ def gfx_clean(g):
             return None
         return {"type": t, "from": a or 0, "to": b, "label": _gtxt(g.get("label"), 60), "unit": _gtxt(g.get("unit"), 12),
                 "say": _gtxt(g.get("say"), 60)}
+    if t == "line":  # 📈 Dec 25 (Fik): a graph that grows year by year, with its X and Y lines
+        pts = [{"x": _gtxt(x.get("x"), 14), "y": _gnum(x.get("y"))} for x in (g.get("points") or []) if isinstance(x, dict)]
+        pts = [x for x in pts if x["x"] and x["y"] is not None and x["y"] >= 0][:6]
+        ok = len(pts) >= 2 and max(x["y"] for x in pts) > 0
+        return {"type": t, "title": _gtxt(g.get("title"), 60), "unit": _gtxt(g.get("unit"), 12), "points": pts, "say": _gtxt(g.get("say"), 60)} if ok else None
+    if t == "ring":  # ⭕ a circle that fills up to a percent
+        pc = _gnum(g.get("percent"))
+        return {"type": t, "percent": pc, "label": _gtxt(g.get("label"), 60), "say": _gtxt(g.get("say"), 60)} if pc is not None and 0 <= pc <= 100 else None
     if t == "bar":
         bars = [{"label": _gtxt(x.get("label"), 24), "value": _gnum(x.get("value")), "unit": _gtxt(x.get("unit"), 8)}
                 for x in (g.get("bars") or []) if isinstance(x, dict)][:6]
@@ -494,13 +502,16 @@ def gfx_look_clean(v):
 GFX_RULES = """You add ready-made screen graphics to a narrated video, like a TV documentary editor.
 Read the numbered scenes (the narration). Answer JSON {"graphics": [...]}, at most ONE graphic per scene, only where it really
 helps the viewer (about 1 in 3 scenes for documentaries and news, fewer for ads, stories and cartoons; never on every scene).
-📅 Dec 23 (Fik, RSF test: only ONE card came out): in documentaries and news, EVERY scene whose narration names a year, a date
-or a real place gets its own place card (name + when) — even when that makes more than 1 in 3; a span like "from 2003 to 2005"
-is when "2003–2005".
+📅 Dates and places (documentaries, news): a place card only when the story MOVES to a new place or a new year — never the same
+place or year again, never in two scenes in a row; a span like "from 2003 to 2005" is when "2003–2005".
+📈 MOVING NUMBERS ARE THE BEST GRAPHICS: when the narration gives numbers, prefer line, ring or count over a place card.
 WRITE EVERY WORD OF A GRAPHIC IN THE NARRATION'S LANGUAGE (%s) — short, like a TV caption — except numbers and years.
-Each graphic: {"n": scene number, "type": one of points|count|bar|timeline|place|quote|lower, ...fields}:
+Each graphic: {"n": scene number, "type": one of points|count|line|ring|bar|timeline|place|quote|lower, ...fields}:
 - points: {"items": [{"text": "≤6 words", "say": "the exact words from the narration where it should appear"}]} (2-5 items)
 - count: {"from": number, "to": number, "label": "what is counted", "unit": "", "say": "..."} — a number that grows or falls
+- line: {"title": "what grows or falls", "unit": "", "points": [{"x": "2007", "y": 5000000}, {"x": "2010", "y": 9000000}], "say": "..."} (2-6 points,
+  oldest first; the SAME thing measured at different times — write the full number, 5 million = 5000000)
+- ring: {"percent": 75, "label": "what this share is, ≤6 words", "say": "..."} — a share or percent ("3 of 4 families" = 75)
 - bar: {"title": "...", "bars": [{"label": "...", "value": number}], "say": "..."} (2-6 bars)
 - timeline: {"items": [{"when": "year/date", "what": "≤4 words", "say": "..."}]} (2-5 items)
 - place: {"name": "place name", "sub": "country/region or empty", "when": "the date/year the narration ties to it, or empty", "say": "..."}
@@ -551,7 +562,7 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
     if not got and last:
         raise last
     for start in sorted(got):
-        for g in got[start]:
+        for g in got[start] if isinstance(got[start], list) else []:
             if not isinstance(g, dict):
                 continue
             try:
@@ -565,6 +576,12 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
                 for b in g.get("bars") or []:
                     if isinstance(b, dict) and _gnum(b.get("value")) is None:
                         b["value"], ask = 0, ask or "What number belongs here?"
+            if g.get("type") == "line" and any(isinstance(x, dict) and _gnum(x.get("y")) is None for x in g.get("points") or []):
+                for x in g["points"]:  # (a missing number stays 0 and the customer is asked — never invented)
+                    if isinstance(x, dict) and _gnum(x.get("y")) is None:
+                        x["y"], ask = 0, ask or f"What is the number for {_gtxt(x.get('x'), 14) or 'this year'}?"
+            if g.get("type") == "ring" and _gnum(g.get("percent")) is None:
+                g["percent"], ask = 0, ask or "What percent belongs here?"
             if g.get("type") == "count" and _gnum(g.get("to")) is None:
                 g["to"], ask = 0, ask or "What number should this count up to?"
             c = gfx_clean(g)
@@ -572,6 +589,28 @@ def gfx_suggest(scenes, lang, kind, only=None, on_part=None):
                 continue
             if c:
                 out.append({"n": n, "gfx": c, **({"ask": ask} if ask else {})})
+    return fewer_places(out, only)
+
+
+def fewer_places(found, only=None):
+    """📍 Dec 25 (Fik: "the graphic is a lot": 72 on 93 scenes): a place card stays only when the place or the year is NEW and the
+    scene before / after has no other graphic. Numbers, graphs, names and quotes always stay. (Only dates & places asked: just the repeats go.)"""
+    strong = {x["n"] for x in found if x["gfx"]["type"] != "place"}
+    out, name, when, last, seen = [], None, None, -9, set()
+    for x in sorted(found, key=lambda y: y["n"]):
+        g = x["gfx"]
+        if x["n"] in seen:  # one graphic per scene
+            continue
+        if g["type"] == "place":
+            nm, wh = g["name"].strip().lower(), g["when"].strip().lower()
+            new = (nm and nm != name) or (wh and wh != when)
+            close = x["n"] - last < 2 or x["n"] + 1 in strong or x["n"] in strong
+            if not new or (close and not only):
+                continue
+            name, when = nm or name, wh or when
+        seen.add(x["n"])
+        last = x["n"]
+        out.append(x)
     return out
 
 
@@ -677,6 +716,7 @@ def validate(job):
                       "gentle": bool(sc.get("gentle")) and motion,  # 🌿 small, safe motion
                       "what_moves": re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip()[:240],  # 🎥 Dec 22: what moves in the AI clip
                       "gfx": gfx_clean(sc.get("gfx")),  # 📊 Dec 19: a ready-made screen graphic
+                      "people": sc.get("people") if isinstance(sc.get("people"), bool) else None,
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture
                       "points": [re.sub(r"\s+", " ", str(p)).strip()[:70] for p in (sc.get("points") or [])
                                  if isinstance(p, str) and p.strip()][:5],  # 📝 on-screen points (documentaries)
@@ -753,6 +793,7 @@ def validate(job):
             "quality": "4k" if job.get("quality") == "4k" else "hd",
             "subs": job.get("subs") if job.get("subs") in ("spoken", "en", "both") else "spoken",  # 🔤 subtitle language
             "youtube_copy": bool(job.get("youtube_copy")),  # 📺 also a copy without burned-in subtitles + .srt files
+            "upright_copy": bool(job.get("upright_copy")),  # 📱 Dec 25: the whole film upright, for TikTok and Facebook
             "music_breaths": job.get("music_breaths") is not False,  # 🎵 Dec 24: music pauses (after the title + every 4 scenes)
             "look": job.get("look") if isinstance(job.get("look"), str) and job.get("look") in PICTURE_STYLE else None,  # 🎨 Dec 17: the picture style
             "look_sync": look_sync_clean(job.get("look_sync")),
@@ -1129,7 +1170,7 @@ def usual_clean(v):
         out[kind] = {"voice": str(u.get("voice") or "")[:40], "music": str(u.get("music") or "")[:20],
                      "music_volume": "medium" if u.get("music_volume") == "medium" else "low",
                      "subs": u.get("subs") if u.get("subs") in ("spoken", "en", "both", "none") else "spoken",
-                     "yt_sub": bool(u.get("yt_sub")), "no_logo": bool(u.get("no_logo")), "youtube_copy": bool(u.get("youtube_copy")),
+                     "yt_sub": bool(u.get("yt_sub")), "no_logo": bool(u.get("no_logo")), "youtube_copy": bool(u.get("youtube_copy")), "upright_copy": bool(u.get("upright_copy")),
                      "gfx": u.get("gfx") if u.get("gfx") in ("yes", "no") else ""}
     return out or None
 
@@ -2151,6 +2192,35 @@ def change_music(jid, data, user):
     return _json(200, {"id": nid, "status": "queued", "worker": w})
 
 
+UPRIGHT = "video_tiktok_facebook.mp4"
+
+
+def make_upright(jid, user):
+    """📱 Dec 25 (Fik: "if they need a TikTok or Facebook copy"): the whole finished film in an upright frame, free, once per video
+    (a new music version has its own). It appears on the video's page; pressed twice = the same one."""
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not job or (job.get("owner") != user["sub"] and not user["admin"]):
+        return _json(404, {"error": "video not found"})
+    st = _get(f"{P}jobs/{jid}/status.json") or {}
+    if st.get("status") != "done" or job.get("kind") not in ("video", "remix") or not _exists(f"{P}jobs/{jid}/out/video.mp4"):
+        return _json(400, {"error": "The video must be ready first."})
+    if any(str(k).endswith("/" + UPRIGHT) for k in st.get("outputs") or []):
+        return _json(200, {"id": jid, "status": "done"})
+    was = _get(f"{P}jobs/{jid}/upright.json") or {}
+    if was.get("id") and (_get(f"{P}jobs/{was['id']}/status.json") or {}).get("status") in ("queued", "running"):
+        return _json(200, {"id": was["id"], "status": "queued"})
+    top = _get(f"{P}jobs/{job['parent']}/job.json") or {} if job.get("kind") == "remix" else job
+    nid = _now().strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    q = {"price_usd": 0, "cost_usd": 0, "seconds": (job.get("quote") or {}).get("seconds", 0), "remix": True}
+    title = (job.get("title") or "Video")[:100]
+    _put(f"{P}jobs/{nid}/job.json", {"id": nid, "kind": "upright", "parent": jid, "style": job.get("style"), "title": title + " · TikTok / Facebook",
+                                     "film": top.get("title") or "", "logo": top.get("logo"), "lang": top.get("lang", "ti"), "owner": job.get("owner"),
+                                     "email": job.get("email", ""), "created": _now().isoformat(), "quote": q})
+    s3.put_object(Bucket=BUCKET, Key=f"{P}users/{job.get('owner')}/jobs/{nid}", Body=b"")
+    _put(f"{P}jobs/{jid}/upright.json", {"id": nid})
+    return _json(200, {"id": nid, "status": "queued", "worker": start_job(nid, q)})
+
+
 def scene_list(jid, job):
     """🎞️ Every scene of a finished video with the second it starts at (from its scene pieces), for the video page:
     [{"n": story scene number (None for cards), "at": seconds, "text": first words, "card": "title"/"end"/...}]."""
@@ -2206,7 +2276,10 @@ def real_cost(job, st):
     not finished. (The machine's start-up and waiting time, about 5-15 minutes for the first video, is on top.)"""
     if st.get("status") != "done" or not st.get("took_seconds"):
         return None
-    return round(float(st["took_seconds"]) / 3600.0 * GPU_RATE + int((job.get("quote") or {}).get("pictures") or 0) * SEEDREAM_PICTURE, 2)
+    ai = spent_on(job.get("pv_ids"))  # 💲 Dec 25: every AI call + every drawing, from their own bills
+    if ai is None:
+        ai = int((job.get("quote") or {}).get("pictures") or 0) * SEEDREAM_PICTURE
+    return round(float(st["took_seconds"]) / 3600.0 * GPU_RATE + ai, 2)
 
 
 def get_job(jid, user):
@@ -2228,6 +2301,8 @@ def get_job(jid, user):
                    "card_fee_usd": card_fee(float((job.get("quote") or {}).get("price_usd") or 0)),
                    "gpu_minutes": round(float(st["took_seconds"]) / 60) if st.get("took_seconds") else None} if user["admin"] else {}),
                "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix") and bool(st.get("music_master")),
+               "can_upright": st.get("status") == "done" and job.get("kind") in ("video", "remix")
+               and any(str(k).endswith("/video.mp4") for k in st.get("outputs") or []) and not any(str(k).endswith("/" + UPRIGHT) for k in st.get("outputs") or []),
                # ✏️ Dec 15: finished videos that kept their scene pieces can be edited scene by scene
                "can_edit": st.get("status") == "done" and job.get("kind") == "video" and _exists(f"{P}jobs/{jid}/segs/index.json")})
     if not user["admin"]:
@@ -2255,6 +2330,10 @@ def get_job(jid, user):
                                                        "ResponseContentDisposition": cd}, ExpiresIn=7200),
                       "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=7200)})
     st["downloads"] = links
+    if st.get("can_upright"):  # 📱 a copy that is being made right now (the page follows it, also after a reload)
+        u = (_get(f"{P}jobs/{jid}/upright.json") or {}).get("id")
+        if u and (_get(f"{P}jobs/{u}/status.json") or {}).get("status") in ("queued", "running"):
+            st["upright_job"] = u
     return _json(200, st)
 
 
@@ -2268,7 +2347,7 @@ def job_for_edit(jid, user):
     if job.get("kind") != "video" or not _exists(f"{P}jobs/{jid}/segs/index.json"):
         return _json(400, {"error": "Only finished videos made after Dec 15, 2026 can be edited scene by scene."})
     keep = ("style", "voice", "title", "logo", "speed", "lang", "quality", "intro", "outro", "presenter", "music",
-            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "look", "gfx_look", "own_intro", "own_outro", "yt_sub", "music_breaths")
+            "transitions", "anim_type", "subtitles", "delivery", "opening", "closing", "subs", "youtube_copy", "upright_copy", "look", "gfx_look", "own_intro", "own_outro", "yt_sub", "music_breaths")
     pics = sorted({sc["image"] for sc in job.get("scenes", []) if sc.get("image")})
     for part in ("own_intro", "own_outro"):  # 📼 Dec 24: with a play link
         if (job.get(part) or {}).get("key"):
@@ -3656,6 +3735,7 @@ def _seedream(prompt, refs=()):
         if raw:
             PAINTED["seedream"] += 1
             PAINTED["seedream_usd"] += float((out.get("usage") or {}).get("cost") or 0)
+            _spend(float((out.get("usage") or {}).get("cost") or 0) or SEEDREAM_PICTURE)
             return raw
         last = f"{m}: no picture in the answer"
     raise RuntimeError("Seedream " + last)
@@ -3683,6 +3763,36 @@ def text_ai():
         except Exception as e:
             print("text_ai switch:", str(e)[:120])
     return _TEXT_AI["ai"]
+
+
+TEXT_PRICE = {"gpt-6-sol": (2, 10), "gpt-6-luna": (0.10, 0.50), "gpt-5": (5, 30)}  # $ per 1M words-in / words-out tokens (Dec 25)
+SPEND = {"pid": None}  # 👑 the picture set this run works for (set at the start of each run)
+
+
+def _spend(usd):
+    """👑 Dec 25 (Fik: "I need the true cost"): what every AI call and every drawing REALLY cost — also the drawings our own check threw
+    away — kept beside the picture set (the amount is in the file's name, so adding up is only a list)."""
+    if SPEND["pid"] and usd and usd > 0:
+        try:
+            s3.put_object(Bucket=BUCKET, Key=_pv(SPEND["pid"], f"spent/{int(round(usd * 1e6))}-{uuid.uuid4().hex[:10]}"), Body=b"")
+        except Exception as e:
+            print("spend note failed:", str(e)[:120])
+
+
+def _tokens_usd(model, usage):
+    p = next((v for k, v in TEXT_PRICE.items() if str(model or "").startswith(k)), (2, 10))
+    return (float((usage or {}).get("prompt_tokens") or 0) * p[0] + float((usage or {}).get("completion_tokens") or 0) * p[1]) / 1e6
+
+
+def spent_on(pids):
+    """$ really spent on these picture sets, or None when nothing was noted (videos from before Dec 25)."""
+    total, seen = 0, False
+    for pid in list(pids or [])[:20]:
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "spent/")):
+            for o in page.get("Contents", []):
+                seen = True
+                total += int(o["Key"].rsplit("/", 1)[-1].split("-")[0])
+    return total / 1e6 if seen else None
 
 
 TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
@@ -3715,6 +3825,9 @@ def _qwen(payload, timeout, check=False, need=None):
         raise RuntimeError(f"HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:200]}") from e
     if out.get("error"):
         raise RuntimeError(str(out["error"])[:200])
+    usd = float((out.get("usage") or {}).get("cost") or 0)  # (an answer we can't use is paid too)
+    TEXT_SPENT["qwen_usd"] += usd
+    _spend(usd)
     ch = out["choices"][0]
     if ch.get("finish_reason") not in (None, "stop"):
         raise RuntimeError(f"not finished ({ch.get('finish_reason')})")
@@ -3723,7 +3836,6 @@ def _qwen(payload, timeout, check=False, need=None):
     if wrong:
         raise RuntimeError(wrong)
     TEXT_SPENT["qwen"] += 1
-    TEXT_SPENT["qwen_usd"] += float((out.get("usage") or {}).get("cost") or 0)
     return {**out, "choices": [{**ch, "message": {**ch["message"], "content": text}}]}
 
 
@@ -3762,7 +3874,10 @@ def _openai(path, payload=None, files=None, timeout=170):
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request("https://api.openai.com" + path, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+        out = json.loads(r.read())
+    if path == "/v1/chat/completions" and isinstance(out, dict):
+        _spend(_tokens_usd(out.get("model") or (payload or {}).get("model"), out.get("usage")))
+    return out
 
 
 def _openai_model(kind):
@@ -4171,7 +4286,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
         "Our word list (always use these meanings):\n" + words + "\n\n"
         "Return ONLY JSON: {\"characters\": [{\"id\": \"c1\", \"name\": \"...\", \"look\": \"...\"}], "
         "\"places\": [{\"id\": \"p1\", \"name\": \"...\", \"look\": \"...\"}], \"things\": [{\"id\": \"t1\", \"name\": \"...\", \"look\": \"...\"}], "
-        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"what_moves\": \"...\", \"shot\": \"wide\", \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
+        "\"scenes\": [{\"draw\": \"...\", \"who\": [\"c1\", \"p1\"], \"mood\": \"calm\", \"move\": \"zoom_in\", \"value\": 3, \"what_moves\": \"...\", \"shot\": \"wide\", \"people\": true, \"pick_why\": \"...\", \"caption\": \"\", \"same_as\": 0}], \"opening\": \"...\", \"closing\": \"...\", "
         "\"lesson\": \"...\", \"moment\": 0}.\n"
         "- characters: the 1 to 4 MAIN characters who appear in more than one scene. look = one short English phrase "
         "fixing how they look (kind, size, colors, clothes), e.g. 'a small fluffy brown rabbit with a pink nose'. "
@@ -4215,6 +4330,8 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                 "- shot = close | medium | wide. 🎥 Dec 24 (Fik: a close portrait was picked for AI video): a CLOSE shot (one face, "
                 "head and shoulders, a portrait) never gets AI video — give it value 1 and an empty what_moves; the best AI-video "
                 "scenes are medium / wide shots where something really moves (riders, trucks, crowds, animals walking, smoke).\n"
+                "- people = true when ANY person can be seen in the picture (also a crowd far away or someone from behind), false for a "
+                "landscape, a city, a sky, animals, vehicles or things with nobody in it.\n"
                 "- pick_why = ONE short plain English reason (max 8 words) for this scene's choice, e.g. 'a wide view of the land', "
         "'a close look at the cathedral', 'the waves are moving', 'people running — needs real movement'.\n"
         "- same_as = 💰 to save drawings: if this scene shows EXACTLY the same place, the same people and nothing new "
@@ -4286,6 +4403,7 @@ def describe_pictures(story, lo=0, hi=None, known=None, reuse=None):
                         "pick_why": str(x.get("pick_why") or "").strip()[:60],  # 🤖 Dec 21: "Our pick" reason
                         "what_moves": str(x.get("what_moves") or "").strip()[:240],  # 🎥 Dec 22: what moves in its AI video
                         "shot": x.get("shot") if x.get("shot") in ("close", "medium", "wide") else "",
+                        "people": x.get("people") if isinstance(x.get("people"), bool) else None,  # 📈 Dec 25: nobody there → graphics in the middle
                         "caption": str(x.get("caption") or "").strip()[:40],
                         # 💰 Dec 19: the same picture as an earlier scene (0-based), only 1–3 scenes back
                         # 🖼️ Dec 24 (Fik: "check the repeated pictures"): documentaries and news never show one picture twice
@@ -4323,6 +4441,7 @@ def draw_one(prompt, style, refs=(), jobs=None):
             PAINTED["last_error"] = str(e)[:300]
             print(f"🎨 Seedream failed, OpenAI draws: {str(e)[:300]}")
     PAINTED["openai"] += 1
+    _spend(0.15)  # (what one OpenAI picture cost us, Dec 21)
     model = _openai_model("image")
     if refs:
         out = _openai("/v1/images/edits", {"model": model, "prompt": full, "size": "1536x1024", "quality": "high", "n": "1"},
@@ -4416,6 +4535,8 @@ def picfix_task(task):
     st = _get(f"{P}picfix/jobs/{fid}.json")
     if not st or st.get("status") != "drawing":
         return {"ok": False}
+    hit = re.search(r"/prev-([0-9]{4}-[0-9]{6}-[0-9a-f]{6})-", str(st.get("key") or ""))
+    SPEND["pid"] = hit.group(1) if hit else None
     try:
         look_png = _look_png(st)
         if st.get("fresh"):  # 🆕 a new picture from the scene's story + what the customer wants (not from the old picture)
@@ -4846,6 +4967,8 @@ def check_task(task):
     if not st:
         return {"ok": False}
     it = st["items"][k]
+    hit = re.search(r"/prev-([0-9]{4}-[0-9]{6}-[0-9a-f]{6})-", str(it.get("key") or ""))
+    SPEND["pid"] = hit.group(1) if hit else None
     try:
         png = s3.get_object(Bucket=BUCKET, Key=it["key"])["Body"].read()
         ok, why = check_picture(png, it["text"] + (f"\n(The story around it: {it['near']})" if it.get("near") else ""), "")
@@ -5223,7 +5346,7 @@ def preview_get(pid, user):
     out.update({
         "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "people": sc.get("people"), "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),
@@ -5265,6 +5388,7 @@ def preview_redraw(pid, data, user):
     nxt = int(it.get("try", 0)) + 1
     if nxt > REDRAWS_PER_PICTURE and not user.get("admin"):
         return _json(429, {"error": "This picture was drawn again 3 times already. Change its words, or upload your own picture."})
+    SPEND["pid"] = pid
     plan = st["plan"]
     if data.get("draw") and item.startswith("pic_"):  # the customer fixed the description
         plan["scenes"][int(item[4:])]["draw"] = re.sub(r"\s+", " ", str(data["draw"])).strip()[:400]
@@ -5275,8 +5399,12 @@ def preview_redraw(pid, data, user):
         k = int(item[4:])
         near = " | ".join(f"scene {j + 1}: {allt[j]}" for j in (k - 1, k, k + 1) if 0 <= j < len(allt))  # 🔗 the story around it
         sc["draw"] = fix_words(sc["draw"], fix, near)
-    if data.get("draw") or fix:
-        _put(_pv(pid, "state.json"), {**st, "plan": plan})
+    if (data.get("draw") or fix) and item.startswith("pic_"):
+        # 🐞 Dec 25: two fixes at the same time — the AI took seconds, so read the newest plan again and change ONLY this scene
+        new = _get(_pv(pid, "state.json")) or st
+        if int(item[4:]) < len(new["plan"]["scenes"]):
+            new["plan"]["scenes"][int(item[4:])]["draw"] = plan["scenes"][int(item[4:])]["draw"]
+        _put(_pv(pid, "state.json"), new)
     _kick(pid, item, nxt)
     return _json(200, {"ok": True, "draw": plan["scenes"][int(item[4:])]["draw"] if item.startswith("pic_") else None})
 
@@ -5305,6 +5433,7 @@ def fix_words(draw, fix, text=""):
 def handler(event, context=None):
     if event.get("hehu_watch"):  # EventBridge, every 15 minutes
         return watch()
+    SPEND["pid"] = (event.get("hehu_preview") or {}).get("pid")
     if event.get("hehu_preview"):  # 🎨 a background picture run (preview_start / _kick)
         return preview_task(event["hehu_preview"])
     if event.get("hehu_fix"):  # 🔄 a background "fix this picture" run (picfix_start)
@@ -5473,6 +5602,9 @@ def handler(event, context=None):
         m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/edit", path)
         if m and method == "GET":  # ✏️ open a finished video in Create to change / add scenes
             return job_for_edit(m.group(1), user)
+        m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/upright", path)
+        if m and method == "POST":
+            return make_upright(m.group(1), user)
         m = re.fullmatch(r"/studio/jobs/([0-9]{4}-[0-9]{6}-[0-9a-f]{6})/music", path)
         if m and method == "POST":
             return change_music(m.group(1), body(event), user)

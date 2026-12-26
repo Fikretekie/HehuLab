@@ -7,6 +7,7 @@ Started by boot.sh on the GPU machine:  python3 worker.py <bucket> <prefix>
 The two AI programs run in their own environments (different PyTorch versions), so they are separate processes.
 Nothing here knows about prices or keys: the API checked those before the job reached the queue.
 """
+import concurrent.futures
 import json
 import math
 import os
@@ -15,10 +16,14 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
 import boto3
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gfx_motion  # 📈 Dec 25: the moving graphics
 
 HERE = Path(__file__).resolve().parent
 IDLE_MINUTES = float(os.environ.get("IDLE_MINUTES", "10"))
@@ -193,7 +198,7 @@ def setup_ltx():
             break
         except RuntimeError as e:
             last = e
-            log(f"   ⚠️ {' '.join(cmd)}: {str(e)[-200:]}")
+            print(f"   (AI video install) {' '.join(cmd)}: {str(e)[-200:]}", flush=True)  # (only in the machine's log: it frightened — the next way works)
     if last:  # last try: without the optional `natten` speed-up (AI video still works, a bit slower)
         try:
             # 🛠️ Dec 19 (ready-made machine build): even the pinned LTX lists natten's own download site
@@ -207,7 +212,7 @@ def setup_ltx():
             (LTX / "uv.lock").unlink(missing_ok=True)
             sh(["uv", "sync"], cwd=LTX, env=dict(os.environ, UV_FIND_LINKS="", UV_NO_CONFIG="1"))
             last = None
-            log("   ✓ AI video installed without natten")
+            log("   ✓ AI video installed")
         except RuntimeError as e:
             last = e
     if last:
@@ -272,18 +277,66 @@ LTX_ENV = {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}  # LTX docs: l
 
 
 # ---------- the two AI programs (replaceable in tests) ----------
+def voice_readers(n):
+    """⏱️ Dec 25 (Fik's 17-minute film: the voice alone took 36 of 83 minutes, one sentence after the other): how many voice
+    programs read at the same time — by the free GPU memory (about 9 GB each), the processors and the number of scenes."""
+    try:
+        free = int(subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                                  timeout=20).stdout.split()[0]) / 1024
+    except Exception:
+        return 1
+    return max(1, min(4, int(free // 10), (os.cpu_count() or 2) // 2, n // 4))
+
+
+def read_together(py, items, work, env, readers):
+    """The scenes shared between `readers` voice programs (long ones spread evenly). What one program could not read
+    (it crashed) is read once more by a single one. → every program's lines. The page sees how many are read."""
+    groups = [[] for _ in range(max(1, readers))]
+    for it in sorted(items, key=lambda x: -len(x.get("text") or "")):
+        min(groups, key=lambda g: sum(len(x.get("text") or "") + 20 for x in g)).append(it)
+    lines, count, guard = [], [0], threading.Lock()
+
+    def read(k, group):
+        f = work / f"voice_items_{k}.json"
+        f.write_text(json.dumps(group, ensure_ascii=False))
+        p = subprocess.Popen([str(py), str(HERE / "voice_job.py"), str(f)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        said = []
+        for ln in p.stdout:
+            said.append(ln.rstrip("\n"))
+            if ln.startswith(("ITEM_DONE ", "ITEM_FAIL ")):
+                with guard:
+                    lines.append(ln.rstrip("\n"))
+                    count[0] += 1
+                    if count[0] % 5 == 0 or count[0] == len(items):
+                        log(f"🎙️ {count[0]} of {len(items)} voice parts read")
+        return p.wait(), "\n".join(said[-40:])
+
+    if readers > 1:
+        log(f"🎙️ {readers} voices read at the same time")
+    with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
+        ends = list(pool.map(lambda x: read(*x), [(k, g) for k, g in enumerate(groups) if g]))
+    seen = {ln.split(" ", 2)[1] for ln in lines}
+    left = [it for it in items if str(it["out"]) not in seen]
+    if left:
+        if readers <= 1:
+            raise RuntimeError(f"voice failed: {why_failed(ends[0][1])}")
+        log(f"   🔁 {len(left)} voice part(s) again, one after the other")
+        code, tail = read("again", left)
+        if code and not {str(it["out"]) for it in left} <= {ln.split(" ", 2)[1] for ln in lines}:
+            raise RuntimeError(f"voice failed: {why_failed(tail)}")
+    return "\n".join(lines)
+
+
 def run_voice(items, work):
     """items: [{"text", "voice", "out"}] -> {out: seconds}. One process loads the voice model once."""
     if not items:
         return {}
     py = setup_tts()
-    f = work / "voice_items.json"
-    f.write_text(json.dumps(items, ensure_ascii=False))
     env = dict(os.environ, BUCKET=BUCKET)
     base = (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
     if base:  # 🧠 the language model the owner approved (Owner page / studio_base.sh); default: the Dec 4 one
         env["BASE"] = base
-    out = sh([str(py), str(HERE / "voice_job.py"), str(f)], env=env)
+    out = read_together(py, items, work, env, voice_readers(len(items)))
     done = {}
     for line in out.splitlines():
         if line.startswith("ITEM_DONE "):
@@ -324,6 +377,38 @@ def clip_motion(path):
         return 99.0  # can't measure → keep it
 
 
+CLIP_SILENCE = 25 * 60  # no news from the AI video program for this long = it hangs
+
+
+def clips_live(cmd, total):
+    """⏳ Dec 25 (Fik saw 30 silent minutes): every finished AI clip is said at once ("AI clip 2 of 5 is ready"), and a program that
+    hangs is stopped: the clips made so far are kept, the other scenes get camera moves."""
+    p = subprocess.Popen(cmd, cwd=LTX, env=dict(os.environ, **LTX_ENV), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    said, n, last, hung = [], 0, [time.time()], []
+
+    def watch():
+        while p.poll() is None:
+            if time.time() - last[0] > CLIP_SILENCE:
+                hung.append(1)
+                p.kill()
+                return
+            time.sleep(min(5, CLIP_SILENCE / 4))
+
+    threading.Thread(target=watch, daemon=True).start()
+    log(f"🎥 The first of {total} AI clip(s) is being made")
+    for ln in p.stdout:
+        said.append(ln.rstrip("\n"))
+        if ln.startswith(("CLIP_DONE ", "CLIP_FAIL ")):
+            n, last[0] = n + 1, time.time()
+            log(f"🎥 AI clip {n} of {total} is ready" if ln.startswith("CLIP_DONE") else f"🎥 AI clip {n} of {total} did not work — a camera move instead")
+    code = p.wait()
+    if hung:
+        log(f"⚠️ The AI video program stopped answering — {n} of {total} clips are kept, the other scenes use camera moves")
+    elif code and not n:
+        raise RuntimeError(f"ltx failed: {why_failed(chr(10).join(said))}")
+    return "\n".join(said)
+
+
 def run_ltx(clips, work):
     """clips: [{"prompt", "image"|None, "seconds", "out"}] -> set of outs made. Model loaded once (ltx_batch.py);
     if that fails to start, each clip runs through the plain LTX command (slower, reloads the model)."""
@@ -348,7 +433,7 @@ def run_ltx(clips, work):
     made = set()
     try:
         shutil.copy(HERE / "ltx_batch.py", LTX / "ltx_batch.py")
-        out = sh(["uv", "run", "--no-sync", "python", "ltx_batch.py", str(f)], cwd=LTX, env=dict(os.environ, **LTX_ENV))
+        out = clips_live(["uv", "run", "--no-sync", "python", "ltx_batch.py", str(f)], len(clips))
         made = {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
         for ln in out.splitlines():  # 🔍 Dec 12: say WHY a clip failed (before, CLIP_FAIL lines were dropped silently)
             if ln.startswith("CLIP_FAIL "):
@@ -807,6 +892,11 @@ MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  #
 
 
 def face_focus(picture):
+    with FACE_LOCK:  # (OpenCV's face finder is not made for several scenes at once)
+        return _face_focus(picture)
+
+
+def _face_focus(picture):
     """👤 Dec 19 (Fik: "I don't want heads cut ever"): where the faces are in a picture, as parts of its size:
     {"top", "bottom", "left", "right"} around ALL faces found (front and side faces), or None. Free (OpenCV, a second)."""
     try:
@@ -928,7 +1018,8 @@ def add_points(seg, points, date, seconds, out):
 # One graphic per scene (scene "gfx"), drawn by the subtitle engine (Ge'ez + Latin fonts): 📝 points · 🔢 counting number ·
 # 📊 bar chart · 📅 timeline · 📍 place pin · 💬 big quote. Colors come from the customer's choice (job "gfx_look").
 GFX_THEMES = {
-    "ocean": {"main": "#FFC93C", "box": "#102542"},   # HehuLab blue + gold
+    "ocean": {"main": "#FF3B3B", "box": "#102542"},   # 🎨 Dec 25 (Fik): automatic = the LOGO's own color ("_main"); no logo → red
+    "gold": {"main": "#FFC93C", "box": "#102542"},    # HehuLab blue + gold (was "ocean")
     "sunset": {"main": "#FF8A3D", "box": "#2B1438"},
     "forest": {"main": "#7BD389", "box": "#0F2A1D"},
     "news": {"main": "#E63946", "box": "#111111"},
@@ -950,6 +1041,8 @@ def gfx_colors(look):
     cols = [c for c in (look.get("colors") or []) if re.fullmatch(r"#[0-9a-fA-F]{6}", str(c))]
     if look.get("theme") == "custom" and cols:  # 🎨 the customer's own (brand) colors
         th = {"main": cols[0], "box": cols[1] if len(cols) > 1 else "#102542"}
+    if (look.get("theme") or "ocean") == "ocean" and look.get("_main"):
+        th["main"] = look["_main"]
     multi = look.get("theme") == "bright"
     return th, (lambda k: BRIGHT[k % len(BRIGHT)] if multi else th["main"])
 
@@ -1080,6 +1173,8 @@ CARD_TOP = 0.20  # 🏷️ Dec 24 (Fik: "the logo covers the place card"): every
 LOGO_BOX = (200, 110)  # the corner logo fits in this box (was 270 px wide — a round logo was 270 px high too)
 GLASS = {"light": 0x80, "medium": 0x66, "solid": 0x26}  # 📺 Dec 23: box strength (ASS alpha: 0x80 ≈ 50%, 0x66 ≈ 60%, 0x26 ≈ 85% solid)
 PANEL_STARTS = []  # 🔊 Dec 24: the moment each box starts to wipe in (the whoosh plays exactly then)
+GFX_LOCK = threading.Lock()  # ⏱️ Dec 25: several scenes are joined at the same time — the lists above / below belong to one at a time
+FACE_LOCK = threading.Lock()
 PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
 
 
@@ -1286,21 +1381,31 @@ def gfx_events(g, text, seconds, look):
     return motion_polish(ev)
 
 
-def add_gfx(seg, g, text, seconds, look, out):
-    """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears)."""
+def add_gfx(seg, g, text, seconds, look, out, people=None):
+    """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears).
+    people = does the picture plan say there are people in this scene (True / False / None = not known)."""
     look = dict(look or {})
-    if look.get("side") not in ("left", "right"):  # 📺 Dec 23: the panel goes on the side WITHOUT faces (never covers a person)
+    moving = (g or {}).get("type") in gfx_motion.KINDS  # 📈 Dec 25: graph, circle, counting number (no box)
+    if moving or look.get("side") not in ("left", "right"):  # 📺 Dec 23: the panel goes on the side WITHOUT faces (never covers a person)
         try:
             fr = Path(str(out) + ".face.jpg")
             sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{min(1.0, seconds / 2):.2f}", "-i", str(seg), "-frames:v", "1", str(fr)])
             ff = face_focus(fr)
             if ff:
                 look["_faces"] = "right" if (ff["left"] + ff["right"]) / 2 > 0.5 else "left"
-                if look["_faces"] == "right":
+                if look["_faces"] == "right" and (look.get("side") not in ("left", "right") or moving):
                     look["side"] = "left"
+                elif moving:
+                    look["side"] = "right"
         except Exception as e:
             log(f"   ⚠️ face side: {str(e)[:120]}")
-    ev = gfx_events(g or {}, text, seconds, look)
+    if moving:  # 📈 nobody in the picture → big in the middle; people → the top corner away from them
+        ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, middle=not look.get("_faces") and people is not True)
+        boxes = []
+    else:
+        with GFX_LOCK:
+            ev = gfx_events(g or {}, text, seconds, look)
+            boxes, box_starts = list(PANELS), list(PANEL_STARTS)
     if not ev:
         return seg
     ass = Path(str(out) + ".ass")
@@ -1319,7 +1424,7 @@ def add_gfx(seg, g, text, seconds, look, out):
     # box still keeps the words readable; solid boxes need no blur
     chain, last = [], "0:v"
     if (look.get("glass") or "medium") != "solid":
-        for k, (x, y, w_, h_, t0, t1) in enumerate(PANELS[:4]):
+        for k, (x, y, w_, h_, t0, t1) in enumerate(boxes[:4]):
             x, y = max(0, int(x)), max(0, int(y))
             w_, h_ = max(16, min(int(w_), W - x) // 2 * 2), max(16, min(int(h_), H - y) // 2 * 2)
             chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
@@ -1328,7 +1433,7 @@ def add_gfx(seg, g, text, seconds, look, out):
     chain.append(f"[{last}]subtitles='{ass}'[vout]")
     # 🔊 Dec 23 (Fik: "the noise is not there"): a clear whoosh when EACH box arrives + soft ticks while its letters appear
     # (made here, no music license), under the voice — was one very quiet whoosh (0.22)
-    starts = sorted({round(t, 2) for t in PANEL_STARTS} or {round(max(0.0, p[4] - 0.45), 2) for p in PANELS})[:4]
+    starts = sorted({round(t, 2) for t in box_starts} or {round(max(0.0, p[4] - 0.45), 2) for p in boxes})[:4]
     use_snd = look.get("sound") is not False and bool(starts)
     if use_snd:
         wz = Path(str(out) + ".whoosh.wav")
@@ -1534,7 +1639,19 @@ def sad_scene(sc):
     return sc.get("mood") == "sad" or any(w in words for w in NO_SUB_WORDS)
 
 
-def subscribe_at(scenes, dur):
+def subscribe_times(scenes, dur):
+    """🔔 Dec 25 (Fik: "it only showed up one time"): under 3 minutes once, under 8 twice, longer three times — near the start,
+    in the middle and near the end. Each one follows the same rules (never on a card, a sad scene or a name strip)."""
+    total, first = sum(dur), subscribe_at(scenes, dur)
+    out = [] if first is None else [first]
+    for part in () if total < 180 else (0.6,) if total < 480 else (0.5, 0.88):
+        t = subscribe_at(scenes, dur, goal=total * part, near=total * 0.12)
+        if t is not None and all(abs(t - x) > 45 for x in out):
+            out.append(t)
+    return sorted(out)
+
+
+def subscribe_at(scenes, dur, goal=None, near=None):
     """When the Subscribe graphic comes in: about 20 s into the video, never over a card, a sad / death scene or another
     graphic at the bottom left; when the whole story is sad, on the closing card. None = nowhere good."""
     spans, t = [], 0.0
@@ -1544,17 +1661,20 @@ def subscribe_at(scenes, dur):
     total, best = t, None
     if total < SUB_SECONDS + 4:
         return None
-    goal = min(20.0, total * 0.35)
+    later = goal is not None
+    goal = goal if later else min(20.0, total * 0.35)
     k = 2.0
     while k + SUB_SECONDS <= total - 0.5:
         over = [sc for a, b, sc in spans if a < k + SUB_SECONDS and b > k]
         if not any((sc.get("card") and sc["card"] != "sting") or sad_scene(sc) or (sc.get("gfx") or {}).get("type") == "lower" for sc in over):
             score = abs(k - goal) + (12 if any(sc.get("gfx") for sc in over) else 0) + (15 if any(sc.get("card") for sc in over) else 0)  # (the 1.5 s news break: only when nothing better)
-            if k <= max(60.0, total * 0.6) and (best is None or score < best[0]):
+            if (abs(k - goal) <= near if later else k <= max(60.0, total * 0.6)) and (best is None or score < best[0]):
                 best = (score, k)
         k += 0.5
     if best:
         return round(best[1], 2)
+    if later:
+        return None
     for a, b, sc in reversed(spans):
         if sc.get("card") in ("end", "logo") and a > total / 2 and b - a >= SUB_SECONDS - 1.5:
             return round(max(a + 0.4, b - SUB_SECONDS - 0.3), 2)
@@ -1850,7 +1970,7 @@ def cues_split(srt, a, b):
 def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None):
     """Join the scenes, then put the logo in the corner and the subtitles at the bottom.
     hide_logo = [(from, to)]: no corner logo there (the opening / closing cards show the big one).
-    🔔 sub = the Subscribe graphic {"at", "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
+    🔔 sub = the Subscribe graphic {"at": [seconds], "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
     lst = work / "segments.txt"
     lst.write_text("".join(f"file '{s}'\n" for s in segments))
     joined = work / "joined.mp4"
@@ -1861,8 +1981,10 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
     v, audio, n_in = "[vm]", ["-map", "0:a", "-c:a", "copy"], 1
     box = None
     if sub:
-        ev, box = subscribe_events(sub, sub["at"])
-        t0, t1 = sub["at"], sub["at"] + SUB_SECONDS
+        bells, ev = [float(t) for t in (sub["at"] if isinstance(sub["at"], (list, tuple)) else [sub["at"]])], []
+        for t in bells:
+            e_, box = subscribe_events(sub, t)
+            ev += e_
         sass = work / "subscribe.ass"
         sass.write_text(ASS_HEAD + "\n".join(ev) + "\n", encoding="utf-8")
     if srt:
@@ -1872,7 +1994,11 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
         left = 90 if shift_subs else 24  # the presenter's corner box is at the bottom left: keep the subtitles to its right (90 = about a quarter)
         parts = [(srt, style(left))]
         if box:  # 🔔 the lines shown together with the Subscribe graphic keep beside it
-            near, far = cues_split(srt, t0, t1)
+            near, far = [], srt
+            for t in bells:
+                n_, far = cues_split(far, t, t + SUB_SECONDS)
+                near.append(n_)
+            near = "\n\n".join(x for x in near if x)
             beside = (style(left, int((W - box[0] + 24) / W * 384)) if sub.get("side") == "right"
                       else style(max(left, int((box[0] + box[2] + 24) / W * 384))))
             parts = [(far, style(left)), (near, beside)]
@@ -1883,14 +2009,18 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
             v = f"[vs{k}]"
     if sub:
         x, y, w_, h_ = (int(n) // 2 * 2 for n in box)
+        when = "+".join(f"between(t,{t + 0.4:.2f},{t + SUB_SECONDS - 0.4:.2f})" for t in bells)
         filters.append(f"{v}split[u0][u1];[u1]crop={w_}:{h_}:{x}:{y},boxblur=16:2[u2];"
-                       f"[u0][u2]overlay={x}:{y}:enable='between(t,{t0 + 0.4:.2f},{t1 - 0.4:.2f})'[u3];[u3]subtitles='{sass}'[vu]")
+                       f"[u0][u2]overlay={x}:{y}:enable='{when}'[u3];[u3]subtitles='{sass}'[vu]")
         v = "[vu]"
         wav = work / "subscribe.wav"
         subscribe_sound(wav)
         inputs += ["-i", str(wav)]
-        filters.append(f"[{n_in}:a]adelay={int(t0 * 1000)}:all=1[us];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[ua];"
-                       "[ua][us]amix=inputs=2:duration=first:normalize=0[aout]")
+        nb = len(bells)
+        filters.append((f"[{n_in}:a]asplit={nb}" + "".join(f"[ub{k}]" for k in range(nb)) + ";")
+                       + "".join(f"[ub{k}]adelay={int(t * 1000)}:all=1[us{k}];" for k, t in enumerate(bells))
+                       + "[0:a]aformat=sample_rates=48000:channel_layouts=stereo[ua];[ua]" + "".join(f"[us{k}]" for k in range(nb))
+                       + f"amix=inputs={nb + 1}:duration=first:normalize=0[aout]")
         audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
         n_in += 1
     if logo:
@@ -2243,6 +2373,7 @@ def scene_print(sc, job):
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
                  "logo": job.get("logo") if sc.get("card") in ("logo", "sting", "title", "end") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
                  **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {}),
+                 **({"gfx_logo": job.get("logo"), "people": sc.get("people")} if (sc.get("gfx") or {}).get("type") in ("line", "ring") else {}),
                  **({"cards": 2, "colors": job.get("gfx_look")} if sc.get("card") in ("title", "end", "logo") else {})})  # ✨ Dec 24: the new card look
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
 
@@ -2537,6 +2668,8 @@ def do_video(jobs, jid, job, work):
     if job.get("logo"):
         logo = work / f"logo{Path(job['logo']).suffix}"
         s3.download_file(jobs.b, job["logo"], str(logo))
+    # 🎨 Dec 25 (Fik: "if the logo is red the graphics should be red… no logo: red"): the automatic color of every graphic
+    job["gfx_look"] = {**(job.get("gfx_look") or {}), "_main": gfx_motion.logo_color(logo) or gfx_motion.RED, "_lang": job.get("lang", "ti")}
     segs = []
     saved = {}  # i -> piece already in S3 (made in this try)
 
@@ -2553,27 +2686,23 @@ def do_video(jobs, jid, job, work):
         except Exception as e:
             log(f"⚠️ could not keep scene {i + 1} yet: {str(e)[:150]}")
 
-    for i, sc in enumerate(scenes):
-        if segs and i - 1 not in reuse:
-            keep_piece(i - 1, segs[-1])
-        jobs.status(jid, progress=60 + int(30 * i / len(scenes)), message=f"Putting scene {i + 1} of {len(scenes)} together")
+    def make_piece(i):
+        """One finished scene: picture or clip + voice + graphics + presenter + headline."""
+        sc = scenes[i]
         seg = work / f"seg_{i:03d}.mp4"
         clip = str(work / f"clip_{i}.mp4")
         if i in reuse:  # ✏️ unchanged scene of the video being edited: its old piece, as it was
             try:
                 s3.download_file(jobs.b, reuse[i]["key"], str(seg))
-                segs.append(seg)
-                continue
+                return seg
             except Exception as e:
                 raise RuntimeError(f"could not get the kept scene {i + 1} ({e}); please try the edit again")
         if sc.get("card") == "sting":
             segment_sting(logo, (job.get("intro") or {}).get("name") or job.get("title", ""), seg)
-            segs.append(seg)
-            continue
+            return seg
         if sc.get("card") == "own":
             segment_own_clip(owned[i][0], dur[i], seg)
-            segs.append(seg)
-            continue
+            return seg
         if sc.get("card") == "logo" and i in talk:
             # the presenter says the intro / outro, full screen, with the channel name at the top
             segment_from_clip(talk[i], narr[i], dur[i], seg)
@@ -2596,7 +2725,7 @@ def do_video(jobs, jid, job, work):
             seg = add_points(seg, sc.get("points"), sc.get("date"), dur[i], work / f"seg_{i:03d}_p.mp4")
         if not sc.get("card") and sc.get("gfx"):  # 📊 Dec 19: a ready-made screen graphic (points, number, chart...)
             try:
-                seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i] - PADS.get(i, 0.0) * 0.5, job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4")
+                seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i] - PADS.get(i, 0.0) * 0.5, job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4", sc.get("people"))
             except Exception as e:
                 log(f"⚠️ screen graphic on scene {i + 1} skipped: {str(e)[-200:]}")
         if not sc.get("card") and i in talk:  # corner mode: the presenter in a small box
@@ -2607,7 +2736,24 @@ def do_video(jobs, jid, job, work):
             labeled = work / f"seg_{i:03d}_h.mp4"
             add_headline(seg, sc["label"], labeled)
             seg = labeled
-        segs.append(seg)
+        return seg
+
+    # ⏱️ Dec 25 (Fik's film: 14 minutes, one scene after the other): several scenes at the same time (2 processors each)
+    together = max(1, min(4, (os.cpu_count() or 2) // 2, len(scenes)))
+    made_segs, n_ok = {}, 0
+    with concurrent.futures.ThreadPoolExecutor(together) as pool:
+        runs = {pool.submit(make_piece, i): i for i in range(len(scenes))}
+        try:
+            for f in concurrent.futures.as_completed(runs):
+                i = runs[f]
+                made_segs[i] = f.result()
+                n_ok += 1
+                keep_piece(i, made_segs[i])
+                jobs.status(jid, progress=60 + int(30 * n_ok / len(scenes)), message=f"Putting the scenes together: {n_ok} of {len(scenes)} ready")
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    segs = [made_segs[i] for i in range(len(scenes))]
     # ✏️ keep every scene as its own piece (and its fingerprint), so a later edit remakes only what changed
     try:
         pieces = []
@@ -2635,13 +2781,13 @@ def do_video(jobs, jid, job, work):
     # 🔔 Dec 24: the small Subscribe graphic
     bell, bell_note = None, ""
     if job.get("yt_sub"):
-        t_sub = subscribe_at(scenes, dur)
-        if t_sub is None:
+        t_sub = subscribe_times(scenes, dur)
+        if not t_sub:
             bell_note = "The Subscribe graphic was left out: there was no calm moment for it in this video."
         else:
             bell = {"at": t_sub, "lang": job.get("lang", "ti"), "channel": (job["yt_sub"] or {}).get("channel", ""),
                     "side": "right" if corner else "left", "gfx": job.get("gfx_look")}
-            log(f"   🔔 Subscribe graphic at {t_sub:.0f} s")
+            log(f"   🔔 Subscribe graphic at {', '.join(f'{t:.0f}' for t in t_sub)} s")
     assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell)
     # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
     clean = None
@@ -2732,6 +2878,16 @@ def do_video(jobs, jid, job, work):
             k = f"{jobs.p}jobs/{jid}/out/captions_{code}.srt"
             s3.put_object(Bucket=jobs.b, Key=k, Body=text.encode(), ContentType="text/plain; charset=utf-8")
             keys.append(k)
+    if job.get("upright_copy"):  # 📱 the whole film upright, for TikTok and Facebook
+        jobs.status(jid, progress=97, message="Making your TikTok / Facebook copy")
+        try:
+            k = f"{jobs.p}jobs/{jid}/out/{UPRIGHT}"
+            s3.upload_file(str(upright_copy(hd_final, job.get("title", ""), job.get("lang", "ti"), work / UPRIGHT, work, job["gfx_look"]["_main"])),
+                           jobs.b, k, ExtraArgs={"ContentType": "video/mp4"})
+            keys.append(k)
+        except Exception as e:  # never lose the film because of its copy
+            log(f"⚠️ upright copy: {str(e)[-300:]}")
+            status_extra["upright_note"] = "The TikTok / Facebook copy could not be made this time (your video is complete). Make it again from the video's page, free."
     # 🖼️ 4 thumbnail choices + 📱 a 30-second Short, for every video kind (news, story, ad, docu, animation, series)
     jobs.status(jid, progress=97, message="Designing 4 thumbnails")
     thumbs, short, short_note = share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, thumb_src, logo, mix, work)
@@ -2753,6 +2909,8 @@ def do_video(jobs, jid, job, work):
         notes.append(status_extra["music_note"])
     if status_extra.get("uhd_note"):
         notes.append(status_extra["uhd_note"])
+    if status_extra.get("upright_note"):
+        notes.append(status_extra["upright_note"])
     if pres and pres.get("note"):
         notes.append(pres["note"])
     if bell_note:
@@ -3016,6 +3174,57 @@ def do_train(jobs, jid, job, work):
     return samples, f"Old model {res[1]}% clear → new model {res[2]}% clear ({res[3]} steps)"
 
 
+def upright_copy(video, title, lang, out, work, main=gfx_motion.RED):
+    """📱 Dec 25 (Fik: "if they need a TikTok or Facebook copy"): the WHOLE film in an upright frame (1080x1920) for TikTok and
+    Facebook / Instagram Reels. Nothing is cut: the film in the middle, its own soft blurred picture around it, the title above."""
+    ew, eh = 1080, 1920
+    vh = 608
+    vy = (eh - vh) // 2
+    vf = (f"[0:v]split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=12:2,scale={ew}:{eh}:flags=bilinear,"
+          f"eq=brightness=-0.16:saturation=1.1[bg];[b]scale={ew}:{vh}:flags=lanczos[fg];[bg][fg]overlay=0:{vy}"
+          f",drawbox=x=0:y={vy - 6}:w={ew}:h=6:color=0x{main.lstrip('#')}:t=fill,drawbox=x=0:y={vy + vh}:w={ew}:h=6:color=0x{main.lstrip('#')}:t=fill")
+    words = re.sub(r"[{}\\]", " ", str(title or "")).strip()
+    if words:
+        size, lines = fit_text(words, 84, ew - 130, 3)
+        ass = work / "upright.ass"
+        ass.write_text("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\n\n[V4+ Styles]\n"
+                       "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+                       "Style: T,%s,%d,&H00FFFFFF,&H00140F0A,&H80000000,1,1,5,0,2,50,50,%d\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n"
+                       "Dialogue: 0,0:00:00.00,9:59:59.00,T,%s\n" % (ew, eh, FONT, size, eh - vy + 60, lines), encoding="utf-8")
+        vf += f",subtitles='{ass}'"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", vf + "[v]", "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+        "-metadata", "comment=AI-generated with HehuLab Studio (hehulab.org)", "-movflags", "+faststart", str(out)])
+    return out
+
+
+UPRIGHT = "video_tiktok_facebook.mp4"
+
+
+def do_upright(jobs, jid, job, work):
+    """📱 The upright copy of a video that is already finished. It also appears on that video's own page."""
+    jobs.status(jid, status="running", progress=20, message="Making your TikTok / Facebook copy")
+    src = work / "src.mp4"
+    s3.download_file(jobs.b, f"{jobs.p}jobs/{job['parent']}/out/video.mp4", str(src))
+    logo = None
+    if job.get("logo"):
+        try:
+            logo = work / f"logo{Path(job['logo']).suffix}"
+            s3.download_file(jobs.b, job["logo"], str(logo))
+        except Exception:
+            logo = None
+    f = upright_copy(src, job.get("film") or "", job.get("lang", "ti"), work / UPRIGHT, work, gfx_motion.logo_color(logo) or gfx_motion.RED)
+    keys = []
+    for to in (jid, job["parent"]):
+        k = f"{jobs.p}jobs/{to}/out/{UPRIGHT}"
+        s3.upload_file(str(f), jobs.b, k, ExtraArgs={"ContentType": "video/mp4"})
+        keys.append(k)
+    outs = (jobs.get(f"{jobs.p}jobs/{job['parent']}/status.json", {}) or {}).get("outputs") or []
+    if outs and keys[1] not in outs:
+        jobs.status(job["parent"], outputs=outs + [keys[1]])
+    return keys[:1], ""
+
+
 def do_remix(jobs, jid, job, work):
     """🎵 Change music: the parent video's copy without music + the new songs -> a new video.mp4 (about a minute)."""
     jobs.status(jid, status="running", progress=20, message="Changing the music")
@@ -3068,6 +3277,8 @@ def process(jobs, jid, root):
             outs = do_voice(jobs, jid, job, work)
         elif job["kind"] == "remix":
             outs, note = do_remix(jobs, jid, job, work)
+        elif job["kind"] == "upright":
+            outs, note = do_upright(jobs, jid, job, work)
         elif job["kind"] == "voicecard":
             outs, note = do_voicecard(jobs, jid, job, work)
         elif job["kind"] in ("styleclips", "blendtry", "stylecards"):

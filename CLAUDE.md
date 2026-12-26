@@ -171,6 +171,14 @@ session, not here.
 - 🐞 **FIXED Dec 25 (Fik's 93-scene film: "could not plan the pictures"; tests + browser clicks, not live-tested):** the picture planner asked 60 scenes in
   one AI call (120 s limit) → 20 scenes + cards first, then 16 at a time, 6 at once, each part tried twice (describe_try / describe_many); percent; a dead
   run = failed after 5 min; chat shows a red box + 🔁 Try again (it kept spinning, and "draw" again did nothing); Editor "🎨 Draw the pictures again".
+- 🏗️ **BUILT Dec 25 19:30 (110 API + 27 worker tests, clicked through in a browser on computer + phone size; NOT deployed, NOT tested on the GPU):**
+  items 3, 4, 5, 6, 7 (true cost = every AI call + every drawing in previews/<id>/spent/; graphics reading, titles, chat not counted: cents), 8, 9, 10, 11 of the list below ·
+  📈 worker/gfx_motion.py (line, ring, count: transparent, logo color / red, X + Y lines, middle when scene `people` = false) · 📍 fewer place cards (API fewer_places +
+  Create capCards: only a NEW place / year, never beside another graphic) · ✕ `gfxOff` per scene + "Removed graphics" box (chat cards, Your video, Editor) ·
+  📱 TikTok / Facebook copy of the WHOLE film (video_tiktok_facebook.mp4: `upright_copy` at Make, or the free button on any finished video → job kind "upright") ·
+  👁️ video page: thumbnails open big (◀ ▶), every video plays on the page, download is separate · 🎙️ up to 4 voice programs at once + 4 scenes joined at once.
+  ⏱️ REAL minutes of the 17-min film (time_check.sh): 83 min = voice 36 · 5 AI clips 21 · joining 96 scenes 14 · music + finish 10 · LTX install 2.4 (so NOT the install: a
+  ready-made machine saves only ~3–5 min). STILL TO BUILD before the deploy: item 1 (fix similar pictures), item 2 (look guide: Fik checks the table first), 👥 GPU sharing.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.

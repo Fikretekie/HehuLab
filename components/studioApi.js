@@ -214,10 +214,12 @@ export const getCheck = (id) => call(`/studio/picture/check/${id}`);
 export const askHehu = (messages, state, chatLang) => call("/studio/hehu", { method: "POST", body: { messages, state, chat_lang: chatLang } }); // 💬 Dec 19
 export const startGraphics = (lang, kind, scenes, only = null) => call("/studio/graphics", { method: "POST", body: { lang, kind, scenes, ...(only ? { only } : {}) } }); // 📊 Dec 19
 export const getGraphics = (id) => call(`/studio/graphics/${id}`);
-// 📊 Dec 19: the 6 ready-made screen graphics and the color themes (the worker draws them the same way)
+// 📊 Dec 19 (📈 Dec 25: + graph, circle): the ready-made screen graphics and the color themes (the worker draws them the same way)
 export const GFX_KINDS = [
   { id: "points", icon: "📝", name: "Points", note: "up to 5 short points, one at a time" },
   { id: "count", icon: "🔢", name: "Counting number", note: "1,000,000 → 2,000,000" },
+  { id: "line", icon: "📈", name: "Growing graph", note: "a line that climbs year by year" },
+  { id: "ring", icon: "⭕", name: "Circle", note: "fills up to a percent" },
   { id: "bar", icon: "📊", name: "Bar chart", note: "compare up to 6 numbers" },
   { id: "timeline", icon: "📅", name: "Timeline", note: "years along a line" },
   { id: "place", icon: "📍", name: "Place + date", note: "where (and when) it happens — top corner" },
@@ -225,7 +227,8 @@ export const GFX_KINDS = [
   { id: "lower", icon: "🏷️", name: "Name strip", note: "the TV name tag at the bottom (lower third)" },
 ];
 export const GFX_THEMES = [
-  { id: "ocean", name: "Blue + gold", main: "#FFC93C", box: "#102542" },
+  { id: "ocean", name: "🏷️ Auto — your logo's color", main: "#FF3B3B", box: "#102542" }, // Dec 25 (Fik): the logo's color by itself, red without a logo
+  { id: "gold", name: "Blue + gold", main: "#FFC93C", box: "#102542" },
   { id: "sunset", name: "Sunset", main: "#FF8A3D", box: "#2B1438" },
   { id: "forest", name: "Green", main: "#7BD389", box: "#0F2A1D" },
   { id: "news", name: "News red", main: "#E63946", box: "#111111" },
@@ -237,6 +240,8 @@ export function gfxSummary(g) {
   if (!g) return "";
   if (g.type === "points") return (g.items || []).map((x) => x.text).join(" · ");
   if (g.type === "count") return `${Number(g.from || 0).toLocaleString()} → ${Number(g.to || 0).toLocaleString()} ${g.unit || ""} ${g.label ? "· " + g.label : ""}`.trim();
+  if (g.type === "line") return `${g.title ? g.title + ": " : ""}${(g.points || []).map((b) => `${b.x} = ${Number(b.y).toLocaleString()}`).join(" → ")} ${g.unit || ""}`.trim();
+  if (g.type === "ring") return `${g.percent}% ${g.label || ""}`.trim();
   if (g.type === "bar") return `${g.title ? g.title + ": " : ""}${(g.bars || []).map((b) => `${b.label} ${Number(b.value).toLocaleString()}`).join(" · ")}`;
   if (g.type === "timeline") return (g.items || []).map((x) => `${x.when} ${x.what}`.trim()).join(" → ");
   if (g.type === "place") return `${g.when ? g.when + " · " : ""}${g.name || ""}${g.sub ? ", " + g.sub : ""}`;
@@ -376,6 +381,7 @@ export async function uploadMyMusic(file, title) {
 }
 export const musicPlan = (style, scenes, ends, seed, songs) => // songs: 3 / 5 / 0 = any (Dec 18)
   call("/studio/music/plan", { method: "POST", body: { style, ends, seed, songs: songs || null, scenes: scenes.map((s) => ({ text: s.text, prompt: s.prompt, seconds: s.seconds, moment: Boolean(s.moment), mood: s.mood || null })) } });
+export const makeUpright = (id) => call(`/studio/jobs/${id}/upright`, { method: "POST", body: {} }); // 📱 Dec 25: TikTok / Facebook copy
 export const changeMusic = (id, music) => call(`/studio/jobs/${id}/music`, { method: "POST", body: { music } });
 export async function musicAdd(file, title, folders, source) {
   const type = file.type || "audio/mpeg";

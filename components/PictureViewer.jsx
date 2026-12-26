@@ -33,7 +33,8 @@ export default function PictureViewer({ pictures, at, setAt, fix = null, fixFirs
           <img src={p.url} alt={`Scene ${p.n}`} className={`${open ? "max-h-[42vh]" : "max-h-[72vh]"} w-full rounded-2xl object-contain`} />
           {fix && !open && <p className="mt-3 text-center"><button type="button" className="btn-brand py-2 text-base" onClick={() => setOpen(true)}>✏️ Change this picture</button></p>}
           {fix && open && <div className="mt-3"><PictureFix key={p.n} n={p.n} q={p.q} price={fix.price} onWords={fix.onWords} onOwn={fix.onOwn} onDone={() => setAt(null)} /></div>}
-          <p className="mt-2 text-center font-geez text-sm font-bold text-white">Scene {p.n} · {k + 1} of {list.length}{p.text ? ` · ${p.text.slice(0, 140)}` : ""}</p>
+          {p.dl && <p className="mt-3 text-center"><a href={p.dl} download className="btn-brand inline-block py-2 text-base">⬇️ Download this picture</a></p>}
+          <p className="mt-2 text-center font-geez text-sm font-bold text-white">{p.label || `Scene ${p.n}`} · {k + 1} of {list.length}{p.text ? ` · ${p.text.slice(0, 140)}` : ""}</p>
         </div>
         <button type="button" disabled={!list[k + 1]} onClick={() => setAt(list[k + 1].n)}
           className="rounded-full bg-white/10 px-4 py-6 text-3xl font-extrabold text-white disabled:opacity-20">▶</button>

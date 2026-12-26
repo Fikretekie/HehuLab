@@ -1282,7 +1282,7 @@ def test_screen_graphics_long_film(api, monkeypatch):
         tries[n] = tries.get(n, 0) + 1
         if n == 25 and tries[n] == 1 or n == 73:
             raise RuntimeError("busy")
-        return {"choices": [{"message": {"content": json.dumps({"graphics": [{"n": n, "type": "place", "name": "Darfur", "say": "x"}]})}}]}
+        return {"choices": [{"message": {"content": json.dumps({"graphics": [{"n": n, "type": "place", "name": f"Darfur {n}", "say": "x"}]})}}]}
     monkeypatch.setattr(api, "_openai", fake)
     seen = []
     out = api.gfx_suggest([{"text": f"scene {i}"} for i in range(93)], "ti", "docu", None, lambda k, n: seen.append((k, n)))
@@ -1897,3 +1897,57 @@ def test_an_answer_in_the_wrong_format_goes_to_openai(api, monkeypatch):
             api._openai("/v1/chat/completions", {**JOB, "_need": need}, timeout=40)
             assert [x[0] for x in asked] == (["qwen"] if is_ok else ["qwen", "openai"]), (need, a)
             assert not any(k.startswith("_") for x in asked for k in x[1])
+
+
+def test_growing_graphics_and_fewer_place_cards(api):
+    """📈📍 Dec 25 (Fik): graphs + circles; a place card only when the place or year is new, never beside another graphic."""
+    g = api.gfx_clean({"type": "line", "title": "t", "points": [{"x": "2007", "y": "5,000,000"}, {"x": 2016, "y": 15e6}], "say": "x"})
+    assert g["points"] == [{"x": "2007", "y": 5000000}, {"x": "2016", "y": 15000000}]
+    assert api.gfx_clean({"type": "line", "points": [{"x": "2007", "y": 5}]}) is None  # a graph needs 2 points
+    assert api.gfx_clean({"type": "ring", "percent": 75, "label": "a"})["percent"] == 75
+    assert api.gfx_clean({"type": "ring", "percent": 140}) is None
+    P = lambda n, name, when="": {"n": n, "gfx": {"type": "place", "name": name, "when": when}}
+    L = lambda n: {"n": n, "gfx": {"type": "line"}}
+    out = api.fewer_places([P(1, "Metema"), P(2, "Gondar"), P(4, "Metema"), P(6, "Gondar"), P(9, "Gondar"), P(11, "Gondar", "1889"), L(13), P(14, "Asmara"), P(16, "Asmara")])
+    assert [x["n"] for x in out] == [1, 6, 11, 13, 16]
+    assert len(api.fewer_places([P(n, "Darfur") for n in range(1, 94)])) == 1
+    job = api.validate({"kind": "video", "style": "docu", "upright_copy": True, "scenes": [{"text": "x", "motion": False, "people": False, "gfx": g}]})
+    assert job["upright_copy"] is True and job["scenes"][0]["people"] is False and job["scenes"][0]["gfx"]["type"] == "line"
+
+
+def test_upright_copy_for_tiktok(acc):
+    """📱 Dec 25: one free upright copy of a finished video; pressed twice = the same copy; it is only offered when it can be made."""
+    S = lambda jid, name, d: acc.s3.put_object(Bucket=acc.BUCKET, Key=f"studio/jobs/{jid}/{name}", Body=json.dumps(d).encode())
+    code, b = call(acc, "POST", "/studio/jobs", {"kind": "video", "style": "news", "title": "ዜና", "scenes": [{"text": "ሰላም " * 5, "motion": False}]})
+    jid = b["id"]
+    assert call(acc, "POST", f"/studio/jobs/{jid}/upright", {})[0] == 400  # not ready yet
+    acc.s3.put_object(Bucket=acc.BUCKET, Key=f"studio/jobs/{jid}/out/video.mp4", Body=b"x")
+    S(jid, "status.json", {"status": "done", "outputs": [f"studio/jobs/{jid}/out/video.mp4"]})
+    assert call(acc, "GET", f"/studio/jobs/{jid}")[1]["can_upright"] is True
+    code, r = call(acc, "POST", f"/studio/jobs/{jid}/upright", {})
+    assert code == 200 and r["status"] == "queued"
+    job = acc._get(f"studio/jobs/{r['id']}/job.json")
+    assert job["kind"] == "upright" and job["parent"] == jid and job["quote"]["price_usd"] == 0 and job["film"] == "ዜና"
+    assert call(acc, "POST", f"/studio/jobs/{jid}/upright", {})[1]["id"] == r["id"]
+    assert call(acc, "GET", f"/studio/jobs/{jid}")[1]["upright_job"] == r["id"]
+    S(jid, "status.json", {"status": "done", "outputs": [f"studio/jobs/{jid}/out/video.mp4", f"studio/jobs/{jid}/out/video_tiktok_facebook.mp4"]})
+    assert call(acc, "GET", f"/studio/jobs/{jid}")[1]["can_upright"] is False
+    assert call(acc, "POST", f"/studio/jobs/{jid}/upright", {})[1]["status"] == "done"
+
+
+def test_true_cost_counts_every_ai_call(api):
+    """👑 Dec 25: text AI + thrown-away drawings are in our cost."""
+    pid = "1225-120000-abcdef"
+    job = {"pv_ids": [pid], "quote": {"pictures": 10}}
+    st = {"status": "done", "took_seconds": 3600}
+    old = api.real_cost(job, st)
+    assert old == round(api.GPU_RATE + 0.35, 2)
+    api.SPEND["pid"] = pid
+    try:
+        for _ in range(12):
+            api._spend(0.035)
+        api._spend(api._tokens_usd("gpt-6-sol-2026", {"prompt_tokens": 100000, "completion_tokens": 10000}))
+    finally:
+        api.SPEND["pid"] = None
+    api._spend(5)  # no picture set: nothing is noted
+    assert api.real_cost(job, st) == round(api.GPU_RATE + 0.42 + 0.30, 2)
