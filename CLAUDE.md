@@ -218,6 +218,13 @@ session, not here.
 - 🔎 **GPU cost research (Dec 26, from our cost FORMULA, not a measured film):** 10-min docu, 3 clips = 88 GPU minutes $3.30: joining + finish 20 min $0.75 (libx264 = CPU only on a GPU
   machine) · clips $0.62 · voice $0.60 · helpers starting $0.60 · start $0.37 · idle after $0.37. So 36 min ($1.34, 41%) make nothing. Ideas, waiting for his go: idle 10 → 3 min ·
   ready-made machine · NVENC for joining · "No hurry" without helpers · later RunPod L40S $1.09/h.
+- 💰 **HALF COST for long movies + seasons (Fik asked for deep research, Dec 26 06:09; waiting for his go, nothing built):** 40-min movie, 240 pictures, 10 clips, by our formula $24.89 =
+  pictures 10.92 + GPU 9.07 (243 min) + text AI 4.90. Plan (estimates): 1 Seedream 5.0 FLASH (OpenRouter bytedance-seed/seedream-5-0-flash, $0.018, references free, ≤ 10) instead of Lite $0.035
+  = -5.30, test faces side by side first · 2 LTX clips WITHOUT --offload cpu: another team, same L40S + distilled + fp8-cast, 1536x1024 x 121 frames = 66 s a clip, ~25 GB peak
+  (inferencekey.com/research/ltx-2-5-video-own-lora); we plan 5.5 min a clip = -1.31 (our Dec 12 out-of-memory must be tested again) · 3 joining with NVENC = -1.31 ·
+  4 faster voice: chatterbox-vllm (multilingual early, has quality losses → Tigrinya blind test) = -1.19 · 5 "No hurry": no helpers + idle 3 min = -1.16 · 6 text AI: fixed rules FIRST in
+  every prompt (Qwen4 Max cached input = 5% of the price) = about -1.50. Sum about $13.10 (-47%); + Oregon Spot (us-west-2 ~$1.17/h) about $11.20 (-55%).
+  Later idea: FLUX.2 klein 4B (Apache 2.0, 4 references) on our own GPU, weaker hands. Rejected: hosted LTX API, AWS China, Asia.
 - 📋 **NEXT DEPLOY (Fik, Dec 25 11:36: "add those in the next deploy, not now") — start only after his RSF film is made:**
   1. 🔁 **Fix one picture → fix the similar ones:** after a picture is fixed (e.g. "RSF fighters: head wrap, no helmet"), ask "N other pictures may have the
      same problem — fix them too?" with the pictures and ticks (he unticks the right ones, e.g. Sudan's ARMY keeps helmets), price shown before the tap.
