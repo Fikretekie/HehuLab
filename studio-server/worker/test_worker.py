@@ -806,3 +806,20 @@ def test_new_women_are_measured_against_strangers():
     people = [{"emb": rng.normal(size=(1, 64)) + 1} for _ in range(3)]
     level = ns["stranger_level"]([{"emb": rng.normal(size=(1, 64)) + 1} for _ in range(40)], people)
     assert 40 < level < 80 and ns["stranger_level"]([], people) is None
+
+
+def test_far_pairs_use_every_stranger_once_and_stay_away():
+    import numpy as np
+    src = open(os.path.join(os.path.dirname(__file__), "blend_try.py"), encoding="utf-8").read()
+    ns = {"np": np}
+    exec(src[src.index("def far_pairs"):src.index("# 📏 Dec 23: measure voices")], ns)
+    rng = np.random.default_rng(4)
+    people = [{"emb": rng.normal(size=(1, 64)) + 1} for _ in range(4)]
+    pool = [{"name": k, "emb": rng.normal(size=(1, 64)) + 1} for k in range(50)]
+    unit = lambda e: e.reshape(-1) / np.linalg.norm(e)
+    near = lambda es: max(float(unit(sum(unit(e) for e in es)) @ unit(p["emb"])) for p in people)
+    got = ns["far_pairs"](pool, people, 6)
+    names = [p["name"] for g in got for p in g]
+    assert len(got) == 6 and len(set(names)) == 12
+    assert np.mean([near([p["emb"] for p in g]) for g in got]) < np.mean([near([pool[k]["emb"], pool[k + 1]["emb"]]) for k in range(0, 48, 2)])
+    assert len(ns["far_pairs"](pool[:3], people, 6)) == 1 and ns["far_pairs"]([], people, 2) == []

@@ -312,6 +312,10 @@ session, not here.
   stranger_level(): closer to Ruth / Adiam / Aki / the journalist than 9 of 10 unrelated pool women = thrown out, never shown. Don't show him similarity percents. He wants ~6 women in the Studio; kids' site voices untouched (told him).
   🧪 22:15 RESULT (women order 1227-030504-14ec4f, 7 min): all 9 thrown out, every one "a little like Aki"; clear 84–100%. Training order 1227-030505-021544 queued 22:05 (base v3/multi, 6,449 sentences, 653 hard, 586 journalist).
   Suspect: stranger_level() compares ENGLISH pool recordings with Tigrinya read by our own machine = the limit is probably too low (NOT proven). deploy/women_check.sh prints the numbers + the men's (same machine, same line).
+  📏 22:17 NUMBERS: women 81–85 (Aki), 75–80 (journalist); Hana 89, Zuri 92, Ayana 88; the 3 men 71–73 vs Aki; unrelated pool women up to 80 (9 of 10) → my "limit too low because of English" idea was WRONG; and the
+  men's rule of 75 is stricter than total strangers score for women. Likely cause: an average of 4 people = a middle voice, a little like everybody.
+  🔁 2nd WAY (built 22:35, whole program run with pretend voices, NOT on the GPU): deploy/women_again.sh [page <order>] → blend_try far_pairs(): 12 women (woman10–21) from 2 strangers each, library + train.clean.100, nobody
+  twice, half with Liban's rhythm (`rhythm`); `control` = 3 ordinary strangers through the same machine as the ruler; passes = not closer than a real stranger. It uploads only blend_try.py (no go.sh while the training runs).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

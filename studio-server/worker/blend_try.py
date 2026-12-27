@@ -135,10 +135,14 @@ if job.get("pool"):
     files = [x for x in HfApi().list_repo_files(pj["repo"], repo_type="dataset")
              if x.endswith(".parquet") and any(f"/{sp}/" in x for sp in pj["splits"])]
     vj.log(f"👥 pool: {len(files)} files")
+    keep_files = not pj.get("tidy")
     per = {}
     for fn in files:
         try:
-            t = pq.read_table(hf_hub_download(pj["repo"], fn, repo_type="dataset"), columns=["audio", "speaker_id"])
+            local = hf_hub_download(pj["repo"], fn, repo_type="dataset")
+            t = pq.read_table(local, columns=["audio", "speaker_id"])
+            if not keep_files:  # a big pool (about 8 GB): read, then away with it
+                Path(local).resolve().unlink(missing_ok=True)
         except Exception as e:
             vj.log(f"   ⚠️ {fn}: {e}"); continue
         for au, spk_id in zip(t.column("audio").to_pylist(), t.column("speaker_id").to_pylist()):
@@ -196,6 +200,24 @@ def stranger_level(pool, people):
     return round(100 * float(np.percentile(tops, 90))) if len(tops) >= 5 else None
 
 
+def far_pairs(pool, people, n, size=2):
+    """👩 Dec 26, 2nd try: the first 9 women were AVERAGES of 4 strangers; an average is a "middle" voice, and a middle voice is a little like everybody.
+    Now only `size` strangers per woman: the combination farthest from the people we know, nobody used twice, and not like the women already made."""
+    from itertools import combinations
+    unit = lambda e: np.asarray(e, dtype=np.float64).reshape(-1) / (np.linalg.norm(np.asarray(e, dtype=np.float64)) + 1e-9)
+    ppl, vec = [unit(r["emb"]) for r in people], [unit(p["emb"]) for p in pool]
+    idx = sorted(range(len(pool)), key=lambda i: max(float(vec[i] @ q) for q in ppl))[:40]
+    combos = [(c, unit(sum(vec[i] for i in c))) for c in combinations(idx, size)]
+    used, made, out = set(), [], []
+    for _ in range(n):
+        free = [(c, e) for c, e in combos if not used & set(c)]
+        if not free:
+            break
+        c, e = min(free, key=lambda x: max(float(x[1] @ q) for q in ppl) + 0.3 * max([float(x[1] @ m) for m in made] or [0]))
+        used |= set(c); made.append(e); out.append([pool[i] for i in c])
+    return out
+
+
 # 📏 Dec 23: measure voices Fik already approved (e.g. Hana vs Ruth/Adiam/Aki) — so we know what "a new person" scores
 calib = []
 for name, key in (job.get("calibrate") or {}).items():
@@ -205,8 +227,29 @@ for name, key in (job.get("calibrate") or {}).items():
         vj.log(f"   ⚠️ calibrate {name}: {e}")
 if job.get("variants"):
     by = {g["name"]: g for g in girls}
-    made = []
+    made, PAIRS = [], {}
+    for grp in {tuple(v["pair"]) for v in job["variants"] if v.get("pair")}:  # 👩 2 strangers per woman, chosen together per pitch group
+        group = [p for p in POOL if grp[0] <= p["f0"] < grp[1]]
+        PAIRS[grp] = far_pairs(group, REAL, sum(tuple(v.get("pair") or ()) == grp for v in job["variants"]))
+        vj.log(f"   👩 pitch {grp[0]} to {grp[1]}: {len(group)} strangers, {len(PAIRS[grp])} new women")
     for v in job["variants"]:
+        if v.get("pair") or v.get("control"):
+            if v.get("control"):  # 📏 one ordinary stranger alone, through the same machine and the same line: the fair ruler. Never shown, never a voice of ours
+                pick = [sorted(POOL, key=lambda p: p["f0"])[int(len(POOL) * float(v["control"]))]]
+            else:
+                if not PAIRS[tuple(v["pair"])]:
+                    vj.log(f"   ⚠️ {v['tag']}: no strangers left in this pitch group"); continue
+                pick = PAIRS[tuple(v["pair"])].pop(0)
+            e = sum(p["emb"] for p in pick) / len(pick)
+            parts = [p["clips"][k % len(p["clips"])][int(0.3 * SR): int(2.8 * SR)] for k in range(4) for p in pick]
+            fade = int(0.12 * SR); src_clip = parts[0]
+            for p in parts[1:]:
+                wv = np.linspace(0, 1, fade)
+                src_clip = np.concatenate([src_clip[:-fade], src_clip[-fade:] * (1 - wv) + p[:fade] * wv, p[fade:]])
+            clip = (src_clip[: 10 * SR] / (np.max(np.abs(src_clip)) + 1e-6) * 0.9).astype(np.float32)
+            made.append({"name": v["tag"], "emb": e / e.norm(dim=-1, keepdim=True), "xv": sum(p["xv"] for p in pick) / len(pick), "clip": clip,
+                         "share": 0.0, "rhythm": v.get("rhythm"), "control": bool(v.get("control"))})
+            continue
         if v.get("pseudo") and POOL:  # 👨 a person who does not exist: the men farthest from the real people, averaged
             avoid = [g for g in girls if g["name"] in v["pseudo"].get("avoid", [])]
             def near(p):
@@ -301,6 +344,9 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
         ref["embedding"] = (HER * her_xv + (1 - HER) * g["xv"]).to(vj.dev)  # …and a fingerprint that is mostly her
         cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=tok,
                          emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)  # the RHYTHM comes from the journalist
+        if g.get("rhythm"):  # 🎵 the rhythm comes from one of our men (a stranger too) instead of the journalist's own recording
+            rt, _ = vj.s3tok.forward([librosa.resample(load(g["rhythm"]), orig_sr=SR, target_sr=S16)[: 6 * S16]], max_len=plen)
+            cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=torch.atleast_2d(rt).cpu(), emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)
         w, heard, pct, tries = vj.say(vj.normalize(line), cond, ref, 0.35, 0.7)
         own = tok
         if job.get("own_prompt"):  # 👩 the journalist's recording leaves the voice card: from now on the new woman follows her OWN reading (same rhythm)
@@ -308,6 +354,9 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
             own = torch.atleast_2d(p2).cpu()
             cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=own, emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)
             w, heard, pct, tries = vj.say(vj.normalize(line), cond, ref, 0.35, 0.7)
+        if g.get("control"):
+            report.setdefault("controls", []).append({"name": g["name"], "clear_pct": pct, "like": likeness(w)})
+            vj.log(f"   📏 {g['name']}: measured"); continue
         tag = f"{sname}_{g['name'].lower()}"
         out = vj.OUT / f"blend_{tag}.mp3"
         vj.mp3(w, out)
