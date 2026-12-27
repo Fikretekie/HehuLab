@@ -3510,7 +3510,7 @@ def do_voicecard(jobs, jid, job, work):
 def do_styleclips(jobs, jid, job, work):
     """🎙️ Owner job (Dec 21): find the journalist's best storytelling / news / lively clips (style_clips.py) and let the
     AI read a test line in each style, so Fik can listen and pick her style cards."""
-    jobs.status(jid, status="running", progress=10, message="Listening to all her recordings (about 20 minutes)")
+    jobs.status(jid, status="running", progress=10, message={"blendtry": "Making and testing the new voices", "stylecards": "Reading every voice in every style and language"}.get(job["kind"], "Listening to all her recordings (about 20 minutes)"))
     py = setup_tts()
     f = work / "style_job.json"
     f.write_text(json.dumps({**job, "out": f"{jobs.p}jobs/{jid}/out/"}, ensure_ascii=False))

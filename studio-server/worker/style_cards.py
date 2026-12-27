@@ -63,17 +63,18 @@ def save(card, name):
     vj.s3.upload_file(str(p), vj.BUCKET, f"{vj.CARDS}/{name}.pt")
 
 
-def brain(path):
-    """Changes the reading brain (the other languages keep the 4-language one)."""
-    for f in ("t3_hehu.pt", "tokenizer_hehu.json"):
-        vj.s3.download_file(vj.BUCKET, f"{path}/{f}", str(TMP / f))
-    ck = torch.load(TMP / "t3_hehu.pt", map_location="cpu")
-    n, d = ck["text_vocab"], vj.t3.text_emb.weight.shape[1]
-    vj.t3.text_emb = torch.nn.Embedding(n, d).to(vj.dev)
-    vj.t3.text_head = torch.nn.Linear(d, n, bias=False).to(vj.dev)
-    vj.t3.load_state_dict(ck["t3"])
-    vj.t3.eval()
-    vj.tok = vj.Tokenizer.from_file(str(TMP / "tokenizer_hehu.json"))
+def finished(name, card=None):
+    """♻️ A reading that an earlier order made already (job "have" = its folder): copied, not made again."""
+    if not job.get("have"):
+        return False
+    try:
+        if card:
+            vj.s3.head_object(Bucket=vj.BUCKET, Key=f"{vj.CARDS}/{card}.pt")
+        vj.s3.copy_object(CopySource={"Bucket": vj.BUCKET, "Key": f"{job['have']}{name}.mp3"}, Bucket=vj.BUCKET, Key=f"{job['out']}{name}.mp3")
+    except Exception:
+        return False
+    print(f"SAMPLE {job['out']}{name}.mp3", flush=True)
+    return True
 
 
 if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): every new voice in every style and language, WITHOUT the journalist's clips
@@ -83,6 +84,9 @@ if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): 
         card = {**card_file(o["card"]), "emotion": 0.6, "cfg": 0.35, "temperature": 0.7}  # (exactly how Fik heard it)
         ready[o["id"]] = card
         for style, line in job["lines"].items():
+            if finished(f"{style}_{o['id']}", f"jb_{style}_{o['id']}"):
+                rep["tries"].append({"name": f"{style}_{o['id']}", "clear_pct": None, "sec": None})
+                continue
             made = {**card, **STYLE.get(style, {}), "style": style}
             c, ref = cond_of(made)
             w, _h, pct, _t = vj.say(vj.normalize(line), c, ref, made["cfg"], made["temperature"])
@@ -90,10 +94,25 @@ if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): 
             sample(w, f"{style}_{o['id']}")
             rep["tries"].append({"name": f"{style}_{o['id']}", "clear_pct": pct, "sec": round(len(w) / SR, 1)})
         vj.log(f"   ✓ {o['id']} in every style")
-    if job.get("langs"):
-        brain(job["brain_other"])
+    if job.get("langs") and job.get("brain_other"):
+        # 🧠 Dec 27: the other languages need the 4-language brain. Changing the brain inside a running program failed (order 1227-150320-46a52d), so a second, fresh program reads them
+        f2 = TMP / "langs.json"
+        f2.write_text(json.dumps({**{k: v for k, v in job.items() if k != "brain_other"}, "lines": {}, "brain_path": job["brain_other"]}, ensure_ascii=False))
+        p2 = subprocess.run([sys.executable, __file__, str(f2)], capture_output=True, text=True)
+        for ln in p2.stdout.splitlines():
+            if ln.startswith("REPORT "):
+                rep["tries"] += json.loads(ln[7:])["tries"]
+            else:
+                print(ln, flush=True)
+        if p2.returncode:
+            rep["langs_error"] = (p2.stderr.strip().splitlines() or ["no reason given"])[-1][:300]
+            vj.log(f"   ⚠️ the other languages stopped: {rep['langs_error']}")
+        job["langs"] = {}
     for lang, text in (job.get("langs") or {}).items():
         for i, card in ready.items():
+            if finished(f"{lang}_{i}"):
+                rep["tries"].append({"name": f"{lang}_{i}", "clear_pct": None, "sec": None})
+                continue
             c, ref = cond_of(card)
             try:
                 w, _h, _p, _t = vj.say(text, c, ref, card["cfg"], card["temperature"], check=False, lang=lang)

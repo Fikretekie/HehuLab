@@ -346,6 +346,8 @@ session, not here.
   customer's 🎚️ speed + the kind's pauses). They stay closed until deploy/voices_on.sh <order> [no-w3-so no-m4] (samples → studio/voices/<order>/, config/new_voices.json, base.json by_lang.ti = v4); "off" = back to the six old ones.
   🐞 fixed: the account's saved voice + speed could replace the film's own in an edit (whole film read and paid again).
   ORDER: voices_all.sh done → he listens (which languages are good) → go.sh → voices_on.sh. Still to answer: Aki / Ruth in 14, 20, 11? · script question + 2 Oregon machines in this deploy?
+  🐞 voices_all 1227-150320-46a52d stopped 10:13 after the 30 Tigrinya readings (safe): changing the brain INSIDE a running program (very likely: after the first reading Chatterbox adds `patched_model` to t3, so load_state_dict no longer fits;
+  real error not seen yet). FIX: style_cards.py reads the other languages in a second, fresh program; job field `have` = folder of finished readings (copied, not made again); `voices_all.sh goon <order>` goes on. Use the NEW order number for voices_on.sh.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

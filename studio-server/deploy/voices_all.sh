@@ -3,12 +3,23 @@
 # the 2 new men (12 and 10) and Liban, Dawit, Omari without the journalist. These readings become the ▶ samples in the Studio. New voice ids: nothing in today's films changes.
 #   bash ~/voices_all.sh                -> starts it
 #   bash ~/voices_all.sh page <order>   -> the page again (starts nothing)
+#   bash ~/voices_all.sh goon <order>   -> goes on after a stop: the finished readings of that order are kept, only the missing ones are made
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-CODE=${CODE:-studio-v1}; W=${2:-}
-if [ "${1:-start}" = "start" ]; then
+CODE=${CODE:-studio-v1}; W=${2:-}; export HAVE=""
+if [ "${1:-}" = "goon" ]; then
+  [ -n "$W" ] || { echo "Which order? For example: bash ~/voices_all.sh goon 1227-..."; exit 1; }
+  HAVE="${P}jobs/$W/out/"
+  echo "0. The finished readings of $W are kept: $(aws s3 ls s3://$B/$HAVE | wc -l)"
+  echo "   Why it stopped (for Claude):"
+  aws s3 cp s3://$B/${P}jobs/$W/status.json - 2>/dev/null | python3 -c "
+import json,re,sys
+t=str(json.load(sys.stdin).get('owner_error') or 'not written down')
+print('   '+re.sub(r'(sk-|hf_|AKIA)\S+','(key hidden)',t)[-700:].replace(chr(10),chr(10)+'   '))"
+fi
+if [ "${1:-start}" = "start" ] || [ "${1:-}" = "goon" ]; then
   echo "1. Putting the new voice maker on our server (only this one file)..."
-  curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/style_cards.py" -o /tmp/style_cards.py && grep -q 'job.get("people")' /tmp/style_cards.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
+  curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/style_cards.py" -o /tmp/style_cards.py && grep -q 'def finished' /tmp/style_cards.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   aws s3 cp /tmp/style_cards.py s3://$B/${P}worker/style_cards.py --only-show-errors && echo "   ✓ done" || { echo "   STOP: the file could not be saved. Nothing was started."; exit 1; }
   W=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
   echo "2. The order for 5 women and 5 men ($W)..."
@@ -23,7 +34,7 @@ people = [{"id": i, "card": f"jb_story1_{c}"} for i, c in (("w1", "woman18_br"),
 for k in [f"{b}/{f}" for b in (TI, ALL) for f in ("t3_hehu.pt", "tokenizer_hehu.json")] + [f"training/v2/cards2/cards/{o['card']}.pt" for o in people]:
     s3.head_object(Bucket=B, Key=k)
 job = {"id": W, "kind": "stylecards", "owner": "admin", "email": "", "style": "voice", "title": "🎙️ All new voices, every style and language",
-       "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "people": people, "brain_path": TI, "brain_other": ALL,
+       "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "people": people, "have": os.environ.get("HAVE") or "", "brain_path": TI, "brain_other": ALL,
        "lines": {"story": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።",
                  "news": "ሎሚ ኣብ ኣስመራ ሓድሽ ቤት ትምህርቲ ተኸፊቱ። ብዙሓት ስድራቤታት ኣብቲ ስነ-ስርዓት ተሳቲፎም።",
                  "lively": "ሓድሽ ነገር መጺኡ! ሀሁላብ ስቱድዮ፡ ቪድዮኹም ብቋንቋኹም ብቐሊሉ ስርሑ!"},
@@ -59,7 +70,7 @@ KINDS = {"story": "Tigrinya · story", "news": "Tigrinya · news", "lively": "Ti
 have, by = {k.rsplit("/", 1)[-1]: k for k in st.get("outputs") or []}, {x["name"]: x for x in tries}
 rows, n = "", 0
 for i, who in WHO.items():
-    print(i + " " + " ".join(f"{k}{by[f'{k}_{i}']['clear_pct'] or ''}/{by[f'{k}_{i}']['sec']}s" if f"{k}_{i}" in by else f"{k}-MISSING" for k in KINDS))
+    print(i + " " + " ".join(f"{k}{by[f'{k}_{i}']['clear_pct'] or ''}/{by[f'{k}_{i}']['sec'] or ' kept '}s" if f"{k}_{i}" in by else f"{k}-MISSING" for k in KINDS))
     inner = ""
     for k, label in KINDS.items():
         f = f"{k}_{i}.mp3"
@@ -67,6 +78,8 @@ for i, who in WHO.items():
             s3.copy_object(CopySource={"Bucket": B, "Key": have[f]}, Bucket=SITE, Key=f"listen/{W}/{f}", ContentType="audio/mpeg", MetadataDirective="REPLACE")
             inner, n = inner + f'<p>{label}<audio controls preload="none" src="{f}"></audio></p>', n + 1
     rows += f'<div class="r"><b>{who}</b>{inner or "<p>Not made.</p>"}</div>'
+if (st.get("report") or {}).get("langs_error"):
+    print("STOPPED: " + st["report"]["langs_error"])
 print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 page = f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>HehuLab: all new voices</title>
 <style>body{{font:18px sans-serif;background:#0b1a33;color:#fff;max-width:760px;margin:24px auto;padding:0 16px}}.r{{background:#13284d;border-radius:14px;padding:16px;margin:14px 0}}audio{{width:100%;margin-top:6px}}b{{font-size:22px}}</style>
