@@ -365,6 +365,11 @@ session, not here.
   Fik tests with his real news. NOT seen yet: a finished real film. Then footage_keys.sh, footage in a real film.
 - 👋 **NEW WORDS FOR THE ▶ SAMPLES (Fik Dec 27 11:57 "welcome to hehulab ai", "add what hehulab is", 11:58 "do it"):** `voices_all.sh hello` → job field samples_only (style_cards.py read(): sentence by sentence, saves NO card), the same text for
   the 3 Tigrinya styles; "AI" written as spoken (ኤይ ኣይ, ኤ አይ, Ei Ai, Ey Ay, A I: guesses). Run with pretend voices only. After it he listens → voices_on.sh <new order>. A stopped hello order: start hello again, not goon.
+- 👋✅ New ▶ sample words made (order 1227-170030-5d0540, all 70, 7 to 13 s); Fik was running voices_on.sh with it 12:27.
+- 📣 **PROFESSIONAL ADS (Fik Dec 27 12:27: "like the professional ads on YouTube… do the ads first, then news"; 12:28 yes to the coffee sample, asked for SaaS; NOT built in the Studio yet):** 5 parts in 15 s: hook · product / app · price or result ·
+  why us · logo + call to action. Shop ad = the customer's REAL photos; SaaS ad = REAL screenshots / recording in a phone or laptop frame, zoom, cursor tap. The AI never invents a price, discount, review, number or app screen. Easy asks "What do you
+  sell? a product or shop / an app or website", then a short form; lengths 6 / 15 / 30 s, wide + upright; fast cuts on the beat. Check first: may our library music be used in paid ads? Example made by hand for Meksova (his SaaS; he says "Maxova", "trackers" = truckers):
+  docs/ads/ad.html + film.py (page filmed frame by frame, no voice). WAITING: does he like this style → then build it in the worker.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.
