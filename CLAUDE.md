@@ -318,6 +318,8 @@ session, not here.
   twice, half with Liban's rhythm (`rhythm`); `control` = 3 ordinary strangers through the same machine as the ruler; passes = not closer than a real stranger. It uploads only blend_try.py (no go.sh while the training runs).
   ⏳ Women 2nd way = order 1227-032412-675228 (22:24), stood "queued" 17 min. 🐞 Cause in the code: watch() asked "machines on < orders waiting" (1 < 1 = no) while the only machine was busy with the training. Affected customers
   too when the first start failed. FIXED in studio_api.py (workers_on < machines_wanted, test added), NOT deployed: goes with the big deploy. Scripts now send hehu_wake (= ensure_worker at once) instead of hehu_watch.
+  ✅ RESULTS (Dec 27 06:41): 2nd way WORKED: 8 of 12 passed (page listen/1227-032412-675228), farthest first: woman12 (clear 88), 10, 13, 18 (clear 100), 11, 14, 17 (clear 100), 20; thrown out 15, 16, 19, 21. One real stranger alone
+  scored 86 like Aki = the measure is rough, his ear decides. Training done: old 84.5% → new 84.8% clear, 77,221 steps = practically the same; blind page listen/1227-030505-021544. WAITING: which women + names (up to 6), blind answers.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
