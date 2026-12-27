@@ -361,6 +361,10 @@ session, not here.
   Libraries: Wikimedia (no key; only CC0 / public domain / CC BY, never share-alike) + Pixabay, Pexels, DVIDS each once its free key is saved: deploy/footage_keys.sh (hidden typing + test). Pixabay does not tell us which videos are
   made by AI: we drop those whose words say so; the customer must look. Supply for RSF is thin (Commons has one talk). Never Telegram / X / YouTube clips.
   🐞 Fixed on the way: a scene with an own photo stayed "waiting" in the drawing list, so a film with some own photos never became ready (own_draw) · a real leader's photo was counted as a paid picture on the page, not on the server.
+- ✅ **DEPLOYED Dec 27 11:40 (go.sh, 6bea818) + voices_on.sh 1227-154022-15d891 (11:44): 10 voices open in all 5 languages** (closing sw / so would leave those films without any voice: a speaker must still listen before the testers).
+  Fik tests with his real news. NOT seen yet: a finished real film. Then footage_keys.sh, footage in a real film.
+- 👋 **NEW WORDS FOR THE ▶ SAMPLES (Fik Dec 27 11:57 "welcome to hehulab ai", "add what hehulab is", 11:58 "do it"):** `voices_all.sh hello` → job field samples_only (style_cards.py read(): sentence by sentence, saves NO card), the same text for
+  the 3 Tigrinya styles; "AI" written as spoken (ኤይ ኣይ, ኤ አይ, Ei Ai, Ey Ay, A I: guesses). Run with pretend voices only. After it he listens → voices_on.sh <new order>. A stopped hello order: start hello again, not goon.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.

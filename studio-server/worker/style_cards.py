@@ -77,6 +77,15 @@ def finished(name, card=None):
     return True
 
 
+def read(text, c, ref, card, lang="ti"):
+    """One reading. Dec 27, samples_only (new words for the ▶ samples): read sentence by sentence with short breaths, like in a film."""
+    if not job.get("samples_only"):
+        w, _h, pct, _t = vj.say(vj.normalize(text) if lang == "ti" else text, c, ref, card["cfg"], card["temperature"], check=lang == "ti", lang=lang)
+        return w, pct
+    w, _speed, scores = vj.read_text(text, c, ref, card["cfg"], card["temperature"], {"gap": 0.35, "comma": 0.2}, lang)
+    return w, round(sum(scores) / len(scores)) if scores else None
+
+
 if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): every new voice in every style and language, WITHOUT the journalist's clips
     # (style = only feeling + pace; the way of reading stays the voice's own). New ids: the voices in today's films are not touched.
     rep, ready = {"tries": []}, {}
@@ -89,8 +98,9 @@ if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): 
                 continue
             made = {**card, **STYLE.get(style, {}), "style": style}
             c, ref = cond_of(made)
-            w, _h, pct, _t = vj.say(vj.normalize(line), c, ref, made["cfg"], made["temperature"])
-            save(made, f"jb_{style}_{o['id']}")
+            w, pct = read(line, c, ref, made)
+            if not job.get("samples_only"):  # (only new words: the voices in the films are never touched)
+                save(made, f"jb_{style}_{o['id']}")
             sample(w, f"{style}_{o['id']}")
             rep["tries"].append({"name": f"{style}_{o['id']}", "clear_pct": pct, "sec": round(len(w) / SR, 1)})
         vj.log(f"   ✓ {o['id']} in every style")
@@ -115,7 +125,7 @@ if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): 
                 continue
             c, ref = cond_of(card)
             try:
-                w, _h, _p, _t = vj.say(text, c, ref, card["cfg"], card["temperature"], check=False, lang=lang)
+                w, _p = read(text, c, ref, card, lang)
                 sample(w, f"{lang}_{i}")
                 rep["tries"].append({"name": f"{lang}_{i}", "clear_pct": None, "sec": round(len(w) / SR, 1)})
             except Exception as e:

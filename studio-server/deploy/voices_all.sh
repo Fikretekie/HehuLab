@@ -4,6 +4,7 @@
 #   bash ~/voices_all.sh                -> starts it
 #   bash ~/voices_all.sh page <order>   -> the page again (starts nothing)
 #   REDO="en_w1 am_w4" bash ~/voices_all.sh goon <order>   -> the same, and these readings are made new
+#   bash ~/voices_all.sh hello          -> only new ▶ samples: "Welcome to HehuLab AI…" + what HehuLab is (the voices themselves stay as they are)
 #   bash ~/voices_all.sh goon <order>   -> goes on after a stop: the finished readings of that order are kept, only the missing ones are made
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
@@ -19,10 +20,11 @@ import json,re,sys
 t=str(json.load(sys.stdin).get('owner_error') or '')
 print('   '+re.sub(r'(sk-|hf_|AKIA)\S+','(key hidden)',t)[-700:].replace(chr(10),chr(10)+'   '))"
 fi
-if [ "${1:-start}" = "start" ] || [ "${1:-}" = "goon" ]; then
+export HELLO=""; [ "${1:-}" = "hello" ] && HELLO=1
+if [ "${1:-start}" = "start" ] || [ "${1:-}" = "goon" ] || [ -n "$HELLO" ]; then
   echo "1. Putting the new voice maker on our server (only these two files)..."
   curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/voice_job.py" -o /tmp/voice_job.py && grep -q 'def lost_words' /tmp/voice_job.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
-  curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/style_cards.py" -o /tmp/style_cards.py && grep -q 'def finished' /tmp/style_cards.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
+  curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/style_cards.py" -o /tmp/style_cards.py && grep -q 'samples_only' /tmp/style_cards.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   aws s3 cp /tmp/voice_job.py s3://$B/${P}worker/voice_job.py --only-show-errors && aws s3 cp /tmp/style_cards.py s3://$B/${P}worker/style_cards.py --only-show-errors && echo "   ✓ done" || { echo "   STOP: the file could not be saved. Nothing was started."; exit 1; }
   W=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
   echo "2. The order for 5 women and 5 men ($W)..."
@@ -43,6 +45,13 @@ job = {"id": W, "kind": "stylecards", "owner": "admin", "email": "", "style": "v
                  "lively": "ሓድሽ ነገር መጺኡ! ሀሁላብ ስቱድዮ፡ ቪድዮኹም ብቋንቋኹም ብቐሊሉ ስርሑ!"},
        "langs": {"am": "እንኳን ወደ ሀሁላብ በደህና መጡ። ዛሬ አንድ ቆንጆ ታሪክ እንነግራችኋለን።", "sw": "Karibu HehuLab. Leo tunawaletea hadithi nzuri.",
                  "so": "Ku soo dhowow HehuLab. Maanta waxaan idiin sheegaynaa sheeko qurux badan.", "en": "Welcome to HehuLab. Today we tell you a beautiful story."}}
+if os.environ.get("HELLO"):  # 👋 Dec 27 (Fik: "welcome to HehuLab AI… add what HehuLab is"). AI is written the way it is spoken (guessed for sw / so)
+    hi = "እንቋዕ ናብ ሀሁላብ ኤይ ኣይ ብደሓን መጻእኩም። ሀሁላብ፡ ዜና፡ ዶክመንታሪ፡ ዛንታን ምልክታን ብቋንቋኹም ዝሰርሕ ናይ ቪድዮ ስቱድዮ እዩ።"
+    job.update(samples_only=True, title="👋 New words for the voice samples", lines={"story": hi, "news": hi, "lively": hi}, langs={
+        "am": "እንኳን ወደ ሀሁላብ ኤ አይ በደህና መጡ። ሀሁላብ ዜና፣ ዘጋቢ ፊልም፣ ታሪክ እና ማስታወቂያ በቋንቋዎ የሚሠራ የቪዲዮ ስቱዲዮ ነው።",
+        "sw": "Karibu HehuLab Ei Ai. HehuLab ni studio ya video inayotengeneza habari, makala, hadithi na matangazo kwa lugha yako.",
+        "so": "Ku soo dhowow HehuLab Ey Ay. HehuLab waa istuudiyo muuqaal oo luqaddaada ku sameeya warar, dokumenteri, sheekooyin iyo xayeysiisyo.",
+        "en": "Welcome to HehuLab A I. HehuLab is a video studio that makes news, documentaries, stories and ads in your own language."})
 put = lambda k, o: s3.put_object(Bucket=B, Key=k, Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 put(f"{P}jobs/{W}/job.json", job)
 put(f"{P}jobs/{W}/status.json", {"id": W, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
@@ -68,7 +77,7 @@ s3 = boto3.client("s3")
 st = json.loads(s3.get_object(Bucket=B, Key=f"{P}jobs/{W}/status.json")["Body"].read())
 tries = (st.get("report") or {}).get("tries") or []
 print("\n━━━ Lines for Claude (only copy them) ━━━")
-WHO = {"w1": "👩 Woman 18", "w2": "👩 Woman 17", "w3": "👩 Woman 14", "w4": "👩 Woman 20", "w5": "👩 Woman 11", "m1": "👨 Liban", "m2": "👨 Dawit", "m3": "👨 Omari", "m4": "👨 Man 12", "m5": "👨 Man 10"}
+WHO = {"w1": "👩 Luwam", "w2": "👩 Rahwa", "w3": "👩 Winta", "w4": "👩 Semhar", "w5": "👩 Senait", "m1": "👨 Liban", "m2": "👨 Dawit", "m3": "👨 Omari", "m4": "👨 Yonas", "m5": "👨 Robel"}
 KINDS = {"story": "Tigrinya · story", "news": "Tigrinya · news", "lively": "Tigrinya · ad", "am": "Amharic", "sw": "Swahili", "so": "Somali", "en": "English"}
 have, by = {k.rsplit("/", 1)[-1]: k for k in st.get("outputs") or []}, {x["name"]: x for x in tries}
 rows, n = "", 0
