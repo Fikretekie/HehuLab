@@ -383,6 +383,8 @@ session, not here.
 - 🧑‍💼📏 **FIRST REAL AVATAR RUN (Dec 27 13:22 to 14:05, order 1227-182204-3166e3, face 2 Habesha man, 14.8 s):** EchoMimic WORKED on our L40S: 1073 s of drawing (72 s for each second = $0.67), 36.7 GB. LongCat drew its whole film (install + drawing under 17 min) but the
   saving broke: our sound was 1.5 s shorter than its film (ffmpeg -shortest → BrokenPipe; reproduced + fixed, longer_than_the_film). `avatar_test.sh again <order>` = only the failed one, same face, voice taken out of the ready film. He says all 6 faces are good (4: stiff raised hands, draw
   again later). Idea: avatar only talks at the start + end of an ad (6 to 8 s). WAITING: his choice A or B.
+- 🧑‍💼✅ **HE LOVES A = EchoMimic V3 Flash (Fik Dec 27 14:15: "Wow, that's amazing… everything is good on this thing"; lips, eyes, hands, Tigrinya).** B (LongCat) not seen yet: `avatar_test.sh again 1227-182204-3166e3` given, worth it only for the speed. Asked for his go to build the
+  ad maker: approved ad style + avatar (extra price, "AI presenter" words always on, 6 faces) + website link fills the form + 3 openings.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.
