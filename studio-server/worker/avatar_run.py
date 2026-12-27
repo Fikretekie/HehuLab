@@ -82,6 +82,15 @@ def light_loading():
     return load
 
 
+def longer_than_the_film(wav, out, seconds):
+    """(first real run, Dec 27: the sound was 1.5 s shorter than the film LongCat drew, its saving stopped and a finished film was lost)"""
+    import wave
+    with wave.open(wav) as r, wave.open(out, "wb") as w:
+        w.setparams(r.getparams())
+        data, size = r.readframes(r.getnframes()), r.getsampwidth() * r.getnchannels()
+        w.writeframes(data + b"\0" * (size * max(0, int((seconds + 1) * r.getframerate()) - r.getnframes())))
+
+
 def memory(torch):
     print(f"MEMORY {torch.cuda.max_memory_reserved() / 2**30:.1f}", flush=True)
 
@@ -145,8 +154,9 @@ def longcat(job):
         sec = librosa.get_duration(path=it["wav"])
         parts = max(1, int(np.ceil((sec * 25 - 93) / 80)) + 1)
         folder = os.path.splitext(it["out"])[0] + "_parts"
-        ask = folder + ".json"
-        json.dump({"prompt": job["prompt"], "cond_image": job["photo"], "cond_audio": {"person1": it["wav"]}}, open(ask, "w"))
+        ask, sound = folder + ".json", folder + ".wav"
+        longer_than_the_film(it["wav"], sound, (93 + 80 * (parts - 1)) / 25)
+        json.dump({"prompt": job["prompt"], "cond_image": job["photo"], "cond_audio": {"person1": sound}}, open(ask, "w"))
         sys.argv = ["avatar", "--context_parallel_size=1", f"--checkpoint_dir={job['weights']}/LongCat-Video-Avatar-1.6", "--stage_1=ai2v",
                     f"--input_json={ask}", f"--num_segments={parts}", "--ref_img_index=10", "--mask_frame_range=0", "--use_distill", "--use_int8",
                     "--lora_path=loraB/lora.safetensors", "--model_type=avatar-v1.6", "--mix_steps=4", "--mix_alpha=1.0",

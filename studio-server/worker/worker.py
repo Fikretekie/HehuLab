@@ -3603,10 +3603,17 @@ def do_avatartest(jobs, jid, job, work):
     import avatar_job
     importlib.reload(avatar_job)  # (a newer copy may have come from S3 while this machine was on)
     jobs.status(jid, status="running", progress=5, message="Reading the words with your voice")
-    voice, photo = work / "voice.mp3", work / "photo.jpg"
-    it = {"text": job["text"], "voice": job["voice"], "out": str(voice), "tune": STYLE_TUNE["ad"], "lang": job.get("lang", "ti")}
-    if str(voice) not in run_voice(voice_items(job, [it]), work):
-        raise RuntimeError("the voice could not be made: " + VOICE_ERROR[0])
+    voice, photo, kept = work / "voice.mp3", work / "photo.jpg", {}
+    if job.get("sound_from"):  # 🔁 one program again: exactly the voice of the avatar that is ready already (fair, and nothing is read twice)
+        old = work / "ready.mp4"
+        s3.download_file(jobs.b, job["sound_from"], str(old))
+        voice = work / "voice.wav"
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(old), "-vn", str(voice)])
+        kept = job.get("ready") or {}
+    else:
+        it = {"text": job["text"], "voice": job["voice"], "out": str(voice), "tune": STYLE_TUNE["ad"], "lang": job.get("lang", "ti")}
+        if str(voice) not in run_voice(voice_items(job, [it]), work):
+            raise RuntimeError("the voice could not be made: " + VOICE_ERROR[0])
     s3.download_file(jobs.b, job["photo"], str(photo))
 
     def upload(path):
@@ -3614,9 +3621,13 @@ def do_avatartest(jobs, jid, job, work):
         s3.upload_file(str(path), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
         return key
     keys, rep = avatar_job.make(job, photo, voice, work, sh, log, lambda p, m, r=None: jobs.status(jid, progress=p, message=m, **({"report": r} if r else {})), upload)
-    jobs.status(jid, report=rep)
     if not keys:
+        jobs.status(jid, report=rep)
         raise RuntimeError("no avatar was made: " + " | ".join(str(x.get("error"))[-140:] for x in rep["programs"].values()))
+    if kept:
+        rep["programs"] = {**kept, **rep["programs"]}
+        keys = [job["sound_from"]] + keys
+    jobs.status(jid, report=rep)
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 

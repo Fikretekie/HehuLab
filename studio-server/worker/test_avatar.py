@@ -50,3 +50,47 @@ def test_make(tmp_path, monkeypatch):
         for k in keys:
             assert abs(secs(k) - 10.4) < 0.1, (k, secs(k))
             assert sh(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", k]).strip() == "720,1280"
+
+
+def test_sound_is_longer_than_the_film(tmp_path):
+    import wave
+
+    import avatar_run as R
+    for s in (3.1, 15.05):
+        a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+        A.save(a, np.ones(int(16000 * s), np.float32) * .5, 16000)
+        parts = max(1, int(np.ceil((s * 25 - 93) / 80)) + 1)
+        R.longer_than_the_film(str(a), str(b), (93 + 80 * (parts - 1)) / 25)
+        with wave.open(str(b)) as w:
+            assert w.getnframes() / 16000 >= (93 + 80 * (parts - 1)) / 25 + 0.5 and w.getframerate() == 16000
+
+
+def test_again_keeps_the_ready_one(tmp_path, monkeypatch):
+    """Only LongCat again: the voice comes out of the ready film, the ready film stays in the result."""
+    import worker as K
+    ready, photo, seen = tmp_path / "echo.mp4", tmp_path / "p.jpg", {}
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=720x1280:r=25:d=6", "-f", "lavfi", "-i", "sine=300:d=6", "-shortest", str(ready)])
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=720x1280:d=1", "-frames:v", "1", str(photo)])
+
+    class S3:
+        def download_file(self, b, k, p): Path(p).write_bytes((ready if k == "old/echo.mp4" else photo).read_bytes())
+        def upload_file(self, p, b, k, **kw): seen[k] = Path(p).stat().st_size
+
+    class Jobs:
+        b, p, said = "b", "studio/", []
+        def status(self, j, **k): self.said.append(k)
+
+    def fake(which, items, job, pic, work, sh_, log):
+        for it in items:
+            sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", str(pic), "-i", it["wav"], "-vf", "scale=480:832", "-r", "25", "-shortest", "-pix_fmt", "yuv420p", it["out"]])
+        return {"drawing_s": 1, "all_s": 2, "gpu_gb": 3.0}
+    monkeypatch.setattr(K, "s3", S3())
+    monkeypatch.setattr(K, "run_voice", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr("importlib.reload", lambda m: m)
+    monkeypatch.setattr(A, "run", fake)
+    work = tmp_path / "w"
+    work.mkdir()
+    keys, note = K.do_avatartest(Jobs(), "J", {"photo": "f.jpg", "prompt": "x", "programs": ["longcat"], "sound_from": "old/echo.mp4", "ready": {"echo": {"name": "E"}}}, work)
+    assert keys == ["old/echo.mp4", "studio/jobs/J/out/longcat.mp4"] and "2 talking" in note
+    rep = Jobs.said[-1]["report"]
+    assert set(rep["programs"]) == {"echo", "longcat"} and abs(rep["seconds"] - 6) < 0.15
