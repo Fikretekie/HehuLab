@@ -648,6 +648,36 @@ def test_girl_voice_is_the_default(api):
     assert job["voice"] == "hana"
 
 
+def test_ten_new_voices(acc, api):
+    """🎙️ Dec 27 (Fik): 5 women + 5 men open only when their samples are there; then the six old ones leave the list (old films keep them in edits)."""
+    import pytest
+    ti = {"kind": "voice", "text": "ሰላም", "voice": "w1", "lang": "ti"}
+    with pytest.raises(ValueError):
+        api.validate(dict(ti))  # not switched on: the GPU has no card for her
+    t = token(acc, str(uuid.uuid4()), "nv@test.com", email_verified="true")
+    ucall(acc, "GET", "/studio/me", t)
+    assert call(acc, "POST", "/studio/admin/users", {"email": "nv@test.com", "status": "approved"})[0] == 200
+    assert "w1" not in [v["id"] for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]] and "Hana" in api.voice_names()
+    k = lambda i, *ls: {x: f"studio/voices/o/{x}_{i}.mp3" for x in ls}
+    api._put(api.P + "config/new_voices.json", {"on": True, "samples": {"w1": k("w1", "ti", "ti_news", "am", "sw", "so", "en"), "m4": k("m4", "ti", "ti_news"), "bad": k("bad", "ti")}})
+    try:
+        rows = {v["id"]: v for v in ucall(acc, "GET", "/studio/voices", t)[1]["voices"]}
+        assert list(rows) == ["w1", "m4"] and rows["w1"]["name"] == "Luwam" and rows["w1"]["sex"] == "f" and rows["m4"]["sex"] == "m"
+        assert rows["m4"]["langs"] == ["ti"] and set(rows["w1"]["langs"]) == {"ti", "am", "sw", "so", "en"} and "ti_news_m4" in rows["m4"]["plays"]["ti_news"]
+        mine = {v["id"]: v for v in call(acc, "GET", "/studio/admin/voices")[1]["voices"]}
+        assert mine["hana"]["retired"] and not mine["w1"]["retired"] and "w2" not in mine
+        assert api.validate(dict(ti))["voice"] == "w1" and api.validate({**ti, "voice": "hana"})["voice"] == "hana"  # an old film's edit
+        assert api.validate({"kind": "voice", "text": "Hello", "lang": "en"})["voice"] == "w1"
+        with pytest.raises(ValueError):
+            api.validate({**ti, "voice": "m4", "text": "Hello", "lang": "en"})
+        assert api.voice_names() == "women: Luwam; men: Yonas (Tigrinya only)"
+        assert call(acc, "POST", "/studio/admin/voices", {"id": "m4", "public": False})[0] == 200
+        assert call(acc, "POST", "/studio/admin/voices", {"id": "w1", "public": False})[0] == 400  # keep one that customers can really see
+    finally:
+        api._put(api.P + "config/new_voices.json", {"on": False})
+        api._put(api.P + "config/voices.json", {"voices": []})
+
+
 def test_series_is_price_only(api):
     """📺 'series' is on the price list, but a season is not ordered through /studio/quote (seasons page later)."""
     code, b = call(api, "POST", "/studio/quote", {"kind": "video", "style": "series", "scenes": [{"text": "ሰላም", "seconds": 30}]}, key=None)

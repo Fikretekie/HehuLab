@@ -340,6 +340,12 @@ session, not here.
   them with, am / sw / so / en by v3/multi; the readings = the ▶ samples (studio/jobs/<order>/out/<style or lang>_<id>.mp3). Run with pretend voices only. NEXT: build the big deploy (page + API + worker) with these ids.
   ✍️ NAMES (Fik said "good" to my list, Dec 27 09:39): w1 = Luwam (Woman 18), w2 = Rahwa (17), w3 = Winta (14), w4 = Semhar (20), w5 = Senait (11); m1 = Liban, m2 = Dawit, m3 = Omari, m4 = Yonas (Man 12), m5 = Robel (Man 10).
   5 women + 5 men. Hana / Zuri / Ayana leave the list at the big deploy (edits of old films keep them).
+  🏗️ BUILT Dec 27 10:00 (Fik 09:41: "let's put the new voices"; 139 API tests, clicked on computer + phone, Easy + Editor + edit; NOT deployed, NOT heard in a real film): the 10 voices with ▶ in every voice choice
+  (components/VoicePlay.jsx: chat question, Editor card, "Your order", edit banner, voice only; sample in the video's language, Tigrinya in the kind's style, one at a time, old link = new one once). API NEW_VOICES / new_voices() /
+  voice_langs / retired_voice / default_voice / voice_names (the chat AI says NAMES); GET /studio/voices gives sex, plays, langs, retired. Worker: a new voice is read exactly as he heard it (no cfg / emotion / speed of the kind, only the
+  customer's 🎚️ speed + the kind's pauses). They stay closed until deploy/voices_on.sh <order> [no-w3-so no-m4] (samples → studio/voices/<order>/, config/new_voices.json, base.json by_lang.ti = v4); "off" = back to the six old ones.
+  🐞 fixed: the account's saved voice + speed could replace the film's own in an edit (whole film read and paid again).
+  ORDER: voices_all.sh done → he listens (which languages are good) → go.sh → voices_on.sh. Still to answer: Aki / Ruth in 14, 20, 11? · script question + 2 Oregon machines in this deploy?
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

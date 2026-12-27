@@ -89,7 +89,7 @@ const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do);
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null, gate = null, firstWords = "" }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null, voicePlay = null, gate = null, firstWords = "" }) {
   const [input, setInput] = useState("");
   useEffect(() => { if (firstWords) setInput((x) => x || firstWords); }, [firstWords]); // 💬 Dec 26: typed before signing up → still in the box
   const [busy, setBusy] = useState(false);
@@ -371,9 +371,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                       {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed", "big_scene"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
                         {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}</span>}</p>}
                       <div className="flex flex-wrap gap-2">
-                        {m.chips.map((c) => <button key={c} type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
+                        {m.chips.map((c) => <span key={c} className="inline-flex max-w-full items-center gap-1.5"><button type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
                           className={m.acts ? "rounded-2xl border-2 border-sun bg-white px-4 py-2.5 text-base font-extrabold font-geez hover:bg-sun hover:text-[#102542]"
-                            : "rounded-full border border-line px-3 py-1 text-sm font-semibold font-geez hover:border-brand hover:text-brand"}>{c}</button>)}
+                            : "rounded-full border border-line px-3 py-1 text-sm font-semibold font-geez hover:border-brand hover:text-brand"}>{c}</button>{m.acts?.[c]?.do === "set_voice" && voicePlay?.(m.acts[c].voice)}</span>)}
                       </div>
                     </div>
                   )}

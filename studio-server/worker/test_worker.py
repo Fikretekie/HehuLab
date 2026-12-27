@@ -438,6 +438,10 @@ def test_girl_voice_follows_the_kind():
     assert all(c("hana", st) == "jb_story_hana" for st in ("docu", "movie", "series", "story", None))
     assert c("studio_same", "news") == "studio_same"
     it = worker.voice_items({"voice": "zuri", "style": "news"}, [{"text": "ሰላም", "out": "a.mp3"}])[0]
+    tune = {"cfg_add": -0.1, "speed": 1.05, "gap": 0.6}  # 🎵 Dec 27: a new voice reads the way Fik heard it (its own speed), only the pauses of the kind stay
+    new = worker.voice_items({"voice": "w1", "style": "ad", "speed": 1.1}, [{"text": "ሰላም", "out": "a.mp3", "tune": tune}])[0]
+    assert new["voice"] == "jb_lively_w1" and new["fallback"] == "jb_story_w1" and new["tune"]["speed"] == 1.1 and new["tune"]["cfg_add"] == 0 and new["tune"]["gap"] == 0.6
+    assert worker.voice_items({"voice": "hana", "style": "docu"}, [{"text": "ሰላም", "out": "a.mp3", "tune": tune}])[0]["tune"] == tune
     assert it["voice"] == "jb_news_zuri" and it["fallback"] == "jb_story_zuri"
 
 

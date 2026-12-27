@@ -31,7 +31,7 @@ export const MAKES = [
     give: "Your text", get: "An MP3 voice file", time: "About 10 minutes" },
   // 📚 Dec 22 (Fik): a whole book read aloud — Hana, Zuri or Ayana, one MP3 per chapter + the whole book
   { kind: "voice", sub: "book", sample: "book", pic: "📚", title: "Book → audio", tag: "New", link: "/studio/create/?kind=voice&book=1",
-    text: "Your book read aloud by Hana, Zuri or Ayana: one MP3 per chapter, plus the whole book.",
+    text: "Your book read aloud by the AI voice you choose: one MP3 per chapter, plus the whole book.",
     give: "Your book (Word or text)", get: "An audiobook", time: "A few hours for a whole book" },
 ];
 

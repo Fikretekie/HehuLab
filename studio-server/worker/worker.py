@@ -2103,7 +2103,8 @@ STING_SECONDS = 1.5
 
 # 👩 Dec 21 (Fik): our 3 voices Hana, Zuri, Ayana. The customer picks the GIRL, the kind of video picks the STYLE
 # (no style box): news → news card · ads + kids animation → lively · documentary, movie, series, story, voice → story.
-GIRLS = ("hana", "zuri", "ayana", "liban", "dawit", "omari")  # 👨 Dec 23: + the 3 men (Tigrinya)
+NEW_VOICES = ("w1", "w2", "w3", "w4", "w5", "m1", "m2", "m3", "m4", "m5")  # 🎙️ Dec 27: 5 women + 5 men, invented people (cards by deploy/voices_all.sh)
+GIRLS = ("hana", "zuri", "ayana", "liban", "dawit", "omari") + NEW_VOICES  # 👨 Dec 23: + the 3 men (Tigrinya)
 STYLE_CARD = {"news": "news", "ad": "lively", "anim": "lively"}
 
 
@@ -2117,6 +2118,8 @@ def voice_items(job, items):
     """Adds the girl's card + a back-up (her story card) to every voice item."""
     card = voice_card(job)
     fb = f"jb_story_{job.get('voice')}" if job.get("voice") in GIRLS else None
+    if job.get("voice") in NEW_VOICES:  # 🎵 Dec 27 (Fik: "better in terms of speed, rhythm"): read exactly the way he heard and chose it; only the customer's own 🎚️ speed counts, the pauses stay
+        items = [{**it, "tune": {**(it.get("tune") or {}), "cfg_add": 0, "temp_add": 0, "emo_add": 0, "speed": min(1.3, max(0.8, float(job.get("speed") or 1)))}} for it in items]
     return [{**it, "voice": card, **({"fallback": fb} if fb and fb != card else {})} for it in items]
 
 

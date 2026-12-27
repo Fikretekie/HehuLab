@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
+import VoicePlay, { samplesOf } from "../../../components/VoicePlay";
 import SamplePictures from "../../../components/SamplePictures";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import EndClips from "../../../components/EndClips";
@@ -103,13 +104,13 @@ const LANGS = [ // 🌍 Dec 22 (Fik): English first (default), then Tigrinya, So
 // 👩 Dec 21 (Fik): Hana, Zuri, Ayana. The customer picks the girl; the kind of video picks the style (news → news
 // reading, ads + animation → lively, documentary / movie / series / story → storytelling). No style box.
 const VOICES = [
-  { id: "hana", name: "Hana", note: "Warm and clear — the style follows your video (news, story, ad)" },
-  { id: "zuri", name: "Zuri", note: "Deep and strong — the style follows your video (news, story, ad)" },
-  { id: "ayana", name: "Ayana", note: "Soft and light — the style follows your video (news, story, ad)" },
+  { id: "hana", sex: "f", name: "Hana", note: "Warm and clear — the style follows your video (news, story, ad)" },
+  { id: "zuri", sex: "f", name: "Zuri", note: "Deep and strong — the style follows your video (news, story, ad)" },
+  { id: "ayana", sex: "f", name: "Ayana", note: "Soft and light — the style follows your video (news, story, ad)" },
   // 👨 Dec 23 (Fik): three men, Tigrinya only for now
-  { id: "liban", name: "Liban", note: "A man's voice — Tigrinya", langs: ["ti"] },
-  { id: "dawit", name: "Dawit", note: "A man's voice — Tigrinya", langs: ["ti"] },
-  { id: "omari", name: "Omari", note: "A man's voice, very clear — Tigrinya", langs: ["ti"] },
+  { id: "liban", sex: "m", name: "Liban", note: "A man's voice — Tigrinya", langs: ["ti"] },
+  { id: "dawit", sex: "m", name: "Dawit", note: "A man's voice — Tigrinya", langs: ["ti"] },
+  { id: "omari", sex: "m", name: "Omari", note: "A man's voice, very clear — Tigrinya", langs: ["ti"] },
   // more voices (and the owner's new ones to test) come from the server: Owner page → 🎙️ Voices
 ];
 
@@ -751,12 +752,20 @@ export default function StudioCreate() {
   const [presenters, setPresenters] = useState([]); // 🎤 our AI presenters (photos + names)
   useEffect(() => { presentersList().then((r) => setPresenters(r.presenters || [])); }, []);
   const [voices, setVoices] = useState(VOICES.map((v) => ({ ...v, public: true }))); // 🎙️ from Owner page → Voices
-  const voicesNow = voices.filter((v) => !v.langs || v.langs.includes(lang)); // 👨 the men show only for Tigrinya
-  useEffect(() => { // a man picked, then the language changed → Hana
-    const v = voices.find((x) => x.id === brand.voice);
-    if (v?.langs && !v.langs.includes(lang)) setBrandState((b) => ({ ...b, voice: "hana" }));
-  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { voicesList().then((r) => r.voices?.length && setVoices(r.voices)); }, []);
+  const [voicesReal, setVoicesReal] = useState(false); // the list came from the server
+  const voicesNow = voices.filter((v) => !v.langs || v.langs.includes(lang)); // only the voices that speak this video's language
+  // 🎙️ Dec 27: the old six leave the list when the 10 new ones are on (server field `retired`); an old film keeps its voice in an edit
+  const isOldVoice = (id) => OLD_VOICES.includes(id) || Boolean(voices.find((v) => v.id === id)?.retired) || (voicesReal && Boolean(id) && !voices.some((v) => v.id === id));
+  const voicePicks = (lg) => voices.filter((v) => v.sex && !isOldVoice(v.id) && (!v.langs || v.langs.includes(lg)));
+  const editVoice = editBase?.job.voice && isOldVoice(editBase.job.voice) ? [{ id: editBase.job.voice, name: `${[...voices, ...VOICES].find((v) => v.id === editBase.job.voice)?.name || "the voice"} (this film's voice)`, plays: {} }] : [];
+  const voiceName = (id) => (editVoice[0]?.id === id ? editVoice[0].name : voices.find((v) => v.id === id)?.name || "AI voice");
+  const loadVoices = () => voicesList().then((r) => { if (r.voices?.length) { setVoices(r.voices); setVoicesReal(true); } return r.voices || []; });
+  useEffect(() => { // a voice that left the list, or does not speak this language → the first one that fits (a man stays a man)
+    if (editBase || !voicesReal || new URLSearchParams(window.location.search).get("edit")) return;
+    const v = voices.find((x) => x.id === brand.voice), list = voicePicks(lang);
+    if (list.length && !list.some((x) => x.id === brand.voice) && !(v && !v.public)) setBrandState((b) => ({ ...b, voice: (list.find((x) => x.sex === v?.sex) || list[0]).id }));
+  }, [lang, voices, voicesReal, brand.voice, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadVoices(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [tracks, setTracks] = useState([]); // 🎵 the music library
   useEffect(() => { // 🎵 the library + 📤 my own songs (Dec 21)
     Promise.all([musicList(), myMusicList()]).then(([lib, mine]) => setTracks([...(mine.tracks || []), ...(lib.tracks || [])]));
@@ -992,10 +1001,11 @@ export default function StudioCreate() {
             setAccount(m);
             // my look saved on my account (works on any computer), used when this browser has none
             if (m.brand && !b) {
-              setBrandState({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: newVoice(m.brand.voice), save: true,
+              // ✏️ Dec 27: in an edit the FILM's voice and speed stay (this answer often comes after the film is loaded and changed them: everything would be read and paid again)
+              setBrandState((was) => ({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: wantEdit ? was.voice : newVoice(m.brand.voice), ...(wantEdit && was.speed ? { speed: was.speed } : {}), save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
                 use_sting: m.brand.use_sting !== false, presenter: (want === "news" && wantPresenter) || m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
-                music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" });
+                music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" }));
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -1912,7 +1922,7 @@ export default function StudioCreate() {
   // ⚡ Dec 24: one tap = the voice, logo, music, subtitles, graphics, Subscribe and intro / outro of my last video of this kind
   const usualOf = (kd, lg) => {
     const u = usual[kd];
-    const v = u && voices.find((x) => x.id === u.voice && !OLD_VOICES.includes(x.id));
+    const v = u && voices.find((x) => x.id === u.voice && !isOldVoice(x.id));
     return v && (!v.langs || v.langs.includes(lg)) ? { ...u, voiceName: v.name } : null;
   };
   const usualWords = (u) => [`🎙️ ${u.voiceName}`, u.no_logo || !brand.logo ? "no logo" : "🏷️ logo", !u.music ? "no music" : u.music === "auto" ? "🎵 AI picks the music" : u.music === "ai" ? "🎼 new AI music" : "🎵 my song",
@@ -1978,18 +1988,18 @@ export default function StudioCreate() {
   // 👩 Dec 26 (Fik: "I selected Zuri, again got asked"): a narrator picked in the chat BEFORE the story counts — the page goes on to the next question
   const voiceEarly = useRef(null);
   const afterStory = (lg, kd) => { // {ask, note}
-    const v = voiceEarly.current ? voices.find((x) => x.id === voiceEarly.current && !OLD_VOICES.includes(x.id) && (!x.langs || x.langs.includes(lg))) : null;
+    const v = voiceEarly.current ? voices.find((x) => x.id === voiceEarly.current && !isOldVoice(x.id) && (!x.langs || x.langs.includes(lg))) : null;
     voiceEarly.current = null; // only for this story, the next one asks again
     if (!v) return { ask: voiceAsk(lg), note: "" };
     setVoiceSaid(true);
     return { ask: kd === "news" ? newsPicsAsk(false) : logoAsk(), note: `Narrator: ${v.name}` }; // (news: no price yet, the story is only just saved; the draw question shows it before anything is paid)
   };
   const voiceAsk = (lg) => {
-    const list = voices.filter((v) => !OLD_VOICES.includes(v.id) && (!v.langs || v.langs.includes(lg)) && VOICES.some((x) => x.id === v.id));
-    const men = list.filter((v) => v.langs);
-    return { text: men.length ? "Who should narrate — 👩 a woman or 👨 a man?" : "Which voice should narrate?",
+    const list = voicePicks(lg);
+    const men = list.filter((v) => v.sex === "m");
+    return { text: (men.length ? "Who should narrate — 👩 a woman or 👨 a man?" : "Which voice should narrate?") + (list.some((v) => samplesOf(v, lg, kindRef.current || kind)) ? "\nTap ▶ to listen, then tap the name you like." : ""),
       chips: [...(usualOf(kindRef.current || kind, lg) ? [{ label: `⚡ My usual settings: ${usualWords(usualOf(kindRef.current || kind, lg))}`, act: { do: "use_usual" } }] : []),
-        ...list.map((v) => ({ label: `${v.langs ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } }))] };
+        ...list.map((v) => ({ label: `${v.sex === "m" ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } }))] };
   };
   // 💾 Dec 25 (Fik: "the same logo and the same intro: just ask me, I say yes — no uploading over and over"): the logo, the own intro /
   // outro and the channel name are kept on the account the moment they are given, not only after "Make"
@@ -2111,7 +2121,7 @@ export default function StudioCreate() {
             ask: nxt.ask }; // 📝 Dec 23: then the narrator, logo, graphics, pictures
         }
         case "set_voice": { // 👩 Dec 21: Hana / Zuri / Ayana in the chat too
-          const v = voicesNow.find((x) => x.id === String(a.voice || "").toLowerCase() && !OLD_VOICES.includes(x.id));
+          const v = [(x) => x.id, (x) => (x.name || "").toLowerCase()].map((f) => voicesNow.find((x) => f(x) === String(a.voice || "").trim().toLowerCase() && !isOldVoice(x.id))).find(Boolean); // the button sends the id, the chat AI the name
           if (v) {
             setBrandState((b) => ({ ...b, voice: v.id }));
             setVoiceSaid(true);
@@ -2640,9 +2650,9 @@ export default function StudioCreate() {
             <p className="font-bold">✏️ You are editing “{editBase.job.title || "your video"}”. Change words or pictures, add or delete scenes anywhere.</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold">
               🎙️ Voice:
-              {[...voicesNow.filter((v) => !OLD_VOICES.includes(v.id)), ...(OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "the old voice" }] : [])].map((v) => (
-                <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
-                  className={`rounded-full border-2 px-3 py-1 ${(brand.voice || editBase.job.voice) === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
+              {[...voicesNow.filter((v) => !isOldVoice(v.id)), ...editVoice].map((v) => (
+                <span key={v.id} className="inline-flex items-center gap-1"><button type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
+                  className={`rounded-full border-2 px-3 py-1 ${(brand.voice || editBase.job.voice) === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.sex === "m" ? "👨 " : v.sex === "f" ? "👩 " : ""}{v.name}</button><VoicePlay voice={v} lang={lang} kind={kind} refresh={loadVoices} /></span>
               ))}
               {(brand.voice || editBase.job.voice) !== editBase.job.voice && <span className="text-xs text-accent">The whole video is read again in the new voice (your pictures stay). The price below counts every scene.</span>}
             </div>
@@ -2729,9 +2739,10 @@ export default function StudioCreate() {
                 </div>))}</div>)}</>}
             cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : null)} extraCard={simPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
-            makeNote={[`🎙️ ${voices.find((v) => v.id === brand.voice)?.name || "Hana"}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
+            makeNote={[`🎙️ ${voiceName(brand.voice)}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={creditUsed && !owner ? `${money(q.price)} − ⭐ ${money(creditUsed)} credit = ${money(toPay)}` : money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={(logoSaid || scenes.length > 0) && !noLogo ? brand.logo : null} onLogoError={logoBroke}
             onLogo={async (f) => { const url = await fileToDataUrl(f); setLogoSaid(true); setBrandState((b) => ({ ...b, logo: url })); setNoLogo(false); keepLogo(url); }}
+            voicePlay={(id) => { const v = voices.find((x) => x.id === id); return v ? <VoicePlay voice={v} lang={langRef.current || lang} kind={kind} refresh={loadVoices} big /> : null; }}
             showMake={canMakeNow} onMake={goMake}
             onOpenEditor={() => { setUiMode("editor"); if (text.trim() && kind) goPlan(); }} />
         )}
@@ -3657,7 +3668,7 @@ export default function StudioCreate() {
           <section>
             <h1 className="mb-2 text-4xl font-bold">{isVoice ? "Pick a voice" : "Your look"}</h1>
             <p className="mb-6 text-lg text-muted">
-              {isVoice ? "Three AI voices made for HehuLab — the style follows your video." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
+              {isVoice ? "AI voices made for HehuLab — the style follows your video. Tap ▶ to listen." : savedBrand ? "We kept your look from last time. Change anything, or press Next." : "Set this once — next time we remember it."}
             </p>
             {!isVoice && !editBase && usualOf(kind, lang) && ( // ⚡ Dec 24
               <button type="button" className="btn-line mb-4 py-2 text-left text-sm" onClick={() => applyUsual(usualOf(kind, lang))}>⚡ Use my usual settings <span className="font-semibold text-muted">({usualWords(usualOf(kind, lang))})</span></button>
@@ -3830,10 +3841,11 @@ export default function StudioCreate() {
               <div className="card p-6">
                 <p className="mb-3 font-extrabold">Voice</p>
                 <div className="grid gap-3">
-                  {voicesNow.map((v) => (
+                  {[...voicesNow.filter((v) => !isOldVoice(v.id) || (owner && !v.public && !v.retired)), ...editVoice].map((v) => (
                     <label key={v.id} className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-4 ${brand.voice === v.id ? "border-brand bg-soft" : "border-line"}`}>
                       <input type="radio" name="voice" checked={brand.voice === v.id} onChange={() => setBrandState({ ...brand, voice: v.id })} />
-                      <span><b>🎙️ {v.name}</b>{!v.public && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
+                      <VoicePlay voice={v} lang={lang} kind={kind} refresh={loadVoices} big />
+                      <span><b>{v.sex === "m" ? "👨" : v.sex === "f" ? "👩" : "🎙️"} {v.name}</b>{v.public === false && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-ink">🧪 only you see this</span>}<br /><span className="text-sm text-muted">{v.note}</span></span>
                     </label>
                   ))}
                 </div>
@@ -3862,7 +3874,7 @@ export default function StudioCreate() {
               <p className="mb-6 text-lg text-muted">Check the price, pick when you need it, and press Make.</p>
               {!job && !isVoice && ( // 🎞️ Dec 23 (Fik, RSF: it was made as a Story by mistake): the kind, language and voice in big letters
                 <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-brand bg-soft p-4">
-                  <p className="font-geez text-2xl font-extrabold">{PRICES[kind]?.label || "Video"} · {LANGS.find((x) => x.id === lang)?.name} · 🎙️ {voices.find((v) => v.id === brand.voice)?.name || "Hana"}</p>
+                  <p className="font-geez text-2xl font-extrabold">{PRICES[kind]?.label || "Video"} · {LANGS.find((x) => x.id === lang)?.name} · 🎙️ {voiceName(brand.voice)}</p>
                   {!editBase && (
                     <select value={kind || "movie"} onChange={(e) => setKind(e.target.value)} className="ml-auto rounded-full border border-line bg-transparent px-3 py-1 text-sm font-bold">
                       {["movie", "docu", "news", "ad", "anim"].map((k) => <option key={k} value={k}>Change kind: {PRICES[k]?.label}</option>)}
@@ -3968,11 +3980,11 @@ export default function StudioCreate() {
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
-                <li>🎙️ {voices.find((v) => v.id === brand.voice)?.name || (OLD_VOICES.includes(brand.voice) ? "the old voice" : brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
+                <li>🎙️ {voiceName(brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
                   <span className="mt-1 flex flex-wrap gap-1">{/* 👩 Dec 21: change the voice right here — every kind, Easy and Editor, new or edit */}
-                    {[...voicesNow.filter((v) => !OLD_VOICES.includes(v.id)), ...(editBase && OLD_VOICES.includes(editBase.job.voice) ? [{ id: editBase.job.voice, name: "old voice" }] : [])].map((v) => (
-                      <button key={v.id} type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
-                        className={`rounded-full border-2 px-2 py-0.5 text-xs font-bold ${brand.voice === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.name}</button>
+                    {[...voicesNow.filter((v) => !isOldVoice(v.id)), ...editVoice].map((v) => (
+                      <span key={v.id} className="mr-1 inline-flex items-center gap-1"><button type="button" onClick={() => setBrandState({ ...brand, voice: v.id })}
+                        className={`rounded-full border-2 px-2 py-0.5 text-xs font-bold ${brand.voice === v.id ? "border-brand bg-brand text-white" : "border-line"}`}>{v.sex === "m" ? "👨 " : v.sex === "f" ? "👩 " : ""}{v.name}</button><VoicePlay voice={v} lang={lang} kind={kind} refresh={loadVoices} /></span>
                     ))}
                   </span>
                 </li>

@@ -126,8 +126,8 @@ SHARE_GPUS = os.environ.get("SHARE_GPUS", "1") != "0"  # 👥 Dec 25: free machi
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "4"))  # 👥 Dec 19: one GPU machine per waiting video, up to the AWS limit
 #  # 🚀 Dec 17 (Fik): Fast is off until AWS allows more GPUs
 VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower", "studiolively_higher",
-          "news_blend", "hana", "zuri", "ayana", "liban", "dawit", "omari"}  # 👩 Dec 21: Hana, Zuri, Ayana · 👨 Dec 23: Liban, Dawit, Omari
-GIRL_VOICES = ("hana", "zuri", "ayana", "liban", "dawit", "omari")
+          "news_blend", "hana", "zuri", "ayana", "liban", "dawit", "omari", "w1", "w2", "w3", "w4", "w5", "m1", "m2", "m3", "m4", "m5"}  # 🎙️ Dec 27: 10 new ones · 👩 Dec 21: Hana, Zuri, Ayana · 👨 Dec 23: Liban, Dawit, Omari
+OLD_SIX = ("hana", "zuri", "ayana", "liban", "dawit", "omari")  # 🎙️ Dec 27: they leave the list when the 10 new voices are switched on (deploy/voices_on.sh)
 MEN_VOICES = ("liban", "dawit", "omari")  # 👨 Dec 23 (Fik): Tigrinya only for now (made from a pool of men far from Fik/Tesfit)
 RETIRED_VOICES = {"studio_same", "studio_lower", "studio_higher", "studiolively_same", "studiolively_lower",
                   "studiolively_higher", "news_blend"}  # 👩 Dec 21 (Fik): hidden from customers; old videos keep them in edits
@@ -430,7 +430,13 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
 # ---------- 🎙️ AI voices: the built-in ones + new blended voice cards (studio/config/voices.json) ----------
 # The owner switches each voice on or off for customers on the Owner page (Voices tab). A new card made on the GPU
 # (voice_card.py) is added here automatically, hidden from customers until the owner approves it.
-BUILTIN_VOICES = [
+# 🎙️ Dec 27 (Fik: "5 women and 5 men, invented people, nobody we know"): ids, not names, so a name can change without making the voice again.
+# They open when deploy/voices_on.sh has put their ▶ samples and languages in config/new_voices.json: {"on", "samples": {id: {"ti": key, "ti_news": key, "am": key}}}
+NEW_VOICES = [{"id": i, "name": n, "sex": x, "note": "The style follows your video (news, story, ad)", "public": True} for i, n, x in (
+    ("w1", "Luwam", "f"), ("w2", "Rahwa", "f"), ("w3", "Winta", "f"), ("w4", "Semhar", "f"), ("w5", "Senait", "f"),
+    ("m1", "Liban", "m"), ("m2", "Dawit", "m"), ("m3", "Omari", "m"), ("m4", "Yonas", "m"), ("m5", "Robel", "m"))]
+NEW_IDS = {v["id"] for v in NEW_VOICES}
+BUILTIN_VOICES = NEW_VOICES + [
     {"id": "hana", "name": "Hana", "note": "Warm and clear — the style follows your video (news, story, ad)", "public": True,
      "sample": "studio/jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3"},
     {"id": "liban", "name": "Liban", "note": "A man's voice — Tigrinya · the style follows your video", "public": True, "langs": ["ti"],
@@ -452,8 +458,33 @@ BUILTIN_VOICES = [
 VOICE_CFG = "config/voices.json"
 
 
+def new_voices():
+    """{voice id: {"ti": sample key, "am": …}} of the new voices that are switched on; {} = the six old voices are still the list."""
+    cfg = _get(P + "config/new_voices.json", {}) or {}
+    return {k: v for k, v in (cfg.get("samples") or {}).items() if k in NEW_IDS and v} if cfg.get("on") else {}
+
+
+def voice_langs(vid, new=None):
+    """The languages a voice speaks (None = all of them)."""
+    if vid in NEW_IDS:
+        return [k for k in ((new_voices() if new is None else new).get(vid) or {}) if "_" not in k]
+    return ["ti"] if vid in MEN_VOICES else None
+
+
+def retired_voice(vid, new):
+    return vid in RETIRED_VOICES or (bool(new) and vid in OLD_SIX)
+
+
+def default_voice(lang="ti"):
+    new = new_voices()
+    return next((v["id"] for v in NEW_VOICES if lang in voice_langs(v["id"], new)), DEFAULT_VOICE) if new else DEFAULT_VOICE
+
+
 def voices_all():
-    cfg = {v["id"]: v for v in (_get(P + VOICE_CFG, {}) or {}).get("voices", [])}
+    return voices_all_with({v["id"]: v for v in (_get(P + VOICE_CFG, {}) or {}).get("voices", [])})
+
+
+def voices_all_with(cfg):
     out = [{**v, **cfg.get(v["id"], {})} for v in BUILTIN_VOICES]
     out += [v for k, v in cfg.items() if k not in {b["id"] for b in BUILTIN_VOICES}]
     return out
@@ -468,15 +499,19 @@ def voice_public(v):
 
 
 def voices_list(admin=False):
-    out = []
+    out, new = [], new_voices()
+    link = lambda k: s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=7200)
     for v in voices_all():
-        if not admin and (not v.get("public") or v["id"] in RETIRED_VOICES):
+        old = retired_voice(v["id"], new)
+        if v["id"] in NEW_IDS and v["id"] not in new:  # (its samples are not there yet: the GPU has no card for it)
             continue
-        url = ""
-        if v.get("sample"):
-            url = s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": v["sample"]}, ExpiresIn=7200)
+        if not admin and (not v.get("public") or old):
+            continue
+        plays = {k: link(x) for k, x in (new.get(v["id"]) or ({"ti": v["sample"]} if v.get("sample") else {})).items()}  # ▶ listen before you choose, in the language of the video
+        url = plays.get("ti") or next(iter(plays.values()), "")
         out.append({"id": v["id"], "name": v.get("name") or v["id"], "note": v.get("note", ""),
-                    "public": bool(v.get("public")), "sample_url": url, "langs": v.get("langs") or None})
+                    "public": bool(v.get("public")), "sample_url": url, "langs": voice_langs(v["id"], new) or v.get("langs") or None,
+                    "plays": plays, "retired": old, "sex": v.get("sex") or ("m" if v["id"] in MEN_VOICES else "f" if v["id"] in OLD_SIX else "")})
     return _json(200, {"voices": out})
 
 
@@ -493,7 +528,8 @@ def voices_save(data):
         if str(data.get(k) or "").strip():
             row[k] = str(data[k]).strip()[:n]
     rows[vid] = row
-    if not any(v.get("public") for v in [{**b, **rows.get(b["id"], {})} for b in BUILTIN_VOICES] + list(rows.values())):
+    new = new_voices()  # (only a voice that customers can really see counts)
+    if not any(v.get("public") and not retired_voice(v["id"], new) and (v["id"] not in NEW_IDS or v["id"] in new) for v in voices_all_with(rows)):
         raise ValueError("keep at least one voice on for customers")
     _put(P + VOICE_CFG, {"voices": list(rows.values())})
     return voices_list(admin=True)
@@ -812,9 +848,12 @@ def validate(job):
     kind = job.get("kind")
     if kind not in ("voice", "video"):
         raise ValueError("kind must be voice or video")
-    voice = job.setdefault("voice", DEFAULT_VOICE)
-    if voice in MEN_VOICES and lang_of(job) != "ti":  # 👨 the men speak Tigrinya only for now
-        raise ValueError("Liban, Dawit and Omari speak Tigrinya only for now — please pick Hana, Zuri or Ayana for this language.")
+    voice = job.get("voice") or default_voice(lang_of(job))
+    job["voice"] = voice
+    if voice in NEW_IDS or voice in MEN_VOICES:  # 👨 the old men speak Tigrinya only; a new voice speaks the languages Fik opened
+        speaks = voice_langs(voice)
+        if lang_of(job) not in speaks:
+            raise ValueError("This voice is not ready yet. Please pick another voice." if not speaks else "This voice does not speak the language of your video yet. Please pick another voice.")
     if not known_voice(voice):
         raise ValueError("unknown voice")
     if kind == "voice":
@@ -1557,7 +1596,7 @@ def me(user, data=None):
         logo = b.get("logo")
         if logo and not str(logo).startswith(P + "uploads/"):
             raise ValueError("logo must be an uploaded file")
-        voice = b.get("voice") or DEFAULT_VOICE
+        voice = b.get("voice") or default_voice()
         if not known_voice(voice):
             raise ValueError("unknown voice")
         prof["brand"] = {"name": str(b.get("name") or "")[:80], "logo": logo, "voice": voice,
@@ -2051,9 +2090,8 @@ Actions you may ask the page to do (only these, only when the customer wants it)
   you answer now: pass it EXACTLY as written. NEVER for a message in [square brackets] that says the story is pasted: it is saved already
 - {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
 - {{"do": "set_style", "look": "photo|cartoon|bible|book"}}
-- {{"do": "set_voice", "voice": "hana|zuri|ayana|liban|dawit|omari"}} — the narrator: Hana (warm, clear), Zuri (deep), Ayana
-  (soft, light); men (TIGRINYA ONLY): Liban, Dawit, Omari (very clear).
-  Default Hana. The kind of video sets the reading style by itself (news, story, lively) — never ask about style.
+- {{"do": "set_voice", "voice": "the narrator's name"}} — only one of these: {voices}.
+  The page asks for the narrator by itself, with a ▶ to listen. The kind of video sets the reading style by itself (news, story, lively) — never ask about style.
 - {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
 - {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
 - {{"do": "change_words", "n": scene number, "how": "how to change the spoken words, in English"}}
@@ -2081,6 +2119,18 @@ is drawn before that. NEVER invent where something is on the page or say picture
 Never invent actions; never put "ready" before the pictures are done."""
 
 
+def voice_names():
+    """The narrators for the chat AI: "women: Luwam, …; men: Liban (Tigrinya only), …"."""
+    new, names = new_voices(), {"ti": "Tigrinya", "am": "Amharic", "sw": "Swahili", "so": "Somali", "en": "English"}
+    say = {"f": [], "m": []}
+    for v in voices_all():
+        if not v.get("public") or retired_voice(v["id"], new) or (v["id"] in NEW_IDS and v["id"] not in new):
+            continue
+        sex, langs = v.get("sex") or ("m" if v["id"] in MEN_VOICES else "f"), voice_langs(v["id"], new)
+        say[sex].append(v["name"] + (f" ({', '.join(names[x] for x in langs if x in names)} only)" if langs and len(langs) < len(names) else ""))
+    return "; ".join(f"{w}: {', '.join(say[x])}" for x, w in (("f", "women"), ("m", "men")) if say[x])
+
+
 def hehu_chat(data, user):
     """POST /studio/hehu {messages: [{role, content}], state: {...}, chat_lang} → {say, chips, actions}."""
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -2105,7 +2155,7 @@ def hehu_chat(data, user):
         msgs.pop(0)
     if not msgs:
         msgs = [{"role": "user", "content": "Hello"}]
-    sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state)
+    sysp = HEHU_RULES.format(chat_lang=chat_lang, state=state, voices=voice_names())
     raw, errors = None, []
     deadline = time.time() + 24
     if text_ai() == "qwen":  # 💬 Dec 25 (Fik: "for chat please change qwen as well"): Qwen first, at most 10 s, then OpenAI, then Claude
