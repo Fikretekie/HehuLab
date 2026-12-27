@@ -147,6 +147,17 @@ def text_ids(text, lang):
     return [t3.hp.start_text_token] + tok.encode(s).ids + [t3.hp.stop_text_token]
 
 
+def keep_end(wav, sr):
+    """✂️ Dec 26: the quiet before and after a sentence is cut, but the last sound fades out completely and 0.2 s of quiet stays. (Before, everything
+    30 dB under the loudest sound was cut off, so the voice learned to stop in the middle of its last sound: 36 and 51 sudden stops in two films.)"""
+    _, (a, b) = librosa.effects.trim(wav, top_db=30)
+    _, (_, b2) = librosa.effects.trim(wav, top_db=45)
+    end = min(len(wav), max(b, min(b2, b + int(0.3 * sr))) + int(0.2 * sr))
+    out = wav[max(0, a - int(0.05 * sr)):end]
+    short = int(0.15 * sr) - max(0, end - b)  # (the recording itself was cut too early: a little quiet is added)
+    return np.concatenate([out, np.zeros(max(0, short), dtype=out.dtype)])
+
+
 # ---------- 3. speech tokens + voice prints ----------
 status("Measuring every recording (speech tokens + voice prints)", 12)
 s3tok = s3gen.tokenizer
@@ -154,7 +165,7 @@ bad = 0
 for i, r in enumerate(items):
     try:
         wav, _ = librosa.load(r["wav"], sr=16000)
-        wav, _ = librosa.effects.trim(wav, top_db=30)
+        wav = keep_end(wav, 16000)
         toks, _ = s3tok.forward([wav])
         r["stoks"] = toks[0].cpu().tolist()
         r["vp"] = ve.embeds_from_wavs([wav], sample_rate=16000)[0].tolist()

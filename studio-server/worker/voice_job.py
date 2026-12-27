@@ -358,13 +358,42 @@ def short_breaths(sentence, own):
 
 
 
+def read_text(text, cond, ref, cfg, temp, tune, lang="ti"):
+    """One whole text in a style (worker.STYLE_TUNE) → (sound, speed for mp3(), the listening AI's scores). Films and voice tests both use this."""
+    # 🎚️ the style's pace and feeling: Chatterbox reads slower with a lower cfg weight, livelier/faster with more "emotion";
+    # the pause between sentences sets the calm of a documentary.
+    cfg = min(0.9, max(0.15, cfg + float(tune.get("cfg_add", 0))))
+    temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
+    if tune.get("emo_add"):
+        cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
+    speed = min(1.3, max(0.8, float(tune.get("speed", 1.0))))
+    # pauses are made longer by the same factor, so after the speed-up they are exactly as set
+    pause = np.zeros(int(float(tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)
+    breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
+    pieces, scores = [], []
+    mode = tune.get("comma_mode", "split")  # split: each comma piece read alone + a breath (default)
+    # our listening AI checks Tigrinya only; numbers are written out in Tigrinya words only for Tigrinya
+    check = lang == "ti"
+    said = normalize(text) if lang == "ti" else text
+    own = not re.search(r"፡(\s|$)", said)  # (a text with real commas ፣ only: cut at every one, as before)
+    for s in sentences(breaths(said)):
+        if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
+            s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
+        cl = short_breaths(s, own) if len(breath) and mode == "split" else [s]
+        for k, c in enumerate(cl):
+            w, _h, pct, _tries = say(c, cond, ref, cfg, temp, check, lang)
+            pieces += [w, breath if k < len(cl) - 1 else pause]
+            if pct is not None:
+                scores.append(pct)
+    return (np.concatenate(pieces) if pieces else np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)), speed, scores
+
+
 import sys
 
 
 def main():
     items = json.load(open(sys.argv[1]))
     log(f"🎙️ {len(items)} voice item(s)")
-    gap = np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)
     ask = os.environ.get("HEHU_ASK") == "1"  # 👥 Dec 25: several programs / machines share this list — ask before each part
     for it in items:
         out = Path(it["out"])
@@ -383,34 +412,7 @@ def main():
                     raise
                 log(f"   ⚠️ voice card {it.get('voice')} missing ({e}) — using {it['fallback']}")
                 cond, ref, cfg, temp = load_card(it["fallback"])
-            # 🎚️ the style's pace and feeling (worker.STYLE_TUNE): Chatterbox reads slower with a lower cfg weight,
-            # livelier/faster with more "emotion"; the pause between sentences sets the calm of a documentary.
-            tune = it.get("tune") or {}
-            cfg = min(0.9, max(0.15, cfg + float(tune.get("cfg_add", 0))))
-            temp = min(1.0, max(0.4, temp + float(tune.get("temp_add", 0))))
-            if tune.get("emo_add"):
-                cond = dataclasses.replace(cond, emotion_adv=(cond.emotion_adv + float(tune["emo_add"])).clamp(0.25, 1.0))
-            speed = min(1.3, max(0.8, float(tune.get("speed", 1.0))))
-            # pauses are made longer by the same factor, so after the speed-up they are exactly as set
-            pause = np.zeros(int(float(tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)
-            breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
-            pieces, scores = [], []
-            mode = tune.get("comma_mode", "split")  # split: each comma piece read alone + a breath (default)
-            lang = it.get("lang") or "ti"
-            # our listening AI checks Tigrinya only; numbers are written out in Tigrinya words only for Tigrinya
-            check = lang == "ti"
-            said = normalize(it["text"]) if lang == "ti" else it["text"]
-            own = not re.search(r"፡(\s|$)", said)  # (a text with real commas ፣ only: cut at every one, as before)
-            for s in sentences(breaths(said)):
-                if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
-                    s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
-                cl = short_breaths(s, own) if len(breath) and mode == "split" else [s]
-                for k, c in enumerate(cl):
-                    w, _h, pct, _tries = say(c, cond, ref, cfg, temp, check, lang)
-                    pieces += [w, breath if k < len(cl) - 1 else pause]
-                    if pct is not None:
-                        scores.append(pct)
-            wav = np.concatenate(pieces) if pieces else gap
+            wav, speed, scores = read_text(it["text"], cond, ref, cfg, temp, it.get("tune") or {}, it.get("lang") or "ti")
             out.parent.mkdir(parents=True, exist_ok=True)
             mp3(wav, out, speed)
             pct = round(float(np.mean(scores))) if scores else 0

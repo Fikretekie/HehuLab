@@ -648,3 +648,127 @@ def test_strange_picture_format_is_made_normal(env):
     assert cv2.imread(str(worker.usable_picture(bad))) is not None
     (tmp / "broken.png").write_bytes(b"nothing")
     assert worker.usable_picture(tmp / "broken.png") == tmp / "broken.png"
+
+
+# ---------- 🎧 Dec 26: the listening lesson (voice_learn.py) ----------
+def test_voice_learn_helpers():
+    import numpy as np
+    import voice_learn as vl
+    rng = np.random.default_rng(1)
+    sil = list(rng.normal(0.25, 0.03, 200)) + list(rng.normal(0.8, 0.08, 80)) + [0.05, 9]
+    a, b = vl.two_kinds(sil)
+    assert 0.2 < a < 0.3 and 0.7 < b < 0.9 and vl.two_kinds([0.3] * 5) is None and vl.two_kinds([0.3] * 50) is None
+    pct = voice_parts()["right_pct"]
+    assert vl.word_score("ደቂሱ", "እቲ ቆልዓ ደቂሱ ኣሎ", pct) == 100 and vl.word_score("ደቂሱ", "እቲ ቆልዓ ደኪሱ ኣሎ", pct) == 67 and vl.word_score("ደቂሱ", "", pct) == 0
+    rows = [{"best": {"score": 90}, "worst": {"score": s}} for s in (89, 50, 80, 70)]
+    assert [r["worst"]["score"] for r in vl.pick_pairs(rows, 2)] == [50, 70]
+    rep = vl.letters_report([{"words": [{"word": "ደቂሱ", "voice": 50, "person": 90}, {"word": "ቃል", "voice": 70, "person": None}]}])
+    assert rep == {"ቀ": {"voice": 60, "person": 90, "n": 2}}
+
+
+def test_training_keeps_the_quiet_end():
+    """✂️ The old way cut the fading sound off at 30 dB; now the sound fades out and some quiet stays."""
+    import librosa
+    import numpy as np
+    src = open(os.path.join(os.path.dirname(__file__), "train_studio.py"), encoding="utf-8").read()
+    ns = {"np": np, "librosa": librosa}
+    exec(src[src.index("def keep_end"):src.index("# ---------- 3. speech tokens")], ns)
+    sr = 16000
+    t = np.arange(sr) / sr
+    x = 0.5 * np.sin(2 * np.pi * 200 * t)
+    x[-4000:] *= np.exp(-np.linspace(0, 6, 4000))
+    full = np.concatenate([np.zeros(sr), x, np.zeros(sr)]).astype(np.float32)
+    old, new = librosa.effects.trim(full, top_db=30)[0], ns["keep_end"](full, sr)
+    assert len(new) > len(old) + 0.1 * sr and np.abs(new[-800:]).max() < 0.002 and len(new) < 1.6 * sr
+    cut = full[:sr * 2 - 3000]  # a recording that itself stops too early
+    assert np.abs(ns["keep_end"](cut, sr)[-1600:]).max() == 0
+
+
+@pytest.mark.parametrize("base", ["", "training/v3/studio/model"])
+def test_voicelearn_job(env, monkeypatch, base):
+    """The whole lesson with a pretend voice: progress, the hidden answers, the second brain only when the films use another one, no training."""
+    worker, s3, tmp = env
+    fake = tmp / "fake"
+    fake.mkdir()
+    (fake / "voice_job.py").write_text(FAKE_VOICE, encoding="utf-8")
+    (fake / "voice_learn.py").write_text(open(os.path.join(os.path.dirname(__file__), "voice_learn.py"), encoding="utf-8").read(), encoding="utf-8")
+    (fake / "torch.py").write_text("import contextlib\ninference_mode = contextlib.nullcontext\ntensor = lambda x, device=None: x\n")
+    monkeypatch.setattr(worker, "HERE", fake)
+    monkeypatch.setattr(worker, "setup_tts", lambda: sys.executable)
+    monkeypatch.setattr(worker, "BUCKET", "bkt")
+    if base:
+        s3.put_object(Bucket="bkt", Key="studio/config/base.json", Body=json.dumps({"base": base}).encode())
+    told = []
+    real = worker.sh
+
+    def run(cmd, **kw):  # (the program runs inside this test, so it sees the pretend cloud)
+        if "voice_learn.py" not in str(cmd[1]):
+            return real(cmd, **kw)
+        import contextlib, io, runpy
+        told.append(kw["env"].get("BASE", "first"))
+        for m in ("voice_job", "torch"):
+            sys.modules.pop(m, None)
+        keep, argv, real_torch = sys.path[:], sys.argv, None
+        sys.path.insert(0, str(fake)); sys.argv = [str(cmd[1]), str(cmd[2])]
+        monkeypatch.setenv("BASE", kw["env"].get("BASE", "training/v2/full/model"))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as o:
+                runpy.run_path(str(cmd[1]), run_name="__main__")
+        finally:
+            sys.path[:], sys.argv = keep, argv
+            for m in ("voice_job", "torch"):
+                sys.modules.pop(m, None)
+        return o.getvalue()
+    monkeypatch.setattr(worker, "sh", run)
+    tone(tmp / "her.mp3", 70)
+    s3.upload_file(str(tmp / "her.mp3"), "bkt", "news_reader/1.mp3")
+    s3.upload_file(str(tmp / "her.mp3"), "bkt", "voices/p.mp3")
+    job = {"id": "L1", "kind": "voicelearn", "voices": ["hana", "liban"], "keys": ["news_reader/1.mp3"], "lines": ["እቲ ቆልዓ ደቂሱ ኣሎ።"], "reads": 4, "pairs": 20,
+           "practice": [{"text": f"እቲ ቆልዓ ደቂሱ ኣሎ {k}", "audio": "voices/p.mp3", "words": ["ደቂሱ"]} for k in range(5)] + [{"text": "x", "audio": "voices/none.mp3", "words": ["ቃል"]}]}
+    add_job(s3, "L1", job)
+    outs, note = worker.do_voicelearn(worker.Jobs("bkt", "studio/"), "L1", job, tmp)
+    st = json.loads(s3.get_object(Bucket="bkt", Key="studio/jobs/L1/status.json")["Body"].read())
+    r = st["report"]
+    assert told == ([base, "first"] if base else ["first"]) and ("brain" in r["blind"]["hana"]) == bool(base)
+    assert {"film", "test"} <= set(r["blind"]["hana"]) and len(r["pairs"]) == 5 and {p["ai"] for p in r["pairs"]} <= {"A", "B"} and r["sentences"] == 5
+    assert all(s3.head_object(Bucket="bkt", Key=k) for k in outs) and not any(w in k for k in outs for w in ("film", "test", "best", "worst", "brain"))  # nothing gives the answer away
+    saved = s3.get_object(Bucket="bkt", Key="training/v4/practice/L1.jsonl")["Body"].read().decode().splitlines()
+    assert len(saved) == 5 and json.loads(saved[0])["best"]["tokens"]
+    assert not s3.list_objects_v2(Bucket="bkt", Prefix="training/v3").get("Contents")
+
+
+FAKE_VOICE = '''
+import os, subprocess, types, itertools
+import boto3, numpy as np, soundfile as sf
+from pathlib import Path
+import tempfile
+BUCKET, BASE, S3GEN_SR, dev = "bkt", os.environ.get("BASE"), 24000, "cpu"
+DATA = Path(tempfile.mkdtemp()); s3 = boto3.client("s3"); n = itertools.count()
+log = lambda *a: None
+right_pct = lambda a, b: (lambda x, y: round(100 * sum(i == j for i, j in zip(x, y)) / max(1, len(x), len(y))))("".join(a.split()), "".join(b.split()))
+snd = lambda: np.concatenate([0.3 * np.sin(np.arange(24000) / 20), np.zeros(6000), 0.3 * np.sin(np.arange(24000) / 20), np.zeros(9000)]).astype(np.float32)
+def heard(w): return "እቲ ቆልዓ ደቂሱ ኣሎ" if next(n) % 2 else "እቲ ቆልዓ ደ"
+class V:
+    def __init__(s, x): s.x = x
+    def squeeze(s, *a): return s
+    float = cpu = to = squeeze
+    def numpy(s): return s.x
+    def tolist(s): return [1, 2, 3]
+class L:
+    def argmax(s, *a): return s
+class P:
+    def __call__(s, **k): return s
+    def to(s, *a): return {}
+    def batch_decode(s, *a): return ["እቲ ቆልዓ ደቂሱ"]
+proc = P(); asr = lambda **k: types.SimpleNamespace(logits=L())
+def mp3(wav, path, speed=1.0):
+    sf.write(str(path) + ".wav", wav, S3GEN_SR); subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path) + ".wav", str(path)], check=True)
+load_card = lambda name: ("cond", "ref", 0.35, 0.7)
+def read_text(text, cond, ref, cfg, temp, tune, lang="ti"): return snd(), float(tune.get("speed", 1)), [90]
+breaths = normalize = polish = lambda t: t
+text_ids = lambda t, l: [1]
+t3 = types.SimpleNamespace(inference=lambda **k: [V(0)]); drop_invalid_tokens = lambda s: s
+s3gen = types.SimpleNamespace(inference=lambda **k: [V(snd())])
+too_long = too_short = cut_off = lambda *a: False
+last_letter = lambda c, h: True
+'''

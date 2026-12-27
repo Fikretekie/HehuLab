@@ -3520,6 +3520,33 @@ def do_styleclips(jobs, jid, job, work):
     return samples, f"{len(samples)} clips ready"
 
 
+def do_voicelearn(jobs, jid, job, work):
+    """🎧 Owner job (Dec 26, Fik: "let's start build learning"): the journalist's pauses, the film sentences read in different ways, the hard words
+    practiced and scored by the listening AI, and blind pairs for Fik (voice_learn.py). Nothing is trained or switched here."""
+    jobs.status(jid, status="running", progress=5, message="Listening to the journalist, then practicing hard words (about 45 minutes)")
+    py, f = setup_tts(), work / "learn_job.json"
+    job = {**job, "out": f"{jobs.p}jobs/{jid}/out/", "film": {**STYLE_TUNE["docu"]}}
+    env, samples, rep = voice_env(), [], None
+    runs = [("all", env)]
+    if env.get("BASE") and env["BASE"] != "training/v2/full/model":  # 🧠 our voice tests always used the first brain, the films use the approved one
+        runs.append(("old_brain", {k: v for k, v in env.items() if k != "BASE"}))
+    for part, e in runs:
+        f.write_text(json.dumps({**job, "part": part, "seed": f"{jid}-{part}"}, ensure_ascii=False))
+        out = sh([str(py), str(HERE / "voice_learn.py"), str(f)], env=e)
+        samples += [l[7:].strip() for l in out.splitlines() if l.startswith("SAMPLE ")]
+        r = json.loads(next((l[7:] for l in out.splitlines() if l.startswith("REPORT ")), "{}"))
+        if part == "all":
+            rep = r
+            jobs.status(jid, progress=90, report=rep, message="Hard words practiced; almost ready")
+        else:
+            for v, x in (r.get("blind") or {}).items():
+                rep["blind"].setdefault(v, {}).update(brain=x["brain"], clear_brain=x["clear"])
+    jobs.status(jid, report=rep)
+    if not samples:
+        raise RuntimeError("the listening lesson made no readings")
+    return samples, f"{len(rep.get('pairs') or [])} pairs ready to listen"
+
+
 def run_align(job, work):
     """📐 Line up readings with their texts (align_job.py). Returns the PAIR lines and the manifest line."""
     py = setup_tts()
@@ -3827,6 +3854,8 @@ def process(jobs, jid, root):
             outs, note = do_voicecard(jobs, jid, job, work)
         elif job["kind"] in ("styleclips", "blendtry", "stylecards"):
             outs, note = do_styleclips(jobs, jid, job, work)
+        elif job["kind"] == "voicelearn":
+            outs, note = do_voicelearn(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)
         elif job["kind"] == "train":

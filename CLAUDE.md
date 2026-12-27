@@ -294,6 +294,14 @@ session, not here.
   ⚠️ The Make page said "about 10 min 52 s" for a 16.7-minute film, and $5.99 cost: both guesses are off (length too short, text too dear). Not fixed yet.
 - 🎙️ **VOICE PLAN (Fik 17:21):** he likes Hana more than Zuri. Journalist agreed to record 2–3 hours (news · documentary · sad · very hard words like ደቂሱ), boxes of lines LATER, when he asks; first the word table. Then
   train_studio, then self-learning (Hana reads a line several times, the listening AI scores, she learns from the best; it can't hear double letters). Written OK for AI voice use before he pays.
+- 🎧🏗️ **LISTENING LESSON step 1 — BUILT Dec 26 (Fik 19:11: "let's start build learning" + hard words like ደቂሱ, ቃል, words that END hard; tests with a pretend voice, page clicked; NOT run on the GPU):**
+  deploy/voice_learn.sh (start | page <order> | check <order> answers) → job kind `voicelearn` (worker/voice_learn.py, normal Virginia line, ~45 min, guess $2–3): 1 the journalist's pauses + pace · 2 the same film
+  sentences by Hana + Liban read 3–4 ways, blind (film settings cfg 0.25 speed 1.05 / test settings cfg 0.35 / test + HER pauses / first brain when config/base.json differs: the voice TESTS always used
+  training/v2/full, films use the approved one) · 3 40 recorded sentences with hard words, 6 readings each, scored; the PERSON's recording is the control (a word the AI doesn't understand from a person never counts) ·
+  4 20 blind pairs best / worst. Fik + AI agree ≥ 80% → step 2. Best / worst tokens kept: training/v4/practice/<order>.jsonl.
+  Why films sound worse than the test (his 89% vs 79–82%): docu tune cfg −0.1 + 5% faster + every scene alone. Why sudden stops (likely, not proven): training cut every recording 30 dB under its peak → keep_end() in
+  train_studio.py keeps the fading sound + 0.2 s (used from the NEXT training on). sound_check: Zuri 36 / 74 scenes, Hana 51 / 93 = the same rate; he hears it only on Zuri.
+  STEP 2 (after his answers, ask first): train with keep_end, 2–3 sentences together with her pauses, hard-word sentences more often, best against worst readings; new copy, old one stays. The listening AI can't judge feeling.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL
