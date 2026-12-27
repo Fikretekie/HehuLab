@@ -63,7 +63,7 @@ put(f"{P}jobs/{JID}/status.json", {"id": JID, "status": "queued", "progress": 0,
 s3.put_object(Bucket=B, Key=f"{P}queue/{JID}", Body=b"")
 PY
   echo "2. Starting the GPU machine..."
-  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_watch": true}' /tmp/watch.json >/dev/null && echo "   ✓ asked (it takes 5 to 10 minutes to start)"
+  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_wake": {"why": "script"}}' /tmp/watch.json >/dev/null && echo "   ✓ asked (it takes 5 to 10 minutes to start)"
   echo "3. Live progress (about 45 minutes). If this window closes, the work goes on; later run:  bash ~/voice_learn.sh page $JID"
 fi
 [ -n "$JID" ] || { echo "Which order? For example: bash ~/voice_learn.sh $MODE 1226-..."; exit 1; }

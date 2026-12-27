@@ -34,7 +34,7 @@ put(f"{P}jobs/{W}/status.json", {"id": W, "status": "queued", "progress": 0, "me
 s3.put_object(Bucket=B, Key=f"{P}queue/{W}", Body=b"")
 print("   ✓ saved")
 PY
-  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_watch": true}' /tmp/watch.json >/dev/null && echo "   ✓ the GPU machine is asked (a few minutes to start)"
+  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_wake": {"why": "script"}}' /tmp/watch.json >/dev/null && echo "   ✓ the GPU machine is asked (a few minutes to start)"
   echo "3. Live progress. If this window closes:  bash ~/women_again.sh page $W"
 fi
 [ -n "$W" ] || { echo "Which order? For example: bash ~/women_again.sh page 1227-..."; exit 1; }

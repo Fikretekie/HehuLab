@@ -316,6 +316,8 @@ session, not here.
   men's rule of 75 is stricter than total strangers score for women. Likely cause: an average of 4 people = a middle voice, a little like everybody.
   🔁 2nd WAY (built 22:35, whole program run with pretend voices, NOT on the GPU): deploy/women_again.sh [page <order>] → blend_try far_pairs(): 12 women (woman10–21) from 2 strangers each, library + train.clean.100, nobody
   twice, half with Liban's rhythm (`rhythm`); `control` = 3 ordinary strangers through the same machine as the ruler; passes = not closer than a real stranger. It uploads only blend_try.py (no go.sh while the training runs).
+  ⏳ Women 2nd way = order 1227-032412-675228 (22:24), stood "queued" 17 min. 🐞 Cause in the code: watch() asked "machines on < orders waiting" (1 < 1 = no) while the only machine was busy with the training. Affected customers
+  too when the first start failed. FIXED in studio_api.py (workers_on < machines_wanted, test added), NOT deployed: goes with the big deploy. Scripts now send hehu_wake (= ensure_worker at once) instead of hehu_watch.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

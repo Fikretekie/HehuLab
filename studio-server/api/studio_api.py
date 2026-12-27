@@ -4112,7 +4112,7 @@ def watch(send=True):
     # 2. orders waiting but no GPU (it could not start earlier, e.g. no free GPUs): try again
     try:
         waiting = videos_waiting()
-        if waiting and workers_on() < min(MAX_WORKERS, waiting):  # 👥 more videos waiting than machines on
+        if waiting and workers_on() < machines_wanted():  # 🐞 Dec 26: a BUSY machine was counted as free, so one waiting order never got its own
             r = ensure_worker()
             print("watch: queue waiting, GPU", r)
     except Exception as e:

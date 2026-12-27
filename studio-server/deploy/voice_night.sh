@@ -112,7 +112,7 @@ start({"id": T, "kind": "train", "title": "🏋️ Tigrinya training", "data_key
                  "ክሳብ ሕጂ ግና፡ ክልቲኡ ሰራዊት ብቐጥታ ከም ዝተዋግአ ዘርኢ ጸብጻብ ኣይረኸብናን። እዚ ኣገዳሲ ነጥቢ እዩ።", exam[0]["text"], exam[1]["text"]]})
 PY
   echo "🚀 3. Starting the GPU machines (two, so the women don't wait for the training)..."
-  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_watch": true}' /tmp/watch.json >/dev/null && echo "   ✓ asked (5 to 10 minutes to start)"
+  aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_wake": {"why": "script"}}' /tmp/watch.json >/dev/null && echo "   ✓ asked (5 to 10 minutes to start)"
   echo
   echo "🏋️ The training runs alone (about 3 hours). TOMORROW run:"
   echo "   bash ~/voice_learn.sh page $T"

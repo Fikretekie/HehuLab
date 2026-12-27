@@ -2568,3 +2568,17 @@ def test_graphics_reader_gives_the_word(api, monkeypatch):
     assert out[1]["gfx"]["word"] == "ኣማኢት" and "ask" not in out[1]
     assert out[2]["gfx"]["word"] == "ኣሽሓት"  # an invented number is not used
     assert not out.get(3, {}).get("gfx", {}).get("word")
+
+
+def test_watch_starts_a_machine_when_the_only_one_is_busy(api, monkeypatch):
+    """🐞 Dec 26: the training kept one machine busy, one order waited, and the watch thought "1 waiting, 1 machine on = enough"."""
+    api._put(api.P + "worker/on/m1.json", {"job": "training", "at": time.time()})
+    api.s3.put_object(Bucket=api.BUCKET, Key=api.P + "queue/women", Body=b"")
+    asked = []
+    monkeypatch.setattr(api, "workers_on", lambda: 1)
+    monkeypatch.setattr(api, "ensure_worker", lambda **k: asked.append(1) or "started")
+    api.watch(send=False)
+    assert asked == [1]
+    monkeypatch.setattr(api, "workers_on", lambda: 2)  # both have a machine: nothing more
+    api.watch(send=False)
+    assert asked == [1]
