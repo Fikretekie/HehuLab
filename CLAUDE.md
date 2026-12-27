@@ -326,6 +326,10 @@ session, not here.
   ⚠️ style_cards.py / men_cards.sh put HER news / lively clip back into a voice: for the new voices make the news / lively cards WITHOUT her clip (own reading, other emotion / cfg). Blind answers (yellow command) still not seen.
   🐞 1st run 1227-115629-c7b5ec failed (06:56): a saved card keeps prompt_token as decimals (s3gen changes ref_dict in place) → .round().long(). His blind pick on 1227-030505-021544 = hana1 liban1 (run voice_learn.sh check … to open it).
   deploy/why.sh <order> = the real error of any failed order (read-only).
+  ✅ MELODY RESULT (Dec 27 08:10, order 1227-121354-19dc9f, 8 women + 3 men, cards jb_story1_<x>_own; 2.5 to 7 min a voice): the journalist's number hardly moved (it measures sound, not melody).
+  👂 FIK 08:16: Woman 12 + 10 sound like MEN → into the men's group (names from him) · 13 = man and woman mixed → REMOVED · 14 to 20 (14, 17, 18, 20) = women but a bit like a man → adjust · 11 not mentioned · the journalist not mentioned (ask).
+  Likely cause (my mistake): the "women" library was sorted only by pitch (over 160 Hz = woman), so high-voiced men could be in it, and "farthest from Aki / Ruth / Adiam" prefers manly voices.
+  🔧 deploy/women_brighter.sh [page <order>] → own_melody item {clip, up, save_as}: 14, 17, 18, 20, 11 played 8% / 16% higher in one clean step (like Ayana), cards jb_story1_womanN_a / _b; report has hz (middle pitch).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

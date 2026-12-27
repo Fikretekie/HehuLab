@@ -227,6 +227,14 @@ for name, key in (job.get("calibrate") or {}).items():
         calib.append({"name": name, "like": likeness(load(key))})
     except Exception as e:
         vj.log(f"   ⚠️ calibrate {name}: {e}")
+def hertz(w):
+    """How high a voice speaks (middle pitch)."""
+    f = librosa.yin(np.asarray(w, dtype=np.float32), fmin=60, fmax=400, sr=SR)
+    loud = librosa.feature.rms(y=np.asarray(w, dtype=np.float32), frame_length=2048, hop_length=512)[0]
+    n = min(len(f), len(loud))
+    return round(float(np.median(f[:n][loud[:n] > 0.3 * loud.max()])))
+
+
 if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"): her SOUND was out, but every voice began by copying the MELODY of her recording
     # (Liban's rhythm came from her too). Now each voice keeps its sound and begins from the speech of its OWN strangers, then follows its own Tigrinya reading.
     plen, rep, line = vj.t3.hp.speech_cond_prompt_len, {"tries": [], "calib": calib, "melody": True}, vj.normalize(job["line"])
@@ -237,7 +245,17 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
         vj.s3.download_file(vj.BUCKET, f"{vj.CARDS}/{o['card']}.pt", str(p))
         cd = torch.load(p, map_location="cpu", weights_only=False)
         ref = {k: (x.to(vj.dev) if torch.is_tensor(x) else x) for k, x in cd["ref"].items()}
+        if o.get("up"):  # 👩 Dec 27 (Fik: "women, but they sound a bit like a man"): the same person with a smaller throat. ONE clean step (played a little faster = higher
+            # and brighter, like Ayana), on the voice's own clear reading; the fingerprint comes from the changed clip, or it would pull her back
+            clip = librosa.resample(load(o["clip"]), orig_sr=SR, target_sr=int(SR / float(o["up"])))[: 10 * SR]
+            clip = (clip / (np.max(np.abs(clip)) + 1e-6) * 0.9).astype(np.float32)
+            emb, xv = prints([clip])
+            ref = vj.s3gen.embed_ref(clip, SR, device=vj.dev)
+            ref["embedding"] = xv.to(vj.dev)
+            cd = {**cd, "speaker_emb": emb, "ref": {k: (x.detach().cpu() if torch.is_tensor(x) else x) for k, x in ref.items()}}
         start, best = cd["ref"]["prompt_token"][:, :plen].round().long(), None  # the strangers' own speech, inside the voice's sound clip (saved as 12.0: the reader wants 12)
+        if o.get("up"):
+            start = cd["prompt_tokens"]  # (her own way of reading stays)
         for take in range(int(job.get("takes", 3))):
             torch.manual_seed(100 + take)
             w, _, _, _ = vj.say(line, cond_of(cd, start), ref, 0.35, 0.7)
@@ -247,10 +265,10 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
             b, _, p2, _ = vj.say(line2, c, ref, 0.35, 0.7)
             w = np.concatenate([a, np.zeros(int(0.59 * SR), dtype=np.float32), b])
             like, pct = likeness(w), round((p1 + p2) / 2)
-            rank = like.get("Journalist", 0) + max(0, 92 - pct)  # far from her, but never a badly read one
+            rank = (max(like.values()) if o.get("up") else like.get("Journalist", 0)) + max(0, 92 - pct)  # far from her, but never a badly read one
             if best is None or rank < best[0]:
                 best = (rank, w, torch.atleast_2d(own).cpu(), pct, like)
-        name, out = f"{o['card']}_own", vj.OUT / f"own_{o['tag']}.mp3"
+        name, out = o.get("save_as") or f"{o['card']}_own", vj.OUT / f"own_{o['tag']}.mp3"
         vj.mp3(best[1], out)
         vj.s3.upload_file(str(out), vj.BUCKET, f"{job['out']}own_{o['tag']}.mp3", ExtraArgs={"ContentType": "audio/mpeg"})
         print(f"SAMPLE {job['out']}own_{o['tag']}.mp3", flush=True)
@@ -258,7 +276,7 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
         torch.save({**cd, "voice": name, "prompt_tokens": best[2]}, cp)
         vj.s3.upload_file(str(cp), vj.BUCKET, f"{vj.CARDS}/{name}.pt")
         print(f"CARD {name}", flush=True)
-        rep["tries"].append({"name": o["tag"], "card": name, "clear_pct": best[3], "like": best[4]})
+        rep["tries"].append({"name": o["tag"], "card": name, "clear_pct": best[3], "like": best[4], "hz": hertz(best[1])})
         vj.log(f"   {o['tag']}: {best[3]}% clear")
     print("REPORT " + json.dumps(rep, ensure_ascii=False), flush=True)
     vj.log("✅ own melodies done")
