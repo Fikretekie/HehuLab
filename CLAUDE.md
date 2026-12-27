@@ -338,6 +338,8 @@ session, not here.
   Chosen by me, he can change it: w1 = woman18_br, w2 = woman17_br, w3 = woman14_br, w4 = woman20_ar, w5 = woman11_br; men m1 / m2 / m3 = Liban / Dawit / Omari `_own`, m4 = Man 12, m5 = Man 10 (`_own`). New ids, so old films keep their voices.
   🎙️ deploy/voices_all.sh [page <order>] → job kind stylecards with `people` (worker/style_cards.py): cards jb_<story|news|lively>_<w1…m5> WITHOUT the journalist's clips (only feeling + pace change), Tigrinya read by the v4 brain he heard
   them with, am / sw / so / en by v3/multi; the readings = the ▶ samples (studio/jobs/<order>/out/<style or lang>_<id>.mp3). Run with pretend voices only. NEXT: build the big deploy (page + API + worker) with these ids.
+  ✍️ NAMES (Fik said "good" to my list, Dec 27 09:39): w1 = Luwam (Woman 18), w2 = Rahwa (17), w3 = Winta (14), w4 = Semhar (20), w5 = Senait (11); m1 = Liban, m2 = Dawit, m3 = Omari, m4 = Yonas (Man 12), m5 = Robel (Man 10).
+  5 women + 5 men. Hana / Zuri / Ayana leave the list at the big deploy (edits of old films keep them).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
