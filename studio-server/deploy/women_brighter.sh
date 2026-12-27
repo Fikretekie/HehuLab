@@ -3,8 +3,9 @@
 # Women 14, 17, 18, 20 and 11: the same person, higher and brighter, in 2 strengths (a little / more). The old voice cards stay; nothing in your films changes. About $1 of GPU.
 #   bash ~/women_brighter.sh                -> starts it
 #   bash ~/women_brighter.sh page <order>   -> the result again (starts nothing)
+#   LIMIT=86 bash ~/women_brighter.sh page <order>   -> also the ones that did not pass, marked ⚠️ (86 = the closest REAL stranger we measured)
 set -o pipefail
-export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 FIRST=1227-030504-14ec4f OLD=1227-032412-675228
+export LIMIT=${LIMIT:-79} B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 FIRST=1227-030504-14ec4f OLD=1227-032412-675228
 CODE=${CODE:-studio-v1}; W=${2:-}
 if [ "${1:-start}" = "start" ]; then
   echo "1. Putting the new voice maker on our server (only this one file)..."
@@ -60,10 +61,10 @@ print("━━━━━━━━━━━━━━━━━━━━━━━━�
 have, box = {k.rsplit("/", 1)[-1]: k for k in st.get("outputs") or []}, {"w": "", "m": ""}
 for x in tries:
     f, woman = f"own_{x['name']}.mp3", x["name"].startswith("woman")
-    if f not in have or (woman and max(x["like"].values()) > 79):  # (79 = as close as real strangers come, measured last night)
+    if f not in have or (woman and max(x["like"].values()) > int(os.environ.get("LIMIT") or 79)):  # (79 = as close as real strangers come, measured last night)
         continue
     s3.copy_object(CopySource={"Bucket": B, "Key": have[f]}, Bucket=SITE, Key=f"listen/{W}/{f}", ContentType="audio/mpeg", MetadataDirective="REPLACE")
-    box["w" if woman else "m"] += f'<div class="r"><b>{"👩" if woman else "👨"} {x["name"].replace("woman", "Woman ").replace("_a", " · a little brighter").replace("_b", " · brighter")}</b><audio controls preload="none" src="{f}"></audio></div>'
+    box["w" if woman else "m"] += f'<div class="r"><b>{"👩" if woman else "👨"} {x["name"].replace("woman", "Woman ").replace("_a", " · a little brighter").replace("_b", " · brighter")}{" ✅" if max(x["like"].values()) <= 79 else " ⚠️ not passed: listen for Aki and Ruth"}</b><audio controls preload="none" src="{f}"></audio></div>'
 page = f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>HehuLab: the women, brighter</title>
 <style>body{{font:18px sans-serif;background:#0b1a33;color:#fff;max-width:760px;margin:24px auto;padding:0 16px}}.r{{background:#13284d;border-radius:14px;padding:16px;margin:14px 0}}audio{{width:100%;margin-top:8px}}b{{font-size:21px}}</style>
 <h1>👩 The same women, brighter</h1><p>Each woman twice: a little brighter, and brighter. Which one sounds like a real woman?</p>{box["w"] or "<p>No woman passed this time.</p>"}"""

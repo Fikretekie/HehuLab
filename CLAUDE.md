@@ -330,6 +330,8 @@ session, not here.
   👂 FIK 08:16: Woman 12 + 10 sound like MEN → into the men's group (names from him) · 13 = man and woman mixed → REMOVED · 14 to 20 (14, 17, 18, 20) = women but a bit like a man → adjust · 11 not mentioned · the journalist not mentioned (ask).
   Likely cause (my mistake): the "women" library was sorted only by pitch (over 160 Hz = woman), so high-voiced men could be in it, and "farthest from Aki / Ruth / Adiam" prefers manly voices.
   🔧 deploy/women_brighter.sh [page <order>] → own_melody item {clip, up, save_as}: 14, 17, 18, 20, 11 played 8% / 16% higher in one clean step (like Ayana), cards jb_story1_womanN_a / _b; report has hz (middle pitch).
+  📏 BRIGHTER RESULT (Dec 27 08:50, order 1227-132203-cce262): pitch now 204 to 274 Hz; only Woman 18 a + b passed (77, 76); 17 = 80, 11 / 14 / 20 = 82 to 83 (Aki, Ruth); the journalist DOWN to 69 to 75 in all. More womanly = nearer to
+  every woman, also real strangers (one scored 86), so the number can't separate "a woman" from "Aki": his ear. LIMIT=86 … page shows all 10, the not-passed ones marked ⚠️ (only if he wants).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
