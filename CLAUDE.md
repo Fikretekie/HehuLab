@@ -352,6 +352,12 @@ session, not here.
   > 24 letters a second = words missing) → up to 4 tries, then two halves; REDO="en_w1 am_w4" voices_all.sh goon <order> makes only those again (uploads voice_job.py + style_cards.py, so go.sh soon after). NEXT: he listens → redo → go.sh → voices_on.sh <newest order>.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
+- 🎞️ **FREE REAL FOOTAGE (Fik, Dec 27 10:51: "the real footage is good, please add that… the AI finds it and asks the customer: I found free footage, do you want to add or decline?"):** approved idea, mockup shown in chat 10:55, waiting
+  for his OK on the screen; NOT built. Real clips + moving AI scenes together; documentaries + news; Easy chat question before the pictures are drawn, Editor button per scene, edits too; nothing goes in by itself; nothing found = no question.
+  Plan: Wikimedia Commons (filetype:video, no key; we already search photos there: guides_find / _commons) + Pixabay (free API key needed from him). A footage scene = a REAL poster picture (uploads/real-…, never drawn, fixed, animated or
+  color-synced) + field `footage` {key, from, credit}; worker: cut, no sound, segment_from_clip; credit on the date line. The picture is not drawn, so not paid.
+  Supply checked Dec 27: Commons category "Rapid Support Forces" has ONE video (29-min talk, 229 MB); evacuation by the French army 1:19; Pixabay ~22 Sudan clips (places, demonstrations), none of the fighting. VOA programs may hold AP / Reuters / AFP
+  pictures (not free). Never Telegram / X / YouTube clips. Real cost today: picture ~2 cents, moving scene ~12 cents, so the win is trust, not money.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.
