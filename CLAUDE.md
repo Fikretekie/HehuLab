@@ -385,6 +385,8 @@ session, not here.
   again later). Idea: avatar only talks at the start + end of an ad (6 to 8 s). WAITING: his choice A or B.
 - 🧑‍💼✅ **HE LOVES A = EchoMimic V3 Flash (Fik Dec 27 14:15: "Wow, that's amazing… everything is good on this thing"; lips, eyes, hands, Tigrinya).** B (LongCat) not seen yet: `avatar_test.sh again 1227-182204-3166e3` given, worth it only for the speed. Asked for his go to build the
   ad maker: approved ad style + avatar (extra price, "AI presenter" words always on, 6 faces) + website link fills the form + 3 openings.
+- 🧑‍💼✅ **FIK CHOSE B = LongCat Avatar 1.6 (Dec 27 15:16, after seeing both on listen/1227-193211-3d8295):** the avatar for ads is LongCat, one long shot, no cuts. Real run: 14.8 s of talking drawn in 797 s (54 s for each second, about $0.50), 877 s in all, 28.3 GB; the saving fix worked.
+  EchoMimic V3 Flash (1073 s, $0.67; he loved it too) = back-up when LongCat fails. No more avatar tests. NEXT: the ad maker (6 parts asked, his go for the build not said yet; website link + 3 openings are my ideas, not approved).
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.
