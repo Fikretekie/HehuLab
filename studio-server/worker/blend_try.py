@@ -12,13 +12,15 @@ How it works — our voice AI has two parts:
 For every style clip × every girl (and a mix of all girls) it reads the same story line and SAVES a voice card,
 so the one Fik picks can be switched on straight away (step 3). Prints SAMPLE <key>, CARD <name>, REPORT <json>.
 """
-import json, random, subprocess, sys, tempfile
+import json, os, random, subprocess, sys, tempfile
 from pathlib import Path
 
 import numpy as np
 import torch
 import librosa
 
+if json.load(open(sys.argv[1])).get("brain_path"):  # 🧠 try the voices with the brain that was just trained (nothing is switched)
+    os.environ["BASE"] = json.load(open(sys.argv[1]))["brain_path"]
 import voice_job as vj
 
 SR, S16 = vj.S3GEN_SR, 16000
@@ -225,6 +227,42 @@ for name, key in (job.get("calibrate") or {}).items():
         calib.append({"name": name, "like": likeness(load(key))})
     except Exception as e:
         vj.log(f"   ⚠️ calibrate {name}: {e}")
+if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"): her SOUND was out, but every voice began by copying the MELODY of her recording
+    # (Liban's rhythm came from her too). Now each voice keeps its sound and begins from the speech of its OWN strangers, then follows its own Tigrinya reading.
+    plen, rep, line = vj.t3.hp.speech_cond_prompt_len, {"tries": [], "calib": calib, "melody": True}, vj.normalize(job["line"])
+    line2 = vj.normalize(job["line2"])
+    cond_of = lambda cd, tok: vj.T3Cond(speaker_emb=cd["speaker_emb"], cond_prompt_speech_tokens=torch.atleast_2d(tok).cpu(), emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)
+    for o in job["own_melody"]:
+        p = TMP / "card.pt"
+        vj.s3.download_file(vj.BUCKET, f"{vj.CARDS}/{o['card']}.pt", str(p))
+        cd = torch.load(p, map_location="cpu", weights_only=False)
+        ref = {k: (x.to(vj.dev) if torch.is_tensor(x) else x) for k, x in cd["ref"].items()}
+        start, best = cd["ref"]["prompt_token"][:, :plen], None  # the strangers' own speech, inside the voice's sound clip
+        for take in range(int(job.get("takes", 3))):
+            torch.manual_seed(100 + take)
+            w, _, _, _ = vj.say(line, cond_of(cd, start), ref, 0.35, 0.7)
+            own, _ = vj.s3tok.forward([librosa.resample(np.asarray(w, dtype=np.float32), orig_sr=SR, target_sr=S16)[: 6 * S16]], max_len=plen)
+            c = cond_of(cd, own)
+            a, _, p1, _ = vj.say(line, c, ref, 0.35, 0.7)
+            b, _, p2, _ = vj.say(line2, c, ref, 0.35, 0.7)
+            w = np.concatenate([a, np.zeros(int(0.59 * SR), dtype=np.float32), b])
+            like, pct = likeness(w), round((p1 + p2) / 2)
+            rank = like.get("Journalist", 0) + max(0, 92 - pct)  # far from her, but never a badly read one
+            if best is None or rank < best[0]:
+                best = (rank, w, torch.atleast_2d(own).cpu(), pct, like)
+        name, out = f"{o['card']}_own", vj.OUT / f"own_{o['tag']}.mp3"
+        vj.mp3(best[1], out)
+        vj.s3.upload_file(str(out), vj.BUCKET, f"{job['out']}own_{o['tag']}.mp3", ExtraArgs={"ContentType": "audio/mpeg"})
+        print(f"SAMPLE {job['out']}own_{o['tag']}.mp3", flush=True)
+        cp = vj.DATA / f"card_{name}.pt"
+        torch.save({**cd, "voice": name, "prompt_tokens": best[2]}, cp)
+        vj.s3.upload_file(str(cp), vj.BUCKET, f"{vj.CARDS}/{name}.pt")
+        print(f"CARD {name}", flush=True)
+        rep["tries"].append({"name": o["tag"], "card": name, "clear_pct": best[3], "like": best[4]})
+        vj.log(f"   {o['tag']}: {best[3]}% clear")
+    print("REPORT " + json.dumps(rep, ensure_ascii=False), flush=True)
+    vj.log("✅ own melodies done")
+    sys.exit(0)
 if job.get("variants"):
     by = {g["name"]: g for g in girls}
     made, PAIRS = [], {}
