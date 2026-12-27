@@ -310,6 +310,8 @@ session, not here.
   sentences kept out as the exam; old_new() = blind page (voice_learn.sh page <order>). The listening AI does NOT teach yet (only real people do); its best / worst readings wait for a second round.
   🚫 20:32 (Fik: "completely disappear… don't tell me 60, 70%"; "6 of them, change every woman"): 9 candidates; own_prompt = the journalist's clip is not in the card any more (the woman follows her OWN first reading), share 0;
   stranger_level(): closer to Ruth / Adiam / Aki / the journalist than 9 of 10 unrelated pool women = thrown out, never shown. Don't show him similarity percents. He wants ~6 women in the Studio; kids' site voices untouched (told him).
+  🧪 22:15 RESULT (women order 1227-030504-14ec4f, 7 min): all 9 thrown out, every one "a little like Aki"; clear 84–100%. Training order 1227-030505-021544 queued 22:05 (base v3/multi, 6,449 sentences, 653 hard, 586 journalist).
+  Suspect: stranger_level() compares ENGLISH pool recordings with Tigrinya read by our own machine = the limit is probably too low (NOT proven). deploy/women_check.sh prints the numbers + the men's (same machine, same line).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
