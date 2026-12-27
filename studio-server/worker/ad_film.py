@@ -64,6 +64,9 @@ def speech(parts, files, rate=48000):
     return out
 
 
+CALM, UP = .94, .86  # the music keeps the level it had before the air sound went down
+
+
 def music(parts, mood="upbeat", rate=48000):
     """🎵 Our own beat + soft sounds for what moves (a new part, rows, numbers). mood: upbeat · calm · none (only the sounds)."""
     import numpy as np
@@ -106,12 +109,14 @@ def music(parts, mood="upbeat", rate=48000):
             if calm or b >= 2:
                 for k, j in enumerate([0, 1, 2, 1, 0, 2, 1, 2]):
                     add(tone(c[j] * 2, .5, 6 if calm else 8), at + k * beat / 2, .045)
-    t = T(.55)
-    x = noise(.55)
-    whoosh = (lp(x, 8) - lp(x, 60)) * np.sin(np.pi * t / .55) ** 2
+    # 🤫 Dec 27 (Fik: "the sheeeee, I hear it loud"): the air sound at a new part was 10 dB LOUDER than the music. Now deep (no hiss) and always under it
+    t = T(.7)
+    x = lp(lp(noise(.7), 40), 40)
+    whoosh = (x - lp(x, 400)) * np.sin(np.pi * t / .7) ** 2
+    whoosh *= .8 / max(1e-6, np.abs(whoosh).max())
     for p in parts:
         if p["from"] > 0:
-            add(whoosh, p["from"] - .25, .8)
+            add(whoosh, p["from"] - .35, .1 if mood == "upbeat" else .05)
         rows, d = len(p.get("rows") or []), p["to"] - p["from"]
         if p["type"] in ("list", "checks", "bars"):  # (the same moments as in the page)
             span = max(.8, min(d * .62, 3.2))
@@ -123,7 +128,7 @@ def music(parts, mood="upbeat", rate=48000):
             add(tone(1318.5, .9, 5), at, .1), add(tone(1760, .9, 5), at + .12, .08)
     o = o[:n] * np.interp(np.arange(n) / rate, [0, max(.1, total - 1), total], [1, 1, 0]).astype(np.float32)
     o = np.tanh(o * 1.2)
-    return (o * .8 / max(1e-6, np.abs(o).max())).astype(np.float32)
+    return (o * {"calm": CALM, "none": 1.0}.get(mood, UP)).astype(np.float32)
 
 
 def mix(voice, bed, rate=48000):

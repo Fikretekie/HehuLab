@@ -1800,13 +1800,14 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
         chain.append(f"[{last}]subtitles='{ass}'[vout]")
     # 🔊 Dec 23 (Fik: "the noise is not there"): a clear whoosh when EACH box arrives + soft ticks while its letters appear
     # (made here, no music license), under the voice — was one very quiet whoosh (0.22)
+    # Dec 27 (Fik: "the sheeeee is loud"): deeper and softer (was lowpass 4200, 0.32)
     starts = sorted({round(t, 2) for t in box_starts} or {round(max(0.0, p[4] - 0.45), 2) for p in boxes})[:4]
     use_snd = look.get("sound") is not False and bool(starts)
     if use_snd:
         wz = Path(str(out) + ".whoosh.wav")
         sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.7:r=48000",
             "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*2600*t)*exp(-mod(t,0.06)*260)*lt(t,0.6)':s=48000:d=0.7",
-            "-filter_complex", "[0:a]highpass=f=300,lowpass=f=4200,afade=t=in:d=0.12,afade=t=out:st=0.25:d=0.4,volume=0.32[w];"
+            "-filter_complex", "[0:a]highpass=f=150,lowpass=f=1500,afade=t=in:d=0.2,afade=t=out:st=0.25:d=0.4,volume=0.2[w];"
             "[1:a]adelay=300,volume=0.07[k];[w][k]amix=inputs=2:duration=longest:normalize=0,aformat=channel_layouts=mono", str(wz)])
         n_s = len(starts)
         chain.append(f"[1:a]asplit={n_s}" + "".join(f"[s{k}]" for k in range(n_s)) + ";"
@@ -3793,7 +3794,7 @@ def do_ad(jobs, jid, job, work):
         keys.append(k)
     for n, (shape, name) in enumerate((("wide", "video.mp4"), ("tall", UPRIGHT))):
         say = lambda pct, n=n, shape=shape: jobs.status(jid, progress=70 + 12 * n + round(pct * .12), message=f"Filming your ad {'for YouTube (wide)' if shape == 'wide' else 'for Facebook and TikTok (upright)'}: {pct}%")
-        final = ad_film.with_sound(ad_film.film(py, spec, shape, work, say=say), sound, work / f"final_{shape}.mp4", -16 if any(secs) else -24)
+        final = ad_film.with_sound(ad_film.film(py, spec, shape, work, say=say), sound, work / f"final_{shape}.mp4", -16 if any(secs) else -27)
         if shape == "wide" and job.get("quality") == "4k":
             jobs.status(jid, progress=82, message="Making it 4K")
             uhd = upscale_4k(final, work, None, None, limit=15)

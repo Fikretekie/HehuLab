@@ -38,7 +38,7 @@ def test_timeline():
     assert t[0]["to"] == t[1]["from"] and all(x["to"] - x["from"] >= F.SHORTEST - .02 for x in t) and F.groups(t) == [[0, 1], [3, 3]]
     for mood in ("upbeat", "calm", "none"):
         m = F.music(t, mood)
-        assert len(m) == int(t[-1]["to"] * 48000) and np.isfinite(m).all() and .3 < np.abs(m).max() <= .81
+        assert len(m) == int(t[-1]["to"] * 48000) and np.isfinite(m).all() and .08 < np.abs(m).max() <= .95
 
 
 @pytest.fixture
@@ -144,3 +144,13 @@ def test_scene_steps_and_map(tmp_path, monkeypatch):
     monkeypatch.setattr(F, "scene_graphic", broken)  # the browser does not work: the film still gets its words
     for i, g in enumerate((steps, mp)):
         assert worker.add_gfx(seg, g, "one two", 4, dict(look), tmp_path / f"p{i}.mp4", False).exists()
+
+
+def test_the_air_sound_stays_under_the_music():
+    """Dec 27 (Fik: "the sheeeee, I hear it loud"): where a part changes there is never more hiss than in the music between."""
+    parts = [{"type": "hook", "from": 7 * i, "to": 7 * i + 7} for i in range(4)]
+    m = F.music(parts, "calm")
+    db = lambda x: 20 * np.log10(np.sqrt((x ** 2).mean()))
+    cut = lambda x, a, b: np.concatenate([x[int((7 * i + a) * 48000):int((7 * i + b) * 48000)] for i in (1, 2, 3)])
+    assert db(cut(m, -.15, .2)) < db(cut(m, 2, 5)) + 3
+    assert db(cut(np.diff(m), -.15, .2)) < db(cut(np.diff(m), 2, 5)) + 6
