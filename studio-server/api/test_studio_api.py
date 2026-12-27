@@ -2736,3 +2736,113 @@ def test_scenes_that_need_no_drawing_never_wait(api, monkeypatch):
     assert call(api, "POST", path + "/redraw", {"item": "pic_1", "draw": "B"})[0] == 200  # the clip was removed: now it is drawn
     v = call(api, "GET", path)[1]
     assert v["scenes"][1]["draw"] == "B" and v["scenes"][1]["status"] == "done" and v["drawn"] == 3
+
+
+# ---------- 📣 Dec 27: the professional ad ----------
+def _ad_world(api, monkeypatch, answers=()):
+    s3 = boto3.client("s3")
+    faces = [{"who": "Habesha woman", "sex": "w", "look": "a woman", "key": "studio/avatars/f1/1.jpg"}, {"who": "Habesha man", "sex": "m", "look": "a man", "key": "studio/avatars/f1/2.jpg"}]
+    s3.put_object(Bucket="hehulab-voices-data", Key="studio/avatars/latest.json", Body=json.dumps({"set": "f1", "faces": faces}).encode())
+    said, left = [], list(answers)
+
+    class Lam:
+        def invoke(self, **k):
+            p = json.loads(k["Payload"])
+            if "hehu_ad" in p:
+                api.handler(p)
+    monkeypatch.setattr(api, "_lam", lambda: Lam())
+    monkeypatch.setattr(api, "_openai_model", lambda k: "m")
+
+    def ai(path, payload=None, **k):
+        said.append(payload)
+        a = left.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return {"choices": [{"message": {"content": json.dumps(a, ensure_ascii=False)}}]}
+    monkeypatch.setattr(api, "_openai", ai)
+    return said
+
+
+AD = {"kind": "video", "style": "ad", "voice": "hana", "lang": "en", "pro_ad": {"name": "Meksova", "color": "#2563EB", "side": "left", "motif": "truck", "avatar": {"id": "f1/2"}, "parts": [
+    {"type": "hook", "title": "You *drive*", "say": "You drive all week. Who does the books?", "face": True},
+    {"type": "count", "title": "Miles", "big": "775 miles", "say": "Meksova counts every mile.", "face": True},
+    {"type": "list", "title": "Costs", "rows": [{"name": "Fuel", "value": "$1,120"}], "say": "It reads your receipts."},
+    {"type": "close", "title": "Start free", "button": "meksova.com", "say": "Start free today.", "face": True}]}}
+
+
+def test_pro_ad_order_price_and_edit(api, monkeypatch):
+    _ad_world(api, monkeypatch)
+    plain = json.loads(json.dumps(AD))
+    plain["pro_ad"]["avatar"] = None
+    q0 = call(api, "POST", "/studio/quote", plain, key=None)[1]
+    q1 = call(api, "POST", "/studio/quote", AD, key=None)[1]
+    assert q0["price_usd"] == 5.0 and q0["avatar_usd"] == 0 and q1["avatar_usd"] > .5 and q1["price_usd"] == round(5 + q1["avatar_usd"], 2)
+    fee = 1 / (1 - 2 * .064)
+    assert abs(q1["avatar_usd"] - 2 * fee * (q1["cost_usd"] - q0["cost_usd"])) < .04
+    code, b = call(api, "POST", "/studio/jobs", AD)
+    assert code == 200, b
+    s3 = boto3.client("s3")
+    job = api._get(f"studio/jobs/{b['id']}/job.json")
+    a = job["pro_ad"]
+    assert a["avatar"]["key"] == "studio/avatars/f1/2.jpg" and "He is speaking" in a["avatar"]["prompt"] and a["pill"] == "AI presenter" and job["scenes"] == [] and not api.for_oregon(job)
+    assert call(api, "GET", f"/studio/jobs/{b['id']}")[1]["can_edit"] is False
+    st = api._get(f"studio/jobs/{b['id']}/status.json")
+    api._put(f"studio/jobs/{b['id']}/status.json", {**st, "status": "done", "outputs": [f"studio/jobs/{b['id']}/out/video.mp4", f"studio/jobs/{b['id']}/out/video_tiktok_facebook.mp4"]})
+    v = call(api, "GET", f"/studio/jobs/{b['id']}")[1]
+    assert v["can_edit"] and v["pro_ad"] and not v["can_upright"] and v["scene_list"] == []
+    e = call(api, "GET", f"/studio/jobs/{b['id']}/edit")[1]
+    assert e["pro_ad"]["name"] == "Meksova" and e["voice"] == "hana"
+    # an edit: words without the presenter changed → the presenter is not paid again, also when newer faces were drawn
+    s3.put_object(Bucket="hehulab-voices-data", Key="studio/avatars/latest.json", Body=b'{"set": "f2", "faces": []}')
+    ed = json.loads(json.dumps({**AD, "base": b["id"]}))
+    ed["pro_ad"]["parts"][2]["say"] = "It reads every receipt."
+    code, r = call(api, "POST", "/studio/jobs", ed)
+    assert code == 200 and r["quote"]["avatar_usd"] == 0 and r["quote"]["price_usd"] < 5, r
+    ed["pro_ad"]["parts"][3]["say"] = "Start today."
+    code, r = call(api, "POST", "/studio/jobs", ed)
+    assert 0 < r["quote"]["avatar_usd"] < q1["avatar_usd"]
+
+
+def test_pro_ad_refuses(api, monkeypatch):
+    _ad_world(api, monkeypatch)
+    for change, word in (({"name": ""}, "name of your business"), ({"parts": []}, "empty"), ({"avatar": {"id": "f1/9"}}, "presenter again"),
+                         ({"parts": [{"type": "quote", "title": "I love it", "who": "Sara", "say": "x"}]}, "real name"), ({"parts": [{"type": "photo", "pic": "studio/config/prices.json"}]}, "upload"),
+                         ({"parts": [{"type": "hook", "say": "a" * 500}] * 4}, "minute and a half")):
+        bad = json.loads(json.dumps(AD))
+        bad["pro_ad"].update(change)
+        code, b = call(api, "POST", "/studio/quote", bad, key=None)
+        assert code == 400 and word in b["error"], (change, b)
+
+
+def test_ad_writer_keeps_only_true_numbers(api, monkeypatch):
+    lie = {"motif": "truck", "parts": [{"type": "hook", "title": "Save *50%*", "say": "You save 50% today. Drive easy."}, {"type": "count", "big": "10,000 users", "label": "love it", "say": "Join them."},
+                                       {"type": "screen", "pic": 1, "title": "Your miles", "say": "It counts your miles."}, {"type": "quote", "title": "I love it", "who": "Bob", "say": "x"},
+                                       {"type": "price", "big": "$29", "label": "a month", "say": "Only 29 dollars a month."}, {"type": "close", "title": "Start now", "say": "Go to meksova dot com."}]}
+    said = _ad_world(api, monkeypatch, [lie, lie])
+    ask = {"do": "write", "name": "Meksova", "sell": "app", "lang": "en", "length": 30, "form": {"about": "Books for truckers", "offer": "$29.00 a month", "contact": "meksova.com"},
+           "pics": [{"key": "studio/uploads/a.png", "label": "the miles page", "screen": True}, {"key": "studio/uploads/b.png", "label": "receipt", "screen": True}, {"key": "studio/config/x.png"}]}
+    r = call(api, "POST", "/studio/ad/plan", ask)[1]
+    v = call(api, "GET", f"/studio/ad/plan/{r['id']}")[1]
+    text = json.dumps(v["parts"])
+    assert v["status"] == "done" and v["motif"] == "truck" and "50" not in text and "10,000" not in text and "Bob" not in text and "$29" in text and len(said) == 2 and "not in the facts" in said[1]["messages"][1]["content"]
+    assert [p["pic"] for p in v["parts"] if p["pic"]] == ["studio/uploads/a.png", "studio/uploads/b.png"] and v["parts"][-1]["type"] == "close" and v["parts"][-1]["button"] == "meksova.com"
+    assert v["parts"][0]["say"] == "Drive easy."
+    assert call(api, "POST", "/studio/quote", {**AD, "pro_ad": {**AD["pro_ad"], "parts": v["parts"], "avatar": None}}, key=None)[0] == 200
+    assert call(api, "POST", "/studio/ad/plan", {"do": "write"})[0] == 400 and call(api, "GET", "/studio/ad/plan/0123456789ab")[0] == 404
+
+
+def test_ad_from_website(api, monkeypatch):
+    _ad_world(api, monkeypatch, [{"name": "Mesob Store", "sell": "shop", "about": "Coffee from Asmara.", "offer": "Free delivery over $40. 90% off!", "numbers": ["500 g for $14", "9,999 customers"], "contact": "mesobstore.com"}])
+    monkeypatch.setattr(api, "read_site", lambda link: "Mesob Store sells coffee from Asmara. 500 g for $14. Free delivery over $40. " * 3)
+    v = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", {"do": "site", "link": "mesobstore.com"})[1]["id"])[1]
+    assert v["form"]["name"] == "Mesob Store" and v["form"]["numbers"] == "500 g for $14" and "90" not in v["form"]["offer"] and v["sell"] == "shop"
+
+
+def test_read_site_never_opens_private_places(api, monkeypatch):
+    for ip in ("127.0.0.1", "169.254.169.254", "10.0.0.5", "::1", "192.168.1.1"):
+        monkeypatch.setattr(api.socket, "getaddrinfo", lambda *a, ip=ip, **k: [(0, 0, 0, "", (ip, 443))])
+        with pytest.raises(ValueError):
+            api.read_site("https://evil.example.com")
+    for link in ("file:///etc/passwd", "http://localhost", "https://a.com:9001/x", "https://u:p@a.com"):
+        with pytest.raises((ValueError, UnicodeError)):
+            api.read_site(link)

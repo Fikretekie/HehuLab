@@ -1495,13 +1495,19 @@ FACE_LOCK = threading.Lock()
 PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
 
 
+# 🔠 Dec 27 (Fik: "graphic title bigger and text bigger, example title 16, text 14"): title : text = 16 : 14 on every graphic. Checked: UK TV ads want
+# letters of at least 30 lines on a 1080 screen (Clearcast), AMI-tv at least 48 px. Our old text was 27 px. (In share of the height; the subtitle
+# engine's size counts the space above and below the letters too, so 0.054 = letters of ~31 lines.)
+G_TITLE, G_TEXT = 0.062, 0.054
+
+
 def gfx_events(g, text, seconds, look):
     """The subtitle-engine lines for one graphic."""
     PANELS.clear()
     esc = lambda x: str(x).replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
     th, col = gfx_colors(look)
     side = (look or {}).get("side") == "left"
-    pw = int(W * 0.28)  # 📺 Dec 23 (Fik: "it's really big"): a slimmer panel (was 34–36% of the width)
+    pw = int(W * 0.35)  # (28% from Dec 23 to 27; the bigger letters need the room)
     # 📺 Dec 23 (Fik, broadcast rules — EBU R95): every graphic inside the 5% "graphics safe" frame
     x0 = int(W * 0.05) + 24 if side else int(W * 0.95) - pw - 24
     end = max(1.0, seconds - 0.1)
@@ -1513,11 +1519,15 @@ def gfx_events(g, text, seconds, look):
         y = H * CARD_TOP
         first = None
         # 📺 one letter size for every point (the smallest that fits all), like a news panel
-        one = min([fit_text(esc(it.get("text") if isinstance(it, dict) else it), int(H * 0.034), pw - H * 0.06, 2)[0] for it in items] or [int(H * 0.034)])
+        words_ = [esc(it.get("text") if isinstance(it, dict) else it) for it in items]
+        one = min([fit_text(t, int(H * G_TEXT), pw - H * 0.06, 3)[0] for t in words_] or [int(H * G_TEXT)])
+        tall = lambda z: sum(fit_text(t, z, pw - H * 0.06, 3)[1].count("\\N") + 1 for t in words_) * z * 1.3 + len(words_) * H * 0.03
+        while one > H * 0.034 and tall(one) > H * (0.80 - CARD_TOP):  # five long points: a little smaller, never a lost point
+            one -= 2
         for k, it in enumerate(items):
             txt = esc(it.get("text") if isinstance(it, dict) else it)
             t0 = say_time(text, it.get("say") if isinstance(it, dict) else "", seconds, 0.6 + k * max(0.8, (seconds - 1.2) / max(1, len(items))))
-            size, lines = fit_text(txt, one, pw - H * 0.06, 2)
+            size, lines = fit_text(txt, one, pw - H * 0.06, 3)
             hgt = size * 1.3 * (lines.count("\\N") + 1)
             if y + hgt > H * 0.80:
                 break
@@ -1543,10 +1553,11 @@ def gfx_events(g, text, seconds, look):
         unit = esc(g.get("unit") or "")
         cy = int(H * 0.30)
         if label:
-            size, lines = fit_text(label, int(H * 0.04), pw, 2)
-            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{cy - int(H * 0.09)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
+            size, lines = fit_text(label, int(H * G_TEXT), pw, 2)
+            cy = max(cy, int(H * 0.16 + size * 1.3 * (lines.count("\\N") + 1) + H * 0.02))
+            ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{int(H * 0.16)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
         steps, dur = 24, 1.6
-        big = fit_text(fmt_number(b, unit), int(H * 0.11), pw, 1)[0]
+        big = fit_text(fmt_number(b, unit), int(H * 0.14), pw, 1)[0]
         for k in range(steps + 1):  # the number counts up (or down) in 1.6 seconds, then stays
             v = a + (b - a) * (k / steps) ** 0.6
             s0 = t0 + dur * k / steps
@@ -1561,11 +1572,13 @@ def gfx_events(g, text, seconds, look):
             title = esc(g.get("title") or "")
             top, bottom = int(H * 0.22), int(H * 0.62)
             if title:
-                size, lines = fit_text(title, int(H * 0.038), pw, 2)
+                size, lines = fit_text(title, int(H * G_TITLE), pw, 2)
+                top = int(H * 0.12 + size * 1.3 * (lines.count("\\N") + 1) + 98)
+                bottom = max(bottom, top + int(H * 0.36))
                 ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0},{int(H * 0.12)})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
-            PANELS.append((x0 - 20, top - 50, pw + 40, bottom - top + 150, t0, end))
-            ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 20},{top - 50})\\c{ass_color(th['box'], 0x50)}\\fad(250,250)\\p1}}"
-                      f"m 0 0 l {pw + 40} 0 {pw + 40} {bottom - top + 150} 0 {bottom - top + 150}{{\\p0}}")
+            PANELS.append((x0 - 20, top - 74, pw + 40, bottom - top + 178, t0, end))
+            ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({x0 - 20},{top - 74})\\c{ass_color(th['box'], 0x50)}\\fad(250,250)\\p1}}"
+                      f"m 0 0 l {pw + 40} 0 {pw + 40} {bottom - top + 178} 0 {bottom - top + 178}{{\\p0}}")
             mx = max(float(x.get("value") or 0) for x in bars) or 1.0
             slot = pw / len(bars)
             bw = int(slot * 0.62)
@@ -1577,10 +1590,10 @@ def gfx_events(g, text, seconds, look):
                 ev.append(f"Dialogue: 1,{ts(g0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({bx0},{bottom - hgt})\\c{ass_color(col(k))}"
                           f"\\clip({bx0},{bottom},{bx0 + bw},{bottom})\\t(0,700,\\clip({bx0},{bottom - hgt},{bx0 + bw},{bottom}))\\p1}}"
                           f"m 0 0 l {bw} 0 {bw} {hgt} 0 {hgt}{{\\p0}}")
-                vs = int(H * 0.03)
+                vs = fit_text(max((fmt_number(float(x.get('value') or 0), esc(x.get('unit') or '')) for x in bars), key=len), int(H * G_TEXT), slot - 6, 1)[0]
                 ev.append(f"Dialogue: 2,{ts(g0 + 0.6)},{ts(end)},G,,0,0,0,,{{\\an2\\fs{vs}\\pos({bx0 + bw // 2},{bottom - hgt - 8})\\fad(200,200)\\bord0\\shad0}}"
                           f"{fmt_number(val, esc(bx.get('unit') or ''))}")
-                ls, ll = fit_text(esc(bx["label"]), int(H * 0.026), slot - 6, 2)
+                ls, ll = fit_text(esc(bx["label"]), int(H * 0.046), slot - 6, 2)
                 ev.append(f"Dialogue: 2,{ts(g0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{ls}\\pos({bx0 + bw // 2},{bottom + 10})\\fad(200,200)\\bord0\\shad0}}{ll}")
     elif kind == "timeline":
         items = [x for x in (g.get("items") or []) if isinstance(x, dict) and (x.get("when") or x.get("what"))][:5]
@@ -1598,9 +1611,9 @@ def gfx_events(g, text, seconds, look):
                 ev.append(f"Dialogue: 1,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({cx - r},{y - r + 0})\\c{ass_color(col(k))}\\fad(200,0)\\p1}}"
                           f"m {r} 0 b {r * 1.55} 0 {r * 2} {r * 0.45} {r * 2} {r} b {r * 2} {r * 1.55} {r * 1.55} {r * 2} {r} {r * 2} "
                           f"b {r * 0.45} {r * 2} 0 {r * 1.55} 0 {r} b 0 {r * 0.45} {r * 0.45} 0 {r} 0{{\\p0}}")
-                ws, wl = fit_text(esc(it.get("when") or ""), int(H * 0.036), step - 10, 1)
+                ws, wl = fit_text(esc(it.get("when") or ""), int(H * G_TITLE), step - 10, 1)
                 ev += count_up(2, t0, end, f"\\an2\\fs{ws}\\pos({cx},{y - 26})\\c{ass_color(col(k))}\\fad(0,250)\\3c{box}\\4c{box}", wl)
-                hs, hl = fit_text(esc(it.get("what") or ""), int(H * 0.028), step - 10, 2)
+                hs, hl = fit_text(esc(it.get("what") or ""), int(H * G_TEXT), step - 10, 3)
                 ev.append(f"Dialogue: 2,{ts(t0)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{hs}\\pos({cx},{y + 26})\\fad(200,200)\\3c{box}\\4c{box}}}{hl}")
     elif kind == "place":
         name = esc(g.get("name") or "")
@@ -1608,20 +1621,20 @@ def gfx_events(g, text, seconds, look):
         if name or when:  # 📅 Dec 23 (Fik, RSF): the date pops up with the place, top right, on a frosted card
             t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.4, seconds - 4.5))  # ⏱️ Dec 24: at least ~4 s on screen
             r, py = int(H * 0.03), int(H * CARD_TOP)
-            ds = int(H * (0.034 if name else 0.05))  # a date alone is bigger
+            ds = int(H * (G_TEXT if name else 0.07))  # a date alone is bigger
             if when:
                 py += int(ds * 1.5)
-            nm_size, nm_lines = fit_text(name, int(H * 0.055), pw - r * 3, 2) if name else (0, "")
+            nm_size, nm_lines = fit_text(name, int(H * 0.07), pw - r * 3, 2) if name else (0, "")
             # 📐 Dec 24 (Fik: "the box should align with the text"): the card is as wide as its words, not always 28%
             sub_ = esc(g.get("sub") or "")
             cw = max([text_width(x, nm_size) + r * 3 for x in nm_lines.split("\\N") if x] + [text_width(when, ds) if when else 0]
-                     + [text_width(sub_, int(H * 0.032)) + r * 3 if sub_ and name else 0])
+                     + [text_width(sub_, int(H * G_TEXT)) + r * 3 if sub_ and name else 0])
             pwc = int(max(W * 0.10, min(pw, cw + 16)))
             x0c = x0 if side else int(W * 0.95) - pwc - 24
             pw_, x0_ = pw, x0
             pw, x0 = pwc, x0c
             card_h = int((ds * 1.5 if when else 0) + (nm_size * 1.3 * (nm_lines.count("\\N") + 1) if name else 0)
-                         + (H * 0.045 if g.get("sub") else 0) + 40)
+                         + (H * 0.012 + (lambda f_: f_[0] * 1.3 * (f_[1].count("\\N") + 1))(fit_text(sub_, int(H * G_TEXT), pw - r * 3, 2)) if sub_ and name else 0) + 40)
             px, py0 = x0 - 24, int(H * CARD_TOP) - 22
             from_x = -pw - 60 if side else W + 10
             PANELS.append((px, py0 - 14, pw + 48, card_h + 14, t0 + 0.45, end))
@@ -1636,11 +1649,11 @@ def gfx_events(g, text, seconds, look):
                       f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
                       f"b {int(r * 0.7)} {-int(r * 0.15)} {int(r * 1.3)} {-int(r * 0.15)} {int(r * 1.75)} {int(r * 0.3)} "
                       f"b {r * 2} {int(r * 0.6)} {r * 2} {int(r * 1.1)} {int(r * 1.75)} {int(r * 1.45)} l {r} {int(r * 3.2)}{{\\p0}}")
-            size, lines = fit_text(name, int(H * 0.055), pw - r * 3, 2)
+            size, lines = fit_text(name, int(H * 0.07), pw - r * 3, 2)
             ev.append(f"Dialogue: 2,{ts(t0 + 0.2)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0 + r * 3},{py})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
             sub = esc(g.get("sub") or "")
             if sub:
-                ss, sl = fit_text(sub, int(H * 0.032), pw - r * 3, 2)
+                ss, sl = fit_text(sub, int(H * G_TEXT), pw - r * 3, 2)
                 ev.append(f"Dialogue: 2,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{ss}\\pos({x0 + r * 3},{py + int(size * 1.3 * (lines.count(chr(92) + 'N') + 1)) + 6})"
                           f"\\c{ass_color(th['main'])}\\fad(250,250)\\3c{box}\\4c{box}}}{sl}")
             pw, x0 = pw_, x0_
@@ -1649,10 +1662,10 @@ def gfx_events(g, text, seconds, look):
         if q:
             t0 = say_time(text, g.get("say"), seconds, 0.5)
             qw = int(W * 0.66)
-            size, lines = fit_text(q, int(H * 0.05), qw, 3)
+            size, lines = fit_text(q, int(H * 0.066), qw, 3)
             cx, cy = W // 2, int(H * 0.38)
             nl0 = lines.count("\\N") + 1
-            qh = int(size * 1.35 * nl0 + (H * 0.07 if g.get("who") else H * 0.03))
+            qh = int(size * 1.35 * nl0 + (H * 0.095 if g.get("who") else H * 0.03))
             PANELS.append((cx - qw // 2 - 60, cy - int(size * 0.7 * nl0) - 30, qw + 120, qh + 40, t0, end))
             ev.append(f"Dialogue: 0,{ts(t0)},{ts(end)},D,,0,0,0,,{{\\an7\\pos({cx - qw // 2 - 60},{cy - int(size * 0.7 * nl0) - 30})\\c{ass_color(th['box'], 0x40)}\\fad(300,300)\\p1}}"
                       f"m 0 0 l {qw + 120} 0 {qw + 120} {qh + 40} 0 {qh + 40}{{\\p0}}")
@@ -1661,17 +1674,17 @@ def gfx_events(g, text, seconds, look):
             who = esc(g.get("who") or "")
             if who:
                 nl = lines.count("\\N") + 1
-                ev.append(f"Dialogue: 1,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{int(H * 0.032)}\\pos({cx},{cy + int(size * 0.75 * nl) + 24})\\c{ass_color(th['main'])}"
+                ev.append(f"Dialogue: 1,{ts(t0 + 0.4)},{ts(end)},G,,0,0,0,,{{\\an8\\fs{int(H * G_TEXT)}\\pos({cx},{cy + int(size * 0.75 * nl) + 24})\\c{ass_color(th['main'])}"
                           f"\\fad(300,300)\\3c{box}\\4c{box}}}— {who}")
     elif kind == "lower":  # 📺 Dec 23: the TV name strip (lower third) — bottom left inside the safe frame, 6 seconds
         name = esc(g.get("name") or "")
         if name:
             t0 = say_time(text, g.get("say"), seconds, 0.5)
             t1 = min(end, t0 + 6.0)
-            lw = int(W * 0.32)
-            ns, nl = fit_text(name, int(H * 0.042), lw - 60, 1)
+            lw = int(W * 0.42)
+            ns, nl = fit_text(name, int(H * G_TITLE), lw - 60, 1)
             role = esc(g.get("role") or "")
-            rs, rl = fit_text(role, int(H * 0.028), lw - 60, 1) if role else (0, "")
+            rs, rl = fit_text(role, int(H * G_TEXT), lw - 60, 1) if role else (0, "")
             lh = int(ns * 1.35 + (rs * 1.35 if role else 0) + 30)
             # always at the BOTTOM (TV standard); bottom-left, or bottom-right when the person stands on the left
             right = (look or {}).get("_faces") == "left"
@@ -2224,7 +2237,7 @@ def ass_filter(text, near, size=30, align=7, margin=40, start=0.0, end=None, box
 
 def add_headline(seg, label, out):
     """The story's headline at the top left for its first 5 seconds ("2/4 · Weather in Asmara")."""
-    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", ass_filter(label, out, size=int(30 * S), align=7, margin=int(36 * S),
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", ass_filter(label, out, size=int(H * G_TITLE), align=7, margin=int(36 * S),
         start=0.3, end=5.0), *ENC, str(out)])
 
 
@@ -2292,7 +2305,7 @@ def cues_split(srt, a, b):
     return "\n\n".join(inside), "\n\n".join(outside)
 
 
-def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None, ai_at=(), credits=()):
+def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None, ai_at=(), credits=(), straps=()):
     """Join the scenes, then put the logo in the corner and the subtitles at the bottom.
     hide_logo = [(from, to)]: no corner logo there (the opening / closing cards show the big one).
     🔔 sub = the Subscribe graphic {"at": [seconds], "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
@@ -2328,6 +2341,11 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
             return (f"FontName={FONT},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,"
                     f"MarginV=28,MarginL={left},MarginR={right},WrapStyle=0")
         left = 90 if shift_subs else 24  # the presenter's corner box is at the bottom left: keep the subtitles to its right (90 = about a quarter)
+        up = []  # 🏷️ Dec 27: while a name strip is at the bottom, the subtitles stand above it
+        for a_, b_ in straps:
+            n_, srt = cues_split(srt, a_, b_)
+            up.append(n_)
+        up = "\n\n".join(x for x in up if x)
         parts = [(srt, style(left))]
         if box:  # 🔔 the lines shown together with the Subscribe graphic keep beside it
             near, far = [], srt
@@ -2338,7 +2356,7 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
             beside = (style(left, int((W - box[0] + 24) / W * 384)) if sub.get("side") == "right"
                       else style(max(left, int((box[0] + box[2] + 24) / W * 384))))
             parts = [(far, style(left)), (near, beside)]
-        for k, (words, st) in enumerate(p for p in parts if p[0]):
+        for k, (words, st) in enumerate(p for p in parts + [(up, style(left).replace("MarginV=28", "MarginV=68"))] if p[0]):
             f = work / f"subs{k or ''}.srt"
             f.write_text(words + "\n", encoding="utf-8")
             filters.append(f"{v}subtitles={f}:force_style='{st}'[vs{k}]")
@@ -3342,10 +3360,13 @@ def do_video(jobs, jid, job, work):
             bell = {"at": t_sub, "lang": job.get("lang", "ti"), "channel": (job["yt_sub"] or {}).get("channel", ""),
                     "side": "right" if corner else "left", "gfx": job.get("gfx_look")}
             log(f"   🔔 Subscribe graphic at {', '.join(f'{t:.0f}' for t in t_sub)} s")
-    ai_at, credits, at_ = [], [], 0.0
+    ai_at, credits, straps, at_ = [], [], [], 0.0
     for i, sc in enumerate(scenes):  # 🤖 the scenes of a news video with a picture our AI made
         if job.get("ai_mark") and not sc.get("card") and (not sc.get("image") or re.match(r"(prev|fix)-", Path(str(sc["image"])).name)):
             ai_at.append((at_ + 0.2, at_ + dur[i] - 0.1))
+        if (sc.get("gfx") or {}).get("type") == "lower":
+            t_ = at_ + say_time(sc.get("text", ""), sc["gfx"].get("say"), dur[i], 0.5)
+            straps.append((t_, min(at_ + dur[i], t_ + 6.0)))
         if (sc.get("footage") or {}).get("credit"):  # 🎞️
             credits.append((at_ + 0.2, at_ + dur[i] - 0.1, "Video: " + sc["footage"]["credit"]))
         at_ += dur[i]
@@ -3354,14 +3375,14 @@ def do_video(jobs, jid, job, work):
     if stage:
         final = stage["hd"]
     else:
-        assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits)
+        assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits, straps=straps)
     # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
     clean = None
     if stage:
         clean = stage["clean"]
     elif job.get("youtube_copy") and srt:
         clean = work / "video_youtube.mp4"
-        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits)
+        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits, straps=straps)
     mix = None  # the music mix, so the YouTube copy gets the same music
     status_extra = {}
     if job.get("music"):  # 🎵 background music from our library
@@ -3629,6 +3650,126 @@ def do_avatartest(jobs, jid, job, work):
         keys = [job["sound_from"]] + keys
     jobs.status(jid, report=rep)
     return keys, f"{len(keys)} talking avatar(s) ready"
+
+
+def do_ad(jobs, jid, job, work):
+    """📣 Dec 27 (Fik): the professional ad: voice → the talking avatar (one side) → the moving page with the numbers (other side), wide + upright → our own music.
+    The voice and the avatar are kept (ad_kept/<print>), so an edit or 🔁 Try again never reads or draws the same thing twice."""
+    import hashlib
+    import importlib
+    import ad_page
+    import ad_film
+    import avatar_job
+    for m in (ad_page, ad_film, avatar_job):  # (a newer copy may have come from S3 while this machine was on)
+        importlib.reload(m)
+    ad = job["pro_ad"]
+    parts, lang = ad["parts"], job.get("lang", "ti")
+    sign = lambda *x: hashlib.sha256(json.dumps([job.get("owner"), *x], ensure_ascii=False).encode()).hexdigest()[:32]
+
+    def kept(name, path):
+        try:
+            s3.download_file(jobs.b, f"{jobs.p}ad_kept/{name}", str(path))
+            return True
+        except Exception:
+            return False
+
+    def keep(path, name):
+        s3.upload_file(str(path), jobs.b, f"{jobs.p}ad_kept/{name}")
+    # 1 the voice
+    jobs.status(jid, status="running", progress=8, message="Reading your ad")
+    files, items = [], []
+    tune = with_speed(STYLE_TUNE["ad"], job)
+    for i, p in enumerate(parts):
+        f = work / f"say_{i}.mp3"
+        files.append((f, sign("voice", p["say"], p.get("take") or 0, job["voice"], job.get("speed") or 1, lang)) if p["say"] else None)
+        if p["say"] and not kept(files[i][1] + ".mp3", f):
+            items.append({"text": p["say"], "voice": job["voice"], "out": str(f), "tune": tune, "lang": lang})
+    if items:
+        done = run_voice(voice_items(job, items), work)
+        for it in items:
+            if it["out"] not in done:
+                raise CustomerError("The voice could not read one line of your ad. Press 🔁 Try again, no new payment.", VOICE_ERROR[0])
+            i = int(Path(it["out"]).stem.split("_")[1])
+            keep(files[i][0], files[i][1] + ".mp3")
+    secs = [media_seconds(f[0]) if f else 0.0 for f in files]
+    line = ad_film.timeline(parts, secs)
+    talkers = ad_film.groups(line) if ad.get("avatar") else []
+    if not talkers:
+        line = [{**p, "face": False} for p in line]
+    voice = ad_film.speech(line, [f and f[0] for f in files])
+    # 2 the avatar
+    clips = []
+    if talkers:
+        photo = work / "avatar_photo"
+        s3.download_file(jobs.b, ad["avatar"]["key"], str(photo))
+        todo = []
+        for g, (a, b) in enumerate(talkers):
+            start, end = line[a]["from"], line[b]["to"]
+            wav, mp4 = work / f"talk_{g}.wav", work / f"avatar_{g}_kept.mp4"
+            ad_film.write_wav(wav, voice[int(start * 48000):int(end * 48000)])
+            name = "avatar-" + sign("avatar", ad["avatar"]["key"], [files[i] and files[i][1] for i in range(a, b + 1)], [round(line[i]["to"] - line[i]["from"], 3) for i in range(a, b + 1)]) + ".mp4"
+            have = kept(name, mp4)
+            clips.append({"from": start, "to": end, "file": mp4, "name": name})
+            if not have:
+                todo.append((clips[-1], wav))
+        if todo:
+            talking = sum(c["to"] - c["from"] for c, _ in todo)
+            jobs.status(jid, progress=20, message=f"Your presenter is learning to say it (about {round(4 + talking * 0.95)} minutes)")
+            try:
+                made = avatar_job.talk(photo, [w for _, w in todo], ad["avatar"]["prompt"], work, sh, log)
+            except RuntimeError as e:
+                raise CustomerError("Your presenter could not talk this time. Press 🔁 Try again, no new payment. The voice is kept.", str(e))
+            for (c, _), f in zip(todo, made):
+                c["file"] = f
+                keep(f, c["name"])
+    # 3 the moving page, filmed in both shapes
+    shown = []
+    for g, c in enumerate(clips):
+        folder = work / f"face_{g}"
+        folder.mkdir(exist_ok=True)
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(c["file"]), "-q:v", "2", str(folder / "%05d.jpg")])
+        shown.append({"from": c["from"], "to": c["to"], "fps": avatar_job.FPS, "n": len(list(folder.glob("*.jpg"))), "dir": folder.as_uri()})
+
+    def as_data(key):
+        """a customer's picture inside the page (any format the browser knows)"""
+        f = work / ("pic_" + hashlib.sha256(key.encode()).hexdigest()[:10] + Path(key).suffix)
+        s3.download_file(jobs.b, key, str(f))
+        kind = {".png": "png", ".webp": "webp"}.get(f.suffix, "jpeg")
+        return f"data:image/{kind};base64," + __import__("base64").b64encode(f.read_bytes()).decode()
+    pics = {p["pic"]: as_data(p["pic"]) for p in parts if p.get("pic")}
+    logo_file = work / ("pic_" + hashlib.sha256(job["logo"].encode()).hexdigest()[:10] + Path(job["logo"]).suffix) if job.get("logo") else None
+    logo_data = as_data(job["logo"]) if logo_file else None
+    color = ad.get("color") or (gfx_motion.logo_color(logo_file) if logo_file else None) or gfx_motion.RED  # (Fik's rule: the logo's own color, no logo = red)
+    spec = {"name": ad["name"], "color": color, "side": ad.get("side", "right"), "motif": ad.get("motif"), "caps": bool(job.get("subtitles", True)), "note": ad.get("note") or "",
+            "pill": ad.get("pill"), "logo": logo_data, "pics": pics, "parts": line, "clips": shown,
+            "face": (Path(shown[0]["dir"][7:]) / "00001.jpg").as_uri() if shown else None}
+    jobs.status(jid, progress=70, message="Filming your ad")
+    py = ad_film.setup_browser(sh, log)
+    bed = ad_film.music(line, ad.get("music", "upbeat"))
+    sound = work / "ad_sound.wav"
+    ad_film.write_wav(sound, ad_film.mix(voice, bed))
+    keys = []
+
+    def up(path, name, kind):
+        k = f"{jobs.p}jobs/{jid}/out/{name}"
+        s3.upload_file(str(path), jobs.b, k, ExtraArgs={"ContentType": kind})
+        keys.append(k)
+    for n, (shape, name) in enumerate((("wide", "video.mp4"), ("tall", UPRIGHT))):
+        say = lambda pct, n=n, shape=shape: jobs.status(jid, progress=70 + 12 * n + round(pct * .12), message=f"Filming your ad {'for YouTube (wide)' if shape == 'wide' else 'for Facebook and TikTok (upright)'}: {pct}%")
+        final = ad_film.with_sound(ad_film.film(py, spec, shape, work, say=say), sound, work / f"final_{shape}.mp4")
+        if shape == "wide" and job.get("quality") == "4k":
+            jobs.status(jid, progress=82, message="Making it 4K")
+            uhd = upscale_4k(final, work, None, None, limit=15)
+            final = uhd[0] if uhd else final
+        up(final, name, "video/mp4")
+    jobs.status(jid, progress=96, message="Making the thumbnails")
+    try:  # the 4 strongest moments: the opening, two in the middle, the end
+        pick = sorted({0, len(line) - 1, *[i for i, p in enumerate(line) if p["type"] in ("price", "count", "photo", "list", "screen", "ring", "bars", "line", "checks")][:2]})
+        for i, f in enumerate(ad_film.stills(py, spec, "wide", [line[i]["from"] + (line[i]["to"] - line[i]["from"]) * .8 for i in pick], work)):
+            up(f, f"thumb_{i + 1}.jpg", "image/jpeg")
+    except Exception as e:
+        log(f"⚠️ thumbnails: {str(e)[-200:]}")
+    return keys, ""
 
 
 def run_align(job, work):
@@ -3957,6 +4098,8 @@ def process(jobs, jid, root):
             outs, note = do_edu_voices(jobs, jid, job, work)
         elif job["kind"] == "presenter_photos":
             outs, note = do_presenter_photos(jobs, jid, job, work)
+        elif job.get("pro_ad"):
+            outs, note = do_ad(jobs, jid, job, work)
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",

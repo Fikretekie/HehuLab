@@ -14,12 +14,13 @@ has() { # page, words that only the new page has, what it is
   grep -rq "$2" $T/js && ok "$3" || bad "$3 — not on the website yet"
 }
 has studio/create/index.html "as last time" "one question for the same logo and intro"
+has studio/create/index.html "Your professional ad" "the ad maker"
 has studio/create/index.html "type any number" "growing scene numbers (10, 25, 50, 100)"
 has studio/video/index.html "TikTok / Facebook copy" "the TikTok / Facebook copy on the video page"
 has studio/video/index.html "Your 30-second Short" "the place for your Short on the video page"
 
 echo "2/5 Video machine programs (same as GitHub?)"
-for f in worker.py promo.py gfx_motion.py share.py; do
+for f in worker.py promo.py gfx_motion.py share.py avatar_job.py ad_film.py ad_page.py; do
   curl -fsSL $RAW/worker/$f -o $T/g_$f; rm -f $T/s_$f; aws s3 cp s3://$B/studio/worker/$f $T/s_$f --quiet 2>/dev/null
   if [ ! -s $T/g_$f ]; then bad "$f — GitHub did not answer, run this check again"; elif cmp -s $T/g_$f $T/s_$f; then ok "$f is the newest"; else bad "$f is old or missing"; fi
 done

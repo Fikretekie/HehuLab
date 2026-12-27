@@ -145,3 +145,42 @@ def make(job, photo, voice, work, sh, log, say, upload):
         report["programs"][which] = {"name": name, **r}
         say(20 + 40 * (step + 1), f"{name}: " + ("did not work" if r.get("error") else "ready"), report)
     return keys, report
+
+
+def talk(photo, wavs, prompt, work, sh, log, say=lambda i, n: None):
+    """🧑‍💼 The avatar of an ad: one invented face says every wav (one shot each) -> [mp4 720 x 1280]. LongCat (Fik's choice, Dec 27); EchoMimic when it fails."""
+    import numpy as np
+    rate, sounds = 16000, []
+    pic = work / "face.png"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(photo), "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", str(pic)])
+    for i, f in enumerate(wavs):
+        raw = work / f"talk_{i}_16.wav"
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(f), "-ar", str(rate), "-ac", "1", str(raw)])
+        with wave.open(str(raw)) as w:
+            sounds.append(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768)
+    why = []
+    for which in ("longcat", "echo"):
+        try:
+            items, shots_of = [], []
+            for i, s in enumerate(sounds):
+                mine = []
+                for j, (at, n) in enumerate([(0, None)] if which == "longcat" else shots(s, rate)):
+                    a = int(at / FPS * rate)
+                    piece = s[a:] if n is None else s[a:a + int(n / FPS * rate)]
+                    pad = rate // 4 if n is None else int((n / FPS + 0.03) * rate) - len(piece)
+                    save(work / f"{which}_{i}_{j}.wav", np.concatenate([piece, np.zeros(max(0, pad), np.float32)]), rate)
+                    mine.append({"wav": str(work / f"{which}_{i}_{j}.wav"), "out": str(work / f"{which}_{i}_{j}.mp4")})
+                items += mine
+                shots_of.append(mine)
+            r = run(which, items, {"prompt": prompt}, pic, work, sh, log)
+            out = []
+            for i, mine in enumerate(shots_of):
+                dst = work / f"avatar_{i}.mp4"
+                finish([x["out"] for x in mine], wavs[i], len(sounds[i]) / rate, dst, sh, work)
+                out.append(dst)
+            log(f"✅ the avatar is ready ({PROGRAMS[which]['name']}): {sum(len(s) for s in sounds) / rate:.1f} s of talking, drawn in {r['drawing_s']} s, everything {r['all_s']} s, {r['gpu_gb']} GB")
+            return out
+        except Exception as e:
+            why.append(f"{PROGRAMS[which]['name']}: {str(e)[-300:]}")
+            log(f"⚠️ {why[-1]}")
+    raise RuntimeError("the avatar could not talk: " + " | ".join(why))

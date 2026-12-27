@@ -146,11 +146,11 @@ def events(me, g, text, seconds, look, middle):
         unit = clean(g.get("unit"))
         whole = all(abs(v / by - round(v / by)) < 0.001 for _, v in pts)
         tail = " ".join(x for x in (word_, unit) if x)
-        fs = 50 * z if middle else 62 * z
+        fs = max(52, 58 * z)
         title, big = clean(g.get("title")), (96 if middle else 112) * z
         y = top
         if title:
-            s_, l_ = me.fit_text(title, int(54 * z if middle else 66 * z), bw, 2)
+            s_, l_ = me.fit_text(title, int(max(60, 67 * z)), bw, 2)
             word(4, t0, end, bx, y, 7, s_, l_)
             y += s_ * 1.3 * (l_.count("\\N") + 1) + 6 * z
         gt, gb = y + big * 1.35, min(H * (0.79 if middle else 0.68), y + big * 1.35 + bw * 0.44)
@@ -230,7 +230,7 @@ def events(me, g, text, seconds, look, middle):
         label = clean(g.get("label"))
         if label:
             wide = bw if middle else 2 * (r + rw)
-            s_, l_ = me.fit_text(label, int(60 if middle else 42), wide, 2)
+            s_, l_ = me.fit_text(label, int(me.H * (0.066 if middle else 0.054)), wide, 2)
             word(4, t0 + 0.3, end, cx, cy + r + rw / 2 + 24, 8, s_, l_)
     elif kind == "bar":  # 📊 Dec 26 (Fik: "big bars in the middle"): countries or things side by side, each bar grows from the ground
         rows = [(clean(b.get("label")), max(0.0, float(b.get("value") or 0)), clean(b.get("unit"))) for b in g.get("bars") or [] if isinstance(b, dict)][:6]
@@ -241,7 +241,7 @@ def events(me, g, text, seconds, look, middle):
         whole = all(abs(v / by - round(v / by)) < 0.001 for _, v, _ in rows)
         title, y = clean(g.get("title")), top
         if title:
-            s_, l_ = me.fit_text(title, 54, bw, 2)
+            s_, l_ = me.fit_text(title, 78, bw, 2)
             word(4, t0, end, W / 2, y, 8, s_, l_)
             y += s_ * 1.3 * (l_.count("\\N") + 1) + 10
         slot = bw / max(3, len(rows))
@@ -257,9 +257,9 @@ def events(me, g, text, seconds, look, middle):
             r4 = lambda d: f"m {xa - d:.0f} {gb - hgt - d:.0f} l {xb + d:.0f} {gb - hgt - d:.0f} {xb + d:.0f} {gb:.0f} {xa - d:.0f} {gb:.0f}"
             shape(3, g0, end, EDGE, 0x50, r4(3), grow)
             shape(4, g0, end, main, 0, r4(0), grow)
-            s_, l_ = me.fit_text(" ".join(x for x in (num(v / by, whole), word_, unit) if x), 56, slot - 10, 1)
+            s_, l_ = me.fit_text(" ".join(x for x in (num(v / by, whole), word_, unit) if x), 70, slot - 10, 1)
             word(5, min(end - 0.3, g0 + climb * 0.6), end, cx, gb - hgt - 10, 2, s_, l_)
-            s_, l_ = me.fit_text(name, 46, slot - 10, 2)
+            s_, l_ = me.fit_text(name, 60, slot - 10, 2)
             word(5, g0, end, cx, gb + 16, 8, s_, l_)
     elif not float(g.get("from") or 0) and not float(g.get("to") or 0) and not clean(g.get("word")):
         return [], []  # 🚫 Dec 26: never a big 0 for a number nobody knows
@@ -271,7 +271,7 @@ def events(me, g, text, seconds, look, middle):
         y += size * 1.4
         label = clean(g.get("label"))
         if label:
-            s_, l_ = me.fit_text(label, int(H * (0.055 if middle else 0.04)), bw, 2)
+            s_, l_ = me.fit_text(label, int(H * (0.066 if middle else 0.054)), bw, 2)
             word(4, t0 + 0.3, end, cx, y, an, s_, l_)
             y += s_ * 1.3 * (l_.count("\\N") + 1) + 8
         lw = bw * (0.5 if middle else 0.6)
@@ -293,7 +293,7 @@ def events(me, g, text, seconds, look, middle):
             s0, s1 = t0 + climb * (f - 1) / n, end if f == n else t0 + climb * f / n
             word(4, s0, s1, cx, y, an, size, num((a_ + (b_ - a_) * p) / by, whole), fade=(0, 500))
         y += size * 1.22
-        for t, sz in ((tail, 0.075 if middle else 0.05), (label, 0.052 if middle else 0.04)):
+        for t, sz in ((tail, 0.08 if middle else 0.062), (label, 0.066 if middle else 0.054)):
             if t:
                 s_, l_ = me.fit_text(t, int(H * sz), bw, 2)
                 word(4, t0 + 0.2, end, cx, y, an, s_, l_)

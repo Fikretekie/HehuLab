@@ -194,7 +194,7 @@ export default function VideoPage() {
                   {upright && <video controls playsInline preload="metadata" src={(upright.play || upright.url) + "#t=1.5"} className="w-44 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />}
                   <div className="min-w-[14rem] flex-1">
                     <p className="text-lg font-extrabold">📱 TikTok / Facebook copy {upright ? "— ready" : ""}</p>
-                    <p className="mt-1 text-sm text-muted">Your whole video in an upright frame — nothing is cut off.</p>
+                    <p className="mt-1 text-sm text-muted">{job.pro_ad ? "Your ad, made for the upright screen." : "Your whole video in an upright frame — nothing is cut off."}</p>
                     {upright ? <a href={upright.url} download className="btn-brand mt-3 inline-block">⬇️ Download the copy</a>
                       : copy?.busy || copyId ? <p className="mt-3 rounded-xl bg-soft p-3 text-sm font-bold">⏳ Making your copy… {copy?.progress ? `${copy.progress}%` : ""} <span className="font-semibold text-muted">{copy?.message}</span><br /><span className="font-semibold text-muted">You can close this page; it will be here when you come back.</span></p>
                         : <button type="button" className="btn-brand mt-3" onClick={startCopy}>📱 Make my copy — free</button>}
@@ -227,9 +227,9 @@ export default function VideoPage() {
               )}
               {job.can_edit && ( // ✏️ Dec 18 (Fik: "if the video is not good it should allow us to edit it"): easy to find, before downloading
                 <div className="mt-5 rounded-2xl border-2 border-sun p-4">
-                  <p className="text-lg font-extrabold">Not happy with a scene? Fix it before you download.</p>
-                  <p className="text-sm text-muted">✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
-                    Only the scenes you change are made again — and paid.</p>
+                  <p className="text-lg font-extrabold">{job.pro_ad ? "Want to change something? Do it before you download." : "Not happy with a scene? Fix it before you download."}</p>
+                  <p className="text-sm text-muted">{job.pro_ad ? "✏️ Edit my video: change the words, the numbers, the pictures, the presenter or the look. Presenter shots that stay the same are not paid again." : <>✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
+                    Only the scenes you change are made again — and paid.</>}</p>
                   <Link href={`/studio/create/?edit=${id}`} className="btn-brand mt-3 inline-block">✏️ Edit my video</Link>
                   {job.quote?.quality !== "4k" && ( // 🎞️ Dec 19 (Fik): quick HD draft first — when it's right, make the final 4K
                     <Link href={`/studio/create/?edit=${id}&uhd=1`} className="btn-line ml-3 mt-3 inline-block">📺 Happy with it? Make the final 4K</Link>

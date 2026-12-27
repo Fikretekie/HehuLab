@@ -570,3 +570,36 @@ export async function libraryAdd(src, caption, group) {
 
 export const libraryEdit = (id, patch) => call(`/studio/library/${id}`, { method: "POST", body: patch });
 export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { method: "POST", body: {} });
+
+// ---------- 📣 Dec 27: the ad maker (components/AdMaker.jsx) — the same rules as the server's ad_part_seconds / ad_quote ----------
+export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write", …}
+export const getAd = (id) => call(`/studio/ad/plan/${id}`);
+export const adFaces = () => call("/studio/ad/faces");
+export const adPartSeconds = (p, speed = 1) => Math.max(2.4, (String(p.say || "").replace(/\s/g, "").length * 0.11 * STYLE_PACE.ad) / speed + 0.55) + (p.type === "close" ? 0.8 : 0);
+export const AD_COST = { film_min: 5, face_start: 2.7, face_second: 54 };
+export function adShots(ad) { // the presenter's shots: neighbours are one shot; sign = what was said (an unchanged shot of an edit is not paid again)
+  const out = [];
+  let last = -9;
+  if (!ad.avatar) return out;
+  (ad.parts || []).forEach((p, i) => {
+    if (!p.face) return;
+    if (last !== i - 1) out.push([]);
+    out[out.length - 1].push(p); last = i;
+  });
+  return out.map((g) => ({ sign: JSON.stringify([ad.avatar, ad.voice, ad.speed || 1, ad.lang, g.map((p) => [p.type === "close", p.say || "", p.take || 0])]), seconds: g.reduce((a, p) => a + adPartSeconds(p, ad.speed), 0) }));
+}
+export function adQuote(ad, discountPct = 0, promo = null, had = null) { // had = the shots of the finished ad that is being changed
+  const seconds = (ad.parts || []).reduce((a, p) => a + adPartSeconds(p, ad.speed), 0), minutes = seconds / 60, uhd = ad.quality === "4k";
+  const talk = adShots(ad).filter((s) => !(had || []).includes(s.sign)).reduce((a, s) => a + s.seconds, 0);
+  const faceMin = talk ? AD_COST.face_start + (talk * AD_COST.face_second) / 60 : 0;
+  const baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min) + AD_COST.film_min + (uhd ? uhdMinutes(minutes, false, false) : 0);
+  const base = ((baseMin / 60) * GPU_RATE + COST.text_base) * COST.fix, face = (faceMin / 60) * GPU_RATE * COST.fix;
+  const filmUsd = Math.max(had ? 1 : MINIMUM, r2((base + COST.fee_usd) * timesCost("ad"))), avatarUsd = r2(face * timesCost("ad"));
+  const listPrice = r2(filmUsd + avatarUsd);
+  let price = listPrice;
+  if (discountPct) price = Math.round(price * (1 - Math.min(100, discountPct) / 100) * 100) / 100;
+  if (promo?.kind === "percent") price = Math.round(price * (1 - Math.min(100, promo.value) / 100) * 100) / 100;
+  if (promo?.kind === "amount") price = Math.max(0, Math.round((price - promo.value) * 100) / 100);
+  if (price > 0 && price < 0.5) price = 0.5;
+  return { seconds: Math.round(seconds), price, listPrice, filmUsd, avatarUsd, talk: Math.round(talk), cost: r2(base + face), readyMinutes: Math.round(10 + minutes * 2 + AD_COST.film_min + faceMin + (uhd ? uhdMinutes(minutes, false, false) : 0)) };
+}

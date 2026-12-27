@@ -7,6 +7,7 @@ import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../co
 import MakingCard from "../../../components/MakingCard";
 import VoicePlay, { samplesOf } from "../../../components/VoicePlay";
 import SamplePictures from "../../../components/SamplePictures";
+import AdMaker from "../../../components/AdMaker";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import { FreeClipOffer, FreeClipBox, searchClips, copyClip } from "../../../components/FreeClips";
 import EndClips from "../../../components/EndClips";
@@ -680,6 +681,7 @@ export default function StudioCreate() {
     editLoading.current = true;
     try {
       const j = await getJobForEdit(jid);
+      if (j.pro_ad) { setKind("ad"); setLang(j.lang || "en"); setEditBase({ id: j.id, job: j }); setPendingDraft(null); setStep(1); return; } // 📣
       const urls = j.pics.map((x) => x.url);
       const idx = Object.fromEntries(j.pics.map((x, i) => [x.key, i]));
       const body = j.scenes.map((sc) => sc.text).join("\n\n");
@@ -758,6 +760,7 @@ export default function StudioCreate() {
   }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook, ownIntro, ownOutro, ytSub, opening, closing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
+  const [adOld, setAdOld] = useState(false); // 📣 Dec 27: true = the older ad made of AI pictures; false = the ad maker
   const [signGate, setSignGate] = useState(""); // 🆓 "draw" | "make" | "upload": the free-account window is open
   const [newsBoxes, setNewsBoxes] = useState([""]); // 📰 one box per news
   const recApplied = useRef(null); // 🤖 the picture set whose recommended plan was already applied (once)
@@ -846,7 +849,7 @@ export default function StudioCreate() {
     return true;
   };
   // 🆓 Dec 21: a guest's story is kept in this browser, so after signing up they come back to it
-  const guestDraft = () => ({ at: Date.now(), step, kind, lang, title, text, subs, subText, drawText, draws, delivery, fewPics: fewRef.current,
+  const guestDraft = () => ({ at: Date.now(), step, kind, adOld, lang, title, text, subs, subText, drawText, draws, delivery, fewPics: fewRef.current,
     opening: { ...opening, pic: null, key: null }, closing: { ...closing, pic: null, key: null },
     scenes: scenes.map((sc) => ({ ...sc, pic: null, pv: null, picKey: null })) });
   useEffect(() => {
@@ -902,6 +905,7 @@ export default function StudioCreate() {
   const useAllPicks = () => setScenes((cur) => cur.map((x, i) => ({ ...x, move: x.aiMove || x.move, motion: recFlags ? recFlags[i] : x.motion })));
 
   const restoreDraft = (d, m) => {
+    setAdOld(d.kind === "ad" && Boolean((d.text || "").trim()));
     const urls = d.pic_urls || [];
     setKind(d.kind || null); setLang(d.lang || "ti"); setTitle(d.title || ""); setThumbText(d.thumbText || ""); setText(d.text || "");
     setSubs(d.subs || "spoken"); setSubText(d.subText || ""); setDrawText(d.drawText || "");
@@ -1038,6 +1042,7 @@ export default function StudioCreate() {
               if (wantEdit) return; // ✏️ editing a finished video: leave the draft alone
               let g = null;
               try { g = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); localStorage.removeItem(GUEST_KEY); } catch (e) { g = null; }
+              if (g?.kind === "ad" && !g.adOld && g.want && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { setKind("ad"); setStep(1); return; } // 📣 back from sign-up: the ad maker keeps its own words
               if (g && g.kind && (g.text || "").trim() && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { // 🆓 Dec 21: back from sign-up
                 const back = () => restoreDraft({ ...g, guest: true, pics: [], pic_urls: [], step: g.want ? Math.max(4, g.step || 0) : Math.min(2, g.step || 0) }, m);
                 if (r.draft && r.draft.kind) return clearDraft(true).then(() => getDraftInfo()).then((x) => { setPrevDraft(x.previous); back(); }).catch(back);
@@ -1055,7 +1060,7 @@ export default function StudioCreate() {
 
   // 📝 save the draft 1.5 s after every change (pictures are uploaded once, then only their keys are saved)
   useEffect(() => {
-    if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6 || editBase) return; // ✏️ an edit is not a draft
+    if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6 || editBase || (kind === "ad" && !adOld)) return; // ✏️ an edit is not a draft
     const t = setTimeout(async () => {
       const keyOf = { ...libKeys };
       if (account?.can_order) {
@@ -2440,6 +2445,7 @@ export default function StudioCreate() {
       return `⚠️ ${e.message}`;
     }
   };
+  const adOn = kind === "ad" && (editBase ? Boolean(editBase.job.pro_ad) : !adOld && step < 5); // 📣 Dec 27: the ad maker (its own page part, Easy + Editor)
   const chatOn = uiMode === "easy" && !editBase && step < 5 && kind !== "voice";
   const hehuSummary = {
     kind, kind_name: kind ? PRICES[kind]?.label : "", lang, lang_name: LANGS.find((x) => x.id === lang)?.name || "",
@@ -2709,16 +2715,11 @@ export default function StudioCreate() {
 
   const result = job?.downloads?.[0];
 
-  return (
-    <MyMusicContext.Provider value={addMySong}>
-      <SiteHeader area="studio" />
-      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, q: picSearch(x), url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null }))} at={lookAt} setAt={(v) => { if (v === null) setFixAt(false); setLookAt(v); }}
-        fixFirst={fixAt} fix={pictureFix} />
-          {signGate && ( // 🆓 Dec 21 (Fik): drawing, uploading or making asks for a free account; the story stays
+  const gateWindow = signGate && ( // 🆓 Dec 21 (Fik): drawing, uploading or making asks for a free account; the story stays
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setSignGate("")}>
               <div className="w-full max-w-md rounded-2xl bg-[#111c33] p-6 text-white" onClick={(e) => e.stopPropagation()}>
-                <p className="text-2xl font-extrabold">{signGate === "chat" ? "💬 Let's make your video" : signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
-                <p className="mt-2 text-white/80">Make a free account to {signGate === "chat" ? "talk with Hehu, our AI video helper" : signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
+                <p className="text-2xl font-extrabold">{signGate === "ad" ? "📣 Your ad" : signGate === "chat" ? "💬 Let's make your video" : signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
+                <p className="mt-2 text-white/80">Make a free account to {signGate === "ad" ? "let our AI write your ad and see it moving" : signGate === "chat" ? "talk with Hehu, our AI video helper" : signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
                   {SIGNUP_OPEN ? <b> 12 free AI pictures, no card needed.</b> : <b> no card needed. We approve new accounts by hand, usually within 1 day, and email you.</b>} {signGate === "chat" ? "Your words stay right here." : "Your story stays right here."}</p>
                 <div className="mt-4 grid gap-2">
                   <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google, Apple or email)</Link>
@@ -2729,7 +2730,33 @@ export default function StudioCreate() {
                 </div>
               </div>
             </div>
-          )}
+          );
+  if (adOn) return (
+    <>
+      <SiteHeader area="studio" />
+      {gateWindow}
+      <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6">
+        <AdMaker key={editBase?.id || "new"} easy={uiMode === "easy"} modeSwitch={editBase ? null : (
+    <div className="flex rounded-full border-2 border-line p-1">
+      {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+        <button key={id} type="button" onClick={() => setUiMode(id)} className={`rounded-full px-3 py-1 text-sm font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+      ))}
+    </div>)}
+          account={account} owner={owner} discountPct={account?.discount_pct || 0} voices={voices} refreshVoices={loadVoices} lang={lang} setLang={setLang} langs={LANGS}
+          logoUrl={editBase && !brand.logo ? editBase.job.links?.[editBase.job.logo] || null : brand.logo || null} logoKey={editBase && !brand.logo ? editBase.job.logo : brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null} brandName={brand.name || ""}
+          onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); if (!editBase) keepLogo(url); }}
+          gate={(why) => openGate(why === "draw" ? "ad" : why)} onOld={() => setAdOld(true)} onKind={() => { setKind(null); setStep(0); }} edit={editBase} startText={text}
+          want4k={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("uhd") === "1"} />
+      </main>
+    </>
+  );
+
+  return (
+    <MyMusicContext.Provider value={addMySong}>
+      <SiteHeader area="studio" />
+      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, q: picSearch(x), url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null }))} at={lookAt} setAt={(v) => { if (v === null) setFixAt(false); setLookAt(v); }}
+        fixFirst={fixAt} fix={pictureFix} />
+          {gateWindow}
 
       <main className={`mx-auto max-w-6xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
         {draftNote && step !== 6 && !job && (
@@ -2740,6 +2767,10 @@ export default function StudioCreate() {
               <button className="btn-line py-1.5" onClick={() => startNew()}>Start a new one</button>
             </div>
           </div>
+        )}
+        {kind === "ad" && adOld && !editBase && step < 5 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-4 py-2"><span className="font-bold">🎨 This ad is made of AI pictures.</span>
+            <button type="button" className="btn-brand py-1.5" onClick={() => setAdOld(false)}>📣 Moving ad with numbers and a presenter</button></div>
         )}
         {editErr && <div className="mb-5 rounded-2xl border-2 border-accent px-5 py-3 font-bold">✏️ {editErr}</div>}
         {editBase && (
