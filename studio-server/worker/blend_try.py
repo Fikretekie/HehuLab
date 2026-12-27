@@ -256,16 +256,25 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
         start, best = cd["ref"]["prompt_token"][:, :plen].round().long(), None  # the strangers' own speech, inside the voice's sound clip (saved as 12.0: the reader wants 12)
         if o.get("up"):
             start = cd["prompt_tokens"]  # (her own way of reading stays)
+        want = 0
+        if o.get("tempo"):  # 🎵 Dec 27 (Fik: "18 is good, but the earlier one is better in speed and rhythm"): her sound stays, the way of reading comes from that other voice
+            p3 = TMP / "tempo.pt"
+            vj.s3.download_file(vj.BUCKET, f"{vj.CARDS}/{o['tempo']['card']}.pt", str(p3))
+            start, want = torch.load(p3, map_location="cpu", weights_only=False)["prompt_tokens"], len(load(o["tempo"]["clip"]))
         for take in range(int(job.get("takes", 3))):
             torch.manual_seed(100 + take)
-            w, _, _, _ = vj.say(line, cond_of(cd, start), ref, 0.35, 0.7)
-            own, _ = vj.s3tok.forward([librosa.resample(np.asarray(w, dtype=np.float32), orig_sr=SR, target_sr=S16)[: 6 * S16]], max_len=plen)
+            own = start
+            if not want:
+                w, _, _, _ = vj.say(line, cond_of(cd, start), ref, 0.35, 0.7)
+                own, _ = vj.s3tok.forward([librosa.resample(np.asarray(w, dtype=np.float32), orig_sr=SR, target_sr=S16)[: 6 * S16]], max_len=plen)
             c = cond_of(cd, own)
             a, _, p1, _ = vj.say(line, c, ref, 0.35, 0.7)
             b, _, p2, _ = vj.say(line2, c, ref, 0.35, 0.7)
             w = np.concatenate([a, np.zeros(int(0.59 * SR), dtype=np.float32), b])
             like, pct = likeness(w), round((p1 + p2) / 2)
             rank = (max(like.values()) if o.get("up") else like.get("Journalist", 0)) + max(0, 92 - pct)  # far from her, but never a badly read one
+            if want:  # (the take whose length is nearest to the reading he liked)
+                rank = max(0, 92 - pct) + 100 * abs(len(w) / want - 1)
             if best is None or rank < best[0]:
                 best = (rank, w, torch.atleast_2d(own).cpu(), pct, like)
         name, out = o.get("save_as") or f"{o['card']}_own", vj.OUT / f"own_{o['tag']}.mp3"
@@ -276,7 +285,7 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
         torch.save({**cd, "voice": name, "prompt_tokens": best[2]}, cp)
         vj.s3.upload_file(str(cp), vj.BUCKET, f"{vj.CARDS}/{name}.pt")
         print(f"CARD {name}", flush=True)
-        rep["tries"].append({"name": o["tag"], "card": name, "clear_pct": best[3], "like": best[4], "hz": hertz(best[1])})
+        rep["tries"].append({"name": o["tag"], "card": name, "clear_pct": best[3], "like": best[4], "hz": hertz(best[1]), "sec": round(len(best[1]) / SR, 1), "want": round(want / SR, 1)})
         vj.log(f"   {o['tag']}: {best[3]}% clear")
     print("REPORT " + json.dumps(rep, ensure_ascii=False), flush=True)
     vj.log("✅ own melodies done")
