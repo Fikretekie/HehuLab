@@ -3597,6 +3597,29 @@ def do_voicelearn(jobs, jid, job, work):
     return samples, f"{len(rep.get('pairs') or [])} pairs ready to listen"
 
 
+def do_avatartest(jobs, jid, job, work):
+    """🧑‍💼 Owner test (Dec 27, ads only): one invented face reads the same words in two talking-avatar programs (avatar_job.py)."""
+    import importlib
+    import avatar_job
+    importlib.reload(avatar_job)  # (a newer copy may have come from S3 while this machine was on)
+    jobs.status(jid, status="running", progress=5, message="Reading the words with your voice")
+    voice, photo = work / "voice.mp3", work / "photo.jpg"
+    it = {"text": job["text"], "voice": job["voice"], "out": str(voice), "tune": STYLE_TUNE["ad"], "lang": job.get("lang", "ti")}
+    if str(voice) not in run_voice(voice_items(job, [it]), work):
+        raise RuntimeError("the voice could not be made: " + VOICE_ERROR[0])
+    s3.download_file(jobs.b, job["photo"], str(photo))
+
+    def upload(path):
+        key = f"{jobs.p}jobs/{jid}/out/{Path(path).name}"
+        s3.upload_file(str(path), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+        return key
+    keys, rep = avatar_job.make(job, photo, voice, work, sh, log, lambda p, m, r=None: jobs.status(jid, progress=p, message=m, **({"report": r} if r else {})), upload)
+    jobs.status(jid, report=rep)
+    if not keys:
+        raise RuntimeError("no avatar was made: " + " | ".join(str(x.get("error"))[-140:] for x in rep["programs"].values()))
+    return keys, f"{len(keys)} talking avatar(s) ready"
+
+
 def run_align(job, work):
     """📐 Line up readings with their texts (align_job.py). Returns the PAIR lines and the manifest line."""
     py = setup_tts()
@@ -3909,6 +3932,8 @@ def process(jobs, jid, root):
             outs, note = do_styleclips(jobs, jid, job, work)
         elif job["kind"] == "voicelearn":
             outs, note = do_voicelearn(jobs, jid, job, work)
+        elif job["kind"] == "avatartest":
+            outs, note = do_avatartest(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)
         elif job["kind"] == "train":
