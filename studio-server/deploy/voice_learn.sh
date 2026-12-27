@@ -83,10 +83,12 @@ B, P, SITE, JID, MODE = (os.environ[k] for k in ("B", "P", "SITE", "JID", "MODE"
 s3 = boto3.client("s3")
 st = json.loads(s3.get_object(Bucket=B, Key=f"{P}jobs/{JID}/status.json")["Body"].read())
 r = st.get("report") or {}
-NAMES = {"film": "🎞️ how the FILMS are read today", "test": "🧪 how our voice TEST was read", "her": "👩‍💼 test + the JOURNALIST'S pauses", "brain": "🧠 test with the FIRST brain (used in our tests)"}
+NAMES = {"film": "🎞️ how the FILMS are read today", "test": "🧪 how our voice TEST was read", "her": "👩‍💼 test + the JOURNALIST'S pauses", "brain": "🧠 test with the FIRST brain (used in our tests)",
+         "old": "⬅️ the OLD brain", "new": "🆕 the NEW brain (after the training)"}
 ways = {v: sorted((f, k) for k, f in b.items() if k in NAMES) for v, b in (r.get("blind") or {}).items()}
 if MODE == "check":
     said = " ".join(sys.argv[1:])
+    s3.put_object(Bucket=B, Key=f"training/v4/answers/{JID}.json", Body=json.dumps({"said": said}).encode())
     print("━━━ 🎚️ Which reading did you like most? ━━━")
     for v, l in ways.items():
         m = re.search(rf"{v}(\d)", said)
@@ -108,8 +110,9 @@ if MODE == "check":
         print("  no answers found")
     sys.exit()
 h = r.get("her") or {}
-print("\n━━━ ⏱️ The journalist ━━━")
-print(f"  short breath {h.get('breath')} s · end of a sentence {h.get('sentence')} s · {h.get('letters')} letters a second · from {h.get('pauses')} pauses" if h else "  her pauses could not be measured")
+if h:
+  print("\n━━━ ⏱️ The journalist ━━━")
+  print(f"  short breath {h.get('breath')} s · end of a sentence {h.get('sentence')} s · {h.get('letters')} letters a second · from {h.get('pauses')} pauses")
 print(f"  brain of the films: {r.get('base')}")
 print("━━━ 🗣️ Hard letters: how well they are understood ━━━")
 for c, x in sorted((r.get("letters") or {}).items(), key=lambda y: y[1]["voice"]):
@@ -129,7 +132,7 @@ page = f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="w
 .t{{font-size:20px;margin:0 0 6px}}audio{{width:100%;margin:6px 0 12px}}label{{display:block;margin-top:8px;font-weight:bold;cursor:pointer}}input{{width:20px;height:20px;vertical-align:middle}}
 #bar{{position:fixed;left:0;right:0;bottom:0;background:#ffc93c;color:#102542;padding:12px 16px}}#cmd{{width:100%;box-sizing:border-box;font:14px monospace;height:52px}}button{{font-size:17px;font-weight:bold;padding:8px 16px;border-radius:10px}}</style>
 <h1>🎧 Listen and choose</h1><p>Don't guess what is what. Choose only with your ears. The answers are hidden.</p>
-<h2>1 · The narration</h2>{one}<h2>2 · The hard words</h2><p>Which one says the words better and ends well?</p>{two}
+<h2>1 · The narration</h2>{one}{("<h2>2 · The hard words</h2><p>Which one says the words better and ends well?</p>" + two) if two else ""}
 <div id="bar"><b id="n"></b> When you finish, copy this and run it in CloudShell:<textarea id="cmd" readonly></textarea><button onclick="c.select();navigator.clipboard?navigator.clipboard.writeText(c.value):document.execCommand('copy');this.textContent='✓ Copied'">📋 Copy</button></div>
 <script>const c=document.getElementById("cmd"),K="learn-{JID}";let S={{}};try{{S=JSON.parse(localStorage.getItem(K)||"{{}}")}}catch(e){{}}
 const all=[...new Set([...document.querySelectorAll("input")].map(x=>x.name))];

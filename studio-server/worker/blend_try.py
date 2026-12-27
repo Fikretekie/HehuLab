@@ -158,12 +158,14 @@ if job.get("pool"):
     for spk_id, clips in per.items():
         if len(clips) < 3:
             continue
-        f0 = librosa.yin(np.concatenate(clips[:2]), fmin=60, fmax=400, sr=SR)
-        if float(np.median(f0)) > 160:  # a woman's or a child's voice — the pool is men only
+        f0 = float(np.median(librosa.yin(np.concatenate(clips[:2]), fmin=60, fmax=400, sr=SR)))
+        if (f0 > 160) != (pj.get("sex") == "women") or f0 > 270:  # 👩 Dec 26: a pool of women (over 160 Hz), else men only; over 270 Hz = sounds like a child
             continue
         emb, xv = prints(clips)
-        POOL.append({"name": f"pool{spk_id}", "emb": emb, "xv": xv, "clips": clips})
-    vj.log(f"👨 pool: {len(POOL)} men")
+        POOL.append({"name": f"pool{spk_id}", "emb": emb, "xv": xv, "clips": clips, "f0": f0})
+    vj.log(f"👥 pool: {len(POOL)} {pj.get('sex') or 'men'}")
+    if not POOL:
+        raise SystemExit("the pool of strangers is empty")  # (never fall back to the people we know)
 if not girls:
     raise SystemExit("no girl voices found")
 # a mix of all girls (sounds like none of them alone)
@@ -173,6 +175,8 @@ girls.append({"name": "Mix", "emb": mix_emb / mix_emb.norm(dim=-1, keepdim=True)
 # 👩 Dec 21 (Fik: "two more girls, different pitch, completely separate, not like the family"): new invented women from
 # the same 3-girl mix — each takes the SOUND from a different girl's clip moved to a different pitch, plus the mixed
 # fingerprint, so she sounds like none of them.
+if job.get("avoid_her"):  # 👩 Dec 26 (Fik: "I can tell this is Aki, this is Adiam, this is the journalist"): she counts as a person to stay away from too
+    girls.append({"name": "Journalist", "emb": her_emb, "xv": her_xv, "clip": list(styles.values())[0]})
 REAL = [g for g in girls if g["name"] != "Mix"]  # 🚫 Dec 23 (Fik's rule): the new voice must NOT sound like any of them
 
 
@@ -199,7 +203,10 @@ if job.get("variants"):
             avoid = [g for g in girls if g["name"] in v["pseudo"].get("avoid", [])]
             def near(p):
                 return max(float((p["emb"] * (a["emb"] / a["emb"].norm(dim=-1, keepdim=True))).sum()) for a in avoid) if avoid else 0
-            far = sorted(POOL, key=near)[: int(v["pseudo"].get("far", 16))]
+            lo, hi = v["pseudo"].get("f0") or (0, 999)  # 👩 each new woman from her own pitch group, so the three are different from each other
+            group = [p for p in POOL if lo <= p["f0"] < hi]
+            group = group if len(group) >= 4 else sorted(POOL, key=lambda p: abs(p["f0"] - (lo + hi) / 2))[:8]
+            far = sorted(group, key=near)[: int(v["pseudo"].get("far", 16))]
             rnd = random.Random(int(v["pseudo"].get("seed", 1)))
             pick = rnd.sample(far, min(int(v["pseudo"].get("take", 8)), len(far)))
             e = sum(p["emb"] for p in pick) / len(pick)
@@ -209,7 +216,7 @@ if job.get("variants"):
                 wv = np.linspace(0, 1, fade)
                 src_clip = np.concatenate([src_clip[:-fade], src_clip[-fade:] * (1 - wv) + p[:fade] * wv, p[fade:]])
             clip = (src_clip[: 10 * SR] / (np.max(np.abs(src_clip)) + 1e-6) * 0.9).astype(np.float32)
-            vj.log(f"   👨 {v['tag']}: {len(pick)} far men (closest to the real people: {max(near(p) for p in pick):.2f})")
+            vj.log(f"   👨 {v['tag']}: {len(pick)} strangers far away (closest to the real people: {max(near(p) for p in pick):.2f})")
             made.append({"name": v["tag"], "emb": e / e.norm(dim=-1, keepdim=True), "xv": sum(p["xv"] for p in pick) / len(pick),
                          "clip": clip, "share": v.get("share", 0.0001), "polish": v.get("polish")})
             continue

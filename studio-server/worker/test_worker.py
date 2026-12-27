@@ -772,3 +772,26 @@ s3gen = types.SimpleNamespace(inference=lambda **k: [V(snd())])
 too_long = too_short = cut_off = lambda *a: False
 last_letter = lambda c, h: True
 '''
+
+
+def test_training_pairs_and_a_brain_per_language(env, monkeypatch):
+    """📖 Two sentences that follow each other in one reading become one example · 🇪🇷 Tigrinya can have its own brain."""
+    import re
+    worker, s3, tmp = env
+    src = open(os.path.join(os.path.dirname(__file__), "train_studio.py"), encoding="utf-8").read()
+    ns = {"re": re}
+    exec(src[src.index("def neighbours"):src.index("if job.get(\"join_pause\")")], ns)
+    r = lambda a, t, s=4: {"audio": f"n/clips/{a}.wav", "wav": a, "text": t, "sec": s, "speaker": "news_reader"}
+    out = ns["neighbours"]([r("a_0001", "ሓደ"), r("a_0002", "ክልተ።"), r("a_0004", "ኣርባዕተ"), r("b_0003", "x"), r("a_0005", "y", 12)], 0.59)
+    assert [(o["text"], o["wavs"]) for o in out] == [("ሓደ። ክልተ።", ["a_0001", "a_0002"])]
+    s3.put_object(Bucket="bkt", Key="studio/config/base.json", Body=json.dumps({"base": "multi", "by_lang": {"ti": "mine"}}).encode())
+    monkeypatch.setattr(worker, "BUCKET", "bkt")
+    assert worker.voice_env("ti")["BASE"] == "mine" and worker.voice_env("so")["BASE"] == "multi" and worker.voice_env()["BASE"] == "multi"
+    # the training job hands the blind report on
+    s3.put_object(Bucket="bkt", Key="training/v4/x/x_hana_1.mp3", Body=b"1")
+    monkeypatch.setattr(worker, "machine_minutes", lambda: 0)
+    monkeypatch.setattr(worker, "run_train", lambda job, work: ["SAMPLE training/v4/x/x_hana_1.mp3", 'REPORT {"blind": {"hana": {"new": "x_hana_1.mp3"}}}', "RESULT 80 85 10 8"])
+    add_job(s3, "T1", {"id": "T1", "kind": "train"})
+    outs, note = worker.do_train(worker.Jobs("bkt", "studio/"), "T1", {"kind": "train"}, tmp)
+    assert outs == ["studio/jobs/T1/out/x_hana_1.mp3"] and "85%" in note
+    assert json.loads(s3.get_object(Bucket="bkt", Key="studio/jobs/T1/status.json")["Body"].read())["report"]["blind"]["hana"]["new"] == "x_hana_1.mp3"

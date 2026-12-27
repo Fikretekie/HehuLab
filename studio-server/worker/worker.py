@@ -376,9 +376,10 @@ def read_together(py, items, work, env, readers, take=None, on_done=None, others
     return "\n".join(lines)
 
 
-def voice_env():
+def voice_env(lang=None):
     env = dict(os.environ, BUCKET=BUCKET)
-    base = (Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}).get("base")
+    cfg = Jobs(BUCKET, "studio/").get("studio/config/base.json", {}) or {}
+    base = (cfg.get("by_lang") or {}).get(lang) or cfg.get("base")  # 🇪🇷 Dec 26: Tigrinya can have its own brain; the other languages keep theirs
     if base:  # 🧠 the language model the owner approved (Owner page / studio_base.sh); default: the Dec 4 one
         env["BASE"] = base
     return env
@@ -410,7 +411,7 @@ def run_voice(items, work, on_done=None):
     if not items:
         return {}
     py = setup_tts()
-    env = voice_env()
+    env = voice_env((items[0].get("lang") or "ti"))
     if NOW["film"] and len(items) > 3:
         out = shared_voice(NOW["film"], py, items, work, env)
     else:
@@ -644,7 +645,7 @@ def helper_take(film, kind, mine):
 def help_voice(film, tasks, work):
     mine, told = set(), set()
     items = [{**t, "out": str(work / f"{t['id']}.mp3")} for t in tasks]
-    py, env = setup_tts(), voice_env()
+    py, env = setup_tts(), voice_env((tasks[0].get("lang") if tasks else None) or "ti")
 
     def on_done(ln):
         k = Path(ln.split(" ", 2)[1]).stem
@@ -3526,7 +3527,7 @@ def do_voicelearn(jobs, jid, job, work):
     jobs.status(jid, status="running", progress=5, message="Listening to the journalist, then practicing hard words (about 45 minutes)")
     py, f = setup_tts(), work / "learn_job.json"
     job = {**job, "out": f"{jobs.p}jobs/{jid}/out/", "film": {**STYLE_TUNE["docu"]}}
-    env, samples, rep = voice_env(), [], None
+    env, samples, rep = voice_env("ti"), [], None
     runs = [("all", env)]
     if env.get("BASE") and env["BASE"] != "training/v2/full/model":  # 🧠 our voice tests always used the first brain, the films use the approved one
         runs.append(("old_brain", {k: v for k, v in env.items() if k != "BASE"}))
@@ -3693,7 +3694,7 @@ def run_train(job, work):
     f = work / "train_job.json"
     f.write_text(json.dumps(job, ensure_ascii=False))
     out = sh([str(py), str(HERE / "train_studio.py"), str(f)], env=dict(os.environ, BUCKET=BUCKET))
-    return [l for l in out.splitlines() if l.startswith(("SAMPLE", "RESULT"))]
+    return [l for l in out.splitlines() if l.startswith(("SAMPLE", "RESULT", "REPORT"))]
 
 
 def build_parts(parts, data_key):
@@ -3736,6 +3737,9 @@ def do_train(jobs, jid, job, work):
     res = next((l.split() for l in lines if l.startswith("RESULT ")), None)
     if not res:
         raise RuntimeError("the training did not finish")
+    rep = next((l[7:] for l in lines if l.startswith("REPORT ")), None)
+    if rep:  # 👂 old against new, blind (the listening page of voice_learn.sh reads this)
+        jobs.status(jid, report=json.loads(rep))
     samples = []
     for src in (l.split(" ", 1)[1].strip() for l in lines if l.startswith("SAMPLE ")):
         # the website may only read studio/…, so copy each sample into this order's own folder

@@ -302,6 +302,14 @@ session, not here.
   Why films sound worse than the test (his 89% vs 79–82%): docu tune cfg −0.1 + 5% faster + every scene alone. Why sudden stops (likely, not proven): training cut every recording 30 dB under its peak → keep_end() in
   train_studio.py keeps the fading sound + 0.2 s (used from the NEXT training on). sound_check: Zuri 36 / 74 scenes, Hana 51 / 93 = the same rate; he hears it only on Zuri.
   STEP 2 (after his answers, ask first): train with keep_end, 2–3 sentences together with her pauses, hard-word sentences more often, best against worst readings; new copy, old one stays. The listening AI can't judge feeling.
+- 🎧 **LESSON RESULT (Dec 26 20:06, order 1227-002808-0735d3):** journalist: breath 0.24 s, sentence 0.59 s, 7.8 letters / s (our gaps inside a scene are the same; BETWEEN scenes our films were quiet ~2 s) · films use training/v3/multi/model,
+  the voice tests used v2/full · clear lessons (person 100%): ርሑቕ 39, የብጽሕ 46, ድቃስ 55, ቃል 58 · ጨ is weak in the listening AI itself. His part 1 / part 2 answers: not seen yet.
+- 🌙🏗️ **ONE NIGHT — BUILT Dec 26 20:50 (Fik 20:18: "I can tell this is Aki, this is Adiam, this is the journalist… three different girls like the men, and after that the training… combined"; pretend tests; NOT run on the GPU):**
+  deploy/voice_night.sh (reads his pasted answers → which brain learns) queues two jobs: A `blendtry` with a pool of WOMEN strangers (LibriTTS-R; avoid Ruth, Adiam, Aki, Journalist; 6 candidates woman1–6 in 3 pitch groups; cards
+  jb_story1_woman1–6; page + "most like N%", rule < 75; Hana / Zuri / Ayana measured 83–91) · B `train`, Tigrinya only → training/v4/<order>/model: hard-word sentences ×3, journalist ×5, neighbours() pairs with her pause, keep_end; 8 hard
+  sentences kept out as the exam; old_new() = blind page (voice_learn.sh page <order>). The listening AI does NOT teach yet (only real people do); its best / worst readings wait for a second round.
+  base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
+  NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only
   accounts Fik approved can order or buy a plan (the fake card "paid" before: a stranger could make videos at our cost). Order: 1 go.sh → 2 staging_lock.sh (read-only: shows the CloudFront
   function that asks the password; it is not in this repo and may also turn /page/ into index.html, so look BEFORE removing) → open → 3 Apple (studio_social.sh apple; Services ID return URL

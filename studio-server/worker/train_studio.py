@@ -11,7 +11,7 @@ What it does (Fik, Dec 10):
  4. saves the new model to `out` (the old one is never overwritten) and prints RESULT old% new%
 The news reader's recordings are inside, so this model is for the Studio only — never Rodas / kids.
 """
-import copy, json, os, random, subprocess, sys, time
+import copy, json, os, random, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -162,10 +162,35 @@ def keep_end(wav, sr):
 status("Measuring every recording (speech tokens + voice prints)", 12)
 s3tok = s3gen.tokenizer
 bad = 0
+
+
+def neighbours(rows, pause, longest=15.0):
+    """📖 Dec 26: the program only ever saw single sentences, so it never learned to go on after a full stop. Two sentences that follow each other in
+    the SAME reading of the journalist become one more example, with her own pause between them."""
+    by = {r["audio"]: r for r in rows}
+    out = []
+    for r in rows:
+        m = re.match(r"(.*_)(\d{4})(\.wav)$", r["audio"])
+        n = m and by.get(f"{m[1]}{int(m[2]) + 1:04d}{m[3]}")
+        if n and r["sec"] + n["sec"] + pause <= longest:
+            a, b = r["text"].strip(), n["text"].strip()
+            out.append({**r, "audio": r["audio"] + "+", "text": (a if a[-1:] in "።?!፧" else a + "።") + " " + b, "wavs": [r["wav"], n["wav"]],
+                        "sec": r["sec"] + n["sec"] + pause, "ai_text": bool(r.get("ai_text") or n.get("ai_text"))})
+    return out
+
+
+if job.get("join_pause"):
+    more = neighbours([r for r in items if r["speaker"] == "news_reader"], float(job["join_pause"]))
+    items += more
+    log(f"📖 {len(more)} pairs of sentences that follow each other (the journalist, {job['join_pause']} s between them)")
 for i, r in enumerate(items):
     try:
-        wav, _ = librosa.load(r["wav"], sr=16000)
-        wav = keep_end(wav, 16000)
+        if r.get("wavs"):
+            two = [keep_end(librosa.load(w, sr=16000)[0], 16000) for w in r["wavs"]]
+            quiet = np.zeros(max(0, int((float(job["join_pause"]) - 0.25) * 16000)), dtype=np.float32)  # (0.2 s + 0.05 s of quiet are in the pieces)
+            wav = np.concatenate([two[0], quiet, two[1]])
+        else:
+            wav = keep_end(librosa.load(r["wav"], sr=16000)[0], 16000)
         toks, _ = s3tok.forward([wav])
         r["stoks"] = toks[0].cpu().tolist()
         r["vp"] = ve.embeds_from_wavs([wav], sample_rate=16000)[0].tolist()
@@ -201,6 +226,10 @@ for spk, times in (job.get("repeat") or {}).items():
     extra = [r for r in train if r["speaker"] == spk and not r.get("ai_text")]  # only text a person wrote counts more
     train += extra * (int(times) - 1)
     log(f"   ⭐ {spk}: {len(extra)} sentences × {times}")
+hard = [r for r in train if r.get("hard")]
+if job.get("repeat_hard") and hard:  # 🗣️ Dec 26 (Fik: ደቂሱ, ቃል, words that end hard): real people saying the hard words count more
+    train += hard * (int(job["repeat_hard"]) - 1)
+    log(f"   🗣️ hard words: {len(hard):,} sentences × {job['repeat_hard']}")
 log(f"📚 Train {len(train):,} · held-out test {len(test)}")
 
 # ---------- 4. training (continues from the base, gentler learning rates) ----------
@@ -378,6 +407,44 @@ def listen(state, tag):
     print(f"SAMPLE {key}", flush=True)
 
 
+def old_new(states):
+    """👂 The film sentences by each voice with the old and the new brain; the file names don't say which is which."""
+    rep, rnd = {"blind": {}, "base": BASE, "pairs": []}, random.Random(time.time_ns())
+    for tag, state in states:
+        if "patched_model" in t3._modules:
+            del t3._modules["patched_model"]
+        t3.compiled = False
+        set_vocab(state["text_emb.weight"].shape[0])
+        t3.load_state_dict(state)
+        t3.eval()
+        for v in job["voices"]:
+            p = DATA / f"card_{v}.pt"
+            s3.download_file(BUCKET, f"training/v2/cards2/cards/jb_story_{v}.pt", str(p))
+            cd = torch.load(p, map_location="cpu")
+            c = T3Cond(speaker_emb=cd["speaker_emb"], cond_prompt_speech_tokens=cd["prompt_tokens"], emotion_adv=cd["emotion"] * torch.ones(1, 1, 1)).to(device=dev)
+            rf = {k: (x.to(dev) if torch.is_tensor(x) else x) for k, x in cd["ref"].items()}
+            torch.manual_seed(7)
+            pieces, scores = [], []
+            for text in job["lines"]:
+                ids = torch.tensor([text_ids(re.sub(r"፡(?=\s)", "፣", text), "ti")] * 2, device=dev)
+                with torch.inference_mode():
+                    st = t3.inference(t3_cond=c, text_tokens=ids, max_new_tokens=1000, temperature=cd["temperature"], cfg_weight=cd["cfg"],
+                                      repetition_penalty=1.5, min_p=0.05, top_p=1.0)[0]
+                    w = s3gen.inference(speech_tokens=drop_invalid_tokens(st).to(dev), ref_dict=rf)[0].squeeze(0).float().cpu().numpy()
+                inp = proc(audio=librosa.resample(w, orig_sr=S3GEN_SR, target_sr=16000), sampling_rate=16000, return_tensors="pt").to(dev)
+                with torch.no_grad():
+                    scores.append(right_pct("".join(ch for ch in text if ch not in "።፡፣?!.,"), proc.batch_decode(asr(**inp).logits.argmax(-1))[0]))
+                pieces += [w, np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)]
+            f = OUT / f"x_{v}_{rnd.getrandbits(32):08x}.wav"
+            sf.write(f, np.concatenate(pieces), S3GEN_SR)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(f), "-ac", "1", "-b:a", "96k", str(f.with_suffix(".mp3"))], check=True)
+            key = f"{OUTP.rsplit('/', 1)[0]}/{f.stem}.mp3"
+            s3.upload_file(str(f.with_suffix(".mp3")), BUCKET, key, ExtraArgs={"ContentType": "audio/mpeg"})
+            print(f"SAMPLE {key}", flush=True)
+            rep["blind"].setdefault(v, {}).update({tag: f"{f.stem}.mp3", f"clear_{tag}": round(float(np.mean(scores)))})
+    print("REPORT " + json.dumps(rep, ensure_ascii=False), flush=True)
+
+
 import traceback
 old_pct = new_pct = -1
 try:
@@ -387,6 +454,8 @@ try:
     log(f"🎯 NEW model: {new_pct}% clear")
     if NEW is not None:
         listen({k: v.to(dev) for k, v in NEW.items()}, "new_languages")
+        if job.get("voices"):
+            old_new([("old", {k: v.to(dev) for k, v in OLD.items()}), ("new", {k: v.to(dev) for k, v in NEW.items()})])
 except Exception:
     log("⚠️ the fair test failed (the new model IS saved):\n" + traceback.format_exc()[-1500:])
 s3.put_object(Bucket=BUCKET, Key=f"{OUTP.rsplit('/', 1)[0]}/results.json", ContentType="application/json",
