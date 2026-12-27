@@ -150,7 +150,7 @@ def events(me, g, text, seconds, look, middle):
         title, big = clean(g.get("title")), (96 if middle else 112) * z
         y = top
         if title:
-            s_, l_ = me.fit_text(title, int(max(60, 67 * z)), bw, 2)
+            s_, l_ = me.fit_text(title, int(max(74, 81 * z)), bw, 2)
             word(4, t0, end, bx, y, 7, s_, l_)
             y += s_ * 1.3 * (l_.count("\\N") + 1) + 6 * z
         gt, gb = y + big * 1.35, min(H * (0.79 if middle else 0.68), y + big * 1.35 + bw * 0.44)
@@ -241,7 +241,7 @@ def events(me, g, text, seconds, look, middle):
         whole = all(abs(v / by - round(v / by)) < 0.001 for _, v, _ in rows)
         title, y = clean(g.get("title")), top
         if title:
-            s_, l_ = me.fit_text(title, 78, bw, 2)
+            s_, l_ = me.fit_text(title, 84, bw, 2)
             word(4, t0, end, W / 2, y, 8, s_, l_)
             y += s_ * 1.3 * (l_.count("\\N") + 1) + 10
         slot = bw / max(3, len(rows))

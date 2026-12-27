@@ -127,7 +127,7 @@ def music(parts, mood="upbeat", rate=48000):
 
 
 def mix(voice, bed, rate=48000):
-    """The music goes down while someone speaks; the film ends as loud as other ads (about −15 LUFS, done by ffmpeg)."""
+    """The music goes down while someone speaks; the film ends as loud as other ads (about −16 LUFS, done by ffmpeg; an ad without any voice stays much quieter)."""
     import numpy as np
     k = int(rate * .05)
     loud = np.convolve(np.abs(voice), np.ones(k) / k, "same")
@@ -135,7 +135,7 @@ def mix(voice, bed, rate=48000):
     hold = int(rate * .25)
     talk = np.minimum(1, np.convolve(talk, np.ones(hold) / hold, "same") * 2)
     n = min(len(voice), len(bed))
-    return voice[:n] + bed[:n] * (.42 - .30 * talk[:n])
+    return voice[:n] + bed[:n] * (.24 - .165 * talk[:n])  # (Dec 27, Fik: "really loud, a little bit lower": was .42 and .12)
 
 
 _ONE = threading.Lock()
@@ -246,7 +246,7 @@ def scene_graphic(py, part, seconds, look, work, lang):
     """🥇🗺️ Dec 27: one graphic of a film scene made by the page: steps (see-through) or a map (the whole picture) -> a short film without sound."""
     work.mkdir(parents=True, exist_ok=True)
     steps = part["type"] == "steps"
-    spec = {"name": "", "color": look.get("color"), "side": look.get("side", "right"), "lang": lang, "caps": False, "pics": {}, "parts": [{**part, "from": 0, "to": seconds, "say": "", "face": False}], **({"over": True} if steps else {})}
+    spec = {"name": "", "color": look.get("color"), "side": look.get("side", "right"), "glass": look.get("glass", 0.4), "lang": lang, "caps": False, "pics": {}, "parts": [{**part, "from": 0, "to": seconds, "say": "", "face": False}], **({"over": True} if steps else {})}
     page, sp = work / "g.html", work / "g_spec.json"
     page.write_text(__import__("ad_page").PAGE)
     sp.write_text(json.dumps(spec, ensure_ascii=False))
@@ -267,8 +267,8 @@ def stills(py, spec, shape, moments, work):
     return out
 
 
-def with_sound(silent, sound, out):
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), "-i", str(sound), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-15:TP=-1.5:LRA=9,aresample=48000",
+def with_sound(silent, sound, out, loud=-16):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), "-i", str(sound), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", f"loudnorm=I={loud}:TP=-1.5:LRA=9,aresample=48000",
                     "-ac", "2", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
     return out
 

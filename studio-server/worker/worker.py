@@ -1495,10 +1495,10 @@ FACE_LOCK = threading.Lock()
 PANELS = []  # the boxes of the last gfx_events call: (x, y, w, h, t0, t1) — add_gfx blurs the picture behind them
 
 
-# 🔠 Dec 27 (Fik: "graphic title bigger and text bigger, example title 16, text 14"): title : text = 16 : 14 on every graphic. Checked: UK TV ads want
+# 🔠 Dec 27 (Fik: "graphic title bigger and text bigger, example title 16, text 14"): first 16 : 14 on every graphic, the same evening a bigger title. Checked: UK TV ads want
 # letters of at least 30 lines on a 1080 screen (Clearcast), AMI-tv at least 48 px. Our old text was 27 px. (In share of the height; the subtitle
 # engine's size counts the space above and below the letters too, so 0.054 = letters of ~31 lines.)
-G_TITLE, G_TEXT = 0.062, 0.054
+G_TITLE, G_TEXT = 0.075, 0.056  # 16:27 (Fik: "the title bigger, the text a little smaller; look at it on a TV and on a phone")
 
 
 def gfx_events(g, text, seconds, look):
@@ -1624,7 +1624,7 @@ def gfx_events(g, text, seconds, look):
             ds = int(H * (G_TEXT if name else 0.07))  # a date alone is bigger
             if when:
                 py += int(ds * 1.5)
-            nm_size, nm_lines = fit_text(name, int(H * 0.07), pw - r * 3, 2) if name else (0, "")
+            nm_size, nm_lines = fit_text(name, int(H * G_TITLE), pw - r * 3, 2) if name else (0, "")
             # 📐 Dec 24 (Fik: "the box should align with the text"): the card is as wide as its words, not always 28%
             sub_ = esc(g.get("sub") or "")
             cw = max([text_width(x, nm_size) + r * 3 for x in nm_lines.split("\\N") if x] + [text_width(when, ds) if when else 0]
@@ -1649,7 +1649,7 @@ def gfx_events(g, text, seconds, look):
                       f"m {r} {int(r * 3.2)} l {int(r * 0.25)} {int(r * 1.45)} b 0 {int(r * 1.1)} 0 {int(r * 0.6)} {int(r * 0.25)} {int(r * 0.3)} "
                       f"b {int(r * 0.7)} {-int(r * 0.15)} {int(r * 1.3)} {-int(r * 0.15)} {int(r * 1.75)} {int(r * 0.3)} "
                       f"b {r * 2} {int(r * 0.6)} {r * 2} {int(r * 1.1)} {int(r * 1.75)} {int(r * 1.45)} l {r} {int(r * 3.2)}{{\\p0}}")
-            size, lines = fit_text(name, int(H * 0.07), pw - r * 3, 2)
+            size, lines = fit_text(name, int(H * G_TITLE), pw - r * 3, 2)
             ev.append(f"Dialogue: 2,{ts(t0 + 0.2)},{ts(end)},G,,0,0,0,,{{\\an7\\fs{size}\\pos({x0 + r * 3},{py})\\fad(250,250)\\3c{box}\\4c{box}}}{lines}")
             sub = esc(g.get("sub") or "")
             if sub:
@@ -1728,7 +1728,7 @@ def page_graphic(g, text, seconds, look, out):
         t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.1, seconds - 6.5))
         part = {"type": "map", "title": g.get("title", ""), "places": g["places"], "distance": g.get("distance"), "unit": g.get("unit"), "metal": g.get("metal")}
     color = gfx_colors(look)[0]["main"]
-    film = ad_film.scene_graphic(ad_film.setup_browser(sh, log), part, end - t0, {"color": color, "side": look.get("side") or "right"}, Path(str(out) + ".page"), look.get("_lang") or "ti")
+    film = ad_film.scene_graphic(ad_film.setup_browser(sh, log), part, end - t0, {"color": color, "side": look.get("side") or "right", "glass": {"light": 0.25, "solid": 0.85}.get(look.get("glass"), 0.4)}, Path(str(out) + ".page"), look.get("_lang") or "ti")
     return film, [t0]
 
 
@@ -3793,7 +3793,7 @@ def do_ad(jobs, jid, job, work):
         keys.append(k)
     for n, (shape, name) in enumerate((("wide", "video.mp4"), ("tall", UPRIGHT))):
         say = lambda pct, n=n, shape=shape: jobs.status(jid, progress=70 + 12 * n + round(pct * .12), message=f"Filming your ad {'for YouTube (wide)' if shape == 'wide' else 'for Facebook and TikTok (upright)'}: {pct}%")
-        final = ad_film.with_sound(ad_film.film(py, spec, shape, work, say=say), sound, work / f"final_{shape}.mp4")
+        final = ad_film.with_sound(ad_film.film(py, spec, shape, work, say=say), sound, work / f"final_{shape}.mp4", -16 if any(secs) else -24)
         if shape == "wide" and job.get("quality") == "4k":
             jobs.status(jid, progress=82, message="Making it 4K")
             uhd = upscale_4k(final, work, None, None, limit=15)
