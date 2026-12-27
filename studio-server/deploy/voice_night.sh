@@ -1,6 +1,6 @@
 #!/bin/bash
 # 🌙 HehuLab — one night, two jobs (Fik, Dec 26: "three different girls like what we did for the men, and after that the training").
-#   A 👩 six new women made only from STRANGERS (VoicePrivacy method, LibriTTS-R, CC BY 4.0): far away from Ruth, Adiam, Aki AND the journalist. ~20 min
+#   A 👩 nine new women made only from STRANGERS, the ones too close are thrown out (VoicePrivacy method, LibriTTS-R, CC BY 4.0): far away from Ruth, Adiam, Aki AND the journalist. ~20 min
 #   B 🏋️ the Tigrinya training: hard words said by real people count 3x, the journalist 5x with her pauses between sentences, quiet ends kept. ~3 hours
 # Nothing in your films changes: the new women and the new brain are only used after you listened and said yes. GPU about $9 to $10.
 #   bash ~/voice_night.sh             -> starts both
@@ -96,13 +96,14 @@ def start(job):
 for k in girls.values():
     random.shuffle(k)
 SRC = "1222-002350-315d3b"
-far = lambda tag, lo, hi, seed: {"tag": tag, "pseudo": {"avoid": ["Ruth", "Adiam", "Aki", "Journalist"], "far": 8, "take": 5, "seed": seed, "f0": [lo, hi]}}
+far = lambda tag, lo, hi, seed: {"tag": tag, "pseudo": {"avoid": ["Ruth", "Adiam", "Aki", "Journalist"], "far": 6, "take": 4, "seed": seed, "f0": [lo, hi]}}
 start({"id": W, "kind": "blendtry", "title": "👩 New women from strangers", "style_keys": {"story1": f"{P}jobs/{SRC}/out/her_story_1.mp3"}, "only_styles": ["story1"],
-       "girls": [{"name": n, "keys": k[:40]} for n, k in girls.items()], "avoid_her": True, "her_share": 0.0001, "card_prefix": "jb_",
+       "girls": [{"name": n, "keys": k[:40]} for n, k in girls.items()], "avoid_her": True, "own_prompt": True, "her_share": 0.0, "card_prefix": "jb_",
        "pool": {"repo": "mythicinfinity/libritts_r", "splits": ["dev.clean", "test.clean"], "sex": "women"},
        "calibrate": {"Hana (today)": "studio/jobs/1222-005151-b1bc6b/out/blend_story1_mix.mp3", "Zuri (today)": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl2deep.mp3",
                      "Ayana (today)": "studio/jobs/1222-021805-e3b61c/out/blend_story1_girl3thin.mp3"},
-       "variants": [far("woman1", 160, 190, 1), far("woman2", 160, 190, 2), far("woman3", 190, 210, 3), far("woman4", 190, 210, 4), far("woman5", 210, 270, 5), far("woman6", 210, 270, 6)],
+       "variants": [far("woman1", 160, 190, 1), far("woman2", 160, 190, 2), far("woman3", 190, 210, 3), far("woman4", 190, 210, 4), far("woman5", 210, 270, 5), far("woman6", 210, 270, 6),
+                    far("woman7", 160, 190, 7), far("woman8", 190, 210, 8), far("woman9", 210, 270, 9)],
        "line": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።"})
 start({"id": T, "kind": "train", "title": "🏋️ Tigrinya training", "data_key": f"training/v4/{T}/data.jsonl", "base": base, "out": f"training/v4/{T}/model", "budget_min": 150,
        "card": "jb_story_hana", "repeat": {"news_reader": 5}, "repeat_hard": 3, "join_pause": (rep.get("her") or {}).get("sentence") or 0.59, "voices": ["hana", "liban"],
@@ -134,18 +135,25 @@ s3 = boto3.client("s3")
 st = json.loads(s3.get_object(Bucket=B, Key=f"{P}jobs/{W}/status.json")["Body"].read())
 r = st.get("report") or {}
 top = lambda x: max((x.get("like") or {"?": 0}).items(), key=lambda y: y[1])
-print("\n━━━ 📏 How much does each voice sound like a person we know? (the rule: under 75%) ━━━")
+limit = min(75, (r.get("stranger") or 74) + 1)  # closer than 9 of 10 total strangers = thrown out
+good = {x["name"] for x in r.get("tries") or [] if x.get("like") and top(x)[1] < limit}
+print("\n━━━ 🚫 Is anybody we know still inside? ━━━")
 for x in (r.get("calib") or []) + (r.get("tries") or []):
     n, v = top(x)
-    print(f"  {x['name'].replace('story1_', ''):15} most like {n} {v}%  {'✅ a new person' if v < 75 else '⚠️ too close'}" + (f" · {x['clear_pct']}% clear" if x.get("clear_pct") is not None else ""))
+    if x["name"].startswith("story1_"):
+        print(f"  {x['name'].replace('story1_', ''):15} {'✅ like a total stranger' if x['name'] in good else f'🗑️ thrown out (a little like {n})'}" + f" · {x['clear_pct']}% clear")
+    else:
+        print(f"  {x['name']:15} {'❌ like ' + n if v >= limit else 'like a stranger'}")
 rows = ""
 for k in sorted(st.get("outputs") or []):
     f = k.rsplit("/", 1)[-1]
+    if f[len("blend_"):-4] not in good:
+        continue
     s3.copy_object(CopySource={"Bucket": B, "Key": k}, Bucket=SITE, Key=f"listen/{W}/{f}", ContentType="audio/mpeg", MetadataDirective="REPLACE")
     rows += f'<div class="r"><b>👩 {f[:-4].replace("blend_story1_", "").replace("woman", "Woman ")}</b><audio controls preload="none" src="{f}"></audio></div>'
 page = f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>HehuLab new women</title>
 <style>body{{font:18px sans-serif;background:#0b1a33;color:#fff;max-width:760px;margin:24px auto;padding:0 16px}}.r{{background:#13284d;border-radius:14px;padding:16px;margin:14px 0}}audio{{width:100%;margin-top:8px}}b{{font-size:21px}}</style>
-<h1>👩 Six women who don't exist</h1><p>Made only from strangers. 1 and 2 are deep, 3 and 4 in the middle, 5 and 6 light. Choose your three, and tell Claude if one still sounds like somebody you know.</p>{rows}"""
+<h1>👩 {len(good)} women who don't exist</h1><p>Made only from strangers. 1, 2 and 7 are deep, 3, 4 and 8 in the middle, 5, 6 and 9 light. Keep all you like, and tell Claude if one still sounds like somebody you know.</p>{rows}"""
 s3.put_object(Bucket=SITE, Key=f"listen/{W}/index.html", Body=page.encode(), ContentType="text/html; charset=utf-8", CacheControl="no-cache")
-print(f"\n✅ Open this page and listen:\n   https://staging.hehulab.org/listen/{W}/index.html")
+print(f"\n✅ {len(good)} new women passed. Open this page and listen:\n   https://staging.hehulab.org/listen/{W}/index.html")
 PY

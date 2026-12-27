@@ -308,6 +308,8 @@ session, not here.
   deploy/voice_night.sh (reads his pasted answers → which brain learns) queues two jobs: A `blendtry` with a pool of WOMEN strangers (LibriTTS-R; avoid Ruth, Adiam, Aki, Journalist; 6 candidates woman1–6 in 3 pitch groups; cards
   jb_story1_woman1–6; page + "most like N%", rule < 75; Hana / Zuri / Ayana measured 83–91) · B `train`, Tigrinya only → training/v4/<order>/model: hard-word sentences ×3, journalist ×5, neighbours() pairs with her pause, keep_end; 8 hard
   sentences kept out as the exam; old_new() = blind page (voice_learn.sh page <order>). The listening AI does NOT teach yet (only real people do); its best / worst readings wait for a second round.
+  🚫 20:32 (Fik: "completely disappear… don't tell me 60, 70%"; "6 of them, change every woman"): 9 candidates; own_prompt = the journalist's clip is not in the card any more (the woman follows her OWN first reading), share 0;
+  stranger_level(): closer to Ruth / Adiam / Aki / the journalist than 9 of 10 unrelated pool women = thrown out, never shown. Don't show him similarity percents. He wants ~6 women in the Studio; kids' site voices untouched (told him).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - 🔓 **OPEN THE WEBSITE (Fik, Dec 26 07:20: remove the staging password · Apple login · no Facebook · Stripe live?):** BUILT, waits for go.sh: Facebook button gone (AuthForm); in Stripe TEST mode only

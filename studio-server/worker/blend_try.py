@@ -188,6 +188,14 @@ def likeness(w):
     return {r["name"]: round(100 * float((oe * (r["emb"] / r["emb"].norm(dim=-1, keepdim=True))).sum())) for r in REAL}
 
 
+def stranger_level(pool, people):
+    """🚫 Dec 26 (Fik: "completely disappear"): how much do women who have NOTHING to do with our people score like them? A new voice may not score
+    higher than 9 of 10 of these strangers. → 0–100, or None without a pool."""
+    unit = lambda e: np.asarray(e, dtype=np.float64).reshape(-1) / (np.linalg.norm(np.asarray(e, dtype=np.float64)) + 1e-9)
+    tops = [max(float(unit(p["emb"]) @ unit(r["emb"])) for r in people) for p in pool if people]
+    return round(100 * float(np.percentile(tops, 90))) if len(tops) >= 5 else None
+
+
 # 📏 Dec 23: measure voices Fik already approved (e.g. Hana vs Ruth/Adiam/Aki) — so we know what "a new person" scores
 calib = []
 for name, key in (job.get("calibrate") or {}).items():
@@ -218,7 +226,7 @@ if job.get("variants"):
             clip = (src_clip[: 10 * SR] / (np.max(np.abs(src_clip)) + 1e-6) * 0.9).astype(np.float32)
             vj.log(f"   👨 {v['tag']}: {len(pick)} strangers far away (closest to the real people: {max(near(p) for p in pick):.2f})")
             made.append({"name": v["tag"], "emb": e / e.norm(dim=-1, keepdim=True), "xv": sum(p["xv"] for p in pick) / len(pick),
-                         "clip": clip, "share": v.get("share", 0.0001), "polish": v.get("polish")})
+                         "clip": clip, "share": v.get("share", 0.0 if job.get("own_prompt") else 0.0001), "polish": v.get("polish")})
             continue
         if v.get("blend_clip"):  # 🧩 Dec 21 (girl 3 still sounded like Adiam): a sound clip made of SHORT pieces of
             # every girl (so no single girl's voice colour leads) …
@@ -279,7 +287,7 @@ if job.get("variants"):
     girls = made
 
 plen = vj.t3.hp.speech_cond_prompt_len
-report = {"her_share": HER, "tries": [], "calib": calib}
+report = {"her_share": HER, "tries": [], "calib": calib, "stranger": stranger_level(POOL, REAL)}
 line = job["line"]
 for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_styles") or styles)]:
     p16 = librosa.resample(sclip, orig_sr=SR, target_sr=S16)
@@ -294,6 +302,12 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
         cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=tok,
                          emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)  # the RHYTHM comes from the journalist
         w, heard, pct, tries = vj.say(vj.normalize(line), cond, ref, 0.35, 0.7)
+        own = tok
+        if job.get("own_prompt"):  # 👩 the journalist's recording leaves the voice card: from now on the new woman follows her OWN reading (same rhythm)
+            p2, _ = vj.s3tok.forward([librosa.resample(np.asarray(w, dtype=np.float32), orig_sr=SR, target_sr=S16)[: 6 * S16]], max_len=plen)
+            own = torch.atleast_2d(p2).cpu()
+            cond = vj.T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=own, emotion_adv=torch.ones(1, 1, 1) * 0.6).to(device=vj.dev)
+            w, heard, pct, tries = vj.say(vj.normalize(line), cond, ref, 0.35, 0.7)
         tag = f"{sname}_{g['name'].lower()}"
         out = vj.OUT / f"blend_{tag}.mp3"
         vj.mp3(w, out)
@@ -307,7 +321,7 @@ for sname, sclip in [(k, v) for k, v in styles.items() if k in (job.get("only_st
             print(f"SAMPLE {job['out']}blend_{tag}_polish.mp3", flush=True)
         # the voice card, ready for step 3 (not shown to customers until Fik switches it on)
         cname = f"{job.get('card_prefix', 'jb_')}{tag}"
-        card = {"voice": cname, "pitch": "normal", "speaker_emb": spk.cpu(), "prompt_tokens": tok, "emotion": 0.6,
+        card = {"voice": cname, "pitch": "normal", "speaker_emb": spk.cpu(), "prompt_tokens": own, "emotion": 0.6,
                 "cfg": 0.35, "temperature": 0.7, "ref": {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in ref.items()},
                 "blend": {"journalist (style)": HER, g["name"]: round(1 - HER, 2)}, "only": "studio"}
         cp = vj.DATA / f"card_{cname}.pt"

@@ -795,3 +795,14 @@ def test_training_pairs_and_a_brain_per_language(env, monkeypatch):
     outs, note = worker.do_train(worker.Jobs("bkt", "studio/"), "T1", {"kind": "train"}, tmp)
     assert outs == ["studio/jobs/T1/out/x_hana_1.mp3"] and "85%" in note
     assert json.loads(s3.get_object(Bucket="bkt", Key="studio/jobs/T1/status.json")["Body"].read())["report"]["blind"]["hana"]["new"] == "x_hana_1.mp3"
+
+
+def test_new_women_are_measured_against_strangers():
+    import numpy as np
+    src = open(os.path.join(os.path.dirname(__file__), "blend_try.py"), encoding="utf-8").read()
+    ns = {"np": np}
+    exec(src[src.index("def stranger_level"):src.index("# 📏 Dec 23: measure voices")], ns)
+    rng = np.random.default_rng(2)
+    people = [{"emb": rng.normal(size=(1, 64)) + 1} for _ in range(3)]
+    level = ns["stranger_level"]([{"emb": rng.normal(size=(1, 64)) + 1} for _ in range(40)], people)
+    assert 40 < level < 80 and ns["stranger_level"]([], people) is None
