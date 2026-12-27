@@ -237,7 +237,7 @@ if job.get("own_melody"):  # 👩 Dec 27 (Fik: "the journalist is still there"):
         vj.s3.download_file(vj.BUCKET, f"{vj.CARDS}/{o['card']}.pt", str(p))
         cd = torch.load(p, map_location="cpu", weights_only=False)
         ref = {k: (x.to(vj.dev) if torch.is_tensor(x) else x) for k, x in cd["ref"].items()}
-        start, best = cd["ref"]["prompt_token"][:, :plen], None  # the strangers' own speech, inside the voice's sound clip
+        start, best = cd["ref"]["prompt_token"][:, :plen].round().long(), None  # the strangers' own speech, inside the voice's sound clip (saved as 12.0: the reader wants 12)
         for take in range(int(job.get("takes", 3))):
             torch.manual_seed(100 + take)
             w, _, _, _ = vj.say(line, cond_of(cd, start), ref, 0.35, 0.7)

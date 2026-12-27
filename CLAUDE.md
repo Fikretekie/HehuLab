@@ -324,6 +324,8 @@ session, not here.
   MELODY of her clip (prompt tokens; Liban's rhythm = hers too; page 2 is read by Hana + Liban, who carry her). 🔧 deploy/women_melody.sh [page <order>] → blend_try job field own_melody: same sound cards, first reading starts from
   the voice's own strangers (ref prompt_token), then its own reading; 8 women + 3 men, 3 takes, brain_path = the new v4 brain; cards jb_story1_<x>_own; built 07:00, run with pretend voices only.
   ⚠️ style_cards.py / men_cards.sh put HER news / lively clip back into a voice: for the new voices make the news / lively cards WITHOUT her clip (own reading, other emotion / cfg). Blind answers (yellow command) still not seen.
+  🐞 1st run 1227-115629-c7b5ec failed (06:56): a saved card keeps prompt_token as decimals (s3gen changes ref_dict in place) → .round().long(). His blind pick on 1227-030505-021544 = hana1 liban1 (run voice_learn.sh check … to open it).
+  deploy/why.sh <order> = the real error of any failed order (read-only).
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
