@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -137,8 +138,16 @@ def mix(voice, bed, rate=48000):
     return voice[:n] + bed[:n] * (.42 - .30 * talk[:n])
 
 
+_ONE = threading.Lock()
+
+
 def setup_browser(sh, log):
-    """A browser that films the page; once per machine. -> its python"""
+    """A browser that films the page; once per machine (scenes ask for it at the same time). -> its python"""
+    with _ONE:
+        return _setup_browser(sh, log)
+
+
+def _setup_browser(sh, log):
     home = Path("/opt/adfilm")
     py = home / "bin/python"
     if (home / ".ready").exists():
@@ -169,18 +178,25 @@ def shoot(job):
         wrong = []
         g.on("pageerror", lambda e: wrong.append(str(e)))
         g.goto("file://" + job["page"])
-        g.evaluate("([a, s]) => setup(a, s)", [json.loads(Path(job["spec"]).read_text()), job["shape"]])
+        spec = json.loads(Path(job["spec"]).read_text())
+        if any(q.get("type") == "map" for q in spec["parts"]):
+            g.evaluate("w => { window.WORLD = JSON.parse(w) }", __import__("world_map").WORLD)
+        g.evaluate("([a, s]) => setup(a, s)", [spec, job["shape"]])
         if job.get("stills"):
             for at, f in job["stills"]:
                 g.evaluate("t => render(t)", at)
                 g.screenshot(path=f, type="jpeg", quality=93)
         else:
             tmp = job["out"] + ".tmp.mp4"
-            enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-", "-vf", "scale=out_range=tv,format=yuv420p",
+            clear = bool(spec.get("over"))  # a scene's graphic: see-through pictures, put on the film later
+            if clear:
+                tmp = job["out"] + ".tmp.mov"
+            enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png", "-i", "-", "-c:v", "qtrle", tmp] if clear else
+                                   ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-", "-vf", "scale=out_range=tv,format=yuv420p",
                                     "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-threads", "2", tmp], stdin=subprocess.PIPE)
             for i in range(job["first"], job["last"]):
                 g.evaluate("t => render(t)", i / FPS)
-                enc.stdin.write(g.screenshot(type="jpeg", quality=92))
+                enc.stdin.write(g.screenshot(omit_background=True) if clear else g.screenshot(type="jpeg", quality=92))
                 if i % 30 == 0:
                     print("FRAME", i, flush=True)
             enc.stdin.close()
@@ -223,6 +239,22 @@ def film(py, spec, shape, work, runs=4, say=None):
     lst.write_text("".join(f"file '{work / f'{shape}_{i}.mp4'}'\n" for i in range(runs) if cuts[i + 1] > cuts[i]))
     out = work / f"{shape}_silent.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out)], check=True)
+    return out
+
+
+def scene_graphic(py, part, seconds, look, work, lang):
+    """🥇🗺️ Dec 27: one graphic of a film scene made by the page: steps (see-through) or a map (the whole picture) -> a short film without sound."""
+    work.mkdir(parents=True, exist_ok=True)
+    steps = part["type"] == "steps"
+    spec = {"name": "", "color": look.get("color"), "side": look.get("side", "right"), "lang": lang, "caps": False, "pics": {}, "parts": [{**part, "from": 0, "to": seconds, "say": "", "face": False}], **({"over": True} if steps else {})}
+    page, sp = work / "g.html", work / "g_spec.json"
+    page.write_text(__import__("ad_page").PAGE)
+    sp.write_text(json.dumps(spec, ensure_ascii=False))
+    out, job = work / ("g.mov" if steps else "g.mp4"), work / "g.json"
+    job.write_text(json.dumps({"page": str(page), "spec": str(sp), "shape": "wide", "first": 0, "last": max(1, round(seconds * FPS)), "out": str(out)}))
+    r = subprocess.run([str(py), str(HERE / "ad_film.py"), "shoot", str(job)], capture_output=True, text=True, timeout=600)
+    if r.returncode:
+        raise RuntimeError(r.stderr[-400:])
     return out
 
 

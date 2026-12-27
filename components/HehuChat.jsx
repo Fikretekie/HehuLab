@@ -33,6 +33,8 @@ function GfxCard({ g, side, off = false, onToggle = null }) {
   const body = x.type === "place" ? <>{x.when && <p className="text-xs font-extrabold text-sun">{x.when}</p>}{x.name && <p className="font-extrabold">📍 {x.name}</p>}{x.sub && <p className="text-xs text-sun">{x.sub}</p>}</>
     : x.type === "timeline" ? <p className="text-sm font-bold">{(x.items || []).map((i) => `${i.when} ${i.what}`).join("  →  ")}</p>
     : x.type === "points" ? (x.items || []).map((i, k) => <p key={k} className="text-sm font-bold">● {i.text}</p>)
+    : x.type === "steps" ? (x.items || []).map((i, k) => <p key={k} className="text-sm font-bold"><span className={`mr-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-[#5a3400] ${x.metal === "silver" ? "bg-gradient-to-br from-white to-slate-400" : x.metal === "crystal" ? "bg-gradient-to-br from-white to-sky-300" : "bg-gradient-to-br from-yellow-100 to-yellow-600"}`}>{x.mark === "arrow" ? "➜" : x.mark === "dot" ? "" : k + 1}</span>{i.text}</p>)
+    : x.type === "map" ? <p className="text-sm font-bold">🗺️ {(x.places || []).map((p) => p.name).join(" → ")}{x.distance ? ` · ${x.distance} ${x.unit || "km"}` : ""}</p>
     : x.type === "count" ? <p className="font-extrabold">{x.word && !x.to ? x.word : x.to}{x.unit ? ` ${x.unit}` : ""} <span className="text-xs font-bold">{x.label}</span></p>
     : x.type === "line" ? <><p className="text-xs font-bold">📈 {x.title}</p><p className="font-extrabold">{(x.points || []).map((b) => b.x).join(" → ")}</p></>
     : x.type === "ring" ? <p className="font-extrabold">⭕ {x.percent}% <span className="text-xs font-bold">{x.label}</span></p>

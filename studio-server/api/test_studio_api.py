@@ -2846,3 +2846,21 @@ def test_read_site_never_opens_private_places(api, monkeypatch):
     for link in ("file:///etc/passwd", "http://localhost", "https://a.com:9001/x", "https://u:p@a.com"):
         with pytest.raises((ValueError, UnicodeError)):
             api.read_site(link)
+
+
+def test_steps_and_map_graphics(api, monkeypatch):
+    monkeypatch.setattr(api.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    assert api.find_place("Gallabat, Sudan") == (12.97, 36.15) and api.find_place("Khartoum")[0] == 15.55 and api.find_place("Nowhereville") is None
+    g = api.gfx_clean(api.with_places({"type": "map", "places": [{"name": "ጋላባት", "en": "Gallabat"}, {"name": "x", "en": "Nowhereville"}, {"name": "ካርቱም", "en": "Khartoum"}], "distance": "900"}))
+    assert [p["name"] for p in g["places"]] == ["ጋላባት", "ካርቱም"] and g["distance"] == 900 and g["unit"] == "km"
+    assert api.gfx_clean({"type": "map", "places": [{"name": "guess"}]}) is None and api.gfx_clean({"type": "map", "places": [{"name": "a", "lat": 95, "lon": 0}]}) is None
+    s = api.gfx_clean({"type": "steps", "mark": "sword", "metal": "silver", "items": [{"text": "one"}, "two", {"text": ""}]})
+    assert s["mark"] == "number" and s["metal"] == "silver" and [x["text"] for x in s["items"]] == ["one", "two"] and api.gfx_clean({"type": "steps", "items": ["one"]}) is None
+    _samples = lambda path, payload=None, **k: {"choices": [{"message": {"content": json.dumps({"graphics": [{"n": 1, "type": "map", "places": [{"name": "ካርቱም", "en": "Khartoum"}, {"name": "ጋላባት", "en": "Gallabat"}], "distance": None}]})}}]}
+    monkeypatch.setattr(api, "_openai", _samples)
+    monkeypatch.setattr(api, "_openai_model", lambda k: "m")
+    out = api.gfx_suggest([{"text": "ካብ ካርቱም ናብ ጋላባት"}], "ti", "movie")
+    assert out[0]["gfx"]["type"] == "map" and len(out[0]["gfx"]["places"]) == 2
+    assert call(api, "POST", "/studio/places", {"q": "Keren"})[1] == {"found": True, "lat": 15.78, "lon": 38.45} and call(api, "POST", "/studio/places", {"q": "zzqq"})[1] == {"found": False}
+    v = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሀ", "image": "studio/uploads/a.jpg", "motion": False, "gfx": g}]})
+    assert v["scenes"][0]["gfx"]["places"][0]["lat"] == 12.97

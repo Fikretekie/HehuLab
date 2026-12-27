@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MarkPicker, MovingPage, PlacesPicker } from "./MapSteps";
 import VoicePlay from "./VoicePlay";
 import { AD_COST, CARD_STATEMENT, adFaces, adPartSeconds, adQuote, adShots, cardFee, createJob, creditPart, getAd, money, pictureLinks, profitOf, signed, signedIn, startAd, uploadPicture } from "./studioApi";
 
@@ -8,14 +9,14 @@ import { AD_COST, CARD_STATEMENT, adFaces, adPartSeconds, adQuote, adShots, card
 // The moving preview is /ad/film.html, the same page the video machine films: free, before paying. The older picture ad stays (onOld).
 const SAVE = "hehu-ad-maker";
 const LENGTHS = [[6, "6 seconds", "YouTube bumper"], [15, "15 seconds", "most used"], [30, "30 seconds", "tells a bit more"], [60, "1 minute", "the whole story"]];
-const TYPES = { hook: "👋 Big opening words", count: "🔢 Counting number", list: "🧾 List with numbers", checks: "✅ Short benefits", photo: "📷 Your photo", screen: "📱 Your app screen", price: "🏷️ Price", bars: "📊 Bars", ring: "⭕ Circle (percent)",
+const TYPES = { hook: "👋 Big opening words", count: "🔢 Counting number", list: "🧾 List with numbers", steps: "🥇 Steps 1, 2, 3 (gold, silver)", map: "🗺️ Moving map", checks: "✅ Short benefits", photo: "📷 Your photo", screen: "📱 Your app screen", price: "🏷️ Price", bars: "📊 Bars", ring: "⭕ Circle (percent)",
   line: "📈 Growing graph", quote: "💬 Customer review", close: "🏁 Ending" };
-const HAS = { big: ["count", "price", "ring", "hook"], label: ["count", "price", "ring", "photo", "screen", "list", "checks", "bars", "line", "close", "hook"], old: ["price"], rows: ["count", "list", "checks", "bars", "line"], pic: ["photo", "screen", "list", "count", "checks", "hook", "price"], who: ["quote"], button: ["close"] };
+const HAS = { big: ["count", "price", "ring", "hook"], label: ["steps", "count", "price", "ring", "photo", "screen", "list", "checks", "bars", "line", "close", "hook"], old: ["price"], rows: ["steps", "count", "list", "checks", "bars", "line"], pic: ["photo", "screen", "list", "count", "checks", "hook", "price"], who: ["quote"], button: ["close"] };
 const MOTIFS = [["", "✨ Moving light"], ["truck", "🚛 Truck on the road"], ["shop", "🏪 Shop at night"], ["cup", "☕ Hot cup"]];
 const EMPTY = { sell: "", link: "", name: "", form: { about: "", offer: "", numbers: "", contact: "", review: "", reviewer: "", script: "" }, review_ok: false, pics: [], avatar: null, when: "ends", side: "right", length: 15, parts: [], motif: "", color: "",
   music: "upbeat", caps: true, quality: "hd", voice: "", speed: 1, noLogo: false, asked: {} };
 const r4k = (n) => Math.round(n * 100) / 100;
-const clean = (p) => ({ type: "hook", say: "", title: "", big: "", label: "", old: "", rows: [], pic: null, frame: "phone", who: "", button: "", face: false, take: 0, ...p });
+const clean = (p) => ({ type: "hook", say: "", title: "", big: "", label: "", old: "", rows: [], pic: null, frame: "phone", who: "", button: "", places: [], distance: null, unit: "km", mark: "number", metal: "gold", face: false, take: 0, ...p });
 
 // who talks when: ends = the first 5 seconds and the ending · whole = always · custom = the ticks on the parts
 export function withFaces(parts, when, speed) {
@@ -26,23 +27,6 @@ export function withFaces(parts, when, speed) {
     sum += adPartSeconds(p, speed);
     return { ...p, face };
   });
-}
-
-function Preview({ spec, shape, at }) {
-  const ref = useRef(null), ready = useRef(false), last = useRef("");
-  const send = () => { if (ready.current && ref.current?.contentWindow) ref.current.contentWindow.postMessage({ ad: spec, shape, at }, window.location.origin); };
-  useEffect(() => {
-    const f = (e) => { if (e.origin === window.location.origin && e.data?.adReady && e.source === ref.current?.contentWindow) { ready.current = true; last.current = ""; send(); } };
-    window.addEventListener("message", f);
-    return () => window.removeEventListener("message", f);
-  });
-  useEffect(() => {
-    const now = JSON.stringify([spec, shape, at]);
-    if (now === last.current) return undefined;
-    const t = setTimeout(() => { last.current = now; send(); }, 350);
-    return () => clearTimeout(t);
-  });
-  return <iframe ref={ref} src="/ad/film.html" title="Your moving ad" className={`mx-auto block rounded-2xl border-2 border-line bg-black ${shape === "tall" ? "aspect-[9/16] w-full max-w-[300px]" : "aspect-video w-full"}`} />;
 }
 
 const Box = ({ title, help, children, id }) => (
@@ -129,7 +113,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
   const spec = useMemo(() => {
     let t = 0;
     const list = parts.map((p) => { const d = adPartSeconds(p, ad.speed), o = { ...p, from: t, to: t + d, voice: p.say ? d - 0.55 - (p.type === "close" ? 0.8 : 0) : 0, v0: 0.15 }; t += d; return o; });
-    return { name: ad.name || "Your business", color: ad.color || (!ad.noLogo && autoColor) || "#E5383B", side: ad.side, motif: ad.motif || null, caps: ad.caps, pill: "AI presenter", logo: ad.noLogo ? null : logoUrl || null, pics: urls, parts: list, face: ad.avatar ? face?.url || null : null };
+    return { name: ad.name || "Your business", color: ad.color || (!ad.noLogo && autoColor) || "#E5383B", side: ad.side, motif: ad.motif || null, lang: L, caps: ad.caps, pill: "AI presenter", logo: ad.noLogo ? null : logoUrl || null, pics: urls, parts: list, face: ad.avatar ? face?.url || null : null };
   }, [parts, ad.name, ad.color, ad.side, ad.motif, ad.caps, ad.noLogo, logoUrl, autoColor, face?.url, ad.avatar, ad.speed, JSON.stringify(Object.keys(urls))]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function needAccount(why) { if (signedIn()) return false; gate(why); return true; }
@@ -175,6 +159,8 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     if (needAccount("make")) return;
     const empty = parts.findIndex((p) => ["photo", "screen"].includes(p.type) && !p.pic);
     if (empty >= 0) return setErr(`Part ${empty + 1} has no picture yet. Add one, or remove the part.`);
+    const noPlace = parts.findIndex((p) => p.type === "map" && !(p.places || []).length);
+    if (noPlace >= 0) return setErr(`The map in part ${noPlace + 1} has no place yet. Add one, or remove the part.`);
     if (ad.parts.some((p) => p.type === "quote") && !ad.review_ok) return setErr("Please tick that the review is real and that you may use it.");
     if (ad.avatar && !parts.some((p) => p.face && p.say.trim())) return setErr("Your presenter has nothing to say yet. Pick when the presenter talks.");
     setErr(""); setBusy("make");
@@ -283,9 +269,11 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                   {ad.avatar && ad.when === "custom" && <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={p.face} onChange={(e) => setPart(i, { face: e.target.checked })} /> 🧑‍💼 The presenter says it</label>}
                   {edit && p.say && <button type="button" className={`chip justify-self-start ${p.take !== (edit.job.pro_ad.parts.find((x) => x.say === p.say)?.take || 0) ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setPart(i, { take: (p.take || 0) + 1 })}>🔁 Read this line again</button>}
                 </div>}
+                {all && p.type === "steps" && <div className="mt-2"><MarkPicker value={p} onChange={(v) => setPart(i, v)} /></div>}
+                {all && p.type === "map" && <div className="mt-2"><PlacesPicker value={p} onChange={(v) => setPart(i, v)} /></div>}
                 {all && HAS.rows.includes(p.type) && <div className="mt-2 grid gap-2"><p className="text-sm font-bold text-muted">{p.type === "count" && ad.motif === "truck" ? "Road signs" : "Lines"}</p>{(p.rows || []).map((r, k) => (
                   <div key={k} className="flex gap-2"><input className="input min-w-0 flex-1" aria-label="Name" placeholder="Fuel" maxLength={44} value={r.name} onChange={(e) => setPart(i, { rows: p.rows.map((x, z) => (z === k ? { ...x, name: e.target.value } : x)) })} />
-                    {p.type !== "checks" && <input className="input w-28" aria-label="Number" placeholder="$1,120" maxLength={16} value={r.value} onChange={(e) => setPart(i, { rows: p.rows.map((x, z) => (z === k ? { ...x, value: e.target.value } : x)) })} />}
+                    {!["checks", "steps"].includes(p.type) && <input className="input w-28" aria-label="Number" placeholder="$1,120" maxLength={16} value={r.value} onChange={(e) => setPart(i, { rows: p.rows.map((x, z) => (z === k ? { ...x, value: e.target.value } : x)) })} />}
                     <button type="button" aria-label="Remove this line" onClick={() => setPart(i, { rows: p.rows.filter((_, z) => z !== k) })}>✕</button></div>))}
                   {(p.rows || []).length < 6 && <button type="button" className="chip justify-self-start" onClick={() => setPart(i, { rows: [...(p.rows || []), { name: "", value: "" }] })}>＋ Add a line</button>}</div>}
               </div>))}</div>
@@ -295,7 +283,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
           <div className="order-first grid gap-4 lg:sticky lg:top-4 lg:order-none">
             <Box title="▶ Your ad, moving">
               <div className="mb-3 flex gap-2">{[["tall", "📱 Facebook, TikTok"], ["wide", "🖥️ YouTube"]].map(([id, name]) => <button key={id} type="button" className={`chip ${shape === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setShape(id)}>{name}</button>)}</div>
-              <Preview spec={spec} shape={shape} at={at === null || !parts[at] ? undefined : starts[at] + adPartSeconds(parts[at], ad.speed) * 0.82} />
+              <MovingPage title="Your moving ad" spec={spec} shape={shape} at={at === null || !parts[at] ? undefined : starts[at] + adPartSeconds(parts[at], ad.speed) * 0.82} />
               <p className="mt-2 text-sm text-muted">Free preview without sound. {ad.avatar ? "Your presenter starts to talk and move when the ad is made. " : ""}You get both shapes.</p>
               <div className="mt-3 grid gap-2">
                 <div className="flex flex-wrap items-center gap-2"><b className="text-sm">Look</b><select className="input !w-auto py-1" aria-label="Look" value={ad.motif} onChange={(e) => set({ motif: e.target.value })}>{MOTIFS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>

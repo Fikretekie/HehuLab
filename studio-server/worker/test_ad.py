@@ -125,3 +125,22 @@ def test_talk_back_up(tmp_path, monkeypatch):
     monkeypatch.setattr(avatar_job, "run", fake)
     out = avatar_job.talk(photo, [wav, wav], "x", tmp_path, sh, lambda m: None)
     assert len(out) == 2 and all(abs(float(probe(o)["video"]["duration"]) - 6.2) < .1 for o in out)
+
+
+def test_scene_steps_and_map(tmp_path, monkeypatch):
+    monkeypatch.setattr(F, "setup_browser", lambda a, b: sys.executable)
+    seg = tmp_path / "s.mp4"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=1920x1080:r=30:d=4", "-f", "lavfi", "-i", "sine=200:d=4", *worker.ENC, seg])
+    look = {"_main": "#FFC93C", "_lang": "ti", "side": "right"}
+    steps = {"type": "steps", "title": "x", "mark": "arrow", "metal": "gold", "items": [{"text": "one", "say": ""}, {"text": "two", "say": ""}]}
+    mp = {"type": "map", "places": [{"name": "a", "lat": 15.5, "lon": 32.5}, {"name": "b", "lat": 13, "lon": 36.1}], "distance": None, "unit": "km"}
+    for i, g in enumerate((steps, mp)):
+        out = worker.add_gfx(seg, g, "one two", 4, dict(look), tmp_path / f"o{i}.mp4", False)
+        a = probe(out)
+        assert abs(float(a["video"]["duration"]) - 4) < .1 and "audio" in a
+
+    def broken(*a, **k):
+        raise RuntimeError("no browser")
+    monkeypatch.setattr(F, "scene_graphic", broken)  # the browser does not work: the film still gets its words
+    for i, g in enumerate((steps, mp)):
+        assert worker.add_gfx(seg, g, "one two", 4, dict(look), tmp_path / f"p{i}.mp4", False).exists()

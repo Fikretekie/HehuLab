@@ -1711,12 +1711,33 @@ def gfx_events(g, text, seconds, look):
     return motion_polish(ev)
 
 
+PAGE_KINDS = ("steps", "map")
+
+
+def page_graphic(g, text, seconds, look, out):
+    """-> (the graphic's own little film, [the second it starts])."""
+    import ad_film
+    end = max(1.0, seconds - 0.1)
+    if g["type"] == "steps":
+        items = g["items"]
+        at = [say_time(text, it.get("say"), seconds, 0.6 + k * max(0.8, (seconds - 2) / max(1, len(items)))) for k, it in enumerate(items)]
+        at = [min(t, max(0.5, end - 1.2 - 0.4 * (len(at) - 1 - k))) for k, t in enumerate(at)]  # (the last step is still read)
+        t0 = max(0.2, min(at) - 0.6)
+        part = {"type": "steps", "title": g.get("title", ""), "mark": g.get("mark"), "metal": g.get("metal"), "rows": [{"name": it["text"], "value": "", "at": round(t - t0, 2)} for it, t in zip(items, at)]}
+    else:
+        t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.1, seconds - 6.5))
+        part = {"type": "map", "title": g.get("title", ""), "places": g["places"], "distance": g.get("distance"), "unit": g.get("unit"), "metal": g.get("metal")}
+    color = gfx_colors(look)[0]["main"]
+    film = ad_film.scene_graphic(ad_film.setup_browser(sh, log), part, end - t0, {"color": color, "side": look.get("side") or "right"}, Path(str(out) + ".page"), look.get("_lang") or "ti")
+    return film, [t0]
+
+
 def add_gfx(seg, g, text, seconds, look, out, people=None):
     """📊 One screen graphic on a finished scene piece (the scene's own narration decides when each part appears).
     people = does the picture plan say there are people in this scene (True / False / None = not known)."""
     look = dict(look or {})
     bar, side0 = (g or {}).get("type") == "bar", look.get("side")
-    moving = bar or (g or {}).get("type") in gfx_motion.KINDS  # 📈 Dec 25: graph, circle, counting number (no box) · 📊 Dec 26: bars, when they are big in the middle
+    moving = bar or (g or {}).get("type") in gfx_motion.KINDS or (g or {}).get("type") == "steps"  # 📈 Dec 25: graph, circle, counting number (no box) · 📊 Dec 26: bars, when they are big in the middle
     if moving or look.get("side") not in ("left", "right"):  # 📺 Dec 23: the panel goes on the side WITHOUT faces (never covers a person)
         try:
             fr = Path(str(out) + ".face.jpg")
@@ -1734,7 +1755,17 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
     if bar and not middle:  # the small bars at the side, as before
         moving = False
         look["side"] = side0 if side0 in ("left", "right") else look.get("side")
-    if moving:  # 📈 nobody in the picture → big in the middle; people → the top corner away from them
+    page = None
+    if (g or {}).get("type") in PAGE_KINDS:  # 🥇🗺️ Dec 27: steps with metal markers · the moving map
+        try:
+            page, box_starts = page_graphic(g, text, seconds, look, out)
+            ev, boxes = ["page"], []
+        except Exception as e:  # never lose the scene: the same words as an ordinary graphic
+            log(f"⚠️ {'map' if g['type'] == 'map' else 'steps'} graphic: {str(e)[-200:]} → an ordinary one")
+            g = {"type": "points", "items": g.get("items")} if g["type"] == "steps" else {"type": "place", "name": " → ".join(p["name"] for p in g.get("places") or [])[:50], "say": g.get("say")}
+    if page:
+        pass
+    elif moving:  # 📈 nobody in the picture → big in the middle; people → the top corner away from them
         ev, box_starts = gfx_motion.events(sys.modules[__name__], g, text, seconds, look, middle=middle)
         boxes = []
     else:
@@ -1765,7 +1796,8 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
             chain.append(f"[{last}]split[m{k}][c{k}];[c{k}]crop={w_}:{h_}:{x}:{y},boxblur=18:2[b{k}];"
                          f"[m{k}][b{k}]overlay={x}:{y}:enable='between(t,{t0 + 0.1:.2f},{max(t0 + 0.2, t1 - 0.5):.2f})'[v{k}]")  # (gone before the box wipes out)
             last = f"v{k}"
-    chain.append(f"[{last}]subtitles='{ass}'[vout]")
+    if not page:
+        chain.append(f"[{last}]subtitles='{ass}'[vout]")
     # 🔊 Dec 23 (Fik: "the noise is not there"): a clear whoosh when EACH box arrives + soft ticks while its letters appear
     # (made here, no music license), under the voice — was one very quiet whoosh (0.22)
     starts = sorted({round(t, 2) for t in box_starts} or {round(max(0.0, p[4] - 0.45), 2) for p in boxes})[:4]
@@ -1780,10 +1812,15 @@ def add_gfx(seg, g, text, seconds, look, out, people=None):
         chain.append(f"[1:a]asplit={n_s}" + "".join(f"[s{k}]" for k in range(n_s)) + ";"
                      + "".join(f"[s{k}]adelay={int(t * 1000)}|{int(t * 1000)}[z{k}];" for k, t in enumerate(starts))
                      + "[0:a]" + "".join(f"[z{k}]" for k in range(n_s)) + f"amix=inputs={n_s + 1}:duration=first:normalize=0[aout]")
+    if page:
+        t_ = box_starts[0]
+        chain.append(f"[{2 if use_snd else 1}:v]format=yuva420p,fade=t=in:st=0:d=0.35:alpha=1,setpts=PTS-STARTPTS+{t_:.3f}/TB[pg];[0:v][pg]overlay=0:0:eof_action=pass[vout]")
     try:
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []),
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), *(["-i", str(wz)] if use_snd else []), *(["-i", str(page)] if page else []),
             "-filter_complex", ";".join(chain), "-map", "[vout]", "-map", "[aout]" if use_snd else "0:a?", *ENC, str(out)])
     except Exception as e:  # never lose the graphic because of the blur or the sound
+        if page:
+            raise
         log(f"   ⚠️ frosted box / whoosh: {str(e)[:160]} — plain graphic")
         sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out

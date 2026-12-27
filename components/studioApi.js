@@ -265,6 +265,8 @@ export const GFX_KINDS = [
   { id: "bar", icon: "📊", name: "Bar chart", note: "compare up to 6 numbers" },
   { id: "timeline", icon: "📅", name: "Timeline", note: "years along a line" },
   { id: "place", icon: "📍", name: "Place + date", note: "where (and when) it happens — top corner" },
+  { id: "steps", icon: "🥇", name: "Steps", note: "1, 2, 3 with shiny gold or silver markers" },
+  { id: "map", icon: "🗺️", name: "Moving map", note: "a line from place to place, the kilometers count" },
   { id: "quote", icon: "💬", name: "Big quote", note: "words someone said" },
   { id: "lower", icon: "🏷️", name: "Name strip", note: "the TV name tag at the bottom (lower third)" },
 ];
@@ -284,6 +286,8 @@ export function gfxSummary(g) {
   if (g.type === "count" && g.word && !g.from && !g.to) return `${g.word} ${g.label || ""}`.trim(); // 🔤 "hundreds": the word, big
   if (g.type === "count") return `${Number(g.from || 0).toLocaleString()} → ${Number(g.to || 0).toLocaleString()} ${g.unit || ""} ${g.label ? "· " + g.label : ""}`.trim();
   if (g.type === "line") return `${g.title ? g.title + ": " : ""}${(g.points || []).map((b) => `${b.x} = ${Number(b.y).toLocaleString()}`).join(" → ")} ${g.unit || ""}`.trim();
+  if (g.type === "steps") return `${g.title ? g.title + ": " : ""}${(g.items || []).map((x, i) => `${i + 1}. ${x.text}`).join(" · ")}`;
+  if (g.type === "map") return `${(g.places || []).map((p) => p.name).join(" → ")}${g.distance ? ` · ${Number(g.distance).toLocaleString()} ${g.unit || "km"}` : ""}`;
   if (g.type === "ring") return `${g.percent}% ${g.label || ""}`.trim();
   if (g.type === "bar") return `${g.title ? g.title + ": " : ""}${(g.bars || []).map((b) => `${b.label} ${Number(b.value).toLocaleString()}`).join(" · ")}`;
   if (g.type === "timeline") return (g.items || []).map((x) => `${x.when} ${x.what}`.trim()).join(" → ");
@@ -574,6 +578,7 @@ export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { meth
 // ---------- 📣 Dec 27: the ad maker (components/AdMaker.jsx) — the same rules as the server's ad_part_seconds / ad_quote ----------
 export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write", …}
 export const getAd = (id) => call(`/studio/ad/plan/${id}`);
+export const findPlace = (q) => call("/studio/places", { method: "POST", body: { q } }); // 🗺️ where a place really is
 export const adFaces = () => call("/studio/ad/faces");
 export const adPartSeconds = (p, speed = 1) => Math.max(2.4, (String(p.say || "").replace(/\s/g, "").length * 0.11 * STYLE_PACE.ad) / speed + 0.55) + (p.type === "close" ? 0.8 : 0);
 export const AD_COST = { film_min: 5, face_start: 2.7, face_second: 54 };

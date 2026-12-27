@@ -8,6 +8,7 @@ import MakingCard from "../../../components/MakingCard";
 import VoicePlay, { samplesOf } from "../../../components/VoicePlay";
 import SamplePictures from "../../../components/SamplePictures";
 import AdMaker from "../../../components/AdMaker";
+import MapSteps from "../../../components/MapSteps";
 import HehuChat, { CHAT_LANGS } from "../../../components/HehuChat";
 import { FreeClipOffer, FreeClipBox, searchClips, copyClip } from "../../../components/FreeClips";
 import EndClips from "../../../components/EndClips";
@@ -2541,6 +2542,11 @@ export default function StudioCreate() {
   const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
   const gfxList = scenes.map((x, i) => ({ i, gfx: x.gfx || capCards[i] || null, own: Boolean(x.gfx), ask: x.gfxAsk || "" })).filter((x) => x.gfx);
   const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx, ask: noNumber(x.gfxOff?.gfx, x.gfxOff?.ask) ? x.gfxOff.ask || "The number is missing" : "" })).filter((x) => x.gfx);
+  const [gfxAt, setGfxAt] = useState(1); // ➕ Dec 27: steps or a map, added by hand to one scene
+  const gfxAdd = (type) => { const i = Math.min(scenes.length, Math.max(1, gfxAt)) - 1; setScene(i, { gfx: type === "steps" ? { type, title: "", mark: "number", metal: "gold", items: [{ text: "", say: "" }, { text: "", say: "" }, { text: "", say: "" }] } : { type, title: "", places: [], distance: null, unit: "km", say: "" }, gfxAsk: "" }); };
+  const gfxAddBox = () => scenes.length > 0 && kind !== "anim" && (
+    <p className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold">➕ Add to scene <input className="input w-20 py-1" type="number" min={1} max={scenes.length} aria-label="Scene number" value={gfxAt} onChange={(e) => setGfxAt(Number(e.target.value) || 1)} />
+      <button type="button" className="chip" onClick={() => gfxAdd("steps")}>🥇 Steps 1, 2, 3</button><button type="button" className="chip" onClick={() => gfxAdd("map")}>🗺️ A map</button></p>);
   const removedBox = () => gfxGone.length > 0 && (
     <details className="mt-3 rounded-xl border-2 border-dashed border-line p-3">
       <summary className="cursor-pointer text-sm font-extrabold">🗑️ Removed graphics ({gfxGone.length}) — not in the video</summary>
@@ -2549,14 +2555,15 @@ export default function StudioCreate() {
           <button type="button" className="shrink-0 font-extrabold text-brand" onClick={() => gfxBack(x.i)}>↩ Bring back</button></li>))}</ul>
     </details>
   );
-  const gfxPanel = () => gfxList.length + gfxGone.length > 0 && ( // 📊 Easy: every graphic with its ✕, beside the chat
+  const gfxPanel = () => (gfxList.length + gfxGone.length > 0 || (scenes.length > 0 && POINT_KINDS.includes(kind))) && ( // 📊 Easy: every graphic with its ✕, beside the chat
     <details className="mt-3 rounded-2xl border-2 border-line p-3">
       <summary className="cursor-pointer text-sm font-extrabold">📊 Graphics on the video ({gfxList.length}) — ✕ takes one off</summary>
       <ul className="mt-2 grid max-h-72 gap-2 overflow-y-auto">{gfxList.map((x) => (
         <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}
           {["line", "ring", "count", "bar"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
-            <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}</span>
+            <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}{["steps", "map"].includes(x.gfx.type) && <details className="mt-1 font-body"><summary className="cursor-pointer font-bold text-brand">✏️ Change · ▶ see it</summary><MapSteps g={x.gfx} lang={lang} color={gfxLook.colors?.[0]} onChange={(v) => setScene(x.i, { gfx: { ...x.gfx, ...v } })} /></details>}</span>
           <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
+      {gfxAddBox()}
       {gfxRun?.unread > 0 && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.unread} scenes could not be read.</p>}
       <button type="button" className="btn-line mt-2 text-sm" disabled={gfxRun?.busy} onClick={() => runGfx()}>{gfxRun?.busy ? "⏳ Reading your story…" : "🔁 Read my story again for more"}</button>
       {gfxRun?.error && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.error}</p>}
@@ -3393,6 +3400,7 @@ export default function StudioCreate() {
                   </div>
                   </>)}
                   {gfxRun?.error && <p className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold">{gfxRun.error}</p>}
+                  {gfxOpen && gfxAddBox()}
                   {gfxList.length > 0 && (
                     <div className="mt-4">
                       <p className="mb-2 text-sm font-extrabold">3 · {gfxList.length} graphic{gfxList.length > 1 ? "s" : ""} in your video — keep them or ✕ remove. Check every number.</p>
@@ -3421,6 +3429,7 @@ export default function StudioCreate() {
                                   <button key={id} type="button" className={`chip px-2 py-0.5 text-xs ${(x.gfx.spot || "auto") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => gfxSpot(i, id)}>{nm}</button>))}
                                 <span className="font-semibold text-muted">{(x.gfx.spot || "auto") === "auto" ? "nobody in the picture → middle, people → corner" : ""}</span></span>
                             )}
+                            {["steps", "map"].includes(x.gfx.type) && <MapSteps g={x.gfx} lang={lang} color={gfxLook.colors?.[0]} onChange={(v) => setScene(i, { gfx: { ...x.gfx, ...v } })} />}
                             {x.gfx.type === "ring" && (
                               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Percent:"}
                                 <input className="input w-24 py-1 text-sm" type="number" min="0" max="100" value={x.gfx.percent} onChange={(e) => setScene(i, { gfx: { ...x.gfx, percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }, gfxAsk: "" })} /> %
