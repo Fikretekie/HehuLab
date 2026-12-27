@@ -11,12 +11,14 @@ The clearest of her clips per style is picked automatically (average of the 3 gi
 jb_<news|lively|story>_<girl>; the story card is the approved card itself (copied). Also reads one line in English,
 Amharic, Swahili and Somali with each girl, so Fik can hear the other languages. Prints SAMPLE, REPORT.
 """
-import json, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 import librosa
 import torch
 
+if json.load(open(sys.argv[1])).get("brain_path"):  # 🧠 the brain Fik heard and liked these voices with
+    os.environ["BASE"] = json.load(open(sys.argv[1]))["brain_path"]
 import voice_job as vj
 
 SR, S16 = vj.S3GEN_SR, 16000
@@ -60,6 +62,48 @@ def save(card, name):
     torch.save({**card, "voice": name}, p)
     vj.s3.upload_file(str(p), vj.BUCKET, f"{vj.CARDS}/{name}.pt")
 
+
+def brain(path):
+    """Changes the reading brain (the other languages keep the 4-language one)."""
+    for f in ("t3_hehu.pt", "tokenizer_hehu.json"):
+        vj.s3.download_file(vj.BUCKET, f"{path}/{f}", str(TMP / f))
+    ck = torch.load(TMP / "t3_hehu.pt", map_location="cpu")
+    n, d = ck["text_vocab"], vj.t3.text_emb.weight.shape[1]
+    vj.t3.text_emb = torch.nn.Embedding(n, d).to(vj.dev)
+    vj.t3.text_head = torch.nn.Linear(d, n, bias=False).to(vj.dev)
+    vj.t3.load_state_dict(ck["t3"])
+    vj.t3.eval()
+    vj.tok = vj.Tokenizer.from_file(str(TMP / "tokenizer_hehu.json"))
+
+
+if job.get("people"):  # 👩👨 Dec 27 (Fik: "much better, add those girls"): every new voice in every style and language, WITHOUT the journalist's clips
+    # (style = only feeling + pace; the way of reading stays the voice's own). New ids: the voices in today's films are not touched.
+    rep, ready = {"tries": []}, {}
+    for o in job["people"]:
+        card = {**card_file(o["card"]), "emotion": 0.6, "cfg": 0.35, "temperature": 0.7}  # (exactly how Fik heard it)
+        ready[o["id"]] = card
+        for style, line in job["lines"].items():
+            made = {**card, **STYLE.get(style, {}), "style": style}
+            c, ref = cond_of(made)
+            w, _h, pct, _t = vj.say(vj.normalize(line), c, ref, made["cfg"], made["temperature"])
+            save(made, f"jb_{style}_{o['id']}")
+            sample(w, f"{style}_{o['id']}")
+            rep["tries"].append({"name": f"{style}_{o['id']}", "clear_pct": pct, "sec": round(len(w) / SR, 1)})
+        vj.log(f"   ✓ {o['id']} in every style")
+    if job.get("langs"):
+        brain(job["brain_other"])
+    for lang, text in (job.get("langs") or {}).items():
+        for i, card in ready.items():
+            c, ref = cond_of(card)
+            try:
+                w, _h, _p, _t = vj.say(text, c, ref, card["cfg"], card["temperature"], check=False, lang=lang)
+                sample(w, f"{lang}_{i}")
+                rep["tries"].append({"name": f"{lang}_{i}", "clear_pct": None, "sec": round(len(w) / SR, 1)})
+            except Exception as e:
+                vj.log(f"   ⚠️ {lang} {i}: {e}")
+    print("REPORT " + json.dumps(rep, ensure_ascii=False), flush=True)
+    vj.log("✅ all voices ready")
+    sys.exit(0)
 
 girls = {g: card_file(c) for g, c in job["girls"].items()}
 plen = vj.t3.hp.speech_cond_prompt_len

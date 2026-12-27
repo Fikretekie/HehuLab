@@ -334,6 +334,10 @@ session, not here.
   every woman, also real strangers (one scored 86), so the number can't separate "a woman" from "Aki": his ear. LIMIT=86 … page shows all 10, the not-passed ones marked ⚠️ (only if he wants).
   👂 FIK 08:52: "18 is good, not as good as the earlier one, the mixed one (Woman 13); that one is better in speed and rhythm". 🎵 deploy/women_rhythm.sh [page <order>] → own_melody item `tempo` {card, clip}: the woman's sound stays,
   the prompt tokens (way of reading) come from jb_story1_woman13_own, the take whose length is nearest to 13's clip wins (report sec / want); 18, 17, 14, 20, 11, both strengths, cards jb_story1_womanN_ar / _br. Run with pretend voices only.
+  ✅ RHYTHM RESULT (Dec 27 09:16, order 1227-135733-79d282): length 16.9 to 17.5 s against 17.2 of Woman 13. 👂 FIK 09:27: "much better, add those girls" = all 5 women (not said: which version, names, whether he hears Aki / Ruth).
+  Chosen by me, he can change it: w1 = woman18_br, w2 = woman17_br, w3 = woman14_br, w4 = woman20_ar, w5 = woman11_br; men m1 / m2 / m3 = Liban / Dawit / Omari `_own`, m4 = Man 12, m5 = Man 10 (`_own`). New ids, so old films keep their voices.
+  🎙️ deploy/voices_all.sh [page <order>] → job kind stylecards with `people` (worker/style_cards.py): cards jb_<story|news|lively>_<w1…m5> WITHOUT the journalist's clips (only feeling + pace change), Tigrinya read by the v4 brain he heard
+  them with, am / sw / so / en by v3/multi; the readings = the ▶ samples (studio/jobs/<order>/out/<style or lang>_<id>.mp3). Run with pretend voices only. NEXT: build the big deploy (page + API + worker) with these ids.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
