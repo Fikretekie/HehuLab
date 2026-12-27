@@ -910,6 +910,7 @@ def validate(job):
                       "what_moves": re.sub(r"\s+", " ", str(sc.get("what_moves") or "")).strip()[:240],  # 🎥 Dec 22: what moves in the AI clip
                       "gfx": no_zero(gfx_clean(sc.get("gfx")), text),  # 📊 Dec 19: a ready-made screen graphic
                       "people": sc.get("people") if isinstance(sc.get("people"), bool) else None,
+                      **({"footage": foot} if (foot := foot_clean(sc.get("footage"), image, job.get("style", "news"))) else {}),  # 🎞️ Dec 27: a free real clip
                       **({"news_no": int(sc["news_no"])} if job.get("style") == "news" and isinstance(sc.get("news_no"), int) and 1 <= sc["news_no"] <= 400 else {}),  # 📰 Dec 25
                       "move": sc.get("move") if sc.get("move") in MOVES else None,  # 🎥 Dec 18: camera move on a still picture
                       "points": [re.sub(r"\s+", " ", str(p)).strip()[:70] for p in (sc.get("points") or [])
@@ -1005,7 +1006,7 @@ def validate(job):
 
 # ---------- ✏️ Edit my video (Dec 15) ----------
 EDIT_SAME = ("voice", "style", "speed", "lang", "logo", "presenter")  # (the opening / closing are their own pieces)  # change one of these and every scene is made again
-SCENE_SAME = ("text", "image", "draw", "motion", "prompt", "seconds", "headline")
+SCENE_SAME = ("text", "image", "draw", "motion", "prompt", "seconds", "headline", "footage")
 
 
 def edit_changes(job, base_job):
@@ -3024,6 +3025,9 @@ def job_for_edit(jid, user):
     for part in ("own_intro", "own_outro"):  # 📼 Dec 24: with a play link
         if (job.get(part) or {}).get("key"):
             job[part] = {**job[part], "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": job[part]["key"]}, ExpiresIn=7200)}
+    for sc in job.get("scenes", []):  # 🎞️ Dec 27: the free clips can be played again
+        if (sc.get("footage") or {}).get("key"):
+            sc["footage"] = {**sc["footage"], "play": _link(sc["footage"]["key"])}
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
                                                                             ExpiresIn=7200)} for k in pics]})
@@ -4856,6 +4860,375 @@ def _link(k):
     return s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k}, ExpiresIn=6 * 3600)
 
 
+# ---------- 🎞️ Dec 27 (Fik): FREE REAL CLIPS — our AI looks in free libraries and ASKS the customer: add or decline? ----------
+# Nothing goes into a film by itself. A clip is a scene's picture (uploads/real-ft-…, never drawn, changed or AI video) + `footage`.
+# Wikimedia needs no key. Pixabay, Pexels and DVIDS (US military, public domain) are used once their free key is saved (footage_keys.sh).
+FOOT_KINDS = ("docu", "news", "movie", "series", "ad")  # never cartoons
+FOOT_OFFER = 6            # clips offered in one question
+FOOT_ASK = 10             # scenes our AI may look for
+FOOT_PER_DAY = 60
+FOOT_BYTES = 200_000_000
+FOOT_KEY = re.compile(re.escape(P) + r"uploads/foot-[0-9a-f]{12}\.(mp4|webm)")
+FOOT_AI = re.compile(r"\bai[ -]?(generated|art|video)\b|artificial intelligence|midjourney|\bsora\b|animation|\bcgi\b|\b3d\b|render", re.I)  # (made by a computer = not real)
+FOOT_NAMES = {"pixabay": "Pixabay", "pexels": "Pexels", "dvids": "DVIDS", "commons": "Wikimedia"}
+FOOT_WORDS_RULES = """You plan a narrated {kind}. Some scenes can show a REAL video clip from free stock and archive libraries. Read the numbered
+scenes and pick at most {most} where a real clip fits best: real places, cities, landscapes, nature, daily life, well-known events, vehicles, crowds.
+Leave out scenes about invented people, a private person, feelings, or things from before about 1950. For each give:
+n = the scene number; place = the country or town the scene is REALLY about, in English ("" when it is general, like "sunrise");
+searches = 2 short ENGLISH searches of 2-4 words, the exact one first ("Khartoum city", "Sudan desert"). Never invent a scene number.
+Answer ONLY JSON {{"scenes": [{{"n": 3, "place": "Sudan", "searches": ["...", "..."]}}]}}"""
+FOOT_PICK_RULES = """You choose real video clips for a narrated {kind}. Viewers will believe that a clip shows what the narrator says, so be STRICT.
+For every scene take the ONE clip that really fits, or none. A clip fits only when its own title or text says it:
+- the scene names a country, town, army, group, person or event → the clip's text must name the SAME one. Another country, another army or
+  "unknown place" is WRONG, also when it looks alike.
+- a general scene (rain, a sunrise, a market) → any fitting clip, but never one from a clearly different part of the world.
+- never a talk, an interview, a slide show or a logo when the scene describes something to see.
+No clip twice. Most scenes get none: a wrong clip is much worse than no clip. shows = what the clip shows, in 2-7 simple English words.
+Answer ONLY JSON {{"picks": [{{"n": 3, "clip": 12, "shows": "Khartoum from above"}}]}}"""
+
+
+def _web_json(url, headers=None, timeout=8):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": COMMONS_AGENT, "Accept": "application/json", **(headers or {})}), timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def foot_libs():
+    """The libraries we can search now: a library without a saved key is left out."""
+    out = ["commons"]
+    for lib in ("pixabay", "pexels", "dvids"):
+        try:
+            if secret(f"{lib}_key").strip():
+                out.append(lib)
+        except Exception:
+            pass
+    return out
+
+
+def _foot_by(name):  # (the mark on the video is written with a Latin letter type)
+    name = re.sub(r"\s+", " ", str(name or "")).strip()
+    return name[:32].strip() if name and all(ord(c) < 0x590 for c in name) else ""
+
+
+def _foot_view(lib, x):
+    """One search result of a library -> our clip, or None (too small, upright, no file, made by AI…)."""
+    if lib == "pixabay":
+        vs = x.get("videos") or {}
+        v = next((vs[k] for k in ("medium", "large", "small") if (vs.get(k) or {}).get("url") and int(vs[k].get("size") or 0) < FOOT_BYTES), None)
+        if not v:
+            return None
+        by = _foot_by(x.get("user"))
+        c = {"title": str(x.get("tags") or ""), "about": "", "seconds": x.get("duration"), "w": v.get("width"), "h": v.get("height"), "file": v["url"],
+             "thumb": v.get("thumbnail") or "", "play": ((vs.get("tiny") or {}).get("url") or v["url"]), "page": x.get("pageURL") or "", "credit": f"{by} / Pixabay" if by else "Pixabay"}
+    elif lib == "pexels":
+        files = [f for f in x.get("video_files") or [] if f.get("link") and "mp4" in str(f.get("file_type")) and (f.get("width") or 0) >= (f.get("height") or 1)]
+        good = sorted((f for f in files if 1200 <= (f.get("width") or 0) <= 1920), key=lambda f: -f["width"])
+        if not good:
+            return None
+        by = _foot_by((x.get("user") or {}).get("name"))
+        words = re.sub(r"[-_]+", " ", re.sub(r"-?\d+$", "", str(x.get("url") or "").rstrip("/").rsplit("/", 1)[-1]))  # (Pexels gives no title: its address says what it shows)
+        c = {"title": words, "about": "", "seconds": x.get("duration"), "w": good[0]["width"], "h": good[0].get("height"), "file": good[0]["link"], "thumb": x.get("image") or "",
+             "play": min(files, key=lambda f: f.get("width") or 9999)["link"], "page": x.get("url") or "", "credit": f"{by} / Pexels" if by else "Pexels"}
+    elif lib == "dvids":
+        if str(x.get("aspect_ratio") or "landscape") == "portrait":
+            return None
+        c = {"title": str(x.get("title") or ""), "about": " ".join(str(x.get(k) or "") for k in ("short_description", "city", "country")), "seconds": x.get("duration"), "w": 1280, "h": 720,
+             "file": "", "thumb": x.get("thumbnail") or "", "play": "", "page": x.get("url") or "", "credit": "U.S. military video (DVIDS), no endorsement"}
+    else:
+        ii = (x.get("videoinfo") or [{}])[0]
+        meta = ii.get("extmetadata") or {}
+        lic = _plain(meta.get("LicenseShortName"), 24)
+        if not re.match(r"(cc0|public domain|pd\b|cc[ -]by[ -]\d)", lic, re.I):  # (not "share alike": it could ask the whole film to be free)
+            return None
+        secs = float(ii.get("duration") or 0)
+        files = [d for d in ii.get("derivatives") or [] if d.get("src") and re.match(r"video/(webm|mp4)", str(d.get("type"))) and 640 <= int(d.get("width") or 0) <= 1920
+                 and float(d.get("bandwidth") or 0) * secs / 8 < FOOT_BYTES]
+        if not files:
+            return None
+        best, small = max(files, key=lambda d: int(d["width"])), min(files, key=lambda d: int(d["width"]))
+        full = lambda u: "https:" + u if u.startswith("//") else u
+        by = _foot_by(_plain(meta.get("Artist"), 60))
+        c = {"title": re.sub(r"[_]+", " ", str(x.get("title") or "")[5:].rsplit(".", 1)[0]), "about": _plain(meta.get("ImageDescription"), 240), "seconds": secs, "w": best.get("width"),
+             "h": best.get("height"), "file": full(best["src"]), "thumb": ii.get("thumburl") or "", "play": full(small["src"]), "page": ii.get("descriptionurl") or "",
+             "credit": " · ".join(v for v in (by, lic) if v) + " / Wikimedia"}
+    secs = float(c["seconds"] or 0)
+    if secs < 4 or secs > 1800 or int(c["w"] or 0) < 640 or int(c["w"] or 0) <= int(c["h"] or 0) or not str(c["thumb"]).startswith("https://") or FOOT_AI.search(c["title"] + " " + c["about"]):
+        return None
+    if lib != "dvids" and not (c["file"].startswith("https://") and c["play"].startswith("https://")):
+        return None
+    number = x.get("pageid") if lib == "commons" else str(x.get("id") or "").replace("video:", "")
+    return {"id": f"{lib}-{re.sub(r'[^0-9A-Za-z]', '', str(number))}", "lib": lib, **c, "seconds": round(secs, 1), "title": c["title"][:120], "about": c["about"][:240], "credit": c["credit"][:70]}
+
+
+def foot_search(lib, q):
+    """One search in one library (the answer is kept 24 hours: Pixabay asks for it, and it is quicker)."""
+    import hashlib
+    ck = f"{P}footage/_cache/{lib}-{hashlib.sha1(q.lower().encode()).hexdigest()[:20]}.json"
+    old = _get(ck)
+    if old and time.time() - float(old.get("at", 0)) < 86400:
+        return old["clips"]
+    enc = urllib.parse.urlencode
+    if lib == "pixabay":
+        rows = _web_json("https://pixabay.com/api/videos/?" + enc({"key": secret("pixabay_key").strip(), "q": q[:100], "video_type": "film", "safesearch": "true", "per_page": 12})).get("hits")
+    elif lib == "pexels":
+        rows = _web_json("https://api.pexels.com/v1/videos/search?" + enc({"query": q, "orientation": "landscape", "per_page": 12}), {"Authorization": secret("pexels_key").strip()}).get("videos")
+    elif lib == "dvids":
+        rows = _web_json("https://api.dvidshub.net/search?" + enc({"api_key": secret("dvids_key").strip(), "q": q, "type": "video", "max_results": 12, "sort": "score"})).get("results")
+    else:
+        rows = sorted(_commons({"generator": "search", "gsrnamespace": 6, "gsrlimit": 12, "gsrsearch": "filetype:video " + q, "prop": "videoinfo",
+                                "viprop": "url|mime|size|extmetadata|derivatives", "viurlwidth": 1280, "viextmetadatafilter": "ImageDescription|Artist|LicenseShortName"}), key=lambda x: x.get("index", 99))
+    clips = []
+    for x in rows or []:
+        try:
+            c = _foot_view(lib, x)
+        except Exception as e:
+            print("footage view", lib, str(e)[:120])
+            c = None
+        if c:
+            clips.append(c)
+    _put(ck, {"at": time.time(), "clips": clips})
+    return clips
+
+
+def foot_start(data, user):
+    """POST /studio/footage {kind, title, scenes: [text], skip: [numbers]} → the AI's offers · {…, n, words} → a search for one scene."""
+    scenes = [str(t or "").strip()[:400] for t in (data.get("scenes") or [])][:MAX_SCENES]
+    kind = data.get("kind") if data.get("kind") in FOOT_KINDS else "docu"
+    n = data.get("n") if isinstance(data.get("n"), int) and not isinstance(data.get("n"), bool) and 0 < data["n"] <= len(scenes) else None
+    if not any(scenes):
+        return _json(400, {"error": "Write the story first."})
+    ck = f"{P}footage/_count/{user['sub']}/{_now():%Y%m%d}.json"
+    used = (_get(ck, {}) or {}).get("n", 0)
+    if used >= FOOT_PER_DAY and not user.get("admin"):
+        return _json(429, {"error": "That was a lot of searches for one day. Please search again tomorrow."})
+    _put(ck, {"n": used + 1})
+    fid = uuid.uuid4().hex[:12]
+    _put(f"{P}footage/{fid}.json", {"owner": user["sub"], "status": "working", "kind": kind, "title": str(data.get("title") or "")[:120], "scenes": scenes, "n": n,
+                                    "words": re.sub(r"\s+", " ", str(data.get("words") or "")).strip()[:100], "created": _now().isoformat(),
+                                    "skip": [x for x in (data.get("skip") or []) if isinstance(x, int)][:MAX_SCENES]})
+    _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_foot": {"id": fid}}).encode())
+    return _json(200, {"id": fid, "status": "working"})
+
+
+def foot_find(st):
+    """-> [{n, clip}] : the clips our AI would offer (or, for one scene, everything found for it)."""
+    kind, scenes, one = PRICES[st["kind"]]["label"] if st["kind"] in PRICES else "video", st["scenes"], st.get("n")
+    listed = [(i + 1, t) for i, t in enumerate(scenes) if t and i + 1 not in st["skip"] and (not one or i + 1 == one)]
+    if not listed:
+        return []
+    said = f"Title: {st['title']}\n" + "\n".join(f"{n}. {t}" for n, t in listed)[:24000] + (f"\n\nThe customer asks for a clip of: {st['words']}" if st["words"] else "")
+    end = time.time() + 70
+    try:
+        want = json.loads(re.search(r"\{.*\}", _gpt_text(FOOT_WORDS_RULES.format(kind=kind, most=1 if one else FOOT_ASK), [{"role": "user", "content": said}], HEHU_OPENAI, end,
+                                                        ok=_fits(lambda t: isinstance(_in(t)["scenes"], list))), re.S).group(0))["scenes"]
+    except Exception as e:
+        if not one:
+            raise
+        print("footage words", str(e)[:150])
+        want = []
+    ok, plan = {n for n, _ in listed}, {}
+    for x in want:
+        if isinstance(x, dict) and x.get("n") in ok and len(plan) < FOOT_ASK:
+            q = [re.sub(r"\s+", " ", str(w)).strip()[:60] for w in (x.get("searches") or []) if str(w).strip()][:2]
+            if q:
+                plan.setdefault(x["n"], {"q": q, "place": str(x.get("place") or "")[:60]})
+    if one:
+        q = (plan.get(one) or {}).get("q", [])
+        plan = {one: {"q": list(dict.fromkeys(([st["words"]] if st["words"] and st["words"].isascii() else []) + q))[:3], "place": ""}}
+    import concurrent.futures
+    todo = list(dict.fromkeys((lib, q) for p in plan.values() for q in p["q"] for lib in st["libs"]))
+    got, lost = {}, 0
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        runs = {pool.submit(foot_search, *k): k for k in todo}
+        for f in concurrent.futures.as_completed(runs):
+            try:
+                got[runs[f]] = f.result()
+            except Exception as e:  # one busy library never stops the others
+                lost += 1
+                print("footage search", runs[f][0], re.sub(r"(key=)[^&\s]+", r"\1…", str(e))[:150])
+    if todo and lost == len(todo):
+        raise RuntimeError("no library answered")
+    per = {}
+    for n, p in plan.items():
+        rows, seen = [], set()
+        lists = [got.get((lib, q), []) for q in p["q"] for lib in st["libs"]]
+        for k in range(12):  # (the best of every library first, not twelve of one)
+            for l in lists:
+                if k < len(l) and l[k]["id"] not in seen:
+                    seen.add(l[k]["id"])
+                    rows.append(l[k])
+        per[n] = rows[:12]
+    if one:
+        return [{"n": one, "clip": c} for c in per[one][:8]]
+    flat = [(n, c) for n in sorted(per) for c in per[n]]
+    if not flat:
+        return []
+    text = ""
+    for n in sorted(per):
+        if per[n]:
+            text += f"\nSCENE {n}: {scenes[n - 1]}\n  (about: {plan[n]['place'] or 'general'})\n" + "".join(
+                f"  clip {k + 1}: {c['title']}" + (f" — {c['about']}" if c["about"] else "") + f" ({c['seconds']:.0f} s)\n" for k, (m, c) in enumerate(flat) if m == n)
+    picks = json.loads(re.search(r"\{.*\}", _gpt_text(FOOT_PICK_RULES.format(kind=kind), [{"role": "user", "content": text}], HEHU_OPENAI, time.time() + 70,
+                                                     ok=_fits(lambda t: isinstance(_in(t)["picks"], list))), re.S).group(0))["picks"]
+    out, seen = [], set()
+    for x in picks:
+        k = x.get("clip") if isinstance(x, dict) else None
+        if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= len(flat):
+            continue
+        n, c = flat[k - 1]
+        if n != x.get("n") or n in seen or c["id"] in seen or len(out) >= FOOT_OFFER:
+            continue
+        seen |= {n, c["id"]}
+        out.append({"n": n, "clip": {**c, "shows": _gtxt(x.get("shows"), 60)}})
+    return sorted(out, key=lambda x: x["n"])
+
+
+def foot_task(task):
+    if task.get("take"):
+        return foot_copy(task["take"])
+    key = f"{P}footage/{task['id']}.json"
+    st = _get(key)
+    if not st:
+        return {"ok": False}
+    st["libs"] = foot_libs()
+    try:
+        st.update(status="done", offers=foot_find(st))
+        for x in st["offers"]:
+            if x["clip"]["lib"] == "dvids":
+                foot_dvids(x["clip"])  # (the search gives no file: asked now, so the customer can play it)
+        st["offers"] = [x for x in st["offers"] if x["clip"]["file"]]
+    except Exception as e:
+        st.update(status="failed", error=re.sub(r"(key=)[^&\s]+", r"\1…", str(e))[:200])
+        print("ERROR footage", st["error"])
+    st.pop("scenes", None)
+    _put(key, st)
+    return {"ok": True}
+
+
+def foot_dvids(c):
+    try:
+        a = _web_json("https://api.dvidshub.net/asset?" + urllib.parse.urlencode({"id": "video:" + c["id"].split("-", 1)[1], "api_key": secret("dvids_key").strip()})).get("results") or {}
+        files = sorted((f for f in a.get("files") or [] if str(f.get("src") or "").startswith("https://") and int(f.get("size") or 0) < FOOT_BYTES
+                        and int(f.get("width") or 0) > int(f.get("height") or 0)), key=lambda f: (int(f["width"]), int(f.get("size") or 0)))
+        if files and int(files[-1]["width"]) >= 640:
+            c.update(file=files[-1]["src"], play=files[0]["src"], w=files[-1]["width"], h=files[-1]["height"])
+            if str(a.get("image") or "").startswith("https://"):
+                c["thumb"] = a["image"]
+    except Exception as e:
+        print("footage dvids", c["id"], type(e).__name__)
+
+
+def foot_public(c):
+    return {**{k: c.get(k) for k in ("id", "lib", "title", "credit", "page", "seconds", "thumb", "play")}, "shows": c.get("shows") or "", "library": FOOT_NAMES[c["lib"]]}
+
+
+def foot_get(fid, user):
+    st = _get(f"{P}footage/{fid}.json")
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "not found"})
+    if st["status"] == "working" and st.get("created", "") < (_now() - timedelta(minutes=4)).isoformat():
+        st.update(status="failed", error="took too long")
+    out = {"id": fid, "status": st["status"], "offers": [{"n": x["n"], "clip": foot_public(x["clip"])} for x in st.get("offers") or []]}
+    if st["status"] == "failed":
+        out["error"] = "The free libraries did not answer right now. Please try again." + (f" (👑 {st.get('error')})" if user.get("admin") else "")
+    if user.get("admin"):
+        out["libs"] = [FOOT_NAMES[x] for x in st.get("libs") or []]
+    return _json(200, out)
+
+
+def foot_take(data, user):
+    """POST /studio/footage/take {id, clip}: the customer said yes → our own copy (in the background). Only a clip WE found, never an address from the page."""
+    st = _get(f"{P}footage/{data.get('id')}.json") if re.fullmatch(r"[0-9a-f]{12}", str(data.get("id") or "")) else None
+    if not st or (st["owner"] != user["sub"] and not user.get("admin")):
+        return _json(404, {"error": "Please search again."})
+    c = next((x["clip"] for x in st.get("offers") or [] if x["clip"]["id"] == data.get("clip")), None)
+    if not c:
+        return _json(404, {"error": "Please search again."})
+    old = _get(f"{P}footage/_taken/{c['id']}.json")
+    if old and _exists(old["key"]) and _exists(old["poster"]):  # copied before (also for another film): ready at once
+        tid = old["tid"]
+        _put(f"{P}footage/take-{tid}.json", {**old, "status": "ready"})
+    else:
+        tid = uuid.uuid4().hex[:12]
+        _put(f"{P}footage/take-{tid}.json", {"tid": tid, "status": "working", "clip": c, "created": _now().isoformat()})
+        _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_foot": {"take": tid}}).encode())
+    return foot_took(tid)
+
+
+class _Capped:
+    """A download that stops when it gets too big."""
+    def __init__(self, r):
+        self.r, self.n = r, 0
+
+    def read(self, k=-1):
+        b = self.r.read(k)
+        self.n += len(b)
+        if self.n > FOOT_BYTES:
+            raise RuntimeError("the clip is too big")
+        return b
+
+
+def foot_copy(tid):
+    from boto3.s3.transfer import TransferConfig
+    path = f"{P}footage/take-{tid}.json"
+    t = _get(path) or {}
+    c = t.get("clip") or {}
+    try:
+        ask = lambda u, s: urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": COMMONS_AGENT}), timeout=s)
+        with ask(c["thumb"], 20) as r:
+            pic = r.read(15_000_001)
+        if len(pic) > 15_000_000 or not (pic[:3] == b"\xff\xd8\xff" or pic[:4] == b"\x89PNG" or pic[8:12] == b"WEBP"):
+            raise RuntimeError("no picture of the clip")
+        poster = f"{P}uploads/real-ft-{tid}.{ {'image/jpeg': 'jpg', 'image/webp': 'webp'}.get(_mime(pic), 'png') }"
+        with ask(c["file"], 30) as r:
+            kind = str(r.headers.get("Content-Type") or "").lower()
+            if kind and not re.match(r"video/|application/octet-stream|binary/", kind):
+                raise RuntimeError("not a video: " + kind[:40])
+            webm = "webm" in kind or urllib.parse.urlparse(c["file"]).path.lower().endswith(".webm")
+            key = f"{P}uploads/foot-{tid}.{'webm' if webm else 'mp4'}"
+            s3.upload_fileobj(_Capped(r), BUCKET, key, ExtraArgs={"ContentType": "video/webm" if webm else "video/mp4"}, Config=TransferConfig(max_concurrency=2))
+        s3.put_object(Bucket=BUCKET, Key=poster, Body=pic, ContentType=_mime(pic))
+        t.update(status="ready", key=key, poster=poster)
+        _put(f"{P}footage/_taken/{c['id']}.json", t)
+    except Exception as e:
+        t.update(status="failed", error=str(e)[:160])
+        print("ERROR footage take", c.get("id"), str(e)[:160])
+    _put(path, t)
+    return {"ok": t["status"] == "ready"}
+
+
+def foot_took(tid):
+    """GET /studio/footage/take/<id> -> {status, footage, image, url}"""
+    t = _get(f"{P}footage/take-{tid}.json")
+    if not t:
+        return _json(404, {"error": "not found"})
+    if t["status"] == "working" and t.get("created", "") < (_now() - timedelta(minutes=5)).isoformat():
+        t["status"] = "failed"
+    out = {"take": tid, "status": t["status"]}
+    if t["status"] == "ready":
+        c = t["clip"]
+        out.update(image=t["poster"], url=_link(t["poster"]), footage={"key": t["key"], "from": 0, "seconds": c["seconds"], "credit": c["credit"], "title": (c.get("shows") or c["title"])[:80],
+                                                                        "page": c["page"], "library": FOOT_NAMES[c["lib"]], "play": _link(t["key"])})
+    elif t["status"] == "failed":
+        out["error"] = "This clip could not be copied. Please pick another one."
+    return _json(200, out)
+
+
+def foot_clean(v, image, style):
+    """A scene's `footage` in an order -> {key, from, seconds, credit, title, page, library} or None."""
+    if not isinstance(v, dict) or not v.get("key") or style not in FOOT_KINDS:
+        return None
+    if not FOOT_KEY.fullmatch(str(v["key"])) or not is_real_photo(image):
+        raise ValueError("Please add the free clip again.")
+    num = lambda x: float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x else 0.0
+    secs = min(1800.0, max(1.0, num(v.get("seconds")) or 5.0))
+    credit = _gtxt(v.get("credit"), 70)
+    if not credit:
+        raise ValueError("Please add the free clip again.")
+    page = str(v.get("page") or "")[:300]
+    return {"key": str(v["key"]), "from": round(min(max(0.0, num(v.get("from"))), max(0.0, secs - 2)), 1), "seconds": round(secs, 1), "credit": credit,
+            "title": _gtxt(v.get("title"), 80), "page": page if page.startswith("https://") else "", "library": _gtxt(v.get("library"), 20)}
+
+
 def guides_text(guides, looks=None):
     """What the planner must know about the sample pictures and the real people of this story."""
     ppl = [g for g in guides if g["type"] != "leader" and g["keys"]]
@@ -6162,10 +6535,12 @@ def preview_get(pid, user):
     gf = st.get("guide_fix")
     if gf and gf.get("status") == "looking" and gf.get("started", "9") < stale:
         gf = {"status": "failed"}
+    # 🐞 Dec 27: a scene with the customer's own photo or a real clip is not drawn: it must not count as "still waiting" (the page never got ready)
+    idle = lambda i: i < len(st.get("skip") or []) and st["skip"][i] and f"pic_{i}" not in items
     out.update({
         "guide_fix": gf, "guides": [{**{k: g[k] for k in ("type", "name", "credit")}, "pics": [{"key": k, "url": link(k)} for k in g["keys"]]} for g in st.get("guides") or []],
         "characters": [{**{k: v for k, v in c.items() if k != "key"}, "cast": bool(c.get("key")), **view(f"char_{i}")} for i, c in enumerate(plan["characters"])],
-        "scenes": [{"draw": sc["draw"], "mood": sc.get("mood"), "move": sc.get("move"), "turn": bool(sc.get("turn")), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "people": sc.get("people"), "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
+        "scenes": [{"draw": "" if idle(i) else sc["draw"], **({"own_draw": sc["draw"]} if idle(i) else {}), "mood": sc.get("mood"), "move": sc.get("move"), "turn": bool(sc.get("turn")), "value": sc.get("value"), "pick_why": sc.get("pick_why") or "", "what_moves": sc.get("what_moves") or "", "shot": sc.get("shot") or "", "people": sc.get("people"), "caption": sc.get("caption") or "", "credit": credit(sc), **({"photo_of": photos[sc["photo"]]["name"]} if sc.get("photo") in photos else {}), **view(f"pic_{i}")} for i, sc in enumerate(plan["scenes"])],
         "opening": {"draw": plan.get("opening"), **view("open")}, "closing": {"draw": plan.get("closing"), **view("close")},
         "lesson": plan.get("lesson"), "moment": plan.get("moment"),
         "approved": st.get("approved", True), "samples": sample_scenes(len(plan["scenes"]), st.get("skip") or [], plan["scenes"]),
@@ -6271,6 +6646,8 @@ def handler(event, context=None):
             return {"worker": "error", "error": str(e)[:200]}
     if event.get("hehu_gfx"):  # 📊 Dec 19: the AI's screen graphics for a story (gfx_get)
         return gfx_task(event["hehu_gfx"])
+    if event.get("hehu_foot"):  # 🎞️ Dec 27: search the free clip libraries / copy one clip
+        return foot_task(event["hehu_foot"])
     if event.get("hehu_check"):  # 🔍 a background "does this picture fit its scene?" run (check_get)
         return check_task(event["hehu_check"])
     http = (event.get("requestContext") or {}).get("http") or {}
@@ -6380,6 +6757,13 @@ def handler(event, context=None):
         m = re.fullmatch(r"/studio/graphics/([0-9a-f]{12})", path)
         if m and method == "GET":
             return gfx_get(m.group(1), user)
+        if path == "/studio/footage" and method == "POST":  # 🎞️ Dec 27: free real clips for the story
+            return foot_start(body(event), user)
+        if path == "/studio/footage/take" and method == "POST":
+            return foot_take(body(event), user)
+        m = re.fullmatch(r"/studio/footage/(take/)?([0-9a-f]{12})", path)
+        if m and method == "GET":
+            return foot_took(m.group(2)) if m.group(1) else foot_get(m.group(2), user)
         if path == "/studio/picture/similar" and method == "POST":  # 🔁 Dec 25: which other pictures may need the same fix
             return similar_scenes(body(event), user)
         if path == "/studio/picture/check" and method == "POST":  # 🔍 Dec 19: check all pictures of a story

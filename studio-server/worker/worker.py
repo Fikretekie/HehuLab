@@ -1174,6 +1174,20 @@ def segment_from_clip(clip, narration, seconds, out):
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
 
+def segment_from_footage(src, start, narration, seconds, out):
+    """🎞️ Dec 27 (Fik): a free REAL clip as a scene, from the second the customer picked, without its own sound. A clip that is too short starts
+    a little earlier, then plays a little slower (at most 1.6×); only then its last picture stays."""
+    have = media_seconds(src)
+    start = min(max(0.0, float(start or 0)), max(0.0, have - seconds))
+    rest = max(0.5, have - start)
+    slow = min(1.6, max(1.0, seconds / max(0.5, rest - 0.1)))
+    ain, af = audio_input(narration, seconds)
+    vf = (f"[0:v:0]setpts={slow:.4f}*(PTS-STARTPTS),{FIT},fps={FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration={seconds:.3f},"
+          f"trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{min(rest, seconds + 1):.3f}", "-i", str(src), *ain, "-filter_complex", f"{vf};{af}",
+        "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
+
+
 MOVES = ("zoom_in", "zoom_out", "pan_left", "pan_right", "birdseye", "still")  # 🎥 Dec 18: camera moves on a picture (free)
 
 
@@ -2278,7 +2292,7 @@ def cues_split(srt, a, b):
     return "\n\n".join(inside), "\n\n".join(outside)
 
 
-def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None, ai_at=()):
+def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub=None, ai_at=(), credits=()):
     """Join the scenes, then put the logo in the corner and the subtitles at the bottom.
     hide_logo = [(from, to)]: no corner logo there (the opening / closing cards show the big one).
     🔔 sub = the Subscribe graphic {"at": [seconds], "lang", "channel", "side", "gfx"} — subtitles move beside it while it is there."""
@@ -2295,6 +2309,12 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
         filters.append(f"[vm]drawtext=font='DejaVu Sans':text='AI illustration':fontsize={int(22 * S)}:fontcolor=white:box=1:boxcolor=black@0.55:"
                        f"boxborderw={int(9 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(62 * S)}:enable='{when}'[vi]")
         v = "[vi]"
+    for k, (a, b, words) in enumerate(credits):  # 🎞️ Dec 27: whose real clip this is, while it shows (the same place)
+        f = work / f"credit{k}.txt"
+        f.write_text(words, encoding="utf-8")
+        filters.append(f"{v}drawtext=font='DejaVu Sans':textfile='{f}':expansion=none:fontsize={int(18 * S)}:fontcolor=white@0.9:box=1:boxcolor=black@0.45:"
+                       f"boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(58 * S)}:enable='between(t,{a:.2f},{b:.2f})'[vc{k}]")
+        v = f"[vc{k}]"
     box = None
     if sub:
         bells, ev = [float(t) for t in (sub["at"] if isinstance(sub["at"], (list, tuple)) else [sub["at"]])], []
@@ -2842,8 +2862,8 @@ def do_voice(jobs, jid, job, work):
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
 SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle",
-              "move", "points", "date", "gfx", "own", "sources", "channel", "plain", "like")
-NEW_KEYS = ("gfx", "own", "sources", "channel", "plain", "like")  # only in the print when set, so older pieces keep their print
+              "move", "points", "date", "gfx", "own", "sources", "channel", "plain", "like", "footage")
+NEW_KEYS = ("gfx", "own", "sources", "channel", "plain", "like", "footage")  # only in the print when set, so older pieces keep their print
 
 
 def scene_print(sc, job):
@@ -2851,6 +2871,8 @@ def scene_print(sc, job):
     import hashlib
     pres = job.get("presenter") or {}
     look = {k: sc.get(k) for k in SCENE_KEYS if k not in NEW_KEYS or sc.get(k)}  # (Dec 19: older pieces keep their print)
+    if sc.get("footage"):  # 🎞️ (the name of the source is written over the whole film, not on the piece)
+        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from")]
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
@@ -3172,6 +3194,18 @@ def do_video(jobs, jid, job, work):
     nomo = {i for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse and str(work / f"clip_{i}.mp4") not in made}
     if nomo:
         log(f"⚠️ AI motion missing on {len(nomo)} scene(s) ({LTX_ERROR[0][:120] or 'no clip'}) — camera moves instead; Try again makes them again")
+    # 3b) 🎞️ Dec 27: the free real clips the customer said yes to (one that can't be read: its still picture with a camera move, never a stop)
+    real = {}
+    for i, sc in enumerate(scenes):
+        if (sc.get("footage") or {}).get("key") and i not in reuse:
+            f = work / f"real_{i}{Path(sc['footage']['key']).suffix}"
+            try:
+                s3.download_file(jobs.b, sc["footage"]["key"], str(f))
+                if pic_size(f)[0] < 16 or media_seconds(f) < 1:
+                    raise RuntimeError("no picture in it")
+                real[i] = f
+            except Exception as e:
+                log(f"⚠️ scene {i + 1}: the free clip could not be opened ({str(e)[-150:]}) → its still picture")
     # 4) scenes -> segments
     logo = None
     if job.get("logo"):
@@ -3195,6 +3229,14 @@ def do_video(jobs, jid, job, work):
                 jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": done, "base": job.get("base"), "partial": not last})
         except Exception as e:
             log(f"⚠️ could not keep scene {i + 1} yet: {str(e)[:150]}")
+
+    def real_piece(i, sc, seg):
+        try:
+            segment_from_footage(real[i], sc["footage"].get("from"), narr[i], dur[i], seg)
+            return True
+        except Exception as e:
+            log(f"⚠️ scene {i + 1}: the free clip did not work ({str(e)[-150:]}) → its still picture")
+            return False
 
     def make_piece(i):
         """One finished scene: picture or clip + voice + graphics + presenter + headline."""
@@ -3227,6 +3269,8 @@ def do_video(jobs, jid, job, work):
                             {"logo": logo, "channel": sc.get("channel"), "sources": sc.get("sources"), "gfx": job.get("gfx_look"), "end": sc["card"] == "end"})
         elif clip in made:
             segment_from_clip(clip, narr[i], dur[i], seg)
+        elif i in real and real_piece(i, sc, seg):
+            pass
         elif pics[i]:
             segment_from_picture(full.get(i) or pics[i], narr[i], dur[i], seg, sc.get("move") or "zoom_in")
         else:
@@ -3298,24 +3342,26 @@ def do_video(jobs, jid, job, work):
             bell = {"at": t_sub, "lang": job.get("lang", "ti"), "channel": (job["yt_sub"] or {}).get("channel", ""),
                     "side": "right" if corner else "left", "gfx": job.get("gfx_look")}
             log(f"   🔔 Subscribe graphic at {', '.join(f'{t:.0f}' for t in t_sub)} s")
-    ai_at, at_ = [], 0.0
+    ai_at, credits, at_ = [], [], 0.0
     for i, sc in enumerate(scenes):  # 🤖 the scenes of a news video with a picture our AI made
         if job.get("ai_mark") and not sc.get("card") and (not sc.get("image") or re.match(r"(prev|fix)-", Path(str(sc["image"])).name)):
             ai_at.append((at_ + 0.2, at_ + dur[i] - 0.1))
+        if (sc.get("footage") or {}).get("credit"):  # 🎞️
+            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, "Video: " + sc["footage"]["credit"]))
         at_ += dur[i]
     sign = stage_print(job, dur)
     stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
     if stage:
         final = stage["hd"]
     else:
-        assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell, ai_at=ai_at)
+        assemble(segs, srt, logo, final, work, shift_subs=corner, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits)
     # 📺 Dec 15 (Fik): optional YouTube copy — the same video WITHOUT burned-in subtitles (YouTube shows the .srt files)
     clean = None
     if stage:
         clean = stage["clean"]
     elif job.get("youtube_copy") and srt:
         clean = work / "video_youtube.mp4"
-        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell, ai_at=ai_at)
+        assemble(segs, "", logo, clean, work, shift_subs=False, hide_logo=hide, sub=bell, ai_at=ai_at, credits=credits)
     mix = None  # the music mix, so the YouTube copy gets the same music
     status_extra = {}
     if job.get("music"):  # 🎵 background music from our library

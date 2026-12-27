@@ -88,6 +88,7 @@ aws("iam", "put-role-policy", "--role-name", ROLE, "--policy-name", "hehu-studio
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/claude_workspace",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openai_key",
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/openrouter_key",  # 🎨 Dec 21 Seedream
+                                                                  *[f"arn:aws:ssm:*:{ACC}:parameter/hehulab/{k}_key" for k in ("pixabay", "pexels", "dvids")],  # 🎞️ Dec 27 free real clips
                                                                   f"arn:aws:ssm:*:{ACC}:parameter/hehulab/worker_ami", f"arn:aws:ssm:*:{ACC}:parameter/hehulab/worker_ami_oregon"]},  # 📀 Dec 19
     # 🎨 Dec 17: picture previews — each picture is its own background run of this same Lambda
     {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": f"arn:aws:lambda:*:{ACC}:function:hehulab-studio-api"},

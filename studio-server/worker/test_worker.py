@@ -505,6 +505,12 @@ def test_robot_video_every_kind(env, style):
            "music": {"volume": "low", "intro": {"id": "a", "key": "studio/music/a.mp3", "title": "a"}, "outro": None,
                      "sections": [{"from": 0, "to": 3, "id": "a", "key": "studio/music/a.mp3", "title": "a"}]},
            "scenes": [{"text": "ሰላም ኩልኹም።", "sub": "Hello all.", "image": "studio/uploads/p.jpg", "motion": k == 1, "prompt": "x", "seconds": 5, "gfx": gfx if k == 0 else None} for k in range(4)]}
+    if style != "anim":  # 🎞️ Dec 27: a free real clip (webm, another size and speed) + one that is gone: the film is still made
+        clip = tmp / "real.webm"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=854x480:r=30:d=4", "-c:v", "libvpx", str(clip)], check=True)
+        s3.upload_file(str(clip), "bkt", "studio/uploads/foot-0123456789ab.webm")
+        job["scenes"][2]["footage"] = {"key": "studio/uploads/foot-0123456789ab.webm", "from": 1.0, "seconds": 4, "credit": "O'Neil: 100% / Pixabay"}
+        job["scenes"][3]["footage"] = {"key": "studio/uploads/foot-ffffffffffff.mp4", "from": 0, "seconds": 4, "credit": "Pexels"}
     if style in ("docu", "movie", "anim"):
         job["closing"] = {"big": "ስለ ዝተኸታተልኩምና ነመስግን", "small": "", "sources": "ምንጭታት፡ ሮይተርስ", "channel": "Mesob", "image": None, "seconds": 4}
     else:
@@ -842,3 +848,20 @@ def test_far_pairs_use_every_stranger_once_and_stay_away():
     assert len(got) == 6 and len(set(names)) == 12
     assert np.mean([near([p["emb"] for p in g]) for g in got]) < np.mean([near([pool[k]["emb"], pool[k + 1]["emb"]]) for k in range(0, 48, 2)])
     assert len(ns["far_pairs"](pool[:3], people, 6)) == 1 and ns["far_pairs"]([], people, 2) == []
+
+
+def test_a_free_clip_fills_its_scene(env):
+    """🎞️ Dec 27: from the picked second, never black, exactly as long as the voice; a short clip plays slower. Another start = a new piece, another name on it is not."""
+    worker, s3, tmp = env
+    clip = tmp / "c.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=640x360:r=25:d=3", "-f", "lavfi", "-i", "color=lime:s=640x360:r=25:d=6",
+                    "-filter_complex", "[0][1]concat=n=2", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    dot = lambda f, t: subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(t), "-i", str(f), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    out = tmp / "o.mp4"
+    worker.segment_from_footage(clip, 4, None, 4.0, out)
+    assert abs(worker.media_seconds(out) - 4) < 0.1 and worker.pic_size(out) == (worker.W, worker.H) and dot(out, 0.2)[1] > 180 > 60 > dot(out, 0.2)[0]
+    worker.segment_from_footage(clip, 8, None, 12.0, out)  # longer than the clip: the whole clip, slower
+    assert abs(worker.media_seconds(out) - 12) < 0.1 and dot(out, 3.6)[0] > 180 and dot(out, 11.8)[1] > 180
+    sc = {"text": "x", "image": "p", "footage": {"key": "a", "from": 1, "credit": "A", "play": "u"}}
+    p = lambda **k: worker.scene_print({**sc, "footage": {**sc["footage"], **k}}, {})
+    assert p() == p(credit="B", play="z") != p(**{"from": 2}) and worker.scene_print({"text": "x"}, {}) == worker.scene_print({"text": "x", "footage": None}, {})

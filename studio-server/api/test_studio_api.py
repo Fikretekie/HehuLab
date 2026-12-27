@@ -2,6 +2,7 @@
 import importlib
 import base64
 import json
+import re
 import time
 import os
 import sys
@@ -2612,3 +2613,126 @@ def test_watch_starts_a_machine_when_the_only_one_is_busy(api, monkeypatch):
     monkeypatch.setattr(api, "workers_on", lambda: 2)  # both have a machine: nothing more
     api.watch(send=False)
     assert asked == [1]
+
+
+# ---------- 🎞️ Dec 27: free real clips ----------
+def _foot_world(api, monkeypatch, picks, fail=()):
+    """Four pretend libraries, a pretend AI, and background runs done at once."""
+    import io
+    api._SECRETS.update({"pixabay_key": "PIXKEY", "pexels_key": "PEXKEY", "dvids_key": "DVKEY"})
+    seen = {"urls": [], "ai": []}
+    jpg, mp4 = b"\xff\xd8\xff poster", b"\x00\x00\x00 ftypmp42" + b"v" * 5000
+
+    class R(io.BytesIO):
+        headers = {"Content-Type": "video/mp4"}
+
+    def web(req, timeout=0):
+        u = req.full_url
+        seen["urls"].append(u)
+        if any(f in u for f in fail):
+            raise OSError("down " + u)
+        if "pixabay.com/api" in u:
+            v = {"url": "https://cdn.pixabay.com/v.mp4", "width": 1920, "height": 1080, "size": 9000, "thumbnail": "https://cdn.pixabay.com/t.jpg"}
+            rows = [{"id": 7, "tags": "sudan, desert, camel", "duration": 14, "pageURL": "https://pixabay.com/videos/id-7/", "user": "Amin", "videos": {"medium": v, "tiny": v}},
+                    {"id": 8, "tags": "soldier, ai generated", "duration": 14, "pageURL": "https://pixabay.com/8", "user": "Bot", "videos": {"medium": v}},
+                    {"id": 9, "tags": "upright", "duration": 14, "pageURL": "https://pixabay.com/9", "user": "X", "videos": {"medium": {**v, "width": 1080, "height": 1920}}}]
+            return R(json.dumps({"hits": rows}).encode())
+        if "api.pexels.com" in u:
+            assert req.get_header("Authorization") == "PEXKEY"
+            f = {"link": "https://videos.pexels.com/1.mp4", "file_type": "video/mp4", "width": 1920, "height": 1080}
+            return R(json.dumps({"videos": [{"id": 5, "duration": 9, "url": "https://www.pexels.com/video/market-in-khartoum-5/", "image": "https://images.pexels.com/5.jpg", "user": {"name": "ሰላም"}, "video_files": [f]}]}).encode())
+        if "dvidshub.net/search" in u:
+            return R(json.dumps({"results": [{"id": "video:3", "title": "Embassy evacuation, Sudan", "duration": 40, "thumbnail": "https://cdn.dvidshub.net/3.jpg", "url": "https://www.dvidshub.net/video/3", "country": "SD"}]}).encode())
+        if "dvidshub.net/asset" in u:
+            return R(json.dumps({"results": {"image": "https://cdn.dvidshub.net/big.jpg", "files": [{"src": "https://cdn.dvidshub.net/3.mp4", "width": 1280, "height": 720, "size": 5000}, {"src": "https://cdn.dvidshub.net/huge.mp4", "width": 1920, "height": 1080, "size": 10**9}]}}).encode())
+        return R(jpg if u.endswith(".jpg") else mp4)
+    monkeypatch.setattr(api.urllib.request, "urlopen", web)
+
+    def page(i, title, lic, secs=79):
+        return {"pageid": i, "index": i, "title": "File:" + title, "videoinfo": [{"duration": secs, "thumburl": "https://upload.wikimedia.org/t.jpg", "descriptionurl": "https://commons.wikimedia.org/x",
+                "derivatives": [{"src": "//upload.wikimedia.org/a.webm", "type": 'video/webm; codecs="vp9"', "width": 1280, "height": 720, "bandwidth": 2e6}],
+                "extmetadata": {"LicenseShortName": {"value": lic}, "Artist": {"value": "<b>French army</b>"}, "ImageDescription": {"value": "Evacuation from Khartoum"}}}]}
+    monkeypatch.setattr(api, "_commons", lambda p: seen["urls"].append(p["gsrsearch"]) or [page(1, "Evacuation_Sudan.webm", "CC BY 3.0"), page(2, "Shared.webm", "CC BY-SA 4.0"), page(3, "Talk.webm", "CC BY 4.0", 4000)])
+
+    def gpt(system, msgs, models, deadline=None, ok=None, **k):
+        seen["ai"].append((system, msgs[0]["content"]))
+        a = json.dumps({"scenes": [{"n": 1, "place": "Sudan", "searches": ["Sudan desert", "Sudan"]}, {"n": 2, "place": "Sudan", "searches": ["Khartoum evacuation"]}, {"n": 99, "searches": ["x"]}]}) if "searches" in system else json.dumps({"picks": picks(msgs[0]["content"])})
+        assert ok is None or ok(a)
+        return a
+    monkeypatch.setattr(api, "_gpt_text", gpt)
+
+    class L:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            api.foot_task(json.loads(Payload)["hehu_foot"])
+    monkeypatch.setattr(api, "_lam", lambda: L())
+    return seen
+
+
+def _clip_no(text, words, scene=1):
+    return int(re.search(r"clip (\d+): " + words, text.split(f"SCENE {scene}:")[1]).group(1))
+
+
+def test_free_clips_are_offered_and_copied(api, monkeypatch):
+    seen = _foot_world(api, monkeypatch, lambda t: [{"n": 1, "clip": _clip_no(t, "sudan, desert"), "shows": "Desert in Sudan"}, {"n": 2, "clip": _clip_no(t, "Embassy", 2), "shows": "Evacuation"},
+                                                    {"n": 2, "clip": _clip_no(t, "sudan, desert")}, {"n": 1, "clip": 999}])
+    code, r = call(api, "POST", "/studio/footage", {"kind": "docu", "title": "RSF", "scenes": ["ምድረበዳ", "ካርቱም", "ሰብ"], "skip": [3]})
+    assert code == 200
+    code, v = call(api, "GET", f"/studio/footage/{r['id']}")
+    assert v["status"] == "done" and [(x["n"], x["clip"]["library"]) for x in v["offers"]] == [(1, "Pixabay"), (2, "DVIDS")]
+    assert "file" not in v["offers"][0]["clip"] and "KEY" not in json.dumps(v)  # no key, no download address
+    listed = seen["ai"][1][1]
+    assert "ai generated" not in listed and "upright" not in listed and "Shared" not in listed and "Talk" not in listed and "market in khartoum" in listed and "Evacuation Sudan" in listed
+    assert "3. " not in seen["ai"][0][1]  # a scene with an own photo is not searched
+    n = len(seen["urls"])
+    call(api, "POST", "/studio/footage", {"kind": "docu", "scenes": ["ምድረበዳ", "ካርቱም"]})
+    assert len([u for u in seen["urls"][n:] if "asset" not in u]) == 0  # the same searches the same day: not asked again
+    # yes → our own copy, then the order
+    code, t = call(api, "POST", "/studio/footage/take", {"id": r["id"], "clip": v["offers"][0]["clip"]["id"]})
+    assert t["status"] == "ready" and api.FOOT_KEY.fullmatch(t["footage"]["key"]) and api.is_real_photo(t["image"]) and t["footage"]["credit"] == "Amin / Pixabay"
+    assert call(api, "GET", f"/studio/footage/take/{t['take']}")[1]["footage"]["key"] == t["footage"]["key"]
+    n = len(seen["urls"])
+    assert call(api, "POST", "/studio/footage/take", {"id": r["id"], "clip": v["offers"][0]["clip"]["id"]})[1]["footage"]["key"] == t["footage"]["key"] and len(seen["urls"]) == n  # copied once
+    assert call(api, "POST", "/studio/footage/take", {"id": r["id"], "clip": "pixabay-666"})[0] == 404
+    sc = {"text": "ሰላም", "image": t["image"], "motion": True, "footage": {**t["footage"], "from": 500}}
+    job = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [sc, {"text": "x", "image": "studio/uploads/p.jpg"}]})
+    f = job["scenes"][0]["footage"]
+    assert f["from"] == 12 and "play" not in f and job["scenes"][0]["motion"] is False and "footage" not in job["scenes"][1]
+    base = json.loads(json.dumps(job))
+    assert api.edit_changes(job, base) == []
+    job["scenes"][0]["footage"]["from"] = 3
+    assert api.edit_changes(job, base) == [0]
+    for bad in ({"key": "studio/config/prices.json", "credit": "x"}, {"key": f["key"], "credit": ""}):
+        with pytest.raises(ValueError):
+            api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{**sc, "footage": bad}]})
+    free = api.quote(base)["price_usd"]
+    assert free <= api.quote({**base, "scenes": [{**base["scenes"][0], "image": "studio/uploads/prev-1.jpg"}, base["scenes"][1]]})["price_usd"]
+
+
+def test_free_clips_when_libraries_or_the_ai_fail(api, monkeypatch):
+    _foot_world(api, monkeypatch, lambda t: [], fail=("pixabay", "pexels"))
+    r = call(api, "POST", "/studio/footage", {"kind": "docu", "scenes": ["a"]})[1]
+    assert call(api, "GET", f"/studio/footage/{r['id']}")[1] | {"id": 0} == {"id": 0, "status": "done", "offers": [], "libs": ["Wikimedia", "Pixabay", "Pexels", "DVIDS"]}  # nothing fits = nothing offered
+    r = call(api, "POST", "/studio/footage", {"kind": "docu", "scenes": ["ሀ", "ለ"], "n": 2, "words": "Khartoum street"})[1]  # the customer's own search: everything found
+    v = call(api, "GET", f"/studio/footage/{r['id']}")[1]
+    assert {x["n"] for x in v["offers"]} == {2} and {x["clip"]["library"] for x in v["offers"]} == {"Wikimedia", "DVIDS"}
+
+    def boom(*a, **k):
+        raise RuntimeError("https://x/?key=PIXKEY&q=1 busy")
+    monkeypatch.setattr(api, "_gpt_text", boom)
+    r = call(api, "POST", "/studio/footage", {"kind": "docu", "scenes": ["a"]})[1]
+    v = call(api, "GET", f"/studio/footage/{r['id']}")[1]
+    assert v["status"] == "failed" and "PIXKEY" not in json.dumps(v)
+    assert call(api, "POST", "/studio/footage", {"scenes": []})[0] == 400 and call(api, "GET", "/studio/footage/0123456789ab")[0] == 404
+
+
+def test_scenes_that_need_no_drawing_never_wait(api, monkeypatch):
+    """🐞 Dec 27: a scene with a real clip (or an own photo) stayed "waiting" with drawing words, so the film never got ready to make."""
+    _samples_world(api, monkeypatch, lambda s: {"characters": [], "scenes": [{"draw": "A"}, {"draw": "B"}, {"draw": "C"}]})
+    b = call(api, "POST", "/studio/preview", {"title": "x", "lang": "ti", "kind": "docu", "scenes": ["ሀ", "ለ", "ሐ"], "skip": [False, True, False]})[1]
+    path = f"/studio/preview/{b['id']}"
+    call(api, "GET", path)
+    v = call(api, "GET", path)[1]
+    assert [(x["draw"], x["status"]) for x in v["scenes"]] == [("A", "done"), ("", "waiting"), ("C", "done")] and v["scenes"][1]["own_draw"] == "B" and v["drawn"] == 2
+    assert call(api, "POST", path + "/redraw", {"item": "pic_1", "draw": "B"})[0] == 200  # the clip was removed: now it is drawn
+    v = call(api, "GET", path)[1]
+    assert v["scenes"][1]["draw"] == "B" and v["scenes"][1]["status"] == "done" and v["drawn"] == 3

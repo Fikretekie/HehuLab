@@ -352,12 +352,15 @@ session, not here.
   > 24 letters a second = words missing) → up to 4 tries, then two halves; REDO="en_w1 am_w4" voices_all.sh goon <order> makes only those again (uploads voice_job.py + style_cards.py, so go.sh soon after). NEXT: he listens → redo → go.sh → voices_on.sh <newest order>.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
-- 🎞️ **FREE REAL FOOTAGE (Fik, Dec 27 10:51: "the real footage is good, please add that… the AI finds it and asks the customer: I found free footage, do you want to add or decline?"):** approved idea, mockup shown in chat 10:55, waiting
-  for his OK on the screen; NOT built. Real clips + moving AI scenes together; documentaries + news; Easy chat question before the pictures are drawn, Editor button per scene, edits too; nothing goes in by itself; nothing found = no question.
-  Plan: Wikimedia Commons (filetype:video, no key; we already search photos there: guides_find / _commons) + Pixabay (free API key needed from him). A footage scene = a REAL poster picture (uploads/real-…, never drawn, fixed, animated or
-  color-synced) + field `footage` {key, from, credit}; worker: cut, no sound, segment_from_clip; credit on the date line. The picture is not drawn, so not paid.
-  Supply checked Dec 27: Commons category "Rapid Support Forces" has ONE video (29-min talk, 229 MB); evacuation by the French army 1:19; Pixabay ~22 Sudan clips (places, demonstrations), none of the fighting. VOA programs may hold AP / Reuters / AFP
-  pictures (not free). Never Telegram / X / YouTube clips. Real cost today: picture ~2 cents, moving scene ~12 cents, so the win is trust, not money.
+- 🎞️🏗️ **FREE REAL CLIPS — BUILT Dec 27 (Fik 10:51 idea, 10:54 "yes i like it", 10:56 "ok lets do it… add all to this as well in the update" = in the SAME deploy as the voices; 142 API tests + robot videos with real
+  clips in every kind; clicked in Easy, Editor, edit, computer + phone with pretend libraries; the real libraries, the real AI choice and the deploy are NOT tested):** the AI looks while the customer answers the chat's
+  questions (documentaries + news) and asks LAST "I found N free real clips… add them?" with ▶, Remove per clip, the source; nothing found / library down = no question. Editor: 🎞️ Find a free real clip on every scene (every kind
+  but animation, new + edit): search in any language, ✂️ Start at this moment, Remove (then our AI draws it, price said). At most 6 offered. components/FreeClips.jsx; page: withClip / noClip, scene.footage + clipWas; state foot;
+  chatAct waits. API: foot_* (POST/GET /studio/footage, /studio/footage/take), S3 studio/footage/, clip = uploads/foot-…, still picture = uploads/real-ft-… (so never drawn, fixed, AI video). Worker: segment_from_footage, no sound,
+  credits in assemble ("Video: Amin / Pixabay" bottom right). A clip that fails = its still picture, never a stop.
+  Libraries: Wikimedia (no key; only CC0 / public domain / CC BY, never share-alike) + Pixabay, Pexels, DVIDS each once its free key is saved: deploy/footage_keys.sh (hidden typing + test). Pixabay does not tell us which videos are
+  made by AI: we drop those whose words say so; the customer must look. Supply for RSF is thin (Commons has one talk). Never Telegram / X / YouTube clips.
+  🐞 Fixed on the way: a scene with an own photo stayed "waiting" in the drawing list, so a film with some own photos never became ready (own_draw) · a real leader's photo was counted as a paid picture on the page, not on the server.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**
   1. ▶ **Listen before choosing a voice**: a play button on every voice, Easy chat (narrator question) + Editor voice card + "Your order" + edit banner + voice only; the sample speaks the language that is picked
      (ti / am / sw / so / en); women and men. Samples = ready MP3s made once per voice and language (no GPU when a customer taps). Men are Tigrinya only today (MEN_VOICES): make am / sw / so / en samples, Fik listens, only good ones open.

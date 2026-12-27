@@ -113,7 +113,7 @@ export function quote(job, discountPct = 0, promo = null) {
   // 🎨 Dec 17: every AI-drawn picture (a preview picture, or one the GPU draws) costs AI_PICTURE_PRICE; own photos are free
   // 💰 Dec 19: a picture used again on another scene (same place, other camera move) is drawn — and paid — once
   const aiScenes = style === "voice" ? [] : (job.scenes || []).filter((s) => (s.pic === null || s.pic === undefined) && !s.image
-    && (s.pv?.key || (s.draw || "").trim()));
+    && !/\/real-/.test(s.pv?.key || "") && (s.pv?.key || (s.draw || "").trim())); // (a real photo or a free real clip is not drawn: free, like on the server)
   const used = new Set(aiScenes.map((s, i) => s.pv?.key || `draw-${i}`)).size + (Number(job.extraDraws) || 0);
   const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
@@ -249,6 +249,8 @@ export const approvePreview = (id) => call(`/studio/preview/${id}/approve`, { me
 export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST", body }); // 🔄 Dec 18: {key, fix, text, style, look_ref}
 export const getPicFix = (id) => call(`/studio/picture/fix/${id}`);
 export const similarScenes = (d) => call("/studio/picture/similar", { method: "POST", body: d }); // 🔁 Dec 25: which other pictures may need the same fix
+export const findFootage = (body, id) => (id ? call(`/studio/footage/${id}`) : call("/studio/footage", { method: "POST", body })); // 🎞️ Dec 27: free real clips
+export const takeFootage = (body, id) => (id ? call(`/studio/footage/take/${id}`) : call("/studio/footage/take", { method: "POST", body }));
 export const startCheck = (items) => call("/studio/picture/check", { method: "POST", body: { items } }); // 🔍 Dec 19: check all pictures
 export const getCheck = (id) => call(`/studio/picture/check/${id}`);
 export const askHehu = (messages, state, chatLang) => call("/studio/hehu", { method: "POST", body: { messages, state, chat_lang: chatLang } }); // 💬 Dec 19
@@ -513,7 +515,7 @@ export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
 export const jobAgain = (id) => call(`/studio/jobs/${id}/again`, { method: "POST", body: {} }); // 🔁 Dec 19: a failed video again, no new payment
 export const EDIT_MINIMUM = 1;
-const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date", "gfx"]; // + Dec 19 screen graphic // + Dec 18 camera move, on-screen points/date
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date", "gfx", "footage"]; // + Dec 19 screen graphic // + Dec 18 camera move, on-screen points/date
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
 export function editChanges(scenes, baseScenes) {
   const TEXTY = ["headline", "draw", "prompt", "text"];
@@ -521,6 +523,7 @@ export function editChanges(scenes, baseScenes) {
     if (Array.isArray(v) && !v.length) return null;
     if (v === undefined || v === null || v === "") return TEXTY.includes(k) ? "" : null;
     if (k === "gentle" && v === false) return null;
+    if (k === "footage") return [v.key, v.from || 0]; // 🎞️ (the play link is new every time)
     return v;
   };
   const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => norm(k, sc[k])));
