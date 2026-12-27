@@ -620,6 +620,21 @@ def test_voice_sudden_stop_is_read_again():
     assert run([cut, good], check=False)[2] is None and len(made) == 2  # Amharic, Somali… too
     run([cut], check=False)
     assert len(made) == 3
+    # 🌍 Dec 27: an English line in 1.0 s, an Amharic one in 1.2 s = words are missing; there is no listening AI, so the time tells
+    en, am = "Welcome to HehuLab. Today we tell you a beautiful story.", "እንኳን ወደ ሀሁላብ በደህና መጡ። ዛሬ አንድ ቆንጆ ታሪክ እንነግራችኋለን።"
+    clean = lambda t: "".join(c for c in t if c not in "።፡፣?!.,\"“”")
+    for t, lang, ok, short in ((en, "en", (3.0, 3.7), 1.0), (am, "am", (3.5, 4.3), 1.2), ("Karibu HehuLab. Leo tunawaletea hadithi nzuri.", "sw", (3.2, 4.2), 1.2),
+                               ("Ku soo dhowow HehuLab. Maanta waxaan idiin sheegaynaa sheeko qurux badan.", "so", (4.2, 5.7), 2.0)):
+        assert v["lost_words"](sound(.15, 0, short), clean(t), lang) and not any(v["lost_words"](sound(.15, 0, x), clean(t), lang) for x in ok), lang
+    assert not v["lost_words"](sound(.15, 0, .3), "Yes", "en")
+    def run2(readings):
+        made.clear()
+        v["speak"] = lambda *a: (made.append(1), readings[min(len(made), len(readings)) - 1])[1]
+        return len(v["say"](en, None, None, .5, .7, False, "en")[0]) / sr
+    tiny, full = sound(.15, 0, 1.0), sound(.15, 0, 3.3)
+    assert run2([tiny, full]) > 3 and len(made) == 2  # read again, the full one is kept
+    assert run2([full]) > 3 and len(made) == 1
+    assert run2([tiny] * 4 + [sound(.15, 0, 1.6)]) > 3 and len(made) == 6  # still missing after 4 tries: two halves
 
 
 def test_big_word_bars_and_no_zero(env):

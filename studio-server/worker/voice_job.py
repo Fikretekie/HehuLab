@@ -182,6 +182,12 @@ def too_short(wav, clean):
     return len(wav) / S3GEN_SR < len(clean) / 16.0
 
 
+def lost_words(wav, clean, lang):
+    """🌍 Dec 27: no listening AI for Amharic, Swahili, Somali, English, so only the time can tell. "Welcome to HehuLab. Today we tell you a beautiful story."
+    came out in 1.0 s (the others needed 3.0 to 3.7), an Amharic line in 1.2 s (others 3.5 to 4.3). Measured on 40 readings: 10 to 18 letters a second is normal."""
+    return len(wav) / S3GEN_SR < len(clean) / (18.0 if lang == "am" else 24.0) and len(clean) > 6
+
+
 # ✂️ Dec 26 (Fik: "when the sentence is long it's cut at the very end", 9:44 of his film: ይኽእላ stopped in 20 ms, after 8 seconds without a breath)
 HARD_ENDS = set("ትክቅጥጽብድግፕችጭ") | set("tkpbdgqc")  # these letters stop suddenly by nature
 
@@ -234,13 +240,15 @@ def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
     short pieces are much harder for the voice model to cut short."""
     clean = "".join(c for c in text if c not in "።፡፣?!.,\"“”")
     best, rank = None, None
-    for attempt in range(4 if check else 3):
+    for attempt in range(4):
         wav = speak(text, cond, ref, cfg, temp, 150 if len(text.strip()) <= 3 else 1000, lang)
         cut = cut_off(wav, clean)
         if not check:  # (no listening AI for this language: only the sudden stop is checked)
-            if best is None or not cut:
-                best = (wav, "", None, attempt + 1)
-            if not cut:
+            lost = lost_words(wav, clean, lang)
+            bad = 100 * lost + 50 * too_long(wav, clean) + 6 * cut
+            if best is None or bad < rank:
+                best, rank = (wav, "", None, attempt + 1), bad
+            if not bad or (bad == 6 and attempt >= 2):  # (only the sudden stop: at most 2 more tries, as before)
                 break
             continue
         h = heard(wav)
@@ -260,6 +268,11 @@ def say(text, cond, ref, cfg, temp, check=True, lang="ti", depth=0):
     if cut_off(best[0], clean):
         best = (soft_end(best[0]), *best[1:])
     if not check:
+        w = text.split()
+        if rank >= 100 and len(w) >= 4 and depth < 2:  # 🛟 words are still missing after 4 tries: two short halves are much easier to read
+            log(f"   🔁 '{text[:40]}' ({lang}) was much too short, read in two halves")
+            two = [say(" ".join(x), cond, ref, cfg, temp, check, lang, depth + 1)[0] for x in (w[: len(w) // 2], w[len(w) // 2:])]
+            return np.concatenate([two[0], np.zeros(int(0.12 * S3GEN_SR), dtype=np.float32), two[1]]), "", None, best[3]
         return polish(best[0]), "", None, best[3]
     words = text.split()
     if best[2] < 80 and len(words) >= 4 and depth < 2:

@@ -65,7 +65,7 @@ def save(card, name):
 
 def finished(name, card=None):
     """♻️ A reading that an earlier order made already (job "have" = its folder): copied, not made again."""
-    if not job.get("have"):
+    if not job.get("have") or name in (job.get("redo") or []):  # (redo = a reading that came out wrong)
         return False
     try:
         if card:

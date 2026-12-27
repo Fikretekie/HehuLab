@@ -348,6 +348,8 @@ session, not here.
   ORDER: voices_all.sh done → he listens (which languages are good) → go.sh → voices_on.sh. Still to answer: Aki / Ruth in 14, 20, 11? · script question + 2 Oregon machines in this deploy?
   🐞 voices_all 1227-150320-46a52d stopped 10:13 after the 30 Tigrinya readings (safe): changing the brain INSIDE a running program (very likely: after the first reading Chatterbox adds `patched_model` to t3, so load_state_dict no longer fits;
   real error not seen yet). FIX: style_cards.py reads the other languages in a second, fresh program; job field `have` = folder of finished readings (copied, not made again); `voices_all.sh goon <order>` goes on. Use the NEW order number for voices_on.sh.
+  ✅ 1227-152417-fac011 (10:30): all 70 readings; cause confirmed (`patched_model` keys). ⚠️ Two lost their words: Luwam English 1.0 s, Semhar Amharic 1.2 s (no listening AI there). FIX for every film: voice_job.lost_words() (am > 18, other
+  > 24 letters a second = words missing) → up to 4 tries, then two halves; REDO="en_w1 am_w4" voices_all.sh goon <order> makes only those again (uploads voice_job.py + style_cards.py, so go.sh soon after). NEXT: he listens → redo → go.sh → voices_on.sh <newest order>.
   base.json can hold {"base", "by_lang": {"ti": …}} so the other languages keep their brain.
   NEXT: he picks 3 women → names from him → style cards (style_cards.sh with the 3 cards) → new ids in API / page / worker, Hana / Zuri / Ayana into RETIRED_VOICES (edits of old films keep them) → blind old / new brain → switch by_lang.
 - ⏭️ **NEXT DEPLOY, ALL TOGETHER, AFTER THE TRAINING (Fik, Dec 26 20:37; he gave the go, NOT built yet; don't deploy it piece by piece):**

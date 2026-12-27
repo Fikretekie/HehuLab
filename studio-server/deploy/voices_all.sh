@@ -3,24 +3,27 @@
 # the 2 new men (12 and 10) and Liban, Dawit, Omari without the journalist. These readings become the ▶ samples in the Studio. New voice ids: nothing in today's films changes.
 #   bash ~/voices_all.sh                -> starts it
 #   bash ~/voices_all.sh page <order>   -> the page again (starts nothing)
+#   REDO="en_w1 am_w4" bash ~/voices_all.sh goon <order>   -> the same, and these readings are made new
 #   bash ~/voices_all.sh goon <order>   -> goes on after a stop: the finished readings of that order are kept, only the missing ones are made
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-CODE=${CODE:-studio-v1}; W=${2:-}; export HAVE=""
+CODE=${CODE:-studio-v1}; W=${2:-}; export HAVE="" REDO="${REDO:-}"
 if [ "${1:-}" = "goon" ]; then
   [ -n "$W" ] || { echo "Which order? For example: bash ~/voices_all.sh goon 1227-..."; exit 1; }
   HAVE="${P}jobs/$W/out/"
   echo "0. The finished readings of $W are kept: $(aws s3 ls s3://$B/$HAVE | wc -l)"
-  echo "   Why it stopped (for Claude):"
+  [ -z "$REDO" ] || echo "   Made new: $REDO"
+  echo "   Why it stopped (for Claude; empty = it did not stop):"
   aws s3 cp s3://$B/${P}jobs/$W/status.json - 2>/dev/null | python3 -c "
 import json,re,sys
-t=str(json.load(sys.stdin).get('owner_error') or 'not written down')
+t=str(json.load(sys.stdin).get('owner_error') or '')
 print('   '+re.sub(r'(sk-|hf_|AKIA)\S+','(key hidden)',t)[-700:].replace(chr(10),chr(10)+'   '))"
 fi
 if [ "${1:-start}" = "start" ] || [ "${1:-}" = "goon" ]; then
-  echo "1. Putting the new voice maker on our server (only this one file)..."
+  echo "1. Putting the new voice maker on our server (only these two files)..."
+  curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/voice_job.py" -o /tmp/voice_job.py && grep -q 'def lost_words' /tmp/voice_job.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   curl -fsSL "https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server/worker/style_cards.py" -o /tmp/style_cards.py && grep -q 'def finished' /tmp/style_cards.py || { echo "   STOP: GitHub gave the old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
-  aws s3 cp /tmp/style_cards.py s3://$B/${P}worker/style_cards.py --only-show-errors && echo "   ✓ done" || { echo "   STOP: the file could not be saved. Nothing was started."; exit 1; }
+  aws s3 cp /tmp/voice_job.py s3://$B/${P}worker/voice_job.py --only-show-errors && aws s3 cp /tmp/style_cards.py s3://$B/${P}worker/style_cards.py --only-show-errors && echo "   ✓ done" || { echo "   STOP: the file could not be saved. Nothing was started."; exit 1; }
   W=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
   echo "2. The order for 5 women and 5 men ($W)..."
   W=$W python3 - <<'PY' || exit 1
@@ -34,7 +37,7 @@ people = [{"id": i, "card": f"jb_story1_{c}"} for i, c in (("w1", "woman18_br"),
 for k in [f"{b}/{f}" for b in (TI, ALL) for f in ("t3_hehu.pt", "tokenizer_hehu.json")] + [f"training/v2/cards2/cards/{o['card']}.pt" for o in people]:
     s3.head_object(Bucket=B, Key=k)
 job = {"id": W, "kind": "stylecards", "owner": "admin", "email": "", "style": "voice", "title": "🎙️ All new voices, every style and language",
-       "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "people": people, "have": os.environ.get("HAVE") or "", "brain_path": TI, "brain_other": ALL,
+       "created": datetime.now(timezone.utc).isoformat(), "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "people": people, "have": os.environ.get("HAVE") or "", "redo": os.environ.get("REDO", "").split(), "brain_path": TI, "brain_other": ALL,
        "lines": {"story": "ቅድሚ ብዙሕ ዓመታት፡ ኣብ ሓንቲ ንእሽቶ ዓዲ ኣብ ከበሳ ኤርትራ፡ ሓደ ለባም ሰብኣይ ይነብር ነበረ። ንሱ ንኹሉ ሰብ ብፍቕሪ ይሰምዖ ነበረ።",
                  "news": "ሎሚ ኣብ ኣስመራ ሓድሽ ቤት ትምህርቲ ተኸፊቱ። ብዙሓት ስድራቤታት ኣብቲ ስነ-ስርዓት ተሳቲፎም።",
                  "lively": "ሓድሽ ነገር መጺኡ! ሀሁላብ ስቱድዮ፡ ቪድዮኹም ብቋንቋኹም ብቐሊሉ ስርሑ!"},
