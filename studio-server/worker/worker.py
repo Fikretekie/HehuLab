@@ -3690,6 +3690,20 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
+def do_scene3d(jobs, jid, job, work):
+    """🛠️ Owner test (Dec 28): a short 3D film by Blender on our graphics card (scene3d_job.py). Not for customers yet."""
+    import importlib
+    import scene3d_job
+    importlib.reload(scene3d_job)
+    for f in ("scene3d_mark.png", "scene3d_title.png"):  # (only *.py files come with the machine)
+        s3.download_file(jobs.b, f"{jobs.p}worker/{f}", str(HERE / f))
+    film, rep = scene3d_job.film(job, work, sh, log, lambda p, m: jobs.status(jid, status="running", progress=p, message=m))
+    key = f"{jobs.p}jobs/{jid}/out/{film.name}"
+    s3.upload_file(str(film), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+    jobs.status(jid, report=rep)
+    return [key], "The 3D test is ready"
+
+
 def do_ad(jobs, jid, job, work):
     """📣 Dec 27 (Fik): the professional ad: voice → the talking avatar (one side) → the moving page with the numbers (other side), wide + upright → our own music.
     The voice and the avatar are kept (ad_kept/<print>), so an edit or 🔁 Try again never reads or draws the same thing twice."""
@@ -4125,6 +4139,8 @@ def process(jobs, jid, root):
             outs, note = do_voicelearn(jobs, jid, job, work)
         elif job["kind"] == "avatartest":
             outs, note = do_avatartest(jobs, jid, job, work)
+        elif job["kind"] == "scene3d":
+            outs, note = do_scene3d(jobs, jid, job, work)
         elif job["kind"] == "align":
             outs, note = do_align(jobs, jid, job, work)
         elif job["kind"] == "train":
