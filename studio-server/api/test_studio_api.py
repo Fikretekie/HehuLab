@@ -2972,7 +2972,7 @@ def test_3d_scenes(api):
     plain = job({"text": sc["text"], "image": pic, "motion": False}, {"text": "ሰላም", "image": "studio/uploads/a.jpg", "motion": False})
     q, q0 = api.quote(j, minimum=0), api.quote(plain, minimum=0)
     assert abs(q["price_usd"] - q0["price_usd"] - api.shot_price(shot)) < 0.02 and q["scenes_3d"] == 1 and "scenes_3d" not in q0 and q["pictures"] == 0
-    assert abs(q["cost_usd"] - q0["cost_usd"] - 20 / 60 * api.GPU_RATE) < 0.02 and q["ready_in_minutes"] - q0["ready_in_minutes"] == 20
+    assert abs(q["cost_usd"] - q0["cost_usd"] - 22 / 60 * api.GPU_RATE) < 0.02 and q["ready_in_minutes"] - q0["ready_in_minutes"] == 22
     assert api.edit_changes(j, json.loads(json.dumps(j))) == []
     code, up = call(api, "POST", "/studio/uploads", {"type": "image/jpeg", "purpose": "scene3d"})
     assert code == 200 and api.is_real_photo(up["key"])

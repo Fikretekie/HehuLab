@@ -257,7 +257,7 @@ EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed sc
 
 # 🛠️ Dec 28 (Fik: "that's the look I want"): GPU minutes for one 3D scene (8 seconds of film). few = measured on Dec 28 (3.1 s a picture, 192 pictures);
 # many / army = my guess until deploy/scene3d_test.sh has measured the big army. The same numbers stand in components/studioApi.js.
-SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 20.0}
+SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0}
 CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
 
 
