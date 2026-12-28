@@ -36,7 +36,8 @@ print("STEP devices", flush=True); pr.refresh_devices(); hit = [d for d in pr.de
 print("STEP found", [d.name for d in pr.devices], flush=True)
 if not hit: raise SystemExit("no " + kind + " card")
 for d in pr.devices: d.use = d.type == kind
-S.cycles.device = "GPU"; S.cycles.use_denoising = True; S.cycles.denoiser = "OPTIX" if kind == "OPTIX" else "OPENIMAGEDENOISE"
+S.cycles.device = "GPU"  # (the scene tries the grain cleaners itself)
+S.cycles.use_denoising = False; S.cycles.denoiser = "OPENIMAGEDENOISE"
 bpy.ops.mesh.primitive_monkey_add(); c = bpy.data.objects.new("c", bpy.data.cameras.new("c")); c.location = (0, 0, 6); S.collection.objects.link(c); S.camera = c
 S.cycles.samples = 4; S.render.resolution_x = S.render.resolution_y = 128; S.render.filepath = sys.argv[2]
 print("STEP picture", flush=True); bpy.ops.render.render(write_still=True); print("PROBE_OK", hit[0].name, flush=True)
@@ -87,27 +88,37 @@ def film(job, work, sh, log, say, scene="scene3d_gallabat.py"):
     env = {**env, "KINDS": kind, "GPU": "1", "OUT": str(out), "SPP": str(job.get("samples") or 96), "LIMIT_MIN": str(job.get("limit_min") or 45)}
     say(10, "Building the scene")
     t1, times, device, tail = time.time(), [], "", []
-    p = subprocess.Popen([str(py), "-u", str(HERE / scene), "x", str(n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=str(work))
-    samples = 0
-    for line in p.stdout:
-        line = line.strip()
-        if time.time() - t1 > 80 * 60:  # 🛑 never an endless bill
-            p.kill()
-            raise RuntimeError(f"too slow: {len(times)} of {n} pictures in 80 minutes on {device}")
-        m = re.match(r"FRAME (\d+) ([\d.]+) (\d+) (\d+)$", line)
-        if m:
-            times.append(float(m[2]))
-            samples, left = int(m[4]), int(m[3])
-            each = sorted(times[-8:])[len(times[-8:]) // 2]
-            if len(times) % 5 == 1:
-                say(12 + round(80 * (n - left) / n), f"Picture {n - left} of {n} · {each:.0f} s each · about {max(1, round(each * left / 60))} min left")
-        elif line.startswith("DEVICE"):
-            device = line[7:]
-            log("🛠️ " + line)
-        elif line and "Deprecation" not in line and not re.match(r"[\d:.]+\s+render", line):
-            tail = (tail + [line])[-15:]
-    if p.wait() != 0 or len(list(out.glob("[0-9]*.png"))) < n:
-        raise RuntimeError("Blender stopped: " + " | ".join(tail)[-900:])
+    samples, notes = 0, []
+    for way in ((kind, "CUDA") if kind == "OPTIX" else (kind,)):
+        env["KINDS"], tail = way, []
+        p = subprocess.Popen([str(py), "-u", str(HERE / scene), "x", str(n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=str(work))
+        for line in p.stdout:
+            line = line.strip()
+            if time.time() - t1 > 80 * 60:  # 🛑 never an endless bill
+                p.kill()
+                raise RuntimeError(f"too slow: {len(times)} of {n} pictures in 80 minutes on {device}")
+            m = re.match(r"FRAME (\d+) ([\d.]+) (\d+) (\d+)$", line)
+            if m:
+                times.append(float(m[2]))
+                samples, left = int(m[4]), int(m[3])
+                each = sorted(times[-8:])[len(times[-8:]) // 2]
+                if len(times) % 5 == 1:
+                    say(12 + round(80 * (n - left) / n), f"Picture {n - left} of {n} · {each:.0f} s each · about {max(1, round(each * left / 60))} min left")
+            elif line.startswith("CLEANER"):
+                notes.append(line)
+                log("🛠️ " + line)
+            elif line.startswith("DEVICE"):
+                device = line[7:]
+                log("🛠️ " + line)
+            elif line and "Deprecation" not in line and not re.match(r"[\d:.]+\s+render", line):
+                tail = (tail + [line])[-15:]
+        if p.wait() != 0 or len(list(out.glob("[0-9]*.png"))) < n:
+            if way == "OPTIX":  # ♻️ the back-up way goes on with the pictures that are ready
+                notes.append("OPTIX stopped: " + " | ".join(tail)[-300:])
+                log("🛠️ " + notes[-1])
+                continue
+            raise RuntimeError("Blender stopped: " + " | ".join(tail)[-900:] + (" ## " + " ; ".join(notes) if notes else ""))
+        break
     drawing = time.time() - t1
     say(94, "Joining the pictures")
     final = work / "gallabat_3d.mp4"
@@ -117,4 +128,4 @@ def film(job, work, sh, log, say, scene="scene3d_gallabat.py"):
         f"tpad=stop_mode=clone:stop_duration={job.get('hold', 1)},format=yuv420p[o]",
         "-map", "[o]", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-movflags", "+faststart", str(final)])
     return final, {"seconds": round(n / 24, 1), "frames": n, "device": device, "samples": samples, "install_s": round(installed), "drawing_s": round(drawing),
-                   "frame_s": round(sum(times) / max(1, len(times)), 1), "slowest_s": max(times or [0]), "way": kind, **({"first_try": why} if why else {})}
+                   "frame_s": round(sum(times) / max(1, len(times)), 1), "slowest_s": max(times or [0]), "way": way, "cleaner": notes, **({"first_try": why} if why else {})}

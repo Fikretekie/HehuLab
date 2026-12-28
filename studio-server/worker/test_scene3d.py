@@ -55,3 +55,20 @@ def test_way_in(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "PROBE", "raise SystemExit('no card')")
     with pytest.raises(RuntimeError, match="OPTIX: .*no card.*CUDA: .*no card"):
         S.way_in(sys.executable, tmp_path, S.surroundings(), print)
+
+
+def test_optix_dies_in_the_film(tmp_path, monkeypatch):
+    """OPTIX makes 3 pictures and dies → CUDA makes the other ones, the ready ones are kept."""
+    (tmp_path / "fake.py").write_text("""import os, subprocess, sys
+n = int(sys.argv[2]); out = os.environ["OUT"]; os.makedirs(out, exist_ok=True); print("DEVICE", os.environ["KINDS"]); print("CLEANER oidn-gpu")
+for f in range(1, n + 1):
+    p = out + "/%04d.png" % f
+    if os.path.exists(p): continue
+    if os.environ["KINDS"] == "OPTIX" and f == 4: raise RuntimeError("Failed to create OptiX denoiser")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=1920x1080", "-frames:v", "1", p], check=True)
+    print("FRAME %d 1.0 %d 96" % (f, n - f), flush=True)
+""")
+    monkeypatch.setattr(S, "setup", lambda sh_, log: Path(sys.executable))
+    monkeypatch.setattr(S, "way_in", lambda *a: ("OPTIX", []))
+    film, rep = S.film({"frames": 12}, tmp_path, sh, print, lambda p, m: None, scene=str(tmp_path / "fake.py"))
+    assert rep["way"] == "CUDA" and film.exists() and any("Failed to create" in x for x in rep["cleaner"]) and len(list((tmp_path / "frames").glob("*.png"))) == 12

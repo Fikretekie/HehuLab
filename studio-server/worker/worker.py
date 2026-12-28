@@ -3697,7 +3697,11 @@ def do_scene3d(jobs, jid, job, work):
     importlib.reload(scene3d_job)
     for f in ("scene3d_mark.png", "scene3d_title.png"):  # (only *.py files come with the machine)
         s3.download_file(jobs.b, f"{jobs.p}worker/{f}", str(HERE / f))
-    film, rep = scene3d_job.film(job, work, sh, log, lambda p, m: jobs.status(jid, status="running", progress=p, message=m))
+    try:
+        film, rep = scene3d_job.film(job, work, sh, log, lambda p, m: jobs.status(jid, status="running", progress=p, message=m))
+    except Exception as e:
+        jobs.status(jid, report={"error": str(e)[-1800:]})  # (owner_error keeps only the last 300 letters)
+        raise
     key = f"{jobs.p}jobs/{jid}/out/{film.name}"
     s3.upload_file(str(film), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
     jobs.status(jid, report=rep)

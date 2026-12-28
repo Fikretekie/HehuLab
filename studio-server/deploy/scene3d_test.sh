@@ -38,6 +38,7 @@ for i in $(seq 1 360); do
   LINE=$(aws s3 cp s3://$B/${P}jobs/$W/status.json - 2>/dev/null | python3 -c "import json,sys; s=json.load(sys.stdin); print(s.get('status',''), '·', s.get('message',''))" 2>/dev/null)
   [ -n "$LINE" ] && [ "$LINE" != "$LAST" ] && echo "   $(TZ=America/New_York date +%H:%M) $LINE" && LAST=$LINE
   case "$LINE" in done*|failed*) break;; esac
+  case "$LINE" in queued*) [ $((i % 9)) = 0 ] && { aws lambda invoke --function-name hehulab-studio-api --cli-binary-format raw-in-base64-out --payload '{"hehu_wake": {"why": "script"}}' $D/wake.json >/dev/null 2>&1; echo "   $(TZ=America/New_York date +%H:%M) still waiting, asked again: $(cat $D/wake.json)"; };; esac
   sleep ${NAP:-20}
 done
 W=$W python3 - <<'PY'

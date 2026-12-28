@@ -443,7 +443,7 @@ if os.environ.get("GPU"):
             pr.compute_device_type=kind; pr.refresh_devices(); hit=[d for d in pr.devices if d.type==kind]
             if not hit: continue
             for d in pr.devices: d.use=d.type==kind
-            c.device="GPU"; c.denoiser="OPTIX" if kind=="OPTIX" else "OPENIMAGEDENOISE"; used=kind+" "+hit[0].name; break
+            c.device="GPU"; used=kind+" "+hit[0].name; break
         except Exception as e: print("no",kind,e,flush=True)
     if used=="CPU": raise SystemExit("NO_GPU: Blender does not see the graphics card")
 S.render.resolution_x=1920; S.render.resolution_y=1080; S.render.resolution_percentage=pct; S.render.fps=FPS
@@ -452,11 +452,25 @@ try: S.view_settings.look="AgX - Medium High Contrast"
 except Exception as e: print(e)
 S.render.image_settings.file_format="PNG"; S.render.image_settings.compression=15; S.render.image_settings.color_mode="RGB"
 print("DEVICE",used,"SAMPLES",c.samples,flush=True)
+# 🧹 the grain cleaner: Dec 28 (order 1228-181738-96db61) the card's own one (OptiX) could not start on our machine → Open Image Denoise first, on the card, then on the processor, then no cleaner but more samples
+def cleaner(name):
+    c.use_denoising=name!="none"; c.denoiser="OPTIX" if name=="optix" else "OPENIMAGEDENOISE"
+    if hasattr(c,"denoising_use_gpu"): c.denoising_use_gpu=name=="oidn-gpu"
+    if name=="none": c.samples=max(c.samples,192)
+    print("CLEANER",name,flush=True)
+CLEAN=os.environ.get("CLEANERS","oidn-gpu,oidn-cpu,none").split(","); cleaner(CLEAN[0])
+def draw():
+    while True:
+        try: bpy.ops.render.render(write_still=True); return
+        except RuntimeError as e:
+            print("CLEANER_FAILED",CLEAN[0],str(e).strip().replace("\n"," ")[:200],flush=True)
+            if len(CLEAN)<2 or "enois" not in str(e): raise
+            CLEAN.pop(0); cleaner(CLEAN[0])
 frames=[int(x) for x in os.environ["FRAMES"].split(",")] if os.environ.get("FRAMES") else range(1,N+1); start=time.time(); done=0
 for i,f in enumerate(frames):
     p="%s/%04d.png"%(OUT,f)
     if os.path.exists(p): continue
-    a=time.time(); S.frame_set(f); S.render.filepath=OUT+"/part.png"; bpy.ops.render.render(write_still=True); os.replace(OUT+"/part.png",p); done+=1; dt=time.time()-a
+    a=time.time(); S.frame_set(f); S.render.filepath=OUT+"/part.png"; draw(); os.replace(OUT+"/part.png",p); done+=1; dt=time.time()-a
     left=len(frames)-i-1; print("FRAME %d %.1f %d %d"%(f,dt,left,c.samples),flush=True)
     if done==3 and dt*left>LIMIT and c.samples>32: c.samples=max(32,int(c.samples*LIMIT/(dt*left))); print("FEWER_SAMPLES",c.samples,flush=True)
 print("ALL_DONE %.0f"%(time.time()-start),flush=True)
