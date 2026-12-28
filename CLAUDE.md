@@ -415,6 +415,8 @@ session, not here.
   Real time here: 18 min 45 s for ONE picture on 2 processors without a GPU. NOT tested: our GPU machine, moving film, cost. The place is invented (no photo of the real crossing used). ✅ **LOOK APPROVED (Fik 12:45: "that's the look I want… add that for the AI tally looks like video").**
   🎬 5-SECOND MOVING TEST BUILT Dec 28 (rough preview watched here: wheels, dust, gate, flag; NOT run on the GPU): deploy/scene3d_test.sh start | page <order> → job kind `scene3d` (worker scene3d_job.py + scene3d_gallabat.py, Blender in its own
   folder /opt/blender3d, 1920x1080, 24 a second, 120 pictures; fewer samples by itself when over 45 min, stops at 80 min). Gives the real minutes + cost for each second. After it: his go for the Studio card "How it happened" (after the news test / testers).
+  🐞 1st GPU run failed Dec 28 13:12 (order 1228-180854-0e62e9, "basic_string null" right where Blender opens the graphics card; cause likely: no USER / HOME on the machine, NOT proven). Now: surroundings() + a tiny test picture first,
+  OPTIX → CUDA (way_in). Told Fik 13:09: the test does NOT add a service; a real card needs a library of 3D models + an AI step that places them.
   Always the words "Reconstruction · made with AI"; facts only from the script / sources; real leaders = real photo only; our own design, never AiTelly's.
 - 🔠🏗️ **BIGGER GRAPHICS TEXT — BUILT Dec 27 (Fik 15:46: "graphic title 16, text 14, check other news agencies"):** worker G_TITLE 0.062 : G_TEXT 0.054 of the height = 16 : 14 (text was 0.034 = 27 px letters; AMI-tv asks ≥ 48 px, Clearcast ≥ 30 lines), panel 28 → 35%, name strip 32 → 42%,
   subtitles stand above the name strip while it shows (straps). Scenes that an edit keeps have the old size.

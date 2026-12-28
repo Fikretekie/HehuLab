@@ -438,7 +438,7 @@ c.transparent_max_bounces=72; S.render.use_persistent_data=True; S.render.use_mo
 used="CPU"
 if os.environ.get("GPU"):
     pr=bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX","CUDA"):
+    for kind in os.environ.get("KINDS","OPTIX,CUDA").split(","):
         try:
             pr.compute_device_type=kind; pr.refresh_devices(); hit=[d for d in pr.devices if d.type==kind]
             if not hit: continue

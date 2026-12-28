@@ -28,6 +28,7 @@ print("ALL_DONE 1")
 def test_film(tmp_path, monkeypatch):
     (tmp_path / "fake.py").write_text(FAKE)
     monkeypatch.setattr(S, "setup", lambda sh_, log: Path(sys.executable))
+    monkeypatch.setattr(S, "way_in", lambda *a: ("CUDA", []))
     said = []
     film, rep = S.film({"frames": 24}, tmp_path, sh, print, lambda p, m: said.append((p, m)), scene=str(tmp_path / "fake.py"))
     x = sh(["ffprobe", "-v", "error", "-show_entries", "stream=width,height,nb_frames,pix_fmt", "-of", "csv=p=0", str(film)]).strip()
@@ -38,5 +39,19 @@ def test_film(tmp_path, monkeypatch):
 def test_no_graphics_card(tmp_path, monkeypatch):
     (tmp_path / "fake.py").write_text(FAKE)
     monkeypatch.setattr(S, "setup", lambda sh_, log: Path(sys.executable))
+    monkeypatch.setattr(S, "way_in", lambda *a: ("CUDA", []))
     with pytest.raises(RuntimeError, match="NO_GPU"):
         S.film({"frames": 24, "samples": 1}, tmp_path, sh, print, lambda p, m: None, scene=str(tmp_path / "fake.py"))
+
+
+def test_way_in(tmp_path, monkeypatch):
+    """OPTIX dies like on Dec 28 → CUDA is used; both dead → the real reason of both is said."""
+    monkeypatch.setattr(S, "PROBE", "import sys, os\nprint('STEP devices', flush=True)\nif sys.argv[1] == 'OPTIX': os.abort()\nassert os.environ['USER'] and os.environ['HOME']\nprint('PROBE_OK L40S')")
+    monkeypatch.setattr(S, "HOME", tmp_path)
+    for k in ("HOME", "USER"):
+        monkeypatch.delenv(k, raising=False)
+    kind, why = S.way_in(sys.executable, tmp_path, S.surroundings(), print)
+    assert kind == "CUDA" and "STEP devices" in why[0]
+    monkeypatch.setattr(S, "PROBE", "raise SystemExit('no card')")
+    with pytest.raises(RuntimeError, match="OPTIX: .*no card.*CUDA: .*no card"):
+        S.way_in(sys.executable, tmp_path, S.surroundings(), print)
