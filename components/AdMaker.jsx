@@ -29,8 +29,8 @@ export function withFaces(parts, when, speed) {
   });
 }
 
-const Box = ({ title, help, children, id }) => (
-  <section id={id} className="rounded-2xl border-2 border-line p-4">
+const Box = ({ title, help, children, id, now }) => (
+  <section id={id} data-ask-now={now ? "1" : undefined} className="rounded-2xl border-2 border-line p-4">
     <h2 className="text-xl font-extrabold">{title}</h2>
     {help && <p className="mt-1 text-base text-muted">{help}</p>}
     <div className="mt-3">{children}</div>
@@ -68,7 +68,11 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
   useEffect(() => { let on = true; setAutoColor(""); if (logoUrl) logoColor(logoUrl).then((c) => on && setAutoColor(c)); return () => { on = false; }; }, [logoUrl]);
   const set = (x) => setAd((a) => ({ ...a, ...(typeof x === "function" ? x(a) : x) }));
   const setForm = (x) => set((a) => ({ form: { ...a.form, ...x } }));
-  const done = (k) => set((a) => ({ asked: { ...a.asked, [k]: 1 } }));
+  // 🐞 Dec 27 (Fik was stuck: "This is right" did nothing after ✏️ Change): the answer also closes its box, and the open question comes into view
+  const done = (k) => {
+    set((a) => ({ asked: { ...a.asked, [k]: 1 } })); setOpen(null);
+    setTimeout(() => { if (alive.current) document.querySelector("[data-ask-now]")?.scrollIntoView({ behavior: "smooth", block: "center" }); }, 80);
+  };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { setAll(!easy); }, [easy]);
@@ -244,7 +248,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       </div>
       {err && <div role="alert" className="flex items-start justify-between gap-3 rounded-2xl border-2 border-accent p-4 font-bold"><span>⚠️ {err}</span><button type="button" aria-label="Close" onClick={() => setErr("")}>✕</button></div>}
       {shown.map((s, i) => { const isOpen = !easy || edit ? (edit ? open === s.k : true) : i === next || open === s.k; return isOpen
-        ? <Box key={s.k} id={`ad-${s.k}`} title={easy && i === next ? `👉 ${s.title}` : s.title}>{s.body}{(edit || (easy && i !== next)) && <button type="button" className="mt-3 block text-sm font-bold text-muted underline" onClick={() => setOpen(null)}>Close</button>}</Box>
+        ? <Box key={s.k} id={`ad-${s.k}`} now={easy && !edit && i === next} title={easy && i === next ? `👉 ${s.title}` : s.title}>{s.body}{(edit || (easy && i !== next)) && <button type="button" className="mt-3 block text-sm font-bold text-muted underline" onClick={() => setOpen(null)}>Close</button>}</Box>
         : <button key={s.k} type="button" className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-2 text-left" onClick={() => setOpen(s.k)}><span className="min-w-0"><span className="text-sm text-muted">{s.short || s.title}</span><br /><b className="break-words">✅ {s.say}</b></span><span className="shrink-0 font-bold text-brand">✏️ Change</span></button>; })}
 
       {ad.parts.length > 0 && (
