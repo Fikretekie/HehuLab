@@ -417,7 +417,9 @@ session, not here.
   folder /opt/blender3d, 1920x1080, 24 a second, 120 pictures; fewer samples by itself when over 45 min, stops at 80 min). Gives the real minutes + cost for each second. After it: his go for the Studio card "How it happened" (after the news test / testers).
   🐞 1st GPU run failed Dec 28 13:12 (order 1228-180854-0e62e9, "basic_string null" right where Blender opens the graphics card; cause likely: no USER / HOME on the machine, NOT proven). Now: surroundings() + a tiny test picture first,
   OPTIX → CUDA (way_in). 2nd run 13:29 (1228-181738-96db61, waited 11 min for a machine): the card OPENED, then "Failed to create OptiX denoiser" → grain cleaner = Open Image Denoise on the card → processor → none; OPTIX dying in the film → CUDA goes on; the
-  whole reason is in report.error; the script asks for a machine again every 3 min. Told Fik 13:09: the test does NOT add a service; a real card needs a library of 3D models + an AI step that places them.
+  whole reason is in report.error; the script asks for a machine again every 3 min.
+  ✅ **3rd run WORKED (Dec 28 13:45, order 1228-183620-20d0c1, page listen/1228-183620-20d0c1):** 5 s Full HD, 120 pictures, 3.1 s each, 96 samples, OPTIX + Open Image Denoise on the card, install 6 s, 417 s in all = $0.26 (+ about $0.19 start + idle, my estimate);
+  drawing about $0.05 a second of film, so 1 minute = about 74 min of drawing, about $2.80 on one machine. I have not seen the film. WAITING: does he like it. Told Fik 13:09: the test does NOT add a service; a real card needs a library of 3D models + an AI step that places them.
   Always the words "Reconstruction · made with AI"; facts only from the script / sources; real leaders = real photo only; our own design, never AiTelly's.
 - 🔠🏗️ **BIGGER GRAPHICS TEXT — BUILT Dec 27 (Fik 15:46: "graphic title 16, text 14, check other news agencies"):** worker G_TITLE 0.062 : G_TEXT 0.054 of the height = 16 : 14 (text was 0.034 = 27 px letters; AMI-tv asks ≥ 48 px, Clearcast ≥ 30 lines), panel 28 → 35%, name strip 32 → 42%,
   subtitles stand above the name strip while it shows (straps). Scenes that an edit keeps have the old size.
