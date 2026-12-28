@@ -576,7 +576,7 @@ export const libraryEdit = (id, patch) => call(`/studio/library/${id}`, { method
 export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { method: "POST", body: {} });
 
 // ---------- 📣 Dec 27: the ad maker (components/AdMaker.jsx) — the same rules as the server's ad_part_seconds / ad_quote ----------
-export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write", …}
+export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write" | "sounds", …}
 export const getAd = (id) => call(`/studio/ad/plan/${id}`);
 export const findPlace = (q) => call("/studio/places", { method: "POST", body: { q } }); // 🗺️ where a place really is
 export const adFaces = () => call("/studio/ad/faces");

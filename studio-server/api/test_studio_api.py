@@ -2879,6 +2879,32 @@ def test_ad_names_are_written_as_they_sound(api, monkeypatch):
     assert "Latin letters" in said[1]["messages"][1]["content"] and "Meksova" in said[1]["messages"][1]["content"] and v["parts"][0]["say"].startswith("መክሶቫ") and v["parts"][0]["title"] == "Meksova"
 
 
+def test_ad_shows_only_the_customers_words(api, monkeypatch):
+    """🖥️ Dec 27 (Fik: "the word hisab is in the preview but I did not write it"): no other word on the screen, and Meksova stays Meksova for the eyes."""
+    text = "ንስኹም ትዝውሩ፡ Meksova ድማ መዝገብኩም ይሕዝ።\nማይልታትኩም ይቖጽር፡ ናይ IFTA ሪፖርት ድማ የዳሉ።\nሎሚ ኣብ meksova.com ጀምሩ።"
+    said = _ad_world(api, monkeypatch, [{"words": {"Meksova": "መክሶቫ", "meksova.com": "መክሶቫ ዶት ኮም", "IFTA": "Ifta"}}, {"words": {}},
+                                        {"parts": [{"line": 1, "type": "hook", "title": "ሕሳብ *መን* ይሕዝ?", "big": "$29.99"}, {"line": 2, "type": "checks", "title": "*ማይልታትኩም* ይቖጽር", "rows": [{"name": "ሕሳብ"}]}, {"line": 3, "type": "close", "title": "ሎሚ *ጀምሩ*"}]}])
+    ask = {"do": "write", "name": "Meksova", "sell": "app", "lang": "ti", "length": 15, "form": {"about": "Books. $29.99", "contact": "meksova.com", "script": text}}
+    p = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", ask)[1]["id"])[1]["parts"]
+    assert "ሕሳብ" not in json.dumps(p, ensure_ascii=False) and [x["say"] for x in p] == text.split("\n") and p[0]["title"] == "ንስኹም ትዝውሩ" and p[0]["big"] == ""
+    assert [r["name"] for r in p[1]["rows"]] == ["ማይልታትኩም ይቖጽር", "ናይ IFTA ሪፖርት ድማ የዳሉ"] and p[2]["title"] == "ሎሚ *ጀምሩ*" and len(said) == 3
+    assert "መክሶቫ ድማ" in p[0]["sounds"] and "ኣይ ኤፍ ቲ ኤይ" in p[1]["sounds"] and "መክሶቫ ዶት ኮም" in p[2]["sounds"]
+    job = api.validate({**AD, "lang": "ti", "pro_ad": {**AD["pro_ad"], "avatar": None, "parts": p}})
+    assert job["pro_ad"]["parts"][0]["sounds"] == p[0]["sounds"]
+
+
+def test_ad_script_in_another_language(api, monkeypatch):
+    good = {"lines": {"1": "ሰላም ንዓኹም ኣብ Meksova።", "2": "ሎሚ ጀምሩ።"}, "words": {"Meksova": "መክሶቫ"}}
+    lie = {"lines": {"1": "You drive all week 50", "2": "Start 99"}}
+    _ad_world(api, monkeypatch, [lie, good])
+    assert api.ad_sounds(["You drive all week with Meksova.", "Start your free month today."], "ti") == (["ሰላም ንዓኹም ኣብ Meksova።", "ሎሚ ጀምሩ።"], ["ሰላም ንዓኹም ኣብ መክሶቫ።", None])
+    _ad_world(api, monkeypatch, [lie, lie])
+    with pytest.raises(ValueError, match="Tigrinya"):
+        api.ad_sounds(["You drive all week with Meksova."], "ti")
+    assert api.ad_sounds(["You drive all week."], "en") == (["You drive all week."], [None])  # the right language: nothing asked, nothing changed
+    assert api.ad_sounds(["Waxaan qabannaa xisaabta."], "so") == (["Waxaan qabannaa xisaabta."], [None])
+
+
 def test_ad_from_the_customers_words(api, monkeypatch):
     said = _ad_world(api, monkeypatch, [{"name": "Mesob", "sell": "shop", "about": "Coffee.", "offer": "Free over $40", "numbers": "", "contact": ""}] * 2)
 

@@ -15,13 +15,45 @@ const HAS = { big: ["count", "price", "ring", "hook"], label: ["steps", "count",
 const MOTIFS = [["", "✨ Moving light"], ["truck", "🚛 Truck on the road"], ["shop", "🏪 Shop at night"], ["cup", "☕ Hot cup"]];
 const EMPTY = { sell: "", link: "", name: "", form: { about: "", offer: "", numbers: "", contact: "", review: "", reviewer: "", script: "" }, review_ok: false, pics: [], avatar: null, when: "ends", side: "right", length: 15, parts: [], motif: "", color: "",
   music: "upbeat", caps: true, quality: "hd", voice: "", speed: 1, noLogo: false, asked: {},
-  tell: "", maybe: "", langId: "", faceFull: null, adLogo: null, exact: "" }; // tell = the one box · maybe = words that look like a script · faceFull null = by itself · adLogo = only for this ad · exact = the script these parts say word for word
+  tell: "", maybe: "", langId: "", faceFull: null, adLogo: null, exact: "", wordsLang: "", factsDone: "", touched: false }; // tell = the one box · maybe = words that look like a script · faceFull null = by itself · adLogo = only for this ad · exact = the script these parts say word for word · wordsLang = the language they are in · factsDone = the facts they were made from · touched = screen words changed by hand
 const r4k = (n) => Math.round(n * 100) / 100;
 const clean = (p) => ({ type: "hook", say: "", title: "", big: "", label: "", old: "", rows: [], pic: null, frame: "phone", who: "", button: "", places: [], distance: null, unit: "km", mark: "number", metal: "gold", face: false, take: 0, ...p });
 
 const LINK = /(?:https?:\/\/\S+)|(?:www\.\S+)|(?:[a-z0-9-]+\.)+(?:com|org|net|io|app|co|shop|store|ai|us|uk|ca|de|se|no|nl|it|fr|info|biz|me|tv|et|er|ke|eu|au|online|site)\b(?:\/\S*)?/i;
 const letters = (t) => String(t || "").replace(/\s/g, "").length;
 const sentences = (t) => String(t || "").split(/\n+|(?<=[.!?።፧])\s+/).filter((x) => letters(x) > 5).length;
+// 🖥️ Dec 27 (Fik: "it should only display my input, in real time"): the same cuts as the server (ad_lines, ad_short, ad_clauses), so the preview follows every letter
+export function adLines(text) {
+  const rows = String(text || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  let out = [];
+  for (const r of rows) out.push(...(rows.length === 1 || letters(r) > 95 ? r.split(/(?<=[.!?።፧])\s+/).map((x) => x.trim()).filter(Boolean) : [r]));
+  out = out.map((x) => x.replace(/\s+/g, " ").replace(/\*/g, "")).flatMap((x) => { const a = []; let c = ""; for (const w of x.split(" ")) { if (c && c.length + w.length + 1 > 380) { a.push(c); c = w; } else c = c ? `${c} ${w}` : w; } return c ? [...a, c.slice(0, 500)] : a; });
+  while (out.length > 1 && (out.length > 12 || Math.min(...out.map(letters)) < 9)) {
+    let best = 0, key = null;
+    for (let i = 0; i < out.length - 1; i++) { const a = letters(out[i]), b = letters(out[i + 1]), k = (Math.min(a, b) >= 9 ? 1e6 : 0) + a + b; if (key === null || k < key) { key = k; best = i; } }
+    out.splice(best, 2, `${out[best]} ${out[best + 1]}`);
+  }
+  return out;
+}
+const shortOf = (line) => { let o = ""; for (const w of line.split(/(?<=[.!?።፧፡,:])\s+/)[0].replace(/[.!?።፧]+$/, "").split(/\s+/).slice(0, 6)) { if (o.length + w.length > 60) break; o += (o ? " " : "") + w; } return o.replace(/[፡,:]+$/, ""); };
+const clausesOf = (line) => { const g = line.split(/[፡፣፤,;:።.!?፧]+(?:\s+|$)/).map((x) => x.trim()).filter(Boolean); return g.length >= 2 && g.length <= 4 && g.every((x) => x.length <= 44) ? g : []; };
+// new words → the parts, at once: a line that did not change keeps its picture; a changed line shows its own words (live = our AI has not made its picture yet)
+export function relines(old, text, contact = "") {
+  const lines = adLines(text), talk = old.filter((p) => p.say), left = [...talk];
+  const same = lines.map((x) => { const i = left.findIndex((p) => p.say === x); return i < 0 ? null : left.splice(i, 1)[0]; });
+  const out = lines.map((x, i) => {
+    const last = i === lines.length - 1, was = same[i];
+    if (was && (was.type === "close") === last) return was;
+    const at = talk[i] && left.includes(talk[i]) ? talk[i] : null, pic = at && ["photo", "screen"].includes(at.type) && !last && i ? { type: at.type, pic: at.pic, frame: at.frame } : null;
+    const ticks = i && !last && !pic ? clausesOf(x) : [];
+    return clean({ type: last && lines.length > 1 ? "close" : ticks.length ? "checks" : "hook", say: x, title: ticks.length ? "" : shortOf(x), rows: ticks.map((name) => ({ name, value: "" })), ...pic, ...(last ? { button: contact.split(/[\n;]/)[0].slice(0, 44) } : {}), face: Boolean(at?.face), live: true });
+  });
+  let n = 0;
+  for (const p of old) { if (p.say) n++; else if (out.length) out.splice(Math.min(n + out.filter((x) => !x.say).length, Math.max(1, out.length - 1)), 0, p); } // (a picture without voice stays)
+  return out.slice(0, 14);
+}
+const joined = (parts) => parts.map((p) => p.say).filter(Boolean).join("\n");
+const factsOf = (a) => JSON.stringify([a.name, a.sell, ...["about", "offer", "numbers", "contact", "review", "reviewer"].map((k) => a.form[k] || "")]);
 const foreign = (t, L) => (["ti", "am"].includes(L) ? (String(t || "").match(/[A-Za-z]{2,}[\w.]*/) || [])[0] : ""); // a word in Latin letters: a Tigrinya or Amharic voice may read it wrong
 
 // who talks when: ends = he opens and closes the ad (full = on the whole screen: only the first and the last part; beside the numbers: the first 5 seconds) · whole = always · custom = the ticks on the parts
@@ -42,9 +74,13 @@ const Box = ({ title, help, children, id, now }) => (
     <div className="mt-3">{children}</div>
   </section>
 );
-const Field = ({ label, help, value, onChange, rows = 1, max, placeholder }) => (
+// Easy: closed until he wants it. Editor: always open.
+const Fold = ({ easy, title, help, plain, children }) => (easy
+  ? <details className={plain ? "mt-3" : "rounded-2xl border-2 border-line p-4"}><summary className="cursor-pointer text-lg font-extrabold">{title}</summary>{help && <p className="mt-1 text-base text-muted">{help}</p>}<div className="mt-3">{children}</div></details>
+  : plain ? children : <Box title={title} help={help}>{children}</Box>);
+const Field = ({ label, help, value, onChange, onBlur, rows = 1, max, placeholder }) => (
   <label className="block"><span className="font-bold">{label}</span>{help && <span className="text-sm text-muted"> · {help}</span>}
-    {rows > 1 ? <textarea className="input mt-1 w-full" rows={rows} maxLength={max} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+    {rows > 1 ? <textarea className="input mt-1 w-full" rows={rows} maxLength={max} value={value} placeholder={placeholder} data-words={onBlur ? "1" : undefined} onBlur={onBlur} onChange={(e) => onChange(e.target.value)} />
       : <input className="input mt-1 w-full" maxLength={max} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />}</label>
 );
 
@@ -52,7 +88,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
   const first = useMemo(() => {
     if (edit) {
       const a = edit.job.pro_ad;
-      return { ...EMPTY, ...a, faceFull: a.face_full === true, exact: a.form?.script?.trim() || "", avatar: a.avatar?.id || null, form: { ...EMPTY.form, ...a.form }, motif: a.motif || "", color: a.color || "", caps: edit.job.subtitles !== false, quality: want4k ? "4k" : edit.job.quality, voice: edit.job.voice, speed: edit.job.speed || 1,
+      return { ...EMPTY, ...a, faceFull: a.face_full === true, exact: a.form?.script?.trim() || "", wordsLang: edit.job.lang, avatar: a.avatar?.id || null, form: { ...EMPTY.form, ...a.form }, motif: a.motif || "", color: a.color || "", caps: edit.job.subtitles !== false, quality: want4k ? "4k" : edit.job.quality, voice: edit.job.voice, speed: edit.job.speed || 1,
         noLogo: !edit.job.logo, asked: { sell: 1, lang: 1, know: 1, words: 1, facts: 1, logo: 1, pics: 1, avatar: 1, voice: 1, length: 1 }, parts: a.parts.map(clean),
         pics: a.parts.filter((p) => p.pic).map((p) => ({ key: p.pic, url: edit.job.links?.[p.pic], label: p.title || "", screen: p.type === "screen" })) };
     }
@@ -61,7 +97,8 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       if (s && s.parts) { // (an ad begun before Dec 27 evening: its language was not kept, its answers all stay)
         const asked = { ...(s.asked || {}) };
         if (asked.know || asked.voice) { asked.words = 1; if (asked.voice) asked.lang = 1; }
-        return { ...EMPTY, ...s, tell: s.tell || s.link || "", langId: s.langId || (/[\u1200-\u137f]/.test(s.parts.map((p) => p.say).join("")) ? "ti" : ""), form: { ...EMPTY.form, ...s.form }, asked };
+        return { ...EMPTY, ...s, tell: s.tell || s.link || "", langId: s.langId || (/[\u1200-\u137f]/.test(s.parts.map((p) => p.say).join("")) ? "ti" : ""), form: { ...EMPTY.form, ...s.form }, asked,
+          ...(s.parts.length && s.form?.script?.trim() && s.exact !== s.form.script.trim() ? { parts: relines(s.exact ? s.parts : s.parts.map((p) => ({ ...p, say: p.say ? `${p.say} ` : "" })), s.form.script, s.form.contact) } : {}) }; // (an ad that still said older words than the script: his own words at once)
       }
     } catch (e) { /* a new one */ }
     return { ...EMPTY, name: brandName || "", form: { ...EMPTY.form, script: "", about: "" }, tell: startText || startAbout };
@@ -76,11 +113,22 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
   const [pct, setPct] = useState(0);
   const [open, setOpen] = useState(null);
   const [factsOpen, setFactsOpen] = useState(false); // Easy: a short summary first, the boxes on ✏️
+  const [typing, setTyping] = useState(null); // the words while the customer writes them
+  const [seeAnswers, setSeeAnswers] = useState(false); // Easy: the answered questions are one line
+  const now = useRef(ad), working = useRef(false); now.current = ad;
   const theLogo = ad.adLogo ? ad.adLogo.url : logoUrl;
   const [autoColor, setAutoColor] = useState(""); // the logo's own color (the video machine reads it again when the browser may not)
   useEffect(() => { let on = true; setAutoColor(""); if (theLogo) logoColor(theLogo).then((c) => on && setAutoColor(c)); return () => { on = false; }; }, [theLogo]);
   const set = (x) => setAd((a) => ({ ...a, ...(typeof x === "function" ? x(a) : x) }));
-  const setForm = (x) => set((a) => ({ form: { ...a.form, ...x } }));
+  const setForm = (x) => set((a) => ({ form: { ...a.form, ...x }, ...("contact" in x ? { parts: a.parts.map((p) => (p.type === "close" && p.button === a.form.contact.split(/[\n;]/)[0].slice(0, 44) ? { ...p, button: x.contact.split(/[\n;]/)[0].slice(0, 44) } : p)) } : {}) }));
+  // 🗣️ one place for the words: what is typed is in the ad at once; when he is done, our AI makes the pictures of the new lines
+  const typeWords = (v, el) => {
+    setTyping(v);
+    set((a) => ({ form: { ...a.form, script: v }, ...(a.parts.length && v.trim() ? { parts: relines(a.parts, v, a.form.contact) } : {}) }));
+    if (el) showLine(v, el.selectionStart);
+  };
+  const showLine = (v, pos) => { if (!now.current.parts.length) return; const n = Math.max(0, adLines(v.slice(0, pos)).length - 1), i = relines(now.current.parts, v).findIndex(((k) => (p) => p.say && k++ === n)(0)); setAt(i < 0 ? null : i); };
+  const endWords = () => { setTyping(null); setAt(null); const a = now.current; if (working.current) return; if (a.parts.length && a.form.script.trim() && (a.parts.some((p) => p.live) || a.exact !== a.form.script.trim())) write(); };
   // 🐞 Dec 27 (Fik was stuck: "This is right" did nothing after ✏️ Change): the answer also closes its box, and the open question comes into view
   const done = (k) => {
     set((a) => ({ asked: { ...a.asked, [k]: 1 } })); setOpen(null);
@@ -106,7 +154,11 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
 
   const L = edit ? lang : ad.langId || lang;
   const langName = langs.find((x) => x.id === L)?.name || L;
-  const pickLang = (id) => { setLang(id); set({ langId: id }); };
+  const pickLang = (id) => { setLang(id); set({ langId: id }); if (ad.parts.length && id !== (ad.wordsLang || L)) write({ to: id }); };
+  useEffect(() => { // an ad from before this change: its facts are the ones it was made from; new words that wait get their pictures
+    set((a) => (a.parts.length ? { factsDone: a.factsDone || factsOf(a), wordsLang: a.wordsLang || L } : {}));
+    if (!edit && signedIn() && ad.parts.some((p) => p.live)) write();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const full = ad.faceFull ?? ad.when === "ends";
   const script = ad.form.script.trim();
   const canSpeak = voices.filter((v) => (!v.langs || v.langs.includes(L)) && (!v.retired || v.id === ad.voice) && (v.public !== false || v.id === ad.voice));
@@ -167,9 +219,50 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     try { const small = await smaller(f), key = await uploadPicture(small); set({ adLogo: { key, url: await readAs(small) }, noLogo: false }); if (!logoUrl) onLogo(f); done("logo"); } catch (e) { setErr(`“${f.name}” could not be uploaded: ${e.message}`); }
     setBusy("");
   }
-  const write = () => { if (needAccount("draw")) return; if (!ad.name.trim()) return setErr("Write the name of your business first."); if (!ad.form.about.trim() && !ad.form.script.trim()) return setErr("Tell us in a sentence what you sell first.");
-    return ask("write", { do: "write", lang: L, name: ad.name, sell: ad.sell || "shop", length: ad.length, form: ad.form, review_ok: ad.review_ok, pics: ad.pics.filter((p) => p.key).map(({ key, label, screen }) => ({ key, label, screen })) },
-      (r) => { set((a) => ({ parts: r.parts.map(clean), motif: r.motif || a.motif, exact: script, when: a.when === "custom" ? "ends" : a.when, asked: { ...a.asked, length: 1 } })); setTimeout(() => document.getElementById("ad-preview")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200); }); };
+  // fresh = the facts changed: every picture is made again; else a line that stayed the same keeps what it has
+  const write = async ({ to, fresh } = {}) => {
+    if (needAccount("draw")) return undefined;
+    const a = now.current, words = a.form.script.trim(), lang2 = to || L, from = a.wordsLang && a.wordsLang !== lang2 ? a.wordsLang : undefined, facts = factsOf(a);
+    if (!a.name.trim()) return setErr("Write the name of your business first.");
+    if (!a.form.about.trim() && !words) return setErr("Tell us in a sentence what you sell first.");
+    const had = a.parts.length > 0;
+    let again = false;
+    working.current = true;
+    await ask("write", { do: "write", lang: lang2, from, name: a.name, sell: a.sell || "shop", length: a.length, form: a.form, review_ok: a.review_ok, pics: a.pics.filter((p) => p.key).map(({ key, label, screen }) => ({ key, label, screen })) },
+      (r) => {
+        if (now.current.form.script.trim() !== words) { again = !document.activeElement?.dataset?.words; return; } // (he wrote on: these pictures are for older words)
+        set((x) => {
+          const ready = x.parts.filter((p) => p.say && !p.live), mine = words && had && !fresh && !from;
+          const keep = r.parts.map((n) => { const i = mine && n.say ? ready.findIndex((p) => p.say === n.say) : -1; return i < 0 ? null : ready.splice(i, 1)[0]; });
+          const kept = keep.map((p) => p?.pic).filter(Boolean), faces = x.parts.filter((p) => p.say).map((p) => p.face), custom = x.when === "custom" && had && words && !from;
+          let k = -1;
+          const parts = r.parts.map((n, i) => {
+            if (n.say) k++;
+            const face = custom ? Boolean(faces[k]) : false;
+            if (keep[i] && !(n.pic && !kept.includes(n.pic))) return { ...keep[i], sounds: n.sounds, face };
+            return clean({ ...n, face, ...(n.pic && kept.includes(n.pic) ? { pic: null, type: ["photo", "screen"].includes(n.type) ? "hook" : n.type } : {}) });
+          }).filter((p) => p.say || p.title || p.pic || p.rows.length);
+          const script = words ? joined(parts) : "";
+          return { parts, motif: x.motif || r.motif || "", form: { ...x.form, script }, exact: script, wordsLang: lang2, factsDone: facts, touched: fresh || from || !words ? false : x.touched, when: x.when === "custom" && !custom ? "ends" : x.when, asked: { ...x.asked, length: 1 } };
+        });
+        if (!had) setTimeout(() => document.getElementById("ad-preview")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200);
+      });
+    working.current = false;
+    return again && alive.current ? write({ to }) : undefined;
+  };
+  // ✅ "This is right": the ad follows by itself
+  const factsRight = () => {
+    if (!ad.name.trim() || !(ad.form.about.trim() || script)) return setErr("Write the name of your business and what you sell first.");
+    setErr(""); setFactsOpen(false); setTyping(null); setAt(null); done("facts");
+    if (!ad.parts.length) return undefined;
+    setSeeAnswers(false);
+    setTimeout(() => document.getElementById("ad-preview")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200);
+    const fresh = Boolean(ad.factsDone) && ad.factsDone !== factsOf(ad);
+    if (busy) return undefined;
+    if (fresh && ad.touched && !window.confirm("Make the ad again with your new facts? The words on the screen that you changed by hand are replaced.")) return set((a) => ({ factsDone: factsOf(a) }));
+    if (fresh || (script && (ad.exact !== script || ad.parts.some((p) => p.live)))) write({ fresh });
+    return undefined;
+  };
   async function addPics(files) {
     if (needAccount("upload")) return;
     setErr(""); setBusy("upload");
@@ -183,7 +276,10 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     }
     setBusy("");
   }
-  const setPart = (i, x) => set((a) => ({ parts: (a.when === "custom" ? a.parts : a.parts).map((p, k) => (k === i ? { ...p, ...x } : p)) }));
+  const setPart = (i, x) => set((a) => {
+    const parts = a.parts.map((p, k) => (k === i ? { ...p, ...x, ...("say" in x ? { sounds: undefined } : "face" in x || "take" in x ? {} : { live: false }) } : p));
+    return "say" in x ? { parts, ...(a.form.script.trim() ? { form: { ...a.form, script: joined(parts) }, exact: joined(parts) } : {}) } : { parts, touched: a.touched || !("face" in x || "take" in x) };
+  });
   const move = (i, d) => set((a) => { const p = [...a.parts]; const [x] = p.splice(i, 1); p.splice(i + d, 0, x); return { parts: p }; });
   async function make() {
     if (needAccount("make")) return;
@@ -194,8 +290,21 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     if (noPlace >= 0) return setErr(`The map in part ${noPlace + 1} has no place yet. Add one, or remove the part.`);
     if (ad.parts.some((p) => p.type === "quote") && !ad.review_ok) return setErr("Please tick that the review is real and that you may use it.");
     if (ad.avatar && !parts.some((p) => p.face && p.say.trim())) return setErr("Your presenter has nothing to say yet. Pick when the presenter talks.");
+    if (ad.wordsLang && ad.wordsLang !== L) return setErr(`The words of your ad are not in ${langName} yet. Press “Try again” first.`);
     setErr(""); setBusy("make");
     try {
+      // 🔤 in the background: a Tigrinya or Amharic voice gets every English word as it sounds; people still see your letters
+      const need = parts.map((p, i) => i).filter((i) => foreign(parts[i].say, L) && !parts[i].sounds);
+      if (need.length) {
+        const { id } = await startAd({ do: "sounds", lang: L, lines: need.map((i) => parts[i].say) });
+        for (let n = 0; n < 60; n++) {
+          await new Promise((z) => setTimeout(z, 1500));
+          const r = await getAd(id).catch(() => ({}));
+          if (r.status === "failed") throw new Error(r.error);
+          if (r.status === "done") { need.forEach((i, k) => { parts[i] = { ...parts[i], sounds: r.sounds[k] || undefined }; }); break; }
+          if (n === 59) throw new Error("This takes too long today. Please try again.");
+        }
+      }
       const logo = ad.noLogo ? null : ad.adLogo?.key || logoKey || (logoUrl ? await uploadPicture(logoUrl) : null);
       const r = await createJob({ kind: "video", style: "ad", voice: voiceId, lang: L, title: ad.name, logo, speed: ad.speed, subtitles: ad.caps, quality: ad.quality, ...(edit ? { base: edit.id } : {}),
         pro_ad: { name: ad.name, parts, color: ad.color || (!ad.noLogo && autoColor) || null, side: ad.side, motif: ad.motif || null, music: ad.music, sell: ad.sell, when: ad.when, face_full: full && Boolean(ad.avatar), length: ad.length, form: ad.form, review_ok: ad.review_ok, avatar: ad.avatar ? { id: ad.avatar } : null } });
@@ -215,7 +324,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       </div>) },
     { k: "lang", short: "Language of the ad", title: "Which language is your ad in?", ok: true, say: langName, body: (<>
       <div className="flex flex-wrap gap-2">{langs.map((x) => <button key={x.id} type="button" className={`chip ${L === x.id && (!easy || ad.asked.lang) ? "border-brand bg-soft text-brand" : ""}`} onClick={() => { pickLang(x.id); done("lang"); }}>{x.name}</button>)}</div>
-      {ad.parts.length > 0 && !edit && <p className="mt-2 text-sm text-muted">Another language? Press “Write it again” below, so the words change too.</p>}</>) },
+      {ad.parts.length > 0 && <p className="mt-2 text-sm text-muted">Pick another language and the words of your ad change too.</p>}</>) },
     { k: "know", short: "About you", title: "Tell us about your business", ok: ad.tell || ad.form.about, say: ad.link || (ad.tell ? `“${ad.tell.slice(0, 60)}${ad.tell.length > 60 ? "…" : ""}”` : "✍️ typed by you"), body: (<>
       <p className="mb-2 text-muted">Paste <b>your website link</b>, <b>your own script</b>, or a few words about what you sell. <b>Any language is fine:</b> the ad comes out in {langName}.</p>
       <textarea className="input w-full font-geez text-base" rows={4} maxLength={2500} placeholder={"mystore.com\nor: We sell fresh coffee in Columbus. Free delivery over $40."} value={ad.tell} onChange={(e) => set({ tell: e.target.value })} aria-label="Your website link, your script or a few words" />
@@ -226,7 +335,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       <div className="flex flex-wrap gap-2"><button type="button" className="btn-brand" onClick={() => { setForm({ script: ad.maybe }); done("words"); }}>🗣️ Yes, word for word</button><button type="button" className="btn-line" onClick={() => { setForm({ script: "" }); done("words"); }}>✍️ No, write it for me</button></div></>) }] : []),
     { k: "facts", short: "Your business", title: "Check what we say about you", ok: ad.name.trim() && (ad.form.about.trim() || ad.form.script.trim()), say: ad.name, body: easy && !factsOpen && open !== "facts" && ad.name.trim() && (ad.form.about.trim() || script) ? (<div className="grid gap-2">
       {[["Name", ad.name], ["What you sell", ad.form.about], ["Price or offer", ad.form.offer], ["Numbers", ad.form.numbers], ["People go to", ad.form.contact], ["Your script", script]].filter(([, v]) => v).map(([k, v]) => <p key={k} className="whitespace-pre-line font-geez"><b className="text-muted">{k}: </b>{v}</p>)}
-      <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-brand" onClick={() => { setErr(""); done("facts"); }}>✅ This is right</button><button type="button" className="btn-line" onClick={() => setFactsOpen(true)}>✏️ Change something</button></div></div>) : (<div className="grid gap-3">
+      <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-brand" onClick={factsRight}>✅ This is right</button><button type="button" className="btn-line" onClick={() => setFactsOpen(true)}>✏️ Change something</button></div></div>) : (<div className="grid gap-3">
       <p className="text-sm text-muted">Any language is fine here. The ad comes out in {langName}.</p>
       <Field label="Name of your business" value={ad.name} max={40} onChange={(v) => set({ name: v })} placeholder="Mesob Store" />
       <Field label="What you sell, and for whom" rows={3} max={1500} value={ad.form.about} onChange={(v) => setForm({ about: v })} placeholder={ad.sell === "app" ? "An app that does the bookkeeping for truck drivers." : "Fresh Asmara coffee and spices, for families in Columbus."} />
@@ -234,11 +343,12 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       <Field label="Numbers to show" help="big moving graphics; only true ones" rows={3} max={600} value={ad.form.numbers} onChange={(v) => setForm({ numbers: v })} placeholder={ad.sell === "app" ? "775 miles this quarter: Ohio 358, Indiana 218\nFuel $1,120, repairs $780" : "Small bag $9, large $22\n96% of buyers come back"} />
       <Field label="Where do people go?" value={ad.form.contact} max={200} onChange={(v) => setForm({ contact: v })} placeholder="mystore.com, or a phone number, or your address" />
       <details open={Boolean(ad.form.script)}><summary className="cursor-pointer font-bold text-brand">➕ I have my own script, or a customer review</summary><div className="mt-3 grid gap-3">
-        <Field label="My own words" help="the voice says every word" rows={4} max={2500} value={ad.form.script} onChange={(v) => setForm({ script: v })} placeholder="Paste your script. Not one word is left out." />
+        {easy && ad.parts.length > 0 ? <p className="text-muted">🗣️ Your words are in the box “What the voice says”, next to your ad.</p>
+          : <Field label="My own words" help="the voice says every word" rows={4} max={2500} value={typing ?? ad.form.script} onChange={typeWords} onBlur={endWords} placeholder="Paste your script. Not one word is left out." />}
         <Field label="A real review" value={ad.form.review} max={80} onChange={(v) => setForm({ review: v })} placeholder="Word for word" />
         <Field label="Who said it?" value={ad.form.reviewer} max={60} onChange={(v) => setForm({ reviewer: v })} placeholder="Real name" />
         {ad.form.review && <label className="flex gap-2 font-bold"><input type="checkbox" checked={ad.review_ok} onChange={(e) => set({ review_ok: e.target.checked })} /> This review is real, and I may use the name.</label>}</div></details>
-      {easy && <button type="button" className="btn-brand justify-self-start" onClick={() => (ad.name.trim() && (ad.form.about.trim() || ad.form.script.trim()) ? (setErr(""), setFactsOpen(false), done("facts")) : setErr("Write the name of your business and what you sell first."))}>✅ This is right</button>}</div>) },
+      {easy && <button type="button" className="btn-brand justify-self-start" onClick={factsRight}>✅ This is right</button>}</div>) },
     { k: "logo", short: "Logo", title: theLogo ? "Is this the right logo for this ad?" : "Do you have a logo?", ok: true, say: ad.noLogo || !theLogo ? "no logo" : "your logo", body: (<div className="flex flex-wrap items-center gap-3">
       {theLogo && <img src={theLogo} alt="the logo of this ad" className="h-28 max-w-64 rounded-xl bg-white object-contain p-2" />}
       {theLogo && <button type="button" className="btn-brand" onClick={() => { set({ noLogo: false }); done("logo"); }}>✅ Yes, this one</button>}
@@ -273,10 +383,12 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       {easy && !ad.asked.voice && <button type="button" className="btn-brand mt-4" onClick={() => { set({ voice: voiceId }); done("voice"); if (script) write(); }}>{script ? "✅ Continue and make my ad's pictures (free)" : "✅ Continue"}</button>}</>) },
     { k: "length", short: "Length", title: script ? "Your own words" : "How long?", ok: ad.parts.length > 0, say: script ? "as long as your script" : `${ad.length} seconds`, body: (<>
       {script ? <p>🗣️ The voice says every word of your script: about {Math.round(letters(script) * 0.101 / ad.speed + 5)} seconds.</p> : <div className="flex flex-wrap gap-2">{LENGTHS.map(([n, name, note]) => <button key={n} type="button" className={`chip ${ad.length === n ? "border-brand bg-soft text-brand" : ""}`} onClick={() => set({ length: n })}>{name} · {note}</button>)}</div>}
-      <button type="button" className="btn-brand mt-4" disabled={Boolean(busy)} onClick={() => { if (ad.parts.length && !window.confirm("Write a new ad? The words you changed are replaced.")) return; write(); }}>{busy === "write" ? `✍️ Writing your ad… ${pct}%` : ad.parts.length ? "✍️ Write it again" : "✍️ Write my ad (free)"}</button></>) },
+      <button type="button" className="btn-brand mt-4" disabled={Boolean(busy)} onClick={() => { if (ad.parts.length && !window.confirm("Write a new ad? The words you changed are replaced.")) return; write({ fresh: true }); }}>{busy === "write" ? `✍️ Writing your ad… ${pct}%` : ad.parts.length ? "✍️ Write it again" : "✍️ Write my ad (free)"}</button></>) },
   ];
+  const wait = !busy && typing === null && ((ad.wordsLang && ad.wordsLang !== L) || (script && ad.parts.some((p) => p.live)));
   const next = steps.findIndex((s) => !ad.asked[s.k]);
-  const shown = easy && !edit ? (next < 0 ? steps : steps.slice(0, next + 1)) : steps;
+  const finished = easy && ad.parts.length > 0 && (edit || next < 0); // Easy, all answered: only the ad, your words and Make it
+  const shown = finished && !seeAnswers ? [] : easy && !edit ? (next < 0 ? steps : steps.slice(0, next + 1)) : steps;
   let t = 0;
   const starts = parts.map((p) => { const x = t; t += adPartSeconds(p, ad.speed); return x; });
 
@@ -287,17 +399,23 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
           <p className="text-muted">{edit ? "Change the words, numbers or pictures. Presenter shots that stay the same are not paid again." : <>Moving graphics, your pictures, a presenter. You see it moving <b>before</b> you pay.{" "}<button type="button" className="font-bold text-brand underline" onClick={onKind}>Make something else</button></>}</p></div>
         <div className="flex flex-wrap items-center gap-3">{!edit && <button type="button" className="text-sm font-bold text-brand underline" onClick={onOld}>🎨 Ad with AI pictures instead</button>}{modeSwitch}</div>
       </div>
-      {err && <div role="alert" className="flex items-start justify-between gap-3 rounded-2xl border-2 border-accent p-4 font-bold"><span>⚠️ {err}</span><button type="button" aria-label="Close" onClick={() => setErr("")}>✕</button></div>}
+      {err && <div role="alert" className="sticky top-2 z-30 flex items-start justify-between gap-3 rounded-2xl border-2 border-accent bg-soft p-4 font-bold shadow-xl"><span>⚠️ {err}</span><button type="button" aria-label="Close" onClick={() => setErr("")}>✕</button></div>}
       {shown.map((s, i) => { const isOpen = !easy || edit ? (edit ? open === s.k : true) : i === next || open === s.k; return isOpen
         ? <Box key={s.k} id={`ad-${s.k}`} now={easy && !edit && i === next} title={easy && i === next ? `👉 ${s.title}` : s.title}>{s.body}{(edit || (easy && i !== next)) && <button type="button" className="mt-3 block text-sm font-bold text-muted underline" onClick={() => setOpen(null)}>Close</button>}</Box>
         : <button key={s.k} type="button" className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-2 text-left" onClick={() => setOpen(s.k)}><span className="min-w-0"><span className="text-sm text-muted">{s.short || s.title}</span><br /><b className="break-words">✅ {s.say}</b></span><span className="shrink-0 font-bold text-brand">✏️ Change</span></button>; })}
 
-      {ad.parts.length > 0 && !edit && script && ad.exact !== script && busy !== "write" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-sun p-4"><b>🗣️ This ad does not say your own script word for word yet.</b><button type="button" className="btn-brand" disabled={Boolean(busy)} onClick={write}>✍️ Use every word of my script (free)</button></div>)}
-      {ad.parts.length > 0 && busy === "write" && <p className="rounded-2xl border-2 border-brand p-4 font-bold">✍️ Writing your ad… {pct}%</p>}
+      {finished && <button type="button" aria-expanded={seeAnswers} className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-2 text-left" onClick={() => { setSeeAnswers(!seeAnswers); setOpen(null); }}>
+        <span className="min-w-0"><span className="text-sm text-muted">Your answers</span><br /><b className="break-words">✅ {[ad.name, langName, ad.avatar ? face?.who || "presenter" : "no presenter", voice?.name].filter(Boolean).join(" · ")}</b></span><span className="shrink-0 font-bold text-brand">{seeAnswers ? "Close" : "✏️ Change"}</span></button>}
+      {ad.parts.length > 0 && busy === "write" && <p role="status" className="sticky top-2 z-20 rounded-2xl border-2 border-brand bg-soft p-4 font-bold shadow-xl">✨ Your words are in. Our AI is making the pictures for them… {pct}%</p>}
+      {ad.parts.length > 0 && wait && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-sun p-4"><b>{ad.wordsLang && ad.wordsLang !== L ? `The words of your ad are not in ${langName} yet.` : "Your words are in the ad. The pictures for the new lines are still missing."}</b><button type="button" className="btn-brand" onClick={() => write()}>🔁 Try again (free)</button></div>}
       {ad.parts.length > 0 && (
-        <div id="ad-preview" className="grid items-start gap-5 lg:grid-cols-[1fr_420px]">
-          <Box title="📝 The parts of your ad" help={all ? "Every word and number can be changed. The preview follows you." : "The voice says this. Change any word."}>
+        <div id="ad-preview" className="grid items-start gap-5 md:grid-cols-[1fr_330px] lg:grid-cols-[1fr_420px]">
+          <div className="grid gap-4">
+          {easy && <Box title="🗣️ What the voice says" help="Change any word, and your ad changes with you. One line = one picture.">
+            <textarea data-words="1" aria-label="What the voice says" className="input w-full font-geez text-lg leading-8" rows={Math.min(16, Math.max(6, adLines(typing ?? joined(ad.parts)).length + 3))} maxLength={2500} value={typing ?? joined(ad.parts)}
+              onFocus={(e) => setTyping(e.target.value)} onSelect={(e) => typing !== null && showLine(e.target.value, e.target.selectionStart)} onChange={(e) => typeWords(e.target.value, e.target)} onBlur={endWords} />
+            {["ti", "am"].includes(L) && <p className="mt-1 text-sm text-muted">English names like Meksova are fine: the voice says them right.</p>}</Box>}
+          <Fold easy={easy} title={easy ? "✏️ Words on the screen, numbers and pictures" : "📝 The parts of your ad"} help={all ? "Every word and number can be changed. The preview follows you." : "Only if you want to change them."}>
             <div className="grid gap-3">{parts.map((p, i) => (
               <div key={i} className="rounded-xl border-2 border-line p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -307,7 +425,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                     {all && i > 0 && <button type="button" aria-label="Move up" onClick={() => move(i, -1)}>↑</button>}{all && i < parts.length - 1 && <button type="button" aria-label="Move down" onClick={() => move(i, 1)}>↓</button>}
                     {parts.length > 1 && <button type="button" aria-label={`Remove part ${i + 1}`} className="text-accent" onClick={() => { setAt(null); set((a) => ({ parts: a.parts.filter((_, k) => k !== i) })); }}>✕ Remove</button>}</span>
                 </div>
-                <label className="block text-sm font-bold text-muted">🎙️ The voice says<textarea className="input mt-1 w-full font-geez text-base text-ink" rows={2} maxLength={500} value={p.say} onChange={(e) => setPart(i, { say: e.target.value })} />{foreign(p.say, L) && <span className="mt-1 block text-accent">⚠️ The voice may read “{foreign(p.say, L)}” wrong. Write it as it sounds, for example መክሶቫ for Meksova.</span>}</label>
+                <label className="block text-sm font-bold text-muted">🎙️ The voice says<textarea className="input mt-1 w-full font-geez text-base text-ink" rows={2} maxLength={500} value={p.say} onChange={(e) => setPart(i, { say: e.target.value })} /></label>
                 <label className="mt-2 block text-sm font-bold text-muted">Big words on the screen <span className="font-normal">(a word between * stars * gets your color)</span><input className="input mt-1 w-full font-geez text-base text-ink" maxLength={80} value={p.title} onChange={(e) => setPart(i, { title: e.target.value })} /></label>
                 {all && <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {[["big", p.type === "price" ? "Price now" : p.type === "ring" ? "Percent" : "Big number"], ["old", "Price before"], ["label", "Small words"], ["who", "Who said it (real name)"], ["button", "Button: website or phone"]].filter(([k]) => HAS[k].includes(p.type)).map(([k, name]) =>
@@ -327,13 +445,13 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
               </div>))}</div>
             <div className="mt-3 flex flex-wrap gap-2">{all && parts.length < 14 && <button type="button" className="chip" onClick={() => set((a) => ({ parts: [...a.parts.slice(0, -1), clean({ type: "count", title: "New part" }), ...a.parts.slice(-1)] }))}>＋ Add a part</button>}
               {easy && <button type="button" className="chip" onClick={() => setAll(!all)}>{all ? "Show less" : "⚙️ Change numbers and pictures"}</button>}</div>
-          </Box>
-          <div className="order-first grid gap-4 lg:sticky lg:top-4 lg:order-none">
+          </Fold></div>
+          <div className="order-first grid gap-4 md:order-none md:sticky md:top-4">
             <Box title="▶ Your ad, moving">
               <div className="mb-3 flex gap-2">{[["tall", "📱 Facebook, TikTok"], ["wide", "🖥️ YouTube"]].map(([id, name]) => <button key={id} type="button" className={`chip ${shape === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setShape(id)}>{name}</button>)}</div>
               <MovingPage title="Your moving ad" spec={spec} shape={shape} at={at === null || !parts[at] ? undefined : starts[at] + adPartSeconds(parts[at], ad.speed) * 0.82} />
-              <p className="mt-2 text-sm text-muted">Free preview without sound. {ad.avatar ? `Your presenter starts to talk and move when the ad is made.${ad.when === "ends" ? " The voice goes on through the whole ad." : ""} ` : ""}You get both shapes.</p>
-              <div className="mt-3 grid gap-2">
+              <p className="mt-2 text-sm text-muted">🔇 Free preview, no sound. {ad.avatar ? `Your presenter starts to talk and move when the ad is made.${ad.when === "ends" ? " The voice goes on through the whole ad." : ""} ` : ""}You get both shapes.</p>
+              <Fold plain easy={easy} title="🎨 Color, music and logo"><div className="mt-3 grid gap-2">
                 <div className="flex flex-wrap items-center gap-2"><b className="text-sm">Look</b><select className="input !w-auto py-1" aria-label="Look" value={ad.motif} onChange={(e) => set({ motif: e.target.value })}>{MOTIFS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
                   <label className="flex items-center gap-1 text-sm font-bold">Color<input type="color" className="h-8 w-10" value={ad.color || autoColor || "#E5383B"} onChange={(e) => set({ color: e.target.value })} /></label></div>
                 <div className="flex flex-wrap items-center gap-2"><b className="text-sm">🎵 Music</b>{[["upbeat", "Lively"], ["calm", "Calm"], ["none", "None"]].map(([id, name]) => <button key={id} type="button" className={`chip py-1 ${ad.music === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => set({ music: id })}>{name}</button>)}</div>
@@ -342,7 +460,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                 <div className="flex flex-wrap items-center gap-3 text-sm font-bold">🏷️ {theLogo && !ad.noLogo ? <img src={theLogo} alt="your logo" className="h-9 max-w-28 rounded bg-white/90 object-contain p-1" /> : "no logo"}
                   <label className="cursor-pointer text-brand underline">{theLogo ? "Change" : "Add my logo"}<input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) ownLogo(f); }} /></label>
                   {theLogo && <button type="button" className="text-muted underline" onClick={() => set({ noLogo: !ad.noLogo })}>{ad.noLogo ? "Use my logo" : "No logo"}</button>}</div>
-              </div>
+              </div></Fold>
             </Box>
             <Box title={edit ? "Make the changed ad" : "Make my ad"}>
               <div className="grid gap-1"><p className="flex justify-between"><span>{edit ? "The new film" : "The ad"} · {q.seconds} seconds, both shapes</span><b>{money(q.filmUsd)}</b></p>
@@ -351,7 +469,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                 {credit > 0 && <p className="flex justify-between text-good"><span>⭐ Your credit</span><b>− {money(credit)}</b></p>}
                 {owner && <p className="rounded-xl bg-soft p-2 text-sm font-bold">👑 You pay $0 · customer {money(q.price)} − our cost {money(q.cost)} − Stripe {money(cardFee(q.price))} = profit {signed(profitOf(q.price, q.cost))}</p>}
                 <label className="mt-1 flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={ad.quality === "4k"} onChange={(e) => set({ quality: e.target.checked ? "4k" : "hd" })} /> 📺 The YouTube film in 4K ({fourK > 0 ? `+ ${money(fourK)}` : "no extra cost"})</label></div>
-              <button type="button" className="btn-brand mt-3 w-full text-lg" disabled={Boolean(busy)} onClick={make}>{busy === "make" ? "⏳ One moment…" : `✨ Make it · ${owner ? "👑 free for you" : credit ? (toPay ? `pay ${money(toPay)}` : "paid with your credit") : money(q.price)}`}</button>
+              <button type="button" className="btn-brand mt-3 w-full text-lg" disabled={Boolean(busy)} onClick={make}>{busy === "make" ? "⏳ One moment…" : busy === "write" ? `⏳ Finishing your words… ${pct}%` : `✨ Make it · ${owner ? "👑 free for you" : credit ? (toPay ? `pay ${money(toPay)}` : "paid with your credit") : money(q.price)}`}</button>
               <p className="mt-2 text-sm text-muted">Ready in about {q.readyMinutes} minutes. {!owner && toPay > 0 && <>Sales tax may come on top. Your bank shows {CARD_STATEMENT}.</>}</p>
             </Box>
           </div>

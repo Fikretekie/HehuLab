@@ -3719,9 +3719,10 @@ def do_ad(jobs, jid, job, work):
     tune = with_speed(STYLE_TUNE["ad"], job)
     for i, p in enumerate(parts):
         f = work / f"say_{i}.mp3"
-        files.append((f, sign("voice", p["say"], p.get("take") or 0, job["voice"], job.get("speed") or 1, lang)) if p["say"] else None)
+        words = p.get("sounds") or p["say"]  # 🔤 people see Meksova, the voice reads መክሶቫ
+        files.append((f, sign("voice", words, p.get("take") or 0, job["voice"], job.get("speed") or 1, lang)) if p["say"] else None)
         if p["say"] and not kept(files[i][1] + ".mp3", f):
-            items.append({"text": p["say"], "voice": job["voice"], "out": str(f), "tune": tune, "lang": lang})
+            items.append({"text": words, "voice": job["voice"], "out": str(f), "tune": tune, "lang": lang})
     if items:
         done = run_voice(voice_items(job, items), work)
         for it in items:
