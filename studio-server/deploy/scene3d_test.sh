@@ -4,7 +4,7 @@
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-CODE=${CODE:-studio-next}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
+CODE=${CODE:-3b46d02d17dee701191a04f0ede81a53ac31403e}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
 D=$(mktemp -d); trap 'rm -rf $D' EXIT
 if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
