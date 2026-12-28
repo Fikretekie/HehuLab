@@ -319,7 +319,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   return (
     <section className="grid gap-5 lg:grid-cols-[1fr_380px]">
       <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="card flex h-[calc(100dvh-230px)] min-h-[440px] flex-col overflow-hidden p-0">
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2">
           <p className="flex items-center gap-2 text-sm font-extrabold">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-xs text-white">H</span>
             Hehu <span className="hidden font-semibold text-muted sm:inline">· your video helper (AI)</span>

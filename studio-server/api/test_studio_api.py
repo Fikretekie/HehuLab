@@ -2951,3 +2951,28 @@ def test_steps_and_map_graphics(api, monkeypatch):
     assert call(api, "POST", "/studio/places", {"q": "Keren"})[1] == {"found": True, "lat": 15.78, "lon": 38.45} and call(api, "POST", "/studio/places", {"q": "zzqq"})[1] == {"found": False}
     v = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሀ", "image": "studio/uploads/a.jpg", "motion": False, "gfx": g}]})
     assert v["scenes"][0]["gfx"]["places"][0]["lat"] == 12.97
+
+
+def test_3d_scenes(api):
+    """🛠️ Dec 28: a 3D scene stands on a scene like a free clip: cleaned, never AI video, never drawn, priced, no second payment in an edit."""
+    shot = {"id": "convoy", "size": "army", "flag": "sd", "light": "morning", "force": "wrap"}
+    pic = "studio/uploads/real-3d-0123456789ab.jpg"
+    sc = {"text": "ሰራዊት ናብ ዶብ ቀሪቡ።", "image": pic, "motion": True, "footage": {"key": "x", "credit": "Me", "seconds": 99, "shot": {**shot, "bad": 1}}}
+    job = lambda *l, style="docu": api.validate({"kind": "video", "style": style, "voice": "hana", "scenes": list(l)})
+    j = job(sc, {"text": "ሰላም", "image": "studio/uploads/a.jpg", "motion": False})
+    f = j["scenes"][0]["footage"]
+    assert f["shot"] == shot and f["key"] == "3d/convoy-army-sd-morning-wrap" and f["credit"] == api.SHOT_MARK and f["seconds"] == 8 and j["scenes"][0]["motion"] is False
+    b = job({**sc, "footage": {"key": "x", "shot": {"id": "border", "size": "army", "flag": "zz", "light": "?", "force": "army"}}})["scenes"][0]["footage"]
+    assert b["shot"] == {"id": "border", "size": "few", "flag": "none", "light": "morning", "force": "wrap"}
+    for bad in ({**sc, "image": "studio/uploads/a.jpg"}, {**sc, "footage": {"key": "x", "shot": {"id": "palace"}}}):
+        with pytest.raises(ValueError):
+            job(bad)
+    with pytest.raises(ValueError):
+        job(sc, style="anim") if False else api.shot_clean(sc["footage"], pic, "anim")
+    plain = job({"text": sc["text"], "image": pic, "motion": False}, {"text": "ሰላም", "image": "studio/uploads/a.jpg", "motion": False})
+    q, q0 = api.quote(j, minimum=0), api.quote(plain, minimum=0)
+    assert abs(q["price_usd"] - q0["price_usd"] - api.shot_price(shot)) < 0.02 and q["scenes_3d"] == 1 and "scenes_3d" not in q0 and q["pictures"] == 0
+    assert abs(q["cost_usd"] - q0["cost_usd"] - 20 / 60 * api.GPU_RATE) < 0.02 and q["ready_in_minutes"] - q0["ready_in_minutes"] == 20
+    assert api.edit_changes(j, json.loads(json.dumps(j))) == []
+    code, up = call(api, "POST", "/studio/uploads", {"type": "image/jpeg", "purpose": "scene3d"})
+    assert code == 200 and api.is_real_photo(up["key"])

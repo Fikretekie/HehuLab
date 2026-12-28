@@ -3255,6 +3255,13 @@ def do_video(jobs, jid, job, work):
     for i, sc in enumerate(scenes):
         if (sc.get("footage") or {}).get("key") and i not in reuse:
             f = work / f"real_{i}{Path(sc['footage']['key']).suffix}"
+            if sc["footage"].get("shot"):  # 🛠️ Dec 28: a 3D scene
+                try:
+                    real[i] = shot3d(jobs, jid, sc["footage"]["shot"], work, i)
+                except Exception as e:
+                    nomo.add(i)  # (🔁 Try again makes it again)
+                    log(f"⚠️ scene {i + 1}: the 3D scene could not be made ({str(e)[-400:]}) → its still picture")
+                continue
             try:
                 s3.download_file(jobs.b, sc["footage"]["key"], str(f))
                 if pic_size(f)[0] < 16 or media_seconds(f) < 1:
@@ -3288,7 +3295,8 @@ def do_video(jobs, jid, job, work):
 
     def real_piece(i, sc, seg):
         try:
-            segment_from_footage(real[i], sc["footage"].get("from"), narr[i], dur[i], seg)
+            start = max(0.0, media_seconds(real[i]) - dur[i] - 0.1) if sc["footage"].get("shot") else sc["footage"].get("from")  # (a 3D scene always ends at the gate)
+            segment_from_footage(real[i], start, narr[i], dur[i], seg)
             return True
         except Exception as e:
             log(f"⚠️ scene {i + 1}: the free clip did not work ({str(e)[-150:]}) → its still picture")
@@ -3406,7 +3414,7 @@ def do_video(jobs, jid, job, work):
             t_ = at_ + say_time(sc.get("text", ""), sc["gfx"].get("say"), dur[i], 0.5)
             straps.append((t_, min(at_ + dur[i], t_ + 6.0)))
         if (sc.get("footage") or {}).get("credit"):  # 🎞️
-            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, "Video: " + sc["footage"]["credit"]))
+            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, ("" if sc["footage"].get("shot") else "Video: ") + sc["footage"]["credit"]))
         at_ += dur[i]
     sign = stage_print(job, dur)
     stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
@@ -3688,6 +3696,33 @@ def do_avatartest(jobs, jid, job, work):
         keys = [job["sound_from"]] + keys
     jobs.status(jid, report=rep)
     return keys, f"{len(keys)} talking avatar(s) ready"
+
+
+SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
+
+
+def shot3d(jobs, jid, shot, work, i):
+    """🛠️ Dec 28 (Fik: 3D motion in the Studio): 8 seconds of 3D film for one scene. The same choice is drawn once and kept for everybody: there is nothing of a customer in it."""
+    import importlib
+    import scene3d_job
+    importlib.reload(scene3d_job)
+    name = "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force")) + f"-v{SHOT_VERSION}.mp4"
+    key, f = f"{jobs.p}shots3d/{name}", work / f"shot_{i}.mp4"
+    try:
+        s3.download_file(jobs.b, key, str(f))
+        if media_seconds(f) > 7:
+            log(f"🛠️ scene {i + 1}: this 3D scene was made before, nothing to draw")
+            return f
+    except Exception:
+        pass
+    part = work / f"shot_{i}"
+    part.mkdir(exist_ok=True)
+    film, rep = scene3d_job.film({"frames": 192, "shot": shot, "plain": True, "limit_min": 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
+    log(f"🛠️ scene {i + 1}: 3D scene drawn in {rep['drawing_s']} s ({rep['frame_s']} s a picture)")
+    shutil.move(str(film), str(f))
+    shutil.rmtree(part, ignore_errors=True)
+    s3.upload_file(str(f), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
+    return f
 
 
 def do_scene3d(jobs, jid, job, work):

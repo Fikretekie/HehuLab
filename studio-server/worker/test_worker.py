@@ -865,3 +865,44 @@ def test_a_free_clip_fills_its_scene(env):
     sc = {"text": "x", "image": "p", "footage": {"key": "a", "from": 1, "credit": "A", "play": "u"}}
     p = lambda **k: worker.scene_print({**sc, "footage": {**sc["footage"], **k}}, {})
     assert p() == p(credit="B", play="z") != p(**{"from": 2}) and worker.scene_print({"text": "x"}, {}) == worker.scene_print({"text": "x", "footage": None}, {})
+
+
+def test_3d_scenes_in_a_film(env, monkeypatch):
+    """🛠️ Dec 28: a 3D scene is drawn once and kept for everybody; its words are on the film; a broken one = its still picture and Try again."""
+    worker, s3, tmp = env
+    import scene3d_job
+    made = []
+
+    def film(job, work, sh, log, say, scene=""):
+        made.append(job["shot"])
+        if job["shot"]["id"] == "border":
+            raise RuntimeError("Blender stopped")
+        assert job["plain"] and job["frames"] == 192
+        out = work / "shot.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=1920x1080:r=24:d=5", "-f", "lavfi", "-i", "color=blue:s=1920x1080:r=24:d=3", "-filter_complex", "concat=n=2", "-pix_fmt", "yuv420p", str(out)], check=True)
+        return out, {"drawing_s": 9, "frame_s": 0.1}
+    monkeypatch.setattr(scene3d_job, "film", film)
+    monkeypatch.setattr("importlib.reload", lambda m: m)
+    shot = {"id": "convoy", "size": "army", "flag": "sd", "light": "morning", "force": "wrap"}
+    foot = lambda x: {"key": "3d/" + "-".join(x.values()), "from": 0, "seconds": 8, "credit": "3D reconstruction · made with AI", "shot": x}
+    job = {"kind": "video", "voice": "hana", "style": "docu", "lang": "ti", "subtitles": False, "scenes": [
+        {"text": "ሰላም ኩልኹም።", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 5},
+        {"text": "ሰራዊት ቀሪቡ።", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 5, "footage": foot(shot)},
+        {"text": "ዶብ።", "image": "studio/uploads/p.jpg", "motion": False, "seconds": 5, "footage": foot({**shot, "id": "border"})}]}
+    jobs, seen = worker.Jobs("bkt", "studio/"), []
+    old = worker.assemble
+    monkeypatch.setattr(worker, "assemble", lambda *a, **k: (seen.append(repr((a, k))), old(*a, **k))[1])
+    for jid in ("1228-150000-aaaaaa", "1228-150001-bbbbbb"):
+        add_job(s3, jid, job)
+        worker.process(jobs, jobs.claim(), tmp / "w")
+        st = jobs.get(f"studio/jobs/{jid}/status.json")
+        assert st["status"] == "done", st
+    assert [x["id"] for x in made] == ["convoy", "border", "border"]  # the convoy was drawn once for both films
+    assert s3.head_object(Bucket="bkt", Key="studio/shots3d/convoy-army-sd-morning-wrap-v1.mp4")
+    assert "3D reconstruction" in seen[0] and "Video: 3D" not in seen[0]
+    p = jobs.get(f"studio/jobs/{jid}/segs/index.json")["pieces"]
+    assert [bool(x.get("nomo")) for x in p] == [False, False, True]
+    f = tmp / "seg.mp4"
+    s3.download_file("bkt", p[1]["key"], str(f))
+    px = subprocess.run(["ffmpeg", "-loglevel", "error", "-sseof", "-0.4", "-i", str(f), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    assert px[2] > 150 > px[0]  # it ends with the end of the 3D film (the gate)

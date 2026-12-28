@@ -1,5 +1,6 @@
-"""🛠️ HehuLab — 3D scenes by Blender (Dec 28, Fik: "that's the look I want"). Owner test: the Gallabat convoy, 5 seconds, Full HD.
-Blender is the free Python package `bpy` (own Python 3.13 in its own folder, so nothing of the video programs changes). The scene is code: scene3d_gallabat.py."""
+"""🛠️ HehuLab — 3D scenes by Blender (Dec 28, Fik: "that's the look I want"). Used for the 3D scenes in customers' films (worker.shot3d) and the owner's test (deploy/scene3d_test.sh).
+Blender is the free Python package `bpy` (own Python 3.13 in its own folder, so nothing of the video programs changes). The scene is code: scene3d_scene.py."""
+import json
 import os
 import re
 import subprocess
@@ -75,7 +76,7 @@ def way_in(py, work, env, log):
     raise RuntimeError("The graphics card does not open. " + " ## ".join(why))
 
 
-def film(job, work, sh, log, say, scene="scene3d_gallabat.py"):
+def film(job, work, sh, log, say, scene="scene3d_scene.py"):
     """→ (video path, report). say(percent, message)."""
     say(4, "Installing Blender")
     t0 = time.time()
@@ -85,7 +86,7 @@ def film(job, work, sh, log, say, scene="scene3d_gallabat.py"):
     say(8, "Testing the graphics card")
     env = surroundings()
     kind, why = way_in(py, work, env, log)
-    env = {**env, "KINDS": kind, "GPU": "1", "OUT": str(out), "SPP": str(job.get("samples") or 96), "LIMIT_MIN": str(job.get("limit_min") or 45)}
+    env = {**env, "KINDS": kind, "GPU": "1", "OUT": str(out), "SHOT": json.dumps(job.get("shot") or {}), "SPP": str(job.get("samples") or 96), "LIMIT_MIN": str(job.get("limit_min") or 45)}
     say(10, "Building the scene")
     t1, times, device, tail = time.time(), [], "", []
     samples, notes = 0, []
@@ -121,11 +122,17 @@ def film(job, work, sh, log, say, scene="scene3d_gallabat.py"):
         break
     drawing = time.time() - t1
     say(94, "Joining the pictures")
+    rep = {"seconds": round(n / 24, 1), "frames": n, "device": device, "samples": samples, "install_s": round(installed), "drawing_s": round(drawing),
+           "frame_s": round(sum(times) / max(1, len(times)), 1), "slowest_s": max(times or [0]), "way": way, "cleaner": notes, **({"first_try": why} if why else {})}
+    if job.get("plain"):  # a scene inside a customer's film: its words and marks are written later
+        film_ = work / "shot.mp4"
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24", "-i", str(out / "%04d.png"), "-vf", "eq=contrast=1.10:saturation=1.12:brightness=0.015,format=yuv420p",
+            "-c:v", "libx264", "-crf", "15", "-preset", "medium", "-movflags", "+faststart", str(film_)])
+        return film_, rep
     final = work / "gallabat_3d.mp4"
     sh(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24", "-i", str(out / "%04d.png"),
         "-loop", "1", "-framerate", "24", "-i", str(HERE / "scene3d_mark.png"), "-loop", "1", "-framerate", "24", "-i", str(HERE / "scene3d_title.png"),
         "-filter_complex", "[0:v]eq=contrast=1.10:saturation=1.12:brightness=0.015[v];[2:v]format=rgba,fade=t=in:st=2.6:d=0.5:alpha=1[t];[v][1:v]overlay=shortest=1[a];[a][t]overlay=shortest=1,"
         f"tpad=stop_mode=clone:stop_duration={job.get('hold', 1)},format=yuv420p[o]",
         "-map", "[o]", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-movflags", "+faststart", str(final)])
-    return final, {"seconds": round(n / 24, 1), "frames": n, "device": device, "samples": samples, "install_s": round(installed), "drawing_s": round(drawing),
-                   "frame_s": round(sum(times) / max(1, len(times)), 1), "slowest_s": max(times or [0]), "way": way, "cleaner": notes, **({"first_try": why} if why else {})}
+    return final, rep

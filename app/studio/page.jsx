@@ -1,6 +1,7 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
 import StudioShowcase from "../../components/StudioShowcase";
+import { MotionGuide } from "../../components/Shots3D";
 
 // 🎬 HehuLab Studio — the welcome page (Fik, Dec 5: "more welcoming, not intimidating").
 // Dec 14 (Fik: "simplify"): only the welcome, every service (small video + info + sign up) and our languages.
@@ -65,6 +66,13 @@ export default function StudioHome() {
           <h2 className="mb-2 text-4xl font-bold">What would you like to make?</h2>
           <p className="mb-8 text-lg text-muted">Each one plays a real example. Click it to watch with sound. <Link href="/studio/info/" className="font-bold text-brand hover:underline">How it works &amp; prices →</Link></p>
           <StudioShowcase />
+          {/* ❓ Dec 28 (Fik: "a small tab to explain why you use this, why you use that") */}
+          <div className="card mx-auto mt-8 max-w-3xl p-6">
+            <h3 className="mb-1 text-2xl font-bold">AI video or 3D? <span className="rounded-full bg-good px-2 py-0.5 align-middle text-xs font-extrabold text-white">New</span></h3>
+            <p className="mb-4 text-muted">You can use all three in one film. This is when each one works best.</p>
+            <MotionGuide kind="docu" />
+            <Link href="/studio/create/?kind=docu" className="btn-brand mt-4 inline-block px-5">🎞️ Make a documentary</Link>
+          </div>
         </section>
 
         {/* 3. Languages */}

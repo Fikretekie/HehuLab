@@ -255,6 +255,9 @@ BOOKEND_STYLES = ("movie", "docu", "anim")  # 🎬 who gets an Opening / Closing
 EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed scenes are paid, at least $1
 
 
+# 🛠️ Dec 28 (Fik: "that's the look I want"): GPU minutes for one 3D scene (8 seconds of film). few = measured on Dec 28 (3.1 s a picture, 192 pictures);
+# many / army = my guess until deploy/scene3d_test.sh has measured the big army. The same numbers stand in components/studioApi.js.
+SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 20.0}
 CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
 
 
@@ -297,6 +300,19 @@ def picture_price(style="docu"):
 
 def clip_price(style="docu", rate=None):
     return round(CLIP_GPU_MIN / 60 * (rate or GPU_RATE) * COST_FIX["fix"] * times_cost(style), 4)
+
+
+def shot_of(sc):
+    """🛠️ The 3D scene on this scene ({id, size, flag, light, force}) or None."""
+    return ((sc or {}).get("footage") or {}).get("shot") or None
+
+
+def shot_min(shot):
+    return SHOT_GPU_MIN.get("border" if shot.get("id") == "border" else shot.get("size"), SHOT_GPU_MIN["army"])
+
+
+def shot_price(shot, style="docu", rate=None):
+    return round(shot_min(shot) / 60 * (rate or GPU_RATE) * COST_FIX["fix"] * times_cost(style), 4)
 
 
 def helpers_for(minutes, clips):
@@ -377,6 +393,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
         # redraws and "Draw all again" too — not only the ones used in the end
         ai_pics = max(ai_pics, sum(preview_drawn(p) for p in (job.get("pv_ids") or [])[:20]))
     ai_clips = 0 if kind == "voice" else sum(1 for sc in (job.get("scenes") or []) if sc.get("motion"))
+    shots = [] if kind == "voice" else [x for x in map(shot_of, job.get("scenes") or []) if x]  # 🛠️ Dec 28: 3D scenes
     corner = kind != "voice" and (job.get("presenter") or {}).get("mode") == "corner"
     # 💲 all our costs, except the pictures and AI clips (they have their own lines)
     base_min = 10 + COST["idle_min"] + minutes * (2 + COST["voice_min"])
@@ -393,12 +410,14 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
     base_cost = (base_min / 60.0 * rate + (0 if kind == "voice" else COST["text_base"])) * fix
     pictures_usd = round(ai_pics * picture_price(style), 2)
     ai_video_usd = round(ai_clips * clip_price(style, rate), 2)
-    price = round((base_cost + CARD_FEE_USD) * mult + pictures_usd + ai_video_usd + 1e-9, 2)
+    shots_usd = round(sum(shot_price(x, style, rate) for x in shots), 2)
+    shots_min = sum(map(shot_min, shots))
+    price = round((base_cost + CARD_FEE_USD) * mult + pictures_usd + ai_video_usd + shots_usd + 1e-9, 2)
     if fast:
         price = round(price * (1 + FAST_EXTRA), 2)
     price = max(minimum, price)
     list_price = price
-    cost = base_cost + (ai_pics * (COST["picture"] + COST["text"]) + ai_clips * CLIP_GPU_MIN / 60 * rate) * fix
+    cost = base_cost + (ai_pics * (COST["picture"] + COST["text"]) + (ai_clips * CLIP_GPU_MIN + shots_min) / 60 * rate) * fix
     if discount_pct:
         price = round(price * (1 - min(100, max(0, float(discount_pct))) / 100.0), 2)
     if promo and promo.get("kind") == "percent":
@@ -409,7 +428,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
         price = 0.5  # the smallest card payment Stripe takes
     # ready time: about 4 GPU-minutes per 5-second AI clip on one GPU (Dec 7 test), + 10 minutes start-up
     clips = ai_clips  # 👑 Dec 24: the AI-video scenes this customer really picked (was a guess from the kind of video)
-    work_min = 10 + clips * 5.5 + minutes * 2  # ⏱️ Dec 17: a moving clip really took ~5.5 GPU-minutes
+    work_min = 10 + clips * 5.5 + shots_min + minutes * 2  # ⏱️ Dec 17: a moving clip really took ~5.5 GPU-minutes
     if kind != "voice" and job.get("presenter"):  # lip sync on the GPU (Dec 8 test): ~15 GPU-minutes per spoken minute
         work_min += 5 + (minutes * 15 if corner else 0)
     draws = sum(1 for sc in (job.get("scenes") or []) if sc.get("draw") and not sc.get("image"))
@@ -427,11 +446,11 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
             "list_price_usd": list_price, "discount_pct": float(discount_pct or 0),
             "promo": promo["code"] if promo and promo.get("kind") in ("percent", "amount") else None,
             "minimum_applied": list_price == minimum, "delivery": "fast" if fast else "nohurry" if nohurry else "standard",
-            "ai_video_scenes": ai_clips, "ai_video_usd": ai_video_usd,
+            "ai_video_scenes": ai_clips, "ai_video_usd": ai_video_usd, **({"scenes_3d": len(shots), "scenes_3d_usd": shots_usd} if shots else {}),
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min), "card_fee_usd": card_fee(price),
             "pictures": ai_pics, "pictures_usd": pictures_usd,
-            **({"cost_own_usd": round(cost - (base_min * rate - (base_min - help_min) * own_rate + ai_clips * CLIP_GPU_MIN * (rate - own_rate)) / 60 * fix, 2)} if own_rate else {}),
+            **({"cost_own_usd": round(cost - (base_min * rate - (base_min - help_min) * own_rate + (ai_clips * CLIP_GPU_MIN + shots_min) * (rate - own_rate)) / 60 * fix, 2)} if own_rate else {}),
             "cost_usd": round(cost, 2), "cost_fix": fix, "gpu_rate": rate}  # 👑 all our costs before Stripe's fee
 
 
@@ -3669,7 +3688,7 @@ def job_for_edit(jid, user):
             job[part] = {**job[part], "play": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": job[part]["key"]}, ExpiresIn=7200)}
     for sc in job.get("scenes", []):  # 🎞️ Dec 27: the free clips can be played again
         if (sc.get("footage") or {}).get("key"):
-            sc["footage"] = {**sc["footage"], "play": _link(sc["footage"]["key"])}
+            sc["footage"] = sc["footage"] if shot_of(sc) else {**sc["footage"], "play": _link(sc["footage"]["key"])}
     return _json(200, {"id": jid, **{k: job.get(k) for k in keep}, "scenes": job.get("scenes", []),
                        "pics": [{"key": k, "url": s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": k},
                                                                             ExpiresIn=7200)} for k in pics]})
@@ -3696,6 +3715,9 @@ def upload_link(data):
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(ctype)
     if not ext:
         return _json(400, {"error": "only JPG, PNG or WEBP pictures"})
+    if data.get("purpose") == "scene3d":  # 🛠️ the still picture of a 3D scene: free, never drawn over, never AI video
+        key = f"{P}uploads/real-3d-{uuid.uuid4().hex[:12]}.{ext}"
+        return _json(200, {"key": key, "type": ctype, "url": s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)})
     folder = "library/photos" if data.get("purpose") == "library" else "uploads"
     key = f"{P}{folder}/{_now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:12]}.{ext}"
     url = s3.generate_presigned_url("put_object", Params={"Bucket": BUCKET, "Key": key, "ContentType": ctype}, ExpiresIn=900)
@@ -5855,10 +5877,30 @@ def foot_took(tid):
     return _json(200, out)
 
 
+# 🛠️ Dec 28 (Fik: "3D motion… go ahead and start building"): a 3D scene of our own library stands on a scene like a free clip (`footage` with `shot`):
+# never drawn, never AI video. The worker makes it with Blender (scene3d_job.py) once per choice and keeps it in studio/shots3d/.
+SHOTS_3D = {"convoy": "Military column", "border": "Border gate and road"}
+SHOT_FLAGS = ("sd", "ss", "er", "et", "so", "dj", "eg", "ke", "ug", "td", "ly", "sa", "ae", "ye", "none")
+SHOT_MARK = "3D reconstruction · made with AI"
+
+
+def shot_clean(v, image, style):
+    x = v.get("shot")
+    if style not in FOOT_KINDS or not isinstance(x, dict) or x.get("id") not in SHOTS_3D or not is_real_photo(image):
+        raise ValueError("Please add the 3D scene again.")
+    s = {"id": x["id"], "size": x.get("size") if x.get("size") in ("few", "many", "army") else "many", "flag": x.get("flag") if x.get("flag") in SHOT_FLAGS else "none",
+         "light": x.get("light") if x.get("light") in ("morning", "noon", "evening") else "morning", "force": "army" if x.get("force") == "army" else "wrap"}
+    if s["id"] == "border":
+        s.update(size="few", force="wrap")
+    return {"key": "3d/" + "-".join(s.values()), "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D[s["id"]], "page": "", "library": "3d", "shot": s}
+
+
 def foot_clean(v, image, style):
     """A scene's `footage` in an order -> {key, from, seconds, credit, title, page, library} or None."""
     if not isinstance(v, dict) or not v.get("key") or style not in FOOT_KINDS:
         return None
+    if v.get("shot"):
+        return shot_clean(v, image, style)
     if not FOOT_KEY.fullmatch(str(v["key"])) or not is_real_photo(image):
         raise ValueError("Please add the free clip again.")
     num = lambda x: float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x else 0.0

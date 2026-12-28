@@ -26,6 +26,11 @@ export const pictureCost = () => (COST.picture + COST.text) * COST.fix; // 👑 
 export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * COST.fix;
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
 export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
+// 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
+export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 20 };
+export const shotMin = (shot) => SHOT_GPU_MIN[shot.id === "border" ? "border" : shot.size] || SHOT_GPU_MIN.army;
+export const shotCostUsd = (shot, rate = GPU_RATE) => (shotMin(shot) / 60) * rate * COST.fix;
+export const shotPrice = (shot, style, rate = GPU_RATE) => r4(shotCostUsd(shot, rate) * timesCost(style));
 const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
 const uhdMinutes = (minutes, fast, copy) => 3 + Math.min(minutes * 6, fast ? 15 : 40) + (copy ? 8 : 0);
 export const uhdPrice = (style, minutes, fast = false, copy = false) => r2((uhdMinutes(minutes, fast, copy) / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 4K for this video
@@ -117,6 +122,7 @@ export function quote(job, discountPct = 0, promo = null) {
   const used = new Set(aiScenes.map((s, i) => s.pv?.key || `draw-${i}`)).size + (Number(job.extraDraws) || 0);
   const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
+  const shots = style === "voice" ? [] : (job.scenes || []).map((s) => s.footage?.shot).filter(Boolean); // 🛠️ Dec 28: 3D scenes
   // 💲 all our costs (the same rule as the server's quote)
   let baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min);
   const helpMin = style !== "voice" && !nohurry ? helpersFor(minutes, aiClips) * COST.helper_min : 0;
@@ -127,14 +133,16 @@ export function quote(job, discountPct = 0, promo = null) {
   const baseCost = ((baseMin / 60) * rate + (style === "voice" ? 0 : COST.text_base)) * COST.fix;
   const picturesUsd = r2(draws * picturePrice(style));
   const aiVideoUsd = r2(aiClips * clipPrice(style, rate));
-  let price = r2((baseCost + COST.fee_usd) * timesCost(style) + picturesUsd + aiVideoUsd);
+  const shotsUsd = r2(shots.reduce((n, x) => n + shotPrice(x, style, rate), 0));
+  const shotsCost = (r) => shots.reduce((n, x) => n + shotCostUsd(x, r), 0);
+  let price = r2((baseCost + COST.fee_usd) * timesCost(style) + picturesUsd + aiVideoUsd + shotsUsd);
   if (fast) price = r2(price * (1 + FAST_EXTRA));
   const minimumApplied = price < minimum;
   price = Math.max(minimum, price);
   // 🏔️ Dec 26 (Fik: "is this price correct with Oregon?"): the owner's own film is made in Oregon (test) → what it costs US there; the customer price stays
   const ownRate = style !== "voice" && !fast && !job.presenter && job.ownRate > 0 ? job.ownRate : 0;
-  let cost = ownRate ? (((baseMin - helpMin) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate)
-    : baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate);
+  let cost = ownRate ? (((baseMin - helpMin) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate) + shotsCost(ownRate)
+    : baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate) + shotsCost(rate);
   // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
   if (uhd && job.uhdKeptSeconds) {
     const more = ((uhdMinutes(minutes + job.uhdKeptSeconds / 60, fast) - uhdMinutes(minutes, fast)) / 60) * rate * COST.fix;
@@ -148,7 +156,7 @@ export function quote(job, discountPct = 0, promo = null) {
   if (price > 0 && price < 0.5) price = 0.5;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
-  let work = 10 + clips * 5.5 + minutes * 2;
+  let work = 10 + clips * 5.5 + shots.reduce((n, x) => n + shotMin(x), 0) + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) work += 3 + Math.min(minutes * 6, fast ? 15 : 40); // 📺 Dec 19: the AI 4K sharpening has a time limit
   if (nohurry) work += minutes * COST.voice_min; // nobody helps with the voice
@@ -159,7 +167,9 @@ export function quote(job, discountPct = 0, promo = null) {
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     oregon: Boolean(ownRate),
-    making: r2(listPrice - picturesUsd - aiVideoUsd), // 🎙️ voice, music, joining, Stripe's fee: so the lines add up to the price
+    shots3d: shots.length, // 🛠️
+    shots3dUsd: shotsUsd,
+    making: r2(listPrice - picturesUsd - aiVideoUsd - shotsUsd), // 🎙️ voice, music, joining, Stripe's fee: so the lines add up to the price
     cost: r2(cost), // 👑 everything a video costs us, before Stripe's fee
     minimumApplied,
     pictures: draws,
@@ -500,7 +510,7 @@ export async function uploadOwnClip(file, onProgress) {
     ...(seconds > CLIP_MAX_SECONDS + 0.5 ? { cut: Math.round(seconds) } : {}) };
 }
 
-export async function uploadPicture(src) {
+export async function uploadPicture(src, purpose) {
   // 🔁 Dec 12: a picture that is ALREADY in our Studio bucket (a link from a saved draft, my look or the library) is not
   // downloaded and uploaded again: its key is in the link. Downloading it failed in Chrome ("blocked by CORS policy"),
   // because the browser reused the copy it had cached for the <img> preview, which has no CORS header.
@@ -508,7 +518,7 @@ export async function uploadPicture(src) {
   if (known) return decodeURIComponent(known[1]);
   const blob = src instanceof Blob ? src : await (await fetch(src)).blob();
   const type = ["image/jpeg", "image/png", "image/webp"].includes(blob.type) ? blob.type : "image/jpeg";
-  const { key, url } = await call("/studio/uploads", { method: "POST", body: { type } });
+  const { key, url } = await call("/studio/uploads", { method: "POST", body: purpose ? { type, purpose } : { type } });
   const put = await fetch(url, { method: "PUT", headers: { "content-type": type }, body: blob });
   if (!put.ok) throw new Error("A picture could not be uploaded. Please try again.");
   return key;

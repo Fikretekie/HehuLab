@@ -134,6 +134,25 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     set((a) => ({ asked: { ...a.asked, [k]: 1 } })); setOpen(null);
     setTimeout(() => { if (alive.current) document.querySelector("[data-ask-now]")?.scrollIntoView({ behavior: "smooth", block: "center" }); }, 80);
   };
+  // ✅ Dec 28 (Fik: "after finishing the word it didn't say anything… go automatically to the making the video screen"): the pictures are ready →
+  // it says so and goes to the preview and "Make my ad". It never presses Make by itself, and never moves while you write.
+  const [adReady, setAdReady] = useState(0);
+  useEffect(() => {
+    if (!adReady) return undefined;
+    const old = document.title, hidden = document.hidden;
+    if (hidden) {
+      document.title = "✅ Your ad is ready — HehuLab";
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        [660, 880].forEach((f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.06; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + k * 0.18); o.stop(ac.currentTime + k * 0.18 + 0.15); });
+      } catch (e) { /* no sound: fine */ }
+    }
+    const writing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    const go = setTimeout(() => { const box = document.getElementById("ad-make"); if (box && !writing) box.scrollIntoView({ behavior: "smooth", block: box.getBoundingClientRect().height > window.innerHeight * 0.8 ? "start" : "end" }); }, 350);
+    const back = () => { if (!document.hidden) document.title = old; };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearTimeout(go); document.removeEventListener("visibilitychange", back); document.title = old; };
+  }, [adReady]);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { setAll(!easy); }, [easy]);
@@ -245,7 +264,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
           const script = words ? joined(parts) : "";
           return { parts, motif: x.motif || r.motif || "", form: { ...x.form, script }, exact: script, wordsLang: lang2, factsDone: facts, touched: fresh || from || !words ? false : x.touched, when: x.when === "custom" && !custom ? "ends" : x.when, asked: { ...x.asked, length: 1 } };
         });
-        if (!had) setTimeout(() => document.getElementById("ad-preview")?.scrollIntoView({ behavior: "smooth", block: "start" }), 200);
+        setAdReady((n) => n + 1);
       });
     working.current = false;
     return again && alive.current ? write({ to }) : undefined;
@@ -462,7 +481,8 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                   {theLogo && <button type="button" className="text-muted underline" onClick={() => set({ noLogo: !ad.noLogo })}>{ad.noLogo ? "Use my logo" : "No logo"}</button>}</div>
               </div></Fold>
             </Box>
-            <Box title={edit ? "Make the changed ad" : "Make my ad"}>
+            <Box id="ad-make" title={edit ? "Make the changed ad" : "Make my ad"}>
+              {adReady > 0 && !busy && !wait && typing === null && <p role="status" className="mb-3 rounded-xl border-2 border-good bg-soft p-3 font-bold">✅ Your ad is ready. Play it, then press <b>Make it</b>.</p>}
               <div className="grid gap-1"><p className="flex justify-between"><span>{edit ? "The new film" : "The ad"} · {q.seconds} seconds, both shapes</span><b>{money(q.filmUsd)}</b></p>
                 {ad.avatar && <p className="flex justify-between"><span>🧑‍💼 AI presenter{q.talk ? `, talks ${q.talk} seconds` : ", kept from your ad"}</span><b>+ {money(q.avatarUsd)}</b></p>}
                 {!owner && q.price < q.listPrice && <p className="flex justify-between text-good"><span>🎁 Your discount</span><b>− {money(Math.round((q.listPrice - q.price) * 100) / 100)}</b></p>}

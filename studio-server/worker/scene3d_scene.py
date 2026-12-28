@@ -1,4 +1,8 @@
-import bpy, bmesh, math, random, sys
+"""🛠️ One 3D scene of the HehuLab library, made only by code: a column of pickups and motorcycles comes to a border gate (or only the gate and the road).
+python scene3d_scene.py x <pictures>   ·   SHOT = {"id": convoy | border, "size": few | many | army, "flag": sd … | none, "light": morning | noon | evening, "force": wrap | army}"""
+import bpy, bmesh, math, random, sys, json, os, base64
+SHOT = {"id": "convoy", "size": "army", "flag": "sd", "light": "morning", "force": "wrap", **json.loads(os.environ.get("SHOT") or "{}")}
+SIZE = "none" if SHOT["id"] == "border" else SHOT["size"]; ARMY = SHOT["force"] == "army"
 from mathutils import Vector, Matrix, noise
 random.seed(7)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -41,13 +45,15 @@ def camo(name,cols):
     f=n.new("ShaderNodeTexNoise"); f.inputs["Scale"].default_value=17; f.inputs["Detail"].default_value=5; l.new(tc.outputs["Object"],f.inputs["Vector"])
     bu=n.new("ShaderNodeBump"); bu.inputs["Strength"].default_value=.75; bu.inputs["Distance"].default_value=.035; l.new(f.outputs[0],bu.inputs["Height"]); l.new(bu.outputs[0],b.inputs["Normal"])
     return m
-TAN=dusty("tan",(.36,.25,.14)); WHITE=dusty("white",(.5,.47,.41)); GREENP=dusty("sand2",(.29,.22,.13))
+TAN=dusty("tan",(.10,.125,.055) if ARMY else (.36,.25,.14)); WHITE=dusty("white",(.13,.14,.075) if ARMY else (.5,.47,.41)); GREENP=dusty("sand2",(.08,.10,.05) if ARMY else (.29,.22,.13))
 BLK=dusty("black",(.018,.018,.018),rough=.45,amount=.42); RUB=dusty("rubber",(.018,.017,.016),rough=.85,amount=.62,scale=9)
 STEEL=dusty("steel",(.16,.15,.14),rough=.38,metal=.85,amount=.3); GUNM=plain("gun",(.03,.031,.033),.34,.85)
 GLASS=plain("glass",(.012,.016,.018),.06,0); GLASSD=dusty("glassd",(.012,.016,.018),rough=.07,amount=.34,scale=3)
 LAMP=plain("lamp",(.85,.85,.8),.08,.3,Emission_Color=(1,.86,.6,1),Emission_Strength=5); ORANGE=plain("ind",(.8,.2,.02),.2)
 WOOD=plain("wood",(.16,.075,.03),.6); SKIN=plain("skin",(.052,.025,.014),.5); BOOT=plain("boot",(.10,.065,.035),.9)
 CAMO=[camo("camo1",[(.40,.29,.18),(.30,.20,.115),(.46,.36,.24),(.19,.125,.075)]),camo("camo2",[(.36,.27,.18),(.25,.18,.11),(.42,.33,.22),(.16,.11,.07)])]
+if ARMY: CAMO=[camo("camo1",[(.13,.15,.075),(.075,.095,.045),(.20,.19,.10),(.045,.045,.03)]),camo("camo2",[(.115,.135,.07),(.065,.085,.04),(.18,.17,.09),(.04,.04,.028)])]
+HELM=plain("helmet",(.075,.09,.045),.75)
 SCARF=[camo("scarf%d"%i,[c,tuple(x*.93 for x in c),c,tuple(x*.88 for x in c)]) for i,c in enumerate([(.47,.36,.22),(.40,.28,.16),(.52,.44,.32),(.33,.25,.15)])]
 REDM=dusty("redm",(.42,.035,.03),amount=.38)
 # ---------- geometry helpers (all write to the current collection)
@@ -142,12 +148,17 @@ def person(o,pose,i=0,yaw=0):
     for k in "LR":
         ball(w(q["ha"+k]),(.042,.05,.042),SKIN); f=Vector(q["fo"+k]); ball(w(f+Vector((0,.06,-.03))),(.052,.13,.055),BOOT,(0,0,yaw))
     # head and the long cotton cloth wound around it
-    h=Vector(hd); ball(w(h),(.088,.103,.118),SKIN,(0,0,yaw)); ball(w(h+Vector((0,-.022,.082))),(.118,.128,.078),sc,(R(-12),0,yaw),.12)
-    ball(w(h+Vector((0,.008,-.098))),(.1,.115,.058),sc,(R(8),0,yaw),.14)
-    for j,(z,rr,t) in enumerate([(.048,.102,.021),(.085,.103,.028)]):
-        t=torus(w(h+Vector((0,-.008,z))),rr,t,sc); t.rotation_euler=(R(random.uniform(-9,9)),R(90+random.choice((-1,1))*random.uniform(8,16)),yaw)
-    ball(w(h+Vector((0,.0,-.175))),(.15,.15,.075),sc,(R(-10),R(random.uniform(-8,8)),yaw),.3)
-    ball(w(h+Vector((.035,-.13,-.16))),(.07,.05,.16),sc,(R(14),0,yaw),.2)
+    h=Vector(hd); ball(w(h),(.088,.103,.118),SKIN,(0,0,yaw))
+    if ARMY:
+        ball(w(h+Vector((0,-.012,.05))),(.128,.145,.1),HELM,(R(-6),0,yaw)); torus(w(h+Vector((0,-.012,.03))),.13,.012,HELM).rotation_euler=(R(-6),R(90),yaw)
+        for sx in (-.075,.075): path([w(h+Vector((sx,.0,.02))),w(h+Vector((sx*.8,.05,-.07))),w(h+Vector((0,.075,-.105)))],.006,BOOT)
+    else:
+        ball(w(h+Vector((0,-.022,.082))),(.118,.128,.078),sc,(R(-12),0,yaw),.12)
+        ball(w(h+Vector((0,.008,-.098))),(.1,.115,.058),sc,(R(8),0,yaw),.14)
+        for j,(z,rr,t) in enumerate([(.048,.102,.021),(.085,.103,.028)]):
+            t=torus(w(h+Vector((0,-.008,z))),rr,t,sc); t.rotation_euler=(R(random.uniform(-9,9)),R(90+random.choice((-1,1))*random.uniform(8,16)),yaw)
+        ball(w(h+Vector((0,.0,-.175))),(.15,.15,.075),sc,(R(-10),R(random.uniform(-8,8)),yaw),.3)
+        ball(w(h+Vector((.035,-.13,-.16))),(.07,.05,.16),sc,(R(14),0,yaw),.2)
     # chest rig
     for x in (-.11,0,.11): a=Vector(ch)+Vector((x,.125,-.1)); b=box(-.045,.045,-.028,.028,-.075,.075,BOOT,.012); b.matrix_world=M@Matrix.Translation(a)
     for x in (-.1,.1): path([w(Vector(ch)+Vector((x,.13,-.03))),w(Vector(ch)+Vector((x*1.1,.09,.15))),w(Vector(ch)+Vector((x,-.12,.05)))],.014,BOOT)
@@ -234,6 +245,7 @@ def truck(name,P,seed,big=True,roof=True):
         for s in (-1,1): o=box(min(s*.09,s*.5),max(s*.09,s*.5),.2,.212,-.34,.34,P,.004); o.matrix_world=M
     g=dict(STAND,haL=(-.11,.36,.35),haR=(.11,.36,.35),elL=(-.28,.16,.2),elR=(.28,.16,.2)); person((0,-2.02,1.86),g,seed+2)
     person((-.62,-1.0,1.2),SIT,seed+3,R(80)); person((.62,-.95,1.2),SIT,seed,R(-75)); person((.62,-1.75,1.2),SIT,seed+1,R(-95)); person((-.62,-1.8,1.2),SIT,seed+2,R(95))
+    for k,(sx,y) in enumerate(((-1,-1.4),(1,-1.35),(-1,-2.2),(1,-2.15))): person((sx*.64,y,1.24),SIT,seed+k,R(sx*-86+random.uniform(-12,12))); rifle((sx*.5,y-.05,1.25),(sx*.6,y+.1,2.12))
     rifle((-.45,-1.0,1.2),(-.52,-.85,2.1)); rifle((.42,-1.0,1.2),(.6,-.8,2.1)); rifle((.45,-1.7,1.2),(.7,-1.75,2.0))
     return c
 def moto(name,P,seed,two):
@@ -263,7 +275,7 @@ def moto(name,P,seed,two):
     else:
         rifle((.2,-.38,1.05),(-.2,-.3,1.85)); ball((0,-.62,.98),(.16,.15,.11),SCARF[1],(0,0,.3),.3)
     return c
-T1=truck("t1",TAN,3); T2=truck("t2",WHITE,5,False); T3=truck("t3",GREENP,7,True,False)
+T4=truck("t4",dusty("tan2",(.09,.11,.055) if ARMY else (.30,.205,.11)),10); T5=truck("t5",dusty("sand3",(.12,.125,.065) if ARMY else (.40,.31,.20)),13,False); M3=moto("m3",dusty("blue",(.05,.07,.10),amount=.4),5,True); T1=truck("t1",TAN,3); T2=truck("t2",WHITE,5,False); T3=truck("t3",GREENP,7,True,False)
 M1=moto("m1",REDM,1,True); M2=moto("m2",BLK,2,False)
 # ---------- ground
 W=coll("world"); S.collection.children.link(W)
@@ -309,8 +321,8 @@ def clump(nb,h):
     me=pyd(v,f); me.materials.append(GR); return me
 CL=[clump(70,h) for h in (.3,.45,.6,.8)]
 random.seed(11); cnt=0
-while cnt<11000:
-    y=-11+165*random.random()**1.9; x=roadx(y)+random.choice((-1,1))*(3.4+(12+y*.75)*random.random()**1.25)
+while cnt<15000:
+    y=-11+165*random.random()**1.6; x=roadx(y)+random.choice((-1,1))*(3.4+(12+y*.75)*random.random()**1.25)
     if noise.noise((x*.12,y*.12,5))+random.uniform(-.3,.35)<-.02: continue
     link(random.choice(CL),(x,y,gz(x,y)-.02),(0,0,random.uniform(0,6.28)),random.uniform(.7,1.5)); cnt+=1
 ROCK=plain("rock",(.24,.16,.10),.95)
@@ -326,18 +338,21 @@ def acacia(seed):
         for _ in range(90):
             p=Vector((cx+random.gauss(0,.2),cy+random.gauss(0,.2),cz+random.gauss(0,.075))); q=Vector((random.gauss(0,1),random.gauss(0,1),random.gauss(0,.6))).normalized()*.05; r=q.cross(Vector((random.random(),random.random(),1))).normalized()*.018; k=len(v); v+=[tuple(p-r),tuple(p+q),tuple(p+r),tuple(p-q)]; f.append((k,k+1,k+2,k+3))
     add("leaves",pyd(v,f),LF,smooth=False); return c
+LANES=(-24,-18,-12.6,-7.6,7.6,12.6,18,24); GAPS=(-21,-15.3,-10.1,10.1,15.3,21)
+def free(x,y):
+    o=x-roadx(y); return x if abs(o)>27.5 or y>175 else roadx(y)+min(GAPS,key=lambda g:abs(g-o))
 AC=[acacia(i) for i in (1,2,3)]; CUR[0]=W; random.seed(21)
-for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]]: link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
+for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]]: x=free(x,y); link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
 def hut(x,y,s):
     z=gz(x,y); tube((x,y,z-.3),(x,y,z+1.7*s),1.7*s,MUDW,n=30); o=tube((x,y,z+1.5*s),(x,y,z+3.6*s),2.35*s,THATCH,r2=.05,n=40)
-for x,y,s in [(-17,72,1),(-22,77,1.1),(-13,84,.9),(-29,86,1.1),(24,92,1),(31,97,1.1),(18,104,1),(-20,100,1)]: hut(roadx(y)+x*.9,y,s)
+for x,y,s in [(-17,72,1),(-22,77,1.1),(-13,84,.9),(-29,86,1.1),(24,92,1),(31,97,1.1),(18,104,1),(-20,100,1)]: hut(roadx(y)+x*1.35+(17 if x>0 else -17),y,s)
 # ---------- border gate (we stand on the Sudanese side)
 RED=dusty("red",(.5,.02,.015),amount=.3); WHT=dusty("wht",(.62,.6,.55),amount=.3); GRN=plain("gr",(.0,.16,.05),.8); CONC=dusty("conc",(.36,.33,.29),rough=.9,amount=.45)
 gy=4.6; gx=roadx(gy)-1.6
 A=Vector((gx-3.3,gy,1.0)); B=Vector((gx-1.5,gy,5.2)); dd=(B-A)/12
 for i in range(12): tube(A+dd*i,A+dd*(i+1),.05,RED if i%2 else WHT,n=24)
 tube((gx-3.3,gy,-.1),(gx-3.3,gy,1.12),.1,CONC); q=box(-.28,.28,-.2,.2,-.18,.18,CONC,.03); q.location=(gx-3.75,gy,.9); tube(A-dd*1.2,A,.04,GUNM)
-for x in (5.3,): tube((gx+x,gy+.6,-.2),(gx+x,gy+.6,4.95),.035,STEEL)
+POLE=tube((gx+5.3,gy+.6,-.2),(gx+5.3,gy+.6,4.95),.035,STEEL)
 # flag
 fv=[];ff=[];nx2,ny2=320,180
 for j in range(ny2+1):
@@ -345,9 +360,13 @@ for j in range(ny2+1):
 for j in range(ny2):
     for i in range(nx2): k=j*(nx2+1)+i; ff.append((k,k+1,k+nx2+2,k+nx2+1))
 me=pyd(fv,ff); F=add("flag",me,plain("fk",(.01,.01,.01),.8)); 
-for z in (plain("fw",(.7,.7,.68),.8),plain("fr",(.55,.012,.015),.8),GRN): me.materials.append(z)
-for p in me.polygons:
-    k=p.index; i=k%nx2; j=k//nx2; w=(j+.5)/ny2; u=(i+.5)/nx2; p.material_index=3 if u<.34*(1-abs(2*w-1)) else (0 if w<1/3 else 1 if w<2/3 else 2)
+uv=me.uv_layers.new(name="u")
+for lp in me.loops: k=lp.vertex_index; uv.data[lp.index].uv=((k%(nx2+1))/nx2,(k//(nx2+1))/ny2)
+if SHOT["flag"]!="none":
+    sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from scene3d_flags import FLAGS
+    import tempfile; ff_=tempfile.mktemp(suffix=".png"); open(ff_,"wb").write(base64.b64decode(FLAGS[SHOT["flag"]]))
+    m,n,l,bs=mat("flagpic"); t=n.new("ShaderNodeTexImage"); t.image=D.images.load(ff_); t.extension="EXTEND"; l.new(t.outputs[0],bs.inputs["Base Color"]); bs.inputs["Roughness"].default_value=.85; me.materials[0]=m
+else: F.hide_render=True; POLE.hide_render=True
 F.shape_key_add(name="Basis"); FK=[F.shape_key_add(name="a"),F.shape_key_add(name="b")]
 for q,fn in zip(FK,(math.sin,lambda a:-math.cos(a))):
     q.slider_min=-1
@@ -360,7 +379,23 @@ def put(c,off,y,extra=0,lift=0):
     o=put_(c,off,y,extra,lift); FLEET.append((o,off,y,extra,random.uniform(0,9),c.name[0]=='m')); return o
 def put_(c,off,y,extra=0,lift=0):
     x=roadx(y)+off; h=math.atan((roadx(y+1)-roadx(y-1))/2); return link(c,(x,y,gz(x,y)+.02+lift),(R(random.uniform(-1,1)),0,math.pi-h+extra),1)
-put(T1,.75,8.6,R(-10)); put(M1,-1.9,7.6,R(3)); put(M2,3.5,10.2,R(-14)); put(T2,-1.3,17.5,R(-4)); put(M2,-3.4,13.5,R(-3)); put(M1,2.9,18,R(-8)); put(T3,1.3,26.5,R(-6)); put(T1,-1.2,40,R(2)); put(M1,-3.5,34); put(M2,3.9,37); put(T2,1.0,52); put(T3,-1,66); put(T1,1,82); put(T2,0,100)
+if SIZE!='none':
+    put(T1,.75,8.6,R(-10)); put(M1,-1.9,7.6,R(3)); put(M2,3.5,10.2,R(-14)); put(T2,-1.3,17.5,R(-4)); put(M2,-3.4,13.5,R(-3)); put(M1,2.9,18,R(-8)); put(T3,1.3,26.5,R(-6)); put(T1,-1.2,40,R(2)); put(M1,-3.5,34); put(M2,3.9,37); put(T2,1.0,52); put(T3,-1,66); put(T1,1,82); put(T2,0,100)
+if SIZE in ('many','army'):
+    random.seed(31); kinds=(T1,T4,T2,T3,T5)
+    for li,ln in enumerate(LANES):
+        if SIZE!='army' and abs(ln)>13: continue
+        y=(13.5,17,12.5,15.5,14.5,12,18,14)[li]
+        while y<(112 if SIZE=='army' else 62):
+            put(kinds[(li*2+int(y))%5],ln+random.uniform(-.7,.7),y+random.uniform(-1.2,1.2)); y+=random.uniform(13.5,17)
+    for li,g in enumerate(GAPS+(-3.6,3.8,-27,27)):
+        if SIZE!='army' and abs(g)>11: continue
+        y=(20,15,18,16,21,17,46,44,22,19)[li]
+        while y<(100 if SIZE=='army' else 56):
+            put((M1,M2,M3)[(li+int(y))%3],g+random.choice((-1.55,1.55))*(abs(g)>5),y); y+=random.uniform(17,24)
+    if SIZE=='army':
+      for y,o in ((114,1),(127,-1),(141,1),(155,0)): put(kinds[y%5],o,y)
+print("ARMY pickups",sum(not q[5] for q in FLEET),"motorcycles",sum(q[5] for q in FLEET),"fighters",sum((12 if q[0].instance_collection in (T3,) else 9) if not q[5] else (2 if q[0].instance_collection in (M1,M3) else 1) for q in FLEET),flush=True)
 # ---------- dust (soft cards that face the camera)
 def dustmat(i,dens):
     m,n,l,b=mat("dust%d"%i); n.remove(b); tc=n.new("ShaderNodeTexCoord"); mp=n.new("ShaderNodeMapping"); mp.inputs["Location"].default_value=(i*3.7,i*1.3,i); l.new(tc.outputs["Object"],mp.inputs[0])
@@ -370,7 +405,7 @@ def dustmat(i,dens):
     x=n.new("ShaderNodeMath"); x.operation="MULTIPLY"; l.new(a.outputs[0],x.inputs[0]); l.new(g.outputs[1],x.inputs[1]); y=n.new("ShaderNodeMath"); y.operation="MULTIPLY"; y.inputs[1].default_value=dens; y.use_clamp=True; l.new(x.outputs[0],y.inputs[0])
     d=n.new("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value=(.66,.46,.30,1); t=n.new("ShaderNodeBsdfTranslucent"); t.inputs[0].default_value=(.80,.56,.36,1); s=n.new("ShaderNodeMixShader"); l.new(d.outputs[0],s.inputs[1]); l.new(t.outputs[0],s.inputs[2])
     tr=n.new("ShaderNodeBsdfTransparent"); mx=n.new("ShaderNodeMixShader"); l.new(y.outputs[0],mx.inputs[0]); l.new(tr.outputs[0],mx.inputs[1]); l.new(s.outputs[0],mx.inputs[2]); l.new(mx.outputs[0],n.get("Material Output").inputs[0]); return m
-FPS=24; N=int(sys.argv[2]) if len(sys.argv)>2 else 120; T=N/FPS; V=6.2; VC=4.3   # metres a second: the column, the camera
+FPS=24; N=int(sys.argv[2]) if len(sys.argv)>2 else 192; T=N/FPS; V=6.2; VC=4.3   # metres a second: the column, the camera
 def at(off,y0,t,extra,ph,moto):
     y=y0+V*(T-t); x=roadx(y)+off; h=math.atan((roadx(y+1)-roadx(y-1))/2); d=.9 if moto else 1.55
     z1,z2=gz(x,y-d),gz(x,y+d); bz=.012*math.sin(t*11+ph)+.01*math.sin(t*17.3+ph*2); pit=math.atan((z2-z1)/(2*d))+R(.45)*math.sin(t*7.1+ph)+R(.3)*math.sin(t*12.7+ph)
@@ -403,38 +438,38 @@ def dustmat(i):
     d=n.new("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value=(.66,.46,.30,1); t=n.new("ShaderNodeBsdfTranslucent"); t.inputs[0].default_value=(.80,.56,.36,1); q=n.new("ShaderNodeMixShader"); l.new(d.outputs[0],q.inputs[1]); l.new(t.outputs[0],q.inputs[2])
     tr=n.new("ShaderNodeBsdfTransparent"); mx=n.new("ShaderNodeMixShader"); l.new(y.outputs[0],mx.inputs[0]); l.new(tr.outputs[0],mx.inputs[1]); l.new(q.outputs[0],mx.inputs[2]); l.new(mx.outputs[0],n.get("Material Output").inputs[0]); return m
 DM=dustmat(0); DME=pyd([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0)],[(0,1,2,3)]); DME.materials.append(DM); random.seed(5)
-def campos(t): y=-4.6+VC*(T-t); return Vector((roadx(y)-1.9,y,3.35+.25*math.sin((T-t)*.5)))
+def campos(t): y=-4.6+VC*(T-t); s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); return Vector((roadx(y)-1.9,y,4.5+11.5*s))
 for vi,(o,off,y0,ex,ph,mo) in enumerate(FLEET):
-    far=max(1,(y0-8)/22); step=(.3 if mo else .17)*min(2.2,far**.6); life=(1.3 if mo else 3.2); s0=(.75 if mo else 1.6)*min(2.8,far**.6); t=-life
+    off_=abs(off)>5; far=max(1,(y0-8)/22); step=(1.05 if mo else .62 if y0<60 else 1.0) if off_ else (.3 if mo else .17)*min(2.2,far**.6); life=(1.3 if mo else 3.2); s0=(.75 if mo else 1.6)*min(2.8,far**.6); t=-life
     while t<T:
         t0=t+random.uniform(0,.05); (x,y,z),_=at(off,y0,t0,ex,ph,mo); y+=(.75 if mo else 2.3); x+=random.uniform(-.75,.75)*(0.1 if mo else 1); sx,sy=random.uniform(.85,1.25),random.uniform(.8,1.2); dr=random.uniform(.25,.7); sg=random.choice((-1,1))
         p=D.objects.new("puff",DME); W.objects.link(p); p.visible_shadow=False; f0=max(0,int(t0*FPS)); f1=min(N+1,int((t0+life)*FPS)+1)
         for f in range(f0,f1+1,3 if f1-f0>6 else 1):
             tt=f/FPS; a=min(1,max(0,(tt-t0)/life)); gr=.35+1.15*a**.55; cam=campos(tt); q=Vector((x+dr*(tt-t0),y,0)); 
             p.location=(q.x,q.y,z+.18+s0*(.22+.75*a)); p.scale=(sg*1.9*s0*gr*sx,.95*s0*gr*sy,1); dv=cam-Vector(p.location); p.rotation_euler=(R(90),0,math.atan2(dv.y,dv.x)+R(90))
-            al=(0 if a<=0 else (2.9 if not mo else 1.7)*min(1,a*8)*(1-a)**.9); near=min(1,max(0,(dv.length-3)/5)); p.color=(1,1,1,al*near)
+            al=(0 if a<=0 else (2.9 if not mo else 1.7)*(.62 if off_ else 1)*min(1,a*8)*(1-a)**.9); near=min(1,max(0,(dv.length-3)/5)); p.color=(1,1,1,al*near)
             for k in ("location","scale","rotation_euler","color"): key(p,k,f)
         linear(p); 
         for h,f in ((True,-1),(False,f0),(True,f1+1)): p.hide_render=h; key(p,"hide_render",f)
         t+=step
 # ---------- light, camera
 wd=D.worlds.new("w"); S.world=wd; wd.use_nodes=True; n=wd.node_tree.nodes; sk=n.new("ShaderNodeTexSky"); print("sky",[e.identifier for e in sk.bl_rna.properties["sky_type"].enum_items])
-sk.sky_type="MULTIPLE_SCATTERING"; sk.sun_elevation=R(17); sk.sun_rotation=R(118); sk.sun_disc=False
+sk.sky_type="MULTIPLE_SCATTERING"; EL,AZ,PW,CO,SKY={'morning':(17,-28,5.2,(1,.82,.6),.13),'noon':(58,-50,6.4,(1,.96,.9),.115),'evening':(7,-14,4.6,(1,.62,.34),.17)}[SHOT['light']]; sk.sun_elevation=R(EL); sk.sun_rotation=R(90-AZ); sk.sun_disc=False
 for a,v in (("aerosol_density",2.2),("dust_density",2.2),("air_density",1.0)):
     if hasattr(sk,a): setattr(sk,a,v)
-bg=n.get("Background") or n.new("ShaderNodeBackground"); ou=n.get("World Output") or n.new("ShaderNodeOutputWorld"); wd.node_tree.links.new(sk.outputs[0],bg.inputs[0]); wd.node_tree.links.new(bg.outputs[0],ou.inputs[0]); bg.inputs[1].default_value=.13
-su=D.lights.new("sun","SUN"); su.energy=5.2; su.angle=R(.9); su.color=(1,.82,.6); so=D.objects.new("sun",su); W.objects.link(so)
-az=R(-28); el=R(19); dirn=Vector((math.cos(az)*math.cos(el),math.sin(az)*math.cos(el),math.sin(el))); so.rotation_euler=dirn.to_track_quat("Z","Y").to_euler()
+bg=n.get("Background") or n.new("ShaderNodeBackground"); ou=n.get("World Output") or n.new("ShaderNodeOutputWorld"); wd.node_tree.links.new(sk.outputs[0],bg.inputs[0]); wd.node_tree.links.new(bg.outputs[0],ou.inputs[0]); bg.inputs[1].default_value=SKY
+su=D.lights.new("sun","SUN"); su.energy=PW; su.angle=R(.9); su.color=CO; so=D.objects.new("sun",su); W.objects.link(so)
+az=R(AZ); el=R(EL+2); dirn=Vector((math.cos(az)*math.cos(el),math.sin(az)*math.cos(el),math.sin(el))); so.rotation_euler=dirn.to_track_quat("Z","Y").to_euler()
 ca=D.cameras.new("c"); co=D.objects.new("c",ca); W.objects.link(co); S.camera=co; ca.lens=31; ca.dof.use_dof=True; ca.dof.aperture_fstop=5.6
 for f in range(0,N+2):
-    t=f/FPS; c0=campos(t); lead=at(.75,8.6,t,0,0,False)[0]; y=9+(V*.9)*(T-t); tg=Vector((roadx(y)+.35,y,1.5)); co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=max(4,(Vector(lead)-c0).length-1.8)
+    t=f/FPS; c0=campos(t); lead=at(.75,8.6,t,0,0,False)[0]; s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); y=10+(V*.9)*(T-t)+26*s; tg=Vector((roadx(y)+.35,y,1.75)); co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=max(4,(Vector(lead)-c0).length-1.8)
     key(co,"location",f); key(co,"rotation_euler",f); ca.dof.keyframe_insert("focus_distance",frame=f)
 linear(co)
 ca.clip_end=2000
 S.render.engine="CYCLES"; c=S.cycles; c.device="CPU"; c.use_denoising=True; c.transparent_max_bounces=40; c.max_bounces=6; c.diffuse_bounces=3; c.glossy_bounces=3; c.use_adaptive_sampling=True; c.adaptive_threshold=.02
 import os,time,json,glob
-OUT=os.environ.get("OUT","/tmp/bl/f"); os.makedirs(OUT,exist_ok=True); pct=int(os.environ.get("PCT","100")); c.samples=int(os.environ.get("SPP","96")); LIMIT=float(os.environ.get("LIMIT_MIN","45"))*60
-c.transparent_max_bounces=72; S.render.use_persistent_data=True; S.render.use_motion_blur=os.environ.get("BLUR","1")=="1"; S.render.motion_blur_shutter=.5
+OUT=os.environ.get("OUT","frames"); os.makedirs(OUT,exist_ok=True); pct=int(os.environ.get("PCT","100")); c.samples=int(os.environ.get("SPP","96")); LIMIT=float(os.environ.get("LIMIT_MIN","45"))*60
+c.transparent_max_bounces=140; S.render.use_persistent_data=True; S.render.use_motion_blur=os.environ.get("BLUR","1")=="1"; S.render.motion_blur_shutter=.5
 used="CPU"
 if os.environ.get("GPU"):
     pr=bpy.context.preferences.addons["cycles"].preferences
