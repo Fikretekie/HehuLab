@@ -2835,6 +2835,63 @@ def test_ad_writer_keeps_only_true_numbers(api, monkeypatch):
     assert call(api, "POST", "/studio/ad/plan", {"do": "write"})[0] == 400 and call(api, "GET", "/studio/ad/plan/0123456789ab")[0] == 404
 
 
+MINE = """ንስኹም ትዝውሩ፡ መክሶቫ ድማ ሕሳብኩም ይሕዝ።
+ማይልታትኩም ይቖጽር፡ ናይ ኣይ ኤፍ ቲ ኤይ ሪፖርት ድማ የዳሉ።
+ቅብሊትኩም ስካን ግበሩ፡ ምስ ሰነዳትኩም ይዕቅቦ።
+ወጻኢታትኩምን ኣታዊኹምን ይምዝግብ። ንመንግስቲ ዝኽፈል ታክስ ይግምግም።
+ኢንካም ስቴትመንት፡ ባላንስ ሺት፡ ጆርናል፡ ኩሉ ኣብ ኢድኩም።
+ኣጠቓቕምኡ ቀሊል እዩ። ኣካውንታንት ክትኮኑ ኣየድልየኩምን።
+ብሸውዓተ ቋንቋታት ይሰርሕ።
+ንሰላሳ መዓልቲ ብነጻ ፈትንዎ፡ ክሬዲት ካርድ ኣየድልን።
+ሎሚ ኣብ መክሶቫ ዶት ኮም ጀምሩ።"""
+
+
+@pytest.mark.parametrize("answer", ["good", "short", "nothing", "liar"])
+def test_ad_says_the_customers_script_word_for_word(api, monkeypatch, answer):
+    """🗣️ Dec 27: Fik's own script came back with a quarter of its words missing. Whatever the AI answers, every word stays."""
+    lines = MINE.split("\n")
+    good = [{"line": i + 1, "type": t, "title": "ሕሳብ *ቀሊል*", "say": "changed", "rows": [{"name": "ታክስ"}], "pic": 1 if t == "screen" else None, "big": "7" if t == "count" else ""}
+            for i, t in enumerate(["hook", "checks", "screen", "checks", "steps", "quote", "count", "close", "list"])]
+    parts = {"good": good, "short": good[:3], "nothing": [], "liar": [{**p, "title": "99% off", "big": "500"} for p in good]}[answer]
+    _ad_world(api, monkeypatch, [{"parts": parts}] * 2)
+    ask = {"do": "write", "name": "Meksova", "sell": "app", "lang": "ti", "length": 15, "form": {"about": "Books. 7 languages.", "contact": "meksova.com", "script": MINE}, "pics": [{"key": "studio/uploads/a.png", "label": "receipt", "screen": True}]}
+    v = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", ask)[1]["id"])[1]
+    assert v["status"] == "done" and [p["say"] for p in v["parts"] if p["say"]] == lines
+    assert v["parts"][0]["type"] == "hook" and v["parts"][-1]["type"] == "close" and v["parts"][-1]["button"] == "meksova.com" and "99%" not in json.dumps(v["parts"])
+    assert all(p["title"] or p["big"] or p["rows"] or p["pic"] for p in v["parts"]) and [p["pic"] for p in v["parts"] if p["pic"]] == ["studio/uploads/a.png"]
+
+
+def test_ad_lines(api):
+    one = "You drive. We do the books! Is it easy? Yes, it is very easy. Start at meksova dot com today."
+    got = api.ad_lines(one)
+    assert " ".join(got) == one and len(got) > 2
+    assert len(api.ad_lines("\n".join(f"This is line number {i}." for i in range(30)))) == 12
+    long = "word " * 200
+    assert " ".join(api.ad_lines(long)) == long.strip() and max(len(x) for x in api.ad_lines(long)) < 500 and api.ad_lines(" \n ") == []
+
+
+def test_ad_names_are_written_as_they_sound(api, monkeypatch):
+    bad = {"parts": [{"type": "hook", "title": "Meksova", "say": "Meksova ሕሳብኩም ይሕዝ።"}, {"type": "close", "title": "ጀምሩ", "say": "ኣብ meksova.com ጀምሩ።"}]}
+    good = {"parts": [{"type": "hook", "title": "Meksova", "say": "መክሶቫ ሕሳብኩም ይሕዝ።"}, {"type": "close", "title": "ጀምሩ", "say": "ኣብ መክሶቫ ዶት ኮም ጀምሩ።"}]}
+    said = _ad_world(api, monkeypatch, [bad, good])
+    ask = {"do": "write", "name": "Meksova", "sell": "app", "lang": "ti", "length": 6, "form": {"about": "Books", "contact": "meksova.com"}}
+    v = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", ask)[1]["id"])[1]
+    assert "Latin letters" in said[1]["messages"][1]["content"] and "Meksova" in said[1]["messages"][1]["content"] and v["parts"][0]["say"].startswith("መክሶቫ") and v["parts"][0]["title"] == "Meksova"
+
+
+def test_ad_from_the_customers_words(api, monkeypatch):
+    said = _ad_world(api, monkeypatch, [{"name": "Mesob", "sell": "shop", "about": "Coffee.", "offer": "Free over $40", "numbers": "", "contact": ""}] * 2)
+
+    def closed(link):
+        raise OSError("no")
+    monkeypatch.setattr(api, "read_site", closed)
+    ask = {"do": "site", "link": "mesob.com", "tell": "We sell fresh coffee in Columbus. Free delivery over $40."}
+    v = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", ask)[1]["id"])[1]
+    assert v["form"]["offer"] == "Free over $40" and "fresh coffee" in said[0]["messages"][1]["content"]
+    v = call(api, "GET", "/studio/ad/plan/" + call(api, "POST", "/studio/ad/plan", {"do": "site", "link": "mesob.com"})[1]["id"])[1]
+    assert v["status"] == "failed" and call(api, "POST", "/studio/ad/plan", {"do": "site", "tell": "hi"})[0] == 400
+
+
 def test_ad_from_website(api, monkeypatch):
     _ad_world(api, monkeypatch, [{"name": "Mesob Store", "sell": "shop", "about": "Coffee from Asmara.", "offer": "Free delivery over $40. 90% off!", "numbers": ["500 g for $14", "9,999 customers"], "contact": "mesobstore.com"}])
     monkeypatch.setattr(api, "read_site", lambda link: "Mesob Store sells coffee from Asmara. 500 g for $14. Free delivery over $40. " * 3)

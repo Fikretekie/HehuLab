@@ -3765,7 +3765,7 @@ def do_ad(jobs, jid, job, work):
     for g, c in enumerate(clips):
         folder = work / f"face_{g}"
         folder.mkdir(exist_ok=True)
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(c["file"]), "-q:v", "2", str(folder / "%05d.jpg")])
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(c["file"]), *(["-vf", "unsharp=5:5:0.6"] if ad.get("face_full") else []), "-q:v", "2", str(folder / "%05d.jpg")])
         shown.append({"from": c["from"], "to": c["to"], "fps": avatar_job.FPS, "n": len(list(folder.glob("*.jpg"))), "dir": folder.as_uri()})
 
     def as_data(key):
@@ -3778,7 +3778,7 @@ def do_ad(jobs, jid, job, work):
     logo_file = work / ("pic_" + hashlib.sha256(job["logo"].encode()).hexdigest()[:10] + Path(job["logo"]).suffix) if job.get("logo") else None
     logo_data = as_data(job["logo"]) if logo_file else None
     color = ad.get("color") or (gfx_motion.logo_color(logo_file) if logo_file else None) or gfx_motion.RED  # (Fik's rule: the logo's own color, no logo = red)
-    spec = {"name": ad["name"], "color": color, "side": ad.get("side", "right"), "motif": ad.get("motif"), "caps": bool(job.get("subtitles", True)), "note": ad.get("note") or "",
+    spec = {"name": ad["name"], "color": color, "side": ad.get("side", "right"), "full": bool(ad.get("face_full")), "motif": ad.get("motif"), "caps": bool(job.get("subtitles", True)), "note": ad.get("note") or "",
             "pill": ad.get("pill"), "logo": logo_data, "pics": pics, "parts": line, "clips": shown,
             "face": (Path(shown[0]["dir"][7:]) / "00001.jpg").as_uri() if shown else None}
     jobs.status(jid, progress=70, message="Filming your ad")

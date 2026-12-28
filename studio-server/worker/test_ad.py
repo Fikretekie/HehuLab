@@ -109,6 +109,18 @@ def test_whole_ad(cloud, tmp_path):
     (tmp_path / "w2").mkdir()
     worker.do_ad(jobs, "y", j2, tmp_path / "w2")
     assert seen == {"voice": 4, "avatar": 2}
+    # the same ad with the presenter on the full screen: nothing is read or drawn again, and the first picture is him from edge to edge
+    j3 = json.loads(json.dumps(JOB))
+    j3["pro_ad"].update(face_full=True, side="right")
+    (tmp_path / "w3").mkdir()
+    keys, _ = worker.do_ad(jobs, "z", j3, tmp_path / "w3")
+    assert seen == {"voice": 4, "avatar": 2}
+    for k, spots in ((keys[1], [(20, 700), (1060, 700), (540, 60)]), (keys[0], [(1800, 60), (1800, 1000)])):
+        f = tmp_path / "f.png"
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.4", "-i", store / k, "-frames:v", "1", f])
+        import cv2
+        im = cv2.imread(str(f))
+        assert all(int(im[y, x].max()) > 40 for x, y in spots), k
 
 
 def test_talk_back_up(tmp_path, monkeypatch):
