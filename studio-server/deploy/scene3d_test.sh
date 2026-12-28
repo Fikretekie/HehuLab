@@ -4,7 +4,7 @@
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-CODE=${CODE:-3b46d02d17dee701191a04f0ede81a53ac31403e}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
+CODE=${CODE:-6a38ce902f1041d0a0b7c5f58f02f33a662bdd33}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
 D=$(mktemp -d); trap 'rm -rf $D' EXIT
 if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
@@ -12,7 +12,7 @@ if [ "${1:-}" = "start" ]; then
   echo "1. Putting the 3D test on our server (5 files)..."
   FILES="scene3d_mark.png scene3d_title.png scene3d_gallabat.py scene3d_job.py worker.py"
   for F in $FILES; do curl -fsSL $RAW/worker/$F -o $D/$F || { echo "   STOP: GitHub did not answer. Nothing was started."; exit 1; }; done
-  grep -q 'def do_scene3d' $D/worker.py && grep -q 'def film' $D/scene3d_job.py && grep -q 'ALL_DONE' $D/scene3d_gallabat.py || { echo "   STOP: GitHub gave an old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
+  grep -q 'def do_scene3d' $D/worker.py && grep -q 'def way_in' $D/scene3d_job.py && grep -q 'ALL_DONE' $D/scene3d_gallabat.py || { echo "   STOP: GitHub gave an old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   for F in $FILES; do aws s3 cp $D/$F s3://$B/${P}worker/$F --only-show-errors || { echo "   STOP: a file could not be saved. Nothing was started."; exit 1; }; done; echo "   ✓ done"
   W=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
   echo "2. The order ($W)..."
