@@ -226,12 +226,18 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       if (pn && typeof pn === "object") { pasteAsk = pn.ask || null; pasteNote = pn.note || ""; }
       toAI = `[The customer pasted their whole story: ${story.split(/\n\s*\n/).filter(Boolean).length} parts, ${story.length} letters. It is saved on the page. First words: "${story.slice(0, 120)}"${said ? ` They also wrote: "${said}"` : ""}. The page now asks ${pasteNote.includes("Narrator:") ? "" : "the narrator, "}the logo and the graphics by itself — do NOT ask those; answer in ONE short sentence.]`;
     }
+    let now = summary;
+    if (!pasted) { // 📣 Dec 27: "An ad" always opens the ad maker, also when the AI forgets it
+      const k = await onAction({ do: "kind_of", text: t });
+      if (k?.opened) { setBusyText(""); return; }
+      if (k?.state) now = { ...summary, ...k.state };
+    }
     const mine = { role: "user", content: t, ai: toAI };
     const list = [...messages, mine];
     setMessages(list);
     setBusy(true);
     try {
-      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), { ...summary, waiting_for: openQ?.q || "", waiting_buttons: Object.keys(openQ?.acts || {}) }), CHAT_WAIT,
+      const r = await withTime(ask(list.map((m) => ({ role: m.role, content: m.ai || m.content })), { ...now, waiting_for: openQ?.q || "", waiting_buttons: Object.keys(openQ?.acts || {}) }), CHAT_WAIT,
         "Hehu took too long to answer — please send your message again.");
       const notes = pasteNote ? [pasteNote] : [];
       let story = "", ask2 = pasteAsk, guides = false; // 📝 Dec 22 (Fik: "what now? I'm confused"): after the story is written, show it + ask before drawing

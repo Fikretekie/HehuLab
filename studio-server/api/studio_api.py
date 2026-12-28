@@ -2544,7 +2544,8 @@ What the customer has now (from the page): {state}
 Answer ONLY with JSON: {{"say": "your message", "chips": ["up to 4 short tap answers"], "actions": [ ... ]}}
 Actions you may ask the page to do (only these, only when the customer wants it):
 - {{"do": "set_kind", "kind": "movie|ad|docu|news|anim"}} (movie = a story; anim = a cartoon)
-- {{"do": "set_lang", "lang": "en|ti|am|so|sw"}} — the language of the VIDEO's voice
+- {{"do": "set_lang", "lang": "en|ti|am|so|sw"}} — the language of the VIDEO's voice (we have ONLY these five:
+  English, Tigrinya, Amharic, Somali, Swahili; never offer another one)
 - {{"do": "use_story", "text": "..."}} — only for a SHORT finished story the customer typed in the message
   you answer now: pass it EXACTLY as written. NEVER for a message in [square brackets] that says the story is pasted: it is saved already
 - {{"do": "write_script", "idea": "...", "minutes": 1}} — the customer only has an idea: our writer writes it
@@ -2576,6 +2577,9 @@ TYPES an answer to it, in any language ("no subtitle", "ኣይፋል", "the firs
 Only when their message is NOT an answer to it: help them, then say in one short sentence that you are waiting for them to tap one (e.g. "Tap how many scenes should move — 3 is a good choice"); nothing
 is drawn before that. NEVER invent where something is on the page or say pictures are drawing when state "drawing" is false. Skip what is already set. If the customer pastes a long text, that is the story.
 Never invent actions; never put "ready" before the pictures are done."""
+
+
+LANG_CHIP = re.compile(r"english|tigrinya|amharic|somali|swahili|arabic|french|spanish|italian|german|oromo|afar|saho|tigre\b|bilen|ትግርኛ|ኣምሓርኛ|አማርኛ|እንግሊዝ|ዓረብ|አረብ", re.I)
 
 
 def voice_names():
@@ -2651,8 +2655,10 @@ def hehu_chat(data, user):
     except ValueError:
         out = {"say": raw}
     acts = [a for a in (out.get("actions") or []) if isinstance(a, dict) and a.get("do") in HEHU_ACTIONS][:4]
-    return {"say": str(out.get("say") or "").strip()[:1500] or "…",
-            "chips": [str(c)[:40] for c in (out.get("chips") or []) if str(c).strip()][:4], "actions": acts}
+    chips = [str(c)[:40] for c in (out.get("chips") or []) if str(c).strip()][:4]
+    if sum(bool(LANG_CHIP.search(c)) for c in chips) >= 2:  # 🌍 Dec 27 (Fik was offered "Arabic"): a language question offers exactly OUR languages
+        chips = ["English", "Tigrinya", "Amharic", "Somali", "Swahili"]
+    return {"say": str(out.get("say") or "").strip()[:1500] or "…", "chips": chips, "actions": acts}
 
 
 ETHIOPIC_LANGS = ("ti", "am", "tig", "byn")

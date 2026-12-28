@@ -42,7 +42,7 @@ const Field = ({ label, help, value, onChange, rows = 1, max, placeholder }) => 
       : <input className="input mt-1 w-full" maxLength={max} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />}</label>
 );
 
-export default function AdMaker({ easy, modeSwitch, account, owner, discountPct, voices, refreshVoices, lang, setLang, langs, logoUrl, logoKey, brandName, onLogo, gate, onOld, onKind, edit, startText, want4k }) {
+export default function AdMaker({ easy, modeSwitch, account, owner, discountPct, voices, refreshVoices, lang, setLang, langs, logoUrl, logoKey, brandName, onLogo, gate, onOld, onKind, edit, startText, startAbout = "", want4k }) {
   const first = useMemo(() => {
     if (edit) {
       const a = edit.job.pro_ad;
@@ -54,7 +54,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       const s = JSON.parse(localStorage.getItem(SAVE) || "null");
       if (s && s.parts) return { ...EMPTY, ...s, form: { ...EMPTY.form, ...s.form }, asked: s.asked || {} };
     } catch (e) { /* a new one */ }
-    return { ...EMPTY, name: brandName || "", form: { ...EMPTY.form, script: startText || "" } };
+    return { ...EMPTY, name: brandName || "", form: { ...EMPTY.form, script: startText || "", about: startAbout } };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [ad, setAd] = useState(first);
   const [faces, setFaces] = useState(null);

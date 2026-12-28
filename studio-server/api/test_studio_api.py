@@ -1376,6 +1376,10 @@ def test_hehu_chat_only_known_actions(api, monkeypatch):
                                                "chat_lang": "ti", "state": {"kind": None}})
     assert code == 200 and r["say"] == "ሰላም!" and [a["do"] for a in r["actions"]] == ["set_kind"]
     assert "Tigrinya" in seen["system"] and seen["model"] == api.HEHU_MODEL and seen["msgs"][0]["role"] == "user"
+    # 🌍 Dec 27: Fik was offered Arabic, which we do not have
+    monkeypatch.setattr(api, "_claude_text", lambda *a, **k: '{"say": "Which language?", "chips": ["English", "Amharic", "Tigrinya", "Arabic"], "actions": []}')
+    code, r = call(api, "POST", "/studio/hehu", {"messages": [{"role": "user", "content": "an ad"}], "state": {}})
+    assert r["chips"] == ["English", "Tigrinya", "Amharic", "Somali", "Swahili"]
 
 
 def test_start_job_wakes_in_background(api, monkeypatch):

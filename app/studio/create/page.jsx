@@ -761,6 +761,7 @@ export default function StudioCreate() {
   }, [editBase, scenes, pics, libKeys, lookPic, lookSync, chk, gfxLook, ownIntro, ownOutro, ytSub, opening, closing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [job, setJob] = useState(null); // {id, status, progress, message, downloads}
   const [error, setError] = useState("");
+  const [adAbout, setAdAbout] = useState(""); // 📣 Dec 27: what they wrote in the chat about their ad ("an ad for my coffee shop") goes into the form
   const [adOld, setAdOld] = useState(false); // 📣 Dec 27: true = the older ad made of AI pictures; false = the ad maker
   const [signGate, setSignGate] = useState(""); // 🆓 "draw" | "make" | "upload": the free-account window is open
   const [newsBoxes, setNewsBoxes] = useState([""]); // 📰 one box per news
@@ -1885,7 +1886,7 @@ export default function StudioCreate() {
   // 💬 Dec 23 (Fik): the Easy chat asks, one by one: 1 the script · 2 a woman or a man narrates · 3 the logo ·
   // 4 the graphics it found (a preview, left/right) · 5 draw the pictures. Every step is a tap; nothing pays by itself.
   const KIND_WORDS = [["docu", /documentar|ዶክመንታሪ|ዶኩመንታሪ|ዘጋቢ/i], ["news", /\bnews\b|ዜና/i], ["anim", /cartoon|animation|ካርቱን|ኣኒሜሽን/i],
-    ["ad", /\badvert|\ban ad\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
+    ["ad", /\badvert|\bads?\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
   // 📝 Dec 25: the title is the big text on the thumbnails and the Short — a pasted story had none
@@ -2167,7 +2168,21 @@ export default function StudioCreate() {
     const langNow = langRef.current || lang; // 🔤 Dec 22: set_lang + write_script in ONE answer — the new language, not the old one
     try {
       switch (a.do) {
+        // 📣 Dec 27 (Fik tapped "An ad", the AI forgot set_kind and the old chat went on): a short message that names the kind or the
+        // language sets it HERE, never only by the AI. "opened" = the ad maker took over, the chat stops.
+        case "kind_of": {
+          const t = String(a.text || "").trim();
+          if (editBase || t.length > 200 || text.trim() || (scenes || []).length) return "";
+          const kds = KIND_WORDS.filter(([, re]) => re.test(t)).map(([id]) => id), kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40) ? kds[0] : "", lg = t.length < 24 ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
+          if (lg) { setLang(lg); langRef.current = lg; }
+          if (kd) {
+            if (kd === "ad") { setAdOld(false); setAdAbout(t.length > 24 ? t : ""); }
+            setKind(kd); kindRef.current = kd; if (kd === "anim") setAnimType("story"); if (step === 0) setStep(1);
+          }
+          return { opened: kd === "ad", state: { ...(kd ? { kind: kd, kind_name: PRICES[kd]?.label || kd } : {}), ...(lg ? { lang: lg, lang_name: LANGS.find((x) => x.id === lg)?.name } : {}) } };
+        }
         case "set_kind": {
+          if (a.kind === "ad" && !text.trim()) setAdOld(false);
           if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { setKind(a.kind); kindRef.current = a.kind; if (a.kind === "anim") setAnimType("story"); if (step === 0) setStep(1); }
           return `Video kind: ${PRICES[a.kind]?.label || a.kind}`;
         }
@@ -2752,7 +2767,7 @@ export default function StudioCreate() {
           account={account} owner={owner} discountPct={account?.discount_pct || 0} voices={voices} refreshVoices={loadVoices} lang={lang} setLang={setLang} langs={LANGS}
           logoUrl={editBase && !brand.logo ? editBase.job.links?.[editBase.job.logo] || null : brand.logo || null} logoKey={editBase && !brand.logo ? editBase.job.logo : brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null} brandName={brand.name || ""}
           onLogo={async (f) => { const url = await fileToDataUrl(f); setBrandState((b) => ({ ...b, logo: url })); if (!editBase) keepLogo(url); }}
-          gate={(why) => openGate(why === "draw" ? "ad" : why)} onOld={() => setAdOld(true)} onKind={() => { setKind(null); setStep(0); }} edit={editBase} startText={text}
+          gate={(why) => openGate(why === "draw" ? "ad" : why)} onOld={() => setAdOld(true)} onKind={() => { setKind(null); setStep(0); }} edit={editBase} startText={text} startAbout={adAbout}
           want4k={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("uhd") === "1"} />
       </main>
     </>
