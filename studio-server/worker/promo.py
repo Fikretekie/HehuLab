@@ -562,8 +562,15 @@ def sound(w, path, work, name):
     return a
 
 
+# ✂️ Dec 29: "ኣር. ኤስ. ኤፍ" was cut in the middle: a dot between letter names is not the end of a sentence (same rule: components/sentences.js, voice_job.py)
+_ABC_N = "(?:" + "|".join("ዳብልዩ ኤክስ ኤች ኤፍ ኤል ኤም ኤን ኤስ ኤይ ኣይ አይ ጄይ ኬይ ኪው ኣር አር ዋይ ዜድ ቢ ሲ ዲ ኢ ጂ ጄ ኬ ኦ ፒ ቲ ዩ ቪ ዚ ኤ".split()) + ")"
+_DOTTED = re.compile(rf"(?<!\w)(?:[ንብዝካናከየለበስወ]|ናይ|ካብ|ናብ)?{_ABC_N}(?:(?:\s*\.\s*{_ABC_N}){{2,}}(?=\w{{0,3}}(?!\w))|\s*\.\s*{_ABC_N}(?=[ንናምው]?(?!\w)))|(?<!\w)[A-Z](?:\.\s?[A-Z])+(?!\w)")
+hide_names = lambda t: _DOTTED.sub(lambda m: m.group().replace(".", "\x01"), str(t))
+show_names = lambda t: t.replace("\x01", ".")
+
+
 def sentences(text):
-    return [x.strip() for x in re.findall(r"[^።?!.፧]+[።?!.፧]*(?:\d+[^።?!.፧]*[።?!.፧]*)?", clean(text)) if re.search(r"\w", x)]
+    return [show_names(x).strip() for x in re.findall(r"[^።?!.፧]+[።?!.፧]*(?:\d+[^።?!.፧]*[።?!.፧]*)?", hide_names(clean(text))) if re.search(r"\w", x)]
 
 
 def cut_lines(text, a):

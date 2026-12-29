@@ -20,6 +20,9 @@ class W:
     def log(self, *a):
         pass
 
+    def ai_paid(self, *a, **k):
+        pass
+
 
 def fake(monkeypatch, qwen, openai):
     asked = []

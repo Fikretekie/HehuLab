@@ -322,14 +322,15 @@ def normalize(text):
 # 🔤 Dec 29 (Fik: "when saying RSF it is very slow, I think because of the dot"): the names of the English letters, as Tigrinya and Amharic write them
 ABC_NAMES = ("ዳብልዩ ኤክስ ኤች ኤፍ ኤል ኤም ኤን ኤስ ኤይ ኣይ አይ ጄይ ኬይ ኪው ኣር አር ዋይ ዜድ ቢ ሲ ዲ ኢ ጂ ጄ ኬ ኦ ፒ ቲ ዩ ቪ ዚ ኤ").split()
 _ABC = "(?:" + "|".join(ABC_NAMES) + ")"
-SHORT_NAME = re.compile(rf"(?<!\w)\w{{0,2}}{_ABC}(?:\s*[.፡]\s*{_ABC})+(?=\w{{0,3}}(?!\w))")
+_PRE = "(?:[ንብዝካናከየለበስወ]|ናይ|ካብ|ናብ)?"  # to, by, of… (not every letter: "እዩ. ኣይኮነን" is two sentences). The page has the same rule: components/sentences.js
+SHORT_NAME = re.compile(rf"(?<!\w){_PRE}{_ABC}(?:(?:\s*[.፡]\s*{_ABC}){{2,}}(?=\w{{0,3}}(?!\w))|\s*[.፡]\s*{_ABC}(?=[ንናምው]?(?!\w)))")
 
 
 def short_names(text):
     """ኣር.ኤስ.ኤፍ → ኣር ኤስ ኤፍ: a dot between letter names is not the end of a sentence, so the voice must not stop there."""
     t = SHORT_NAME.sub(lambda m: re.sub(r"\s*[.፡]\s*", " ", m.group()), str(text))
     # the dot after the last letter ("ኣር.ኤስ.ኤፍ. ኣጥቂዑ") goes too, only when it was a dotted name and the sentence goes on
-    return re.sub(rf"((?<!\w)\w{{0,2}}{_ABC}(?: {_ABC})+)\.(?=\s+\w)", r"\1", t) if t != str(text) else t
+    return re.sub(rf"((?<!\w){_PRE}{_ABC}(?: {_ABC})+)\.(?=\s+\w)", r"\1", t) if t != str(text) else t
 
 
 QUOTES = "\"“”„«»‹›'‘’`"

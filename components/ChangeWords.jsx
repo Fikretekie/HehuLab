@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { cutAt, joinNames } from "./sentences";
 
 // 🔤 Dec 29 (Fik: "RSF is very slow, because of the dot"): one word or name changed in EVERY scene at once: the voice words, the English line, the headline
 // and the words on that scene's graphic. First it shows where, with the price; nothing changes before the tap.
@@ -43,13 +44,16 @@ export default function ChangeWords({ scenes, onApply, priceOf = null, startOpen
   const ready = to.trim() && to.trim() !== from.trim() && go.length > 0;
   const next = () => scenes.map((s, i) => (go.some((x) => x.i === i) ? changeWord(s, from, to) || s : s));
   const names = dottedNames(scenes);
+  // 🔗 Dec 29: a name that starts in one scene and ends in the next: one tap puts it back together, in every place
+  const cuts = cutAt(scenes), joined = cuts.length ? joinNames(scenes) : null, nJoin = joined ? joined.filter((x, i) => x !== scenes[i]).length : 0;
+  const [joinBack, setJoinBack] = useState(null);
   const around = (t) => { // a few words before and after
     const at = t.search(finder(from.trim()));
     if (at < 0) return [t.slice(0, 50), "", ""];
     const w = t.match(finder(from.trim()))[0];
     return [(at > 22 ? "…" : "") + t.slice(Math.max(0, at - 22), at), w, t.slice(at + w.length, at + w.length + 26) + (t.length > at + w.length + 26 ? "…" : "")];
   };
-  return (
+  const box = (
     <details className="rounded-2xl border-2 border-line p-4" open={startOpen || undefined}>
       <summary className="cursor-pointer font-extrabold">🔤 Change a word in all scenes</summary>
       {names.length > 0 && (
@@ -82,5 +86,21 @@ export default function ChangeWords({ scenes, onApply, priceOf = null, startOpen
           </>
         )}
     </details>
+  );
+  return (
+    <>
+      {cuts.length > 0 ? (
+        <div className="rounded-2xl border-2 border-sun bg-soft p-4">
+          <p className="text-lg font-extrabold">⚠️ A name is cut between two scenes in {cuts.length} place{cuts.length > 1 ? "s" : ""}</p>
+          <p className="mt-1 text-sm">The voice stops in the middle of the name. Scenes {cuts.map((i) => `${i + 1}–${i + 2}`).join(" · ")}</p>
+          <button type="button" className="btn-brand mt-3 py-2" onClick={() => { setJoinBack({ back: scenes, n: cuts.length }); onApply(joined); }}>🔗 Fix all {cuts.length} for me</button>
+          <p className="mt-2 text-sm font-bold text-muted">The whole name goes into one scene, without dots. Your pictures stay. {priceOf ? priceOf(joined) : `${nJoin} scenes change.`}</p>
+        </div>
+      ) : joinBack && (
+        <p className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-good p-4 font-bold text-good">✅ Fixed in {joinBack.n} place{joinBack.n > 1 ? "s" : ""}. Your pictures stay.
+          <button type="button" className="btn-line py-1 text-sm" onClick={() => { onApply(joinBack.back, true); setJoinBack(null); }}>↩ Undo</button></p>
+      )}
+      {box}
+    </>
   );
 }

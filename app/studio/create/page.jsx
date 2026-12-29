@@ -1,6 +1,7 @@
 "use client";
 
 import ChangeWords, { changeWord } from "../../../components/ChangeWords";
+import { cutSentences, matchSentences } from "../../../components/sentences";
 import { readBig, bigScenes, sayIn, noNumber, withWord } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -338,7 +339,7 @@ function splitScenes(text) {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   const pieces = [];
   for (const p of paras.length > 1 ? paras : [text.trim()]) {
-    const sentences = p.split(/(?<=[።?!፧.])\s+/).filter(Boolean);
+    const sentences = cutSentences(p); // (never inside ኣር. ኤስ. ኤፍ)
     if (paras.length > 1 || sentences.length <= 2) pieces.push(p);
     else for (let i = 0; i < sentences.length; i += 2) pieces.push(sentences.slice(i, i + 2).join(" "));
   }
@@ -348,7 +349,7 @@ function splitScenes(text) {
 // Which scenes get real AI motion: about the share each kind uses (news 10%, documentary 30%, story 50%, ad all).
 // A short headline for a news story: its first sentence if short, otherwise its first words (editable).
 function autoHeadline(text) {
-  const first = String(text || "").split(/(?<=[።?!፧.])\s+/)[0].replace(/[።?!፧.]$/, "").trim();
+  const first = (cutSentences(text)[0] || "").replace(/[።?!፧.]$/, "").trim();
   if (first.length <= 45) return first;
   return first.split(/\s+/).slice(0, 5).join(" ") + "…";
 }
@@ -540,6 +541,9 @@ export default function StudioCreate() {
   useEffect(() => { try { const m = localStorage.getItem("hehu-ui-mode"); if (m === "editor" || m === "easy") setUiModeState(m); } catch (e) { /* fine */ } }, []);
   const setUiMode = (m) => { setUiModeState(m); try { localStorage.setItem("hehu-ui-mode", m); } catch (e) { /* fine */ } };
   const editor = uiMode === "editor";
+  // ✏️ Dec 29 (Fik: "under edit the Easy mode is the same as Editor mode"): Easy edit = a short list of scenes, one opens at a time; the big cards wait under one button
+  const [easyOpen, setEasyOpen] = useState(null); // the open scene
+  const [easyMore, setEasyMore] = useState(false);
   // 💬 Dec 19 (Fik): ⚡ Easy mode = the chat with Hehu (draft fields "hehuChat" + "chatLang"); English first
   const [fewPics, setFewPicsState] = useState(false); // 💰 Dec 25 (Fik): fewer pictures = one picture stays for two scenes, the camera turns halfway
   const fewRef = useRef(false);
@@ -663,6 +667,7 @@ export default function StudioCreate() {
   // ✏️ Edit my video (Dec 15): /studio/create/?edit=<order> opens a finished video's scenes on the storyboard;
   // only new / changed scenes are made again (and paid), the voice, music and look stay as in that video
   const [editBase, setEditBase] = useState(null); // {id, job}
+  const easyEdit = Boolean(editBase) && !editor;
   const [editErr, setEditErr] = useState("");
   // 💾 Dec 19 (Fik: "I have to do all this again"): an edit is saved in this browser while you work, and comes back
   const EDIT_SAVE = (jid) => `hehu-edit-${jid}`;
@@ -1028,6 +1033,7 @@ export default function StudioCreate() {
         openForEdit(wantEdit).then(() => { if (wantUhd) { setQuality("4k"); setStep(5); } });
         const wantScene = Number(new URLSearchParams(window.location.search).get("scene")); // 🎞️ Dec 18: "✏️ Fix this scene"
         if (wantScene > 0) {
+          setEasyOpen(wantScene - 1); // ✏️ Easy edit: this one is open
           let tries = 0;
           const go = () => { const el = document.getElementById(`scene-${wantScene}`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("ring-4", "ring-sun"); } else if (tries++ < 40) setTimeout(go, 500); };
           setTimeout(go, 800);
@@ -1164,6 +1170,7 @@ export default function StudioCreate() {
     () => quoteJobFor(scenes),
     [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets, account?.own_rate],
   );
+  const editedSet = new Set(editBase ? jobForQuote.scenes : []); // the scenes that are made again
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   // ⭐ Dec 26: the plan's credit always counts; what waits on an unfinished payment comes back with the next order
@@ -1878,7 +1885,7 @@ export default function StudioCreate() {
       const p2 = [], d2 = [], s2 = [];
       parts.forEach((t, i) => {
         const secs = readSeconds(t, kind || "movie", brand.speed || 1);
-        const sents = t.match(/[^.!?።፧]+[.!?።፧]+["”’»]?\s*|[^.!?።፧]+$/g)?.map((x) => x.trim()).filter(Boolean) || [t];
+        const found = matchSentences(t), sents = found.length ? found : [t];
         const want = Math.ceil((photos[story[i] - 1]?.length || 0) / (oneEach ? 1 : parts.length)); // 📷 more photos than scenes: the news gets more scenes
         if ((secs <= 12 && want < 2) || sents.length < 2) { p2.push(t); d2.push(drawsNow[i] || ""); s2.push(story[i]); return; }
         const pieces = Math.min(sents.length, Math.max(want, secs > 12 ? Math.min(3, Math.ceil(secs / 10)) : 1));
@@ -2585,6 +2592,7 @@ export default function StudioCreate() {
     const s = [...scenes];
     [s[i], s[j]] = [s[j], s[i]];
     setScenes(s);
+    setEasyOpen((v) => (v === i ? j : v));
   };
 
   async function addPics(files) {
@@ -3304,11 +3312,17 @@ export default function StudioCreate() {
                       className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
                   ))}
                 </div>
-                <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>
+                {!easyEdit && <button className="btn-line py-2" onClick={buildPlan}>↺ Start the plan again</button>}
               </div>
             </div>
             <div className="grid gap-4">
               {wordsBox()}
+              {easyEdit && !isVoice && scenes.length > 0 && ( // ✏️ Dec 29: Easy edit
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-soft p-4">
+                  <p className="text-lg font-extrabold">👇 Tap a scene to change it <span className="block text-sm font-semibold text-muted">{editedSet.size ? `${editedSet.size} of ${scenes.length} scenes changed` : "Nothing is changed yet"}</span></p>
+                  <button type="button" className="btn-line py-2 text-sm" onClick={() => setEasyMore((v) => !v)}>{easyMore ? "▴ Fewer choices" : "⚙️ More: moving scenes, graphics, opening and closing, check pictures"}</button>
+                </div>
+              )}
               {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
                 <div className="card border-2 border-sun p-5">
                   <p className="text-xl font-extrabold">🎨 Your storyboard is ready</p>
@@ -3385,7 +3399,7 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
+              {!isVoice && scenes.length > 1 && !(easyEdit && !easyMore) && ( // 🎬 Dec 18 (Fik): 4 motion plans with their prices — or all AI video, or your own %
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -3433,7 +3447,7 @@ export default function StudioCreate() {
                   )}
                 </div>
               )}
-              {!isVoice && kind !== "anim" && scenes.length > 0 && ( // 📊 Dec 19 (Fik): ready-made screen graphics (Dec 22: not for 🎨 animation)
+              {!isVoice && kind !== "anim" && scenes.length > 0 && !(easyEdit && !easyMore) && ( // 📊 Dec 19 (Fik): ready-made screen graphics (Dec 22: not for 🎨 animation)
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -3555,7 +3569,7 @@ export default function StudioCreate() {
                   {gfxRun?.found === 0 && <p className="mt-3 text-sm font-bold text-muted">The AI found no good places for graphics in this story.</p>}
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && ( // 🔍 Dec 19: check all pictures against their scenes
+              {!isVoice && scenes.length > 1 && !(easyEdit && !easyMore && !chk) && ( // 🔍 Dec 19: check all pictures against their scenes
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -3600,11 +3614,26 @@ export default function StudioCreate() {
                   <button type="button" className="ml-auto font-extrabold text-brand" onClick={() => setUiMode("editor")}>🎛️ Change in Editor mode</button>
                 </div>
               )}
-              {hasBookends && <BookendCard part="opening" value={opening} set={setOpening} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("opening")}
+              {hasBookends && !(easyEdit && !easyMore) && <BookendCard part="opening" value={opening} set={setOpening} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("opening")}
                 scenePics={scenes.map((x, i) => ({ n: i + 1, key: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : x.pv?.key || null, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null })).filter((x) => x.url)}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
-              {scenes.map((s, i) => (
+              {scenes.map((s, i) => (easyEdit && easyOpen !== i && !s.fixOpen && !s.pfBusy && simFix?.i !== i ? ( // ✏️ Easy edit: one short line per scene
+                <button key={i} type="button" id={`scene-${i + 1}`} onClick={() => { setEasyOpen(i); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }}
+                  className={`card flex w-full items-center gap-3 p-3 text-left hover:border-brand ${editedSet.has(s) ? "border-2 border-good" : ""}`}>
+                  <span className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-xl bg-soft md:w-36">
+                    {(s.pic !== null && s.pic !== undefined ? pics[s.pic] : s.pv?.url) ? <img src={s.pic !== null && s.pic !== undefined ? pics[s.pic] : s.pv?.url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center text-xs text-muted">No picture</span>}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm font-extrabold">Scene {i + 1}
+                      {editedSet.has(s) && <span className="text-good">✅ changed</span>}
+                      <span className="text-xs font-bold text-muted">{[s.footage?.shot ? "🛠️ 3D" : s.footage ? "🎞️ real clip" : s.motion ? "🎥 moving" : "", s.gfx ? "📊 graphic" : ""].filter(Boolean).join(" · ")}</span></span>
+                    <span className="mt-0.5 line-clamp-2 font-geez text-base">{s.text || "(no words yet)"}</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-extrabold text-brand">✏️ <span className="hidden sm:inline">Change</span></span>
+                </button>
+              ) : (
                 <div key={i} id={`scene-${i + 1}`} className={`grid gap-4 rounded-3xl ${lookPic?.scene === i + 1 ? "ring-4 ring-accent" : ""}`}>
+                {easyEdit && easyOpen === i && <button type="button" className="btn-line justify-self-end py-1.5 text-sm" onClick={() => setEasyOpen(null)}>✓ Done with scene {i + 1}</button>}
                 {simFix?.i === i && simPanel()}
                 {i > 0 && kind === "news" && brand.use_sting !== false && !(s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                   <p className="text-center text-sm font-bold text-muted">📺 short logo break · {STING_SECONDS} s</p>
@@ -3687,7 +3716,7 @@ export default function StudioCreate() {
                       }} /></label>
                   </div>
                   <div>
-                    <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.seconds} s</p>
+                    <p className="mb-1 text-sm font-extrabold text-muted">Scene {i + 1} · {s.text ? `about ${Math.round(Math.max(readSeconds(s.text, kind || "news", brand.speed || 1), 3))} s` : `${s.seconds} s`}</p>
                     {kind === "news" && !(i > 0 && s.newsNo && s.newsNo === scenes[i - 1].newsNo) && (
                       <label className="mb-1 block text-xs font-extrabold text-muted">📰 Headline on screen (top left, first 5 s) — change it or empty it</label>
                     )}
@@ -3781,17 +3810,17 @@ export default function StudioCreate() {
                     <div className="flex gap-2">
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, -1)} aria-label="Move up">↑</button>
                       <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => moveScene(i, 1)} aria-label="Move down">↓</button>
-                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => setScenes(scenes.filter((_, k) => k !== i))} aria-label="Delete scene">🗑</button>
+                      <button className="btn-line flex-1 py-1.5 text-sm" onClick={() => { setEasyOpen(null); setScenes(scenes.filter((_, k) => k !== i)); }} aria-label="Delete scene">🗑</button>
                     </div>
                   </div>
                 </div>
                 </div>
-              ))}
-              {hasBookends && <BookendCard part="closing" value={closing} set={setClosing} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("closing")}
+              )))}
+              {hasBookends && !(easyEdit && !easyMore) && <BookendCard part="closing" value={closing} set={setClosing} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("closing")}
                 scenePics={scenes.map((x, i) => ({ n: i + 1, key: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : x.pv?.key || null, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null })).filter((x) => x.url)}
                 onRedraw={pv?.id && closing.fromPv ? () => redrawItem("close") : null} />}
             </div>
-            <button className="btn-line mt-4" onClick={() => setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }])}>+ Add a scene</button>
+            <button className="btn-line mt-4" onClick={() => { setEasyOpen(scenes.length); setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }]); }}>+ Add a scene</button>
             {brand.music === "auto" && tracks.length > 0 && (
               <div className="card mt-6 p-5">
                 <p className="mb-1 text-lg font-extrabold">🎵 Music</p>

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cutSentences, hideNames, showNames } from "./sentences";
 import { MarkPicker, MovingPage, PlacesPicker } from "./MapSteps";
 import VoicePlay from "./VoicePlay";
 import { AD_COST, CARD_STATEMENT, adFaces, adPartSeconds, adQuote, adShots, cardFee, createJob, creditPart, getAd, money, pictureLinks, profitOf, signed, signedIn, startAd, uploadPicture } from "./studioApi";
@@ -21,12 +22,12 @@ const clean = (p) => ({ type: "hook", say: "", title: "", big: "", label: "", ol
 
 const LINK = /(?:https?:\/\/\S+)|(?:www\.\S+)|(?:[a-z0-9-]+\.)+(?:com|org|net|io|app|co|shop|store|ai|us|uk|ca|de|se|no|nl|it|fr|info|biz|me|tv|et|er|ke|eu|au|online|site)\b(?:\/\S*)?/i;
 const letters = (t) => String(t || "").replace(/\s/g, "").length;
-const sentences = (t) => String(t || "").split(/\n+|(?<=[.!?።፧])\s+/).filter((x) => letters(x) > 5).length;
+const sentences = (t) => String(t || "").split(/\n+/).flatMap(cutSentences).filter((x) => letters(x) > 5).length;
 // 🖥️ Dec 27 (Fik: "it should only display my input, in real time"): the same cuts as the server (ad_lines, ad_short, ad_clauses), so the preview follows every letter
 export function adLines(text) {
   const rows = String(text || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
   let out = [];
-  for (const r of rows) out.push(...(rows.length === 1 || letters(r) > 95 ? r.split(/(?<=[.!?።፧])\s+/).map((x) => x.trim()).filter(Boolean) : [r]));
+  for (const r of rows) out.push(...(rows.length === 1 || letters(r) > 95 ? cutSentences(r).map((x) => x.trim()).filter(Boolean) : [r]));
   out = out.map((x) => x.replace(/\s+/g, " ").replace(/\*/g, "")).flatMap((x) => { const a = []; let c = ""; for (const w of x.split(" ")) { if (c && c.length + w.length + 1 > 380) { a.push(c); c = w; } else c = c ? `${c} ${w}` : w; } return c ? [...a, c.slice(0, 500)] : a; });
   while (out.length > 1 && (out.length > 12 || Math.min(...out.map(letters)) < 9)) {
     let best = 0, key = null;
@@ -35,8 +36,8 @@ export function adLines(text) {
   }
   return out;
 }
-const shortOf = (line) => { let o = ""; for (const w of line.split(/(?<=[.!?።፧፡,:])\s+/)[0].replace(/[.!?።፧]+$/, "").split(/\s+/).slice(0, 6)) { if (o.length + w.length > 60) break; o += (o ? " " : "") + w; } return o.replace(/[፡,:]+$/, ""); };
-const clausesOf = (line) => { const g = line.split(/[፡፣፤,;:።.!?፧]+(?:\s+|$)/).map((x) => x.trim()).filter(Boolean); return g.length >= 2 && g.length <= 4 && g.every((x) => x.length <= 44) ? g : []; };
+const shortOf = (line) => { let o = ""; for (const w of hideNames(line).split(/(?<=[.!?።፧፡,:])\s+/)[0].replace(/[.!?።፧]+$/, "").split(/\s+/).slice(0, 6)) { if (o.length + w.length > 60) break; o += (o ? " " : "") + w; } return showNames(o.replace(/[፡,:]+$/, "")); };
+const clausesOf = (line) => { const g = hideNames(line).split(/[፡፣፤,;:።.!?፧]+(?:\s+|$)/).map((x) => showNames(x).trim()).filter(Boolean); return g.length >= 2 && g.length <= 4 && g.every((x) => x.length <= 44) ? g : []; };
 // new words → the parts, at once: a line that did not change keeps its picture; a changed line shows its own words (live = our AI has not made its picture yet)
 export function relines(old, text, contact = "") {
   const lines = adLines(text), talk = old.filter((p) => p.say), left = [...talk];

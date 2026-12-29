@@ -1407,9 +1407,16 @@ def ad_own(text, own):
     return all(w in own for w in re.findall(r"[^\W\d_]+", str(text or "").lower()))
 
 
+# ✂️ Dec 29: "ኣር. ኤስ. ኤፍ" was cut in the middle: a dot between letter names is not the end of a sentence (same rule: components/sentences.js, voice_job.py)
+_ABC_N = "(?:" + "|".join("ዳብልዩ ኤክስ ኤች ኤፍ ኤል ኤም ኤን ኤስ ኤይ ኣይ አይ ጄይ ኬይ ኪው ኣር አር ዋይ ዜድ ቢ ሲ ዲ ኢ ጂ ጄ ኬ ኦ ፒ ቲ ዩ ቪ ዚ ኤ".split()) + ")"
+_DOTTED = re.compile(rf"(?<!\w)(?:[ንብዝካናከየለበስወ]|ናይ|ካብ|ናብ)?{_ABC_N}(?:(?:\s*\.\s*{_ABC_N}){{2,}}(?=\w{{0,3}}(?!\w))|\s*\.\s*{_ABC_N}(?=[ንናምው]?(?!\w)))|(?<!\w)[A-Z](?:\.\s?[A-Z])+(?!\w)")
+hide_names = lambda t: _DOTTED.sub(lambda m: m.group().replace(".", "\x01"), str(t))
+show_names = lambda t: t.replace("\x01", ".")
+
+
 def ad_clauses(line):
     """"A, B and C" -> its pieces (2-4 short ones), for a list with ticks; else nothing."""
-    got = [x.strip() for x in re.split(r"[፡፣፤,;:።.!?፧]+(?:\s+|$)", line) if x.strip()]
+    got = [show_names(x).strip() for x in re.split(r"[፡፣፤,;:።.!?፧]+(?:\s+|$)", hide_names(line)) if x.strip()]
     return got if 2 <= len(got) <= 4 and all(len(x) <= 44 for x in got) else []
 
 
@@ -1419,7 +1426,7 @@ def ad_lines(script):
     size = lambda x: len(re.sub(r"\s", "", x))
     out = []
     for r in rows:
-        out += [x.strip() for x in re.split(r"(?<=[.!?።፧])\s+", r) if x.strip()] if len(rows) == 1 or size(r) > 95 else [r]
+        out += [show_names(x).strip() for x in re.split(r"(?<=[.!?።፧])\s+", hide_names(r)) if x.strip()] if len(rows) == 1 or size(r) > 95 else [r]
     out = [y for x in out for y in textwrap.wrap(re.sub(r"\s+", " ", x).replace("*", ""), 380)]  # (one part says at most 500 letters)
     while len(out) > 1 and (len(out) > 12 or min(size(x) for x in out) < 9):
         i = min(range(len(out) - 1), key=lambda k: (min(size(out[k]), size(out[k + 1])) >= 9, size(out[k]) + size(out[k + 1])))
@@ -1505,12 +1512,12 @@ LATIN = "(latin)"
 
 def ad_short(line):
     """The first words of a line, for the screen."""
-    w, out = re.sub(r"[.!?።፧]+$", "", re.split(r"(?<=[.!?።፧፡,:])\s+", line)[0]).split(), ""
+    w, out = re.sub(r"[.!?።፧]+$", "", re.split(r"(?<=[.!?።፧፡,:])\s+", hide_names(line))[0]).split(), ""
     for x in w[:6]:
         if len(out) + len(x) > 60:
             break
         out += (" " if out else "") + x
-    return out.rstrip("፡,:")
+    return show_names(out.rstrip("፡,:"))
 
 
 def ad_on_lines(listed, lines, d):
@@ -1563,7 +1570,7 @@ def ad_checked(listed, pics, known, d):
         q["rows"] = [r for r in q["rows"] if ok(r["name"] + " " + r["value"])]
         for k in ("title", "big", "label", "old", "button"):
             q[k] = q[k] if ok(q[k]) else ""
-        q["say"] = " ".join(x for x in re.split(r"(?<=[.!?።፧])\s+", q["say"]) if ok(x))
+        q["say"] = " ".join(x for x in map(show_names, re.split(r"(?<=[.!?።፧])\s+", hide_names(q["say"]))) if ok(x))
         try:
             n = int(p.get("pic") or 0)
         except (TypeError, ValueError):
