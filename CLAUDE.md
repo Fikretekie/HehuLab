@@ -64,7 +64,7 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
    cost mismatch · small Studio cards design (mockup https://claude.ai/artifact/KDdriZEsAear47Xw7ktPFj, waiting for
    Fik's go / ChatGPT compare) · $5 vs $3 minimum (Fik to decide) · ready-made machine (ami_build.sh).
 
-- 🎞️✅ **MY VIDEOS, FIK'S OWN DESIGN — BUILT Dec 29 (15:17; robot customer tests/my_videos.mjs on computer + phone, 160 API tests; on studio-next, NOT deployed):** table with tabs, search, order, 5 a page, downloads under the row; 👁️ on every thumbnail (PictureViewer), ▶ on films + sounds before
+- 🎞️✅ **MY VIDEOS, FIK'S OWN DESIGN — BUILT Dec 29 (15:17; robot customer tests/my_videos.mjs on computer + phone, 160 API tests; in studio-v1 since 15:45, waits for go.sh):** table with tabs, search, order, 5 a page, downloads under the row; 👁️ on every thumbnail (PictureViewer), ▶ on films + sounds before
   the download; owner sees cost + profit. SiteHeader `quiet` = the new header, ONLY on this page (asked him: every Studio page?). 🐞 my_jobs sorted ids without a year (January orders would have been hidden under December's) → newest_first.
 
 ## This repo (the kids' website)
