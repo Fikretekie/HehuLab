@@ -27,8 +27,8 @@ export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * CO
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
 export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
 // 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
-export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, map: 24 };
-export const shotMin = (shot) => SHOT_GPU_MIN[["border", "map"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army;
+export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, map: 24, cars: 16, plane: 18, ship: 18 };
+export const shotMin = (shot) => SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army;
 export const shotCostUsd = (shot, rate = GPU_RATE) => (shotMin(shot) / 60) * rate * COST.fix;
 export const shotPrice = (shot, style, rate = GPU_RATE) => r4(shotCostUsd(shot, rate) * timesCost(style));
 const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };

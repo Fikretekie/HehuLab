@@ -22,7 +22,7 @@ export const MAKES = [
     give: "Your topic and photos", get: "A film in chapters", time: "About 20 minutes" },
   // 🛠️ Dec 29 (Fik: "put it in there, and say clearly it has a map and military, others are coming soon"): opens Create like a documentary, the 3D question comes first
   { kind: "docu", sub: "3d", sample: "3d", pic: "🛠️", title: "3D films", tag: "New", link: "/studio/create/?kind=docu&three=1", demo: "/images/3d/preview.mp4",
-    text: "Show how it happened: a 3D map that flies to the real places, roads, arrows and moving vehicles.",
+    text: "Show how it happened: a 3D map of the real places, vehicles, city streets, planes and ships.",
     give: "Your story and the names of the places", get: "A film with 3D scenes", time: "About 40 to 60 minutes" },
   { kind: "movie", pic: "🎬", title: "Short movies", text: "A story told scene by scene, with moving AI video and subtitles.",
     give: "Your story and pictures", get: "A short film", time: "About 30 minutes" },
@@ -75,7 +75,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
     <>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {cards.map((m) => {
-          const s = samples[m.sample || m.kind] || (m.demo ? { url: m.demo, title: "RSF on the map" } : null);
+          const s = samples[m.sample || m.kind] || (m.demo ? { url: m.demo, title: "" } : null);
           const price = PRICES[m.kind];
           const make = m.href || m.link || `/studio/create/?kind=${m.kind}`;
           return (

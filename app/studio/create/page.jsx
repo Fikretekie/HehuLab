@@ -1998,7 +1998,7 @@ export default function StudioCreate() {
   const threeStart = () => { // the 3D question of the 3D card (once): the map is picked already
     const t = shotTexts();
     setShotPick(firstMap(langRef.current || lang, t)); setShotAt(bestScene(t));
-    return { ...shotAsk(), text: "🛠️ Now your 3D scene. The map is ready to fill in: write the places. You can also pick the military column or the border gate." };
+    return { ...shotAsk(), text: "🛠️ Now your 3D scene. The map is ready to fill in: write the places. Or pick another one: vehicles, a city street, a plane or a ship." };
   };
   const threeNext = () => { if (!threeAsk.current) return null; const to = threeAsk.current; threeAsk.current = false; return to === "draw" ? drawAsk() : logoAsk(); }; // after it the normal questions go on
   const motionAsk = () => {

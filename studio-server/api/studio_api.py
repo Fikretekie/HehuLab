@@ -264,7 +264,7 @@ EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed sc
 
 # 🛠️ Dec 28 (Fik: "that's the look I want"): GPU minutes for one 3D scene (8 seconds of film). few = measured on Dec 28 (3.1 s a picture, 192 pictures);
 # many / army = my guess until deploy/scene3d_test.sh has measured the big army. The same numbers stand in components/studioApi.js.
-SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0, "map": 24.0}  # (map = my guess, Dec 29, 14 seconds: measure it with deploy/scene3d_test.sh map)
+SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0, "map": 24.0, "cars": 16.0, "plane": 18.0, "ship": 18.0}  # (map = my guess, Dec 29, 14 seconds: measure it with deploy/scene3d_test.sh map)
 CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
 
 
@@ -315,7 +315,7 @@ def shot_of(sc):
 
 
 def shot_min(shot):
-    return SHOT_GPU_MIN.get(shot["id"] if shot.get("id") in ("border", "map") else shot.get("size"), SHOT_GPU_MIN["army"])
+    return SHOT_GPU_MIN.get(shot["id"] if shot.get("id") in ("border", "map", "cars", "plane", "ship") else shot.get("size"), SHOT_GPU_MIN["army"])
 
 
 def shot_price(shot, style="docu", rate=None):
@@ -6032,7 +6032,9 @@ def foot_took(tid):
 
 # 🛠️ Dec 28 (Fik: "3D motion… go ahead and start building"): a 3D scene of our own library stands on a scene like a free clip (`footage` with `shot`):
 # never drawn, never AI video. The worker makes it with Blender (scene3d_job.py) once per choice and keeps it in studio/shots3d/.
-SHOTS_3D = {"convoy": "Military column", "border": "Border gate and road", "map": "3D map"}
+SHOTS_3D = {"convoy": "Military column", "border": "Border gate and road", "map": "3D map", "cars": "Cars and streets", "plane": "Plane", "ship": "Ship"}
+# 🚗✈️🚢 Dec 29 (Fik: "full 3D with cars, planes etc."): every choice of these scenes; the first one is the usual one (worker/scene3d_world.py, components/Shots3D.jsx WORLD_OPTS)
+WORLD_OPTS = {"cars": {"place": ("city", "highway"), "cam": ("follow", "side", "drone")}, "plane": {"kind": ("airliner", "fighter", "drone"), "act": ("fly", "takeoff")}, "ship": {"kind": ("cargo", "warship"), "cam": ("side", "bow", "drone")}}
 SHOT_CAMS = ("drone", "side", "gunner", "shoulder")  # 🎥 Dec 28 (Fik: "bird eye view, close lens changes"); no cam = the first camera, down to the gate
 SHOT_FLAGS = ("sd", "ss", "er", "et", "so", "dj", "eg", "ke", "ug", "td", "ly", "sa", "ae", "ye", "none")
 SHOT_MARK = "3D reconstruction · made with AI"
@@ -6057,6 +6059,12 @@ def shot_clean(v, image, style):
             if who:  # 🏷️ the name that goes with the first vehicle ("RSF")
                 s["who"] = who
         return {"key": "3d/map-" + hashlib.sha256(json.dumps(s, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16], "from": 0, "seconds": 14.0, "credit": SHOT_MARK, "title": SHOTS_3D["map"], "page": "", "library": "3d", "shot": s}
+    if x["id"] in WORLD_OPTS:
+        s = {"id": x["id"], **{k: x.get(k) if x.get(k) in v else v[0] for k, v in WORLD_OPTS[x["id"]].items()}}
+        if s.get("kind") == "drone":
+            s["act"] = "fly"
+        s["light"] = x.get("light") if x.get("light") in ("morning", "noon", "evening", *(("night",) if s.get("place") == "city" else ())) else "morning"
+        return {"key": "3d/" + "-".join(s.values()), "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D[s["id"]], "page": "", "library": "3d", "shot": s}
     s = {"id": x["id"], "size": x.get("size") if x.get("size") in ("few", "many", "army") else "many", "flag": x.get("flag") if x.get("flag") in SHOT_FLAGS else "none",
          "light": x.get("light") if x.get("light") in ("morning", "noon", "evening") else "morning", "force": "army" if x.get("force") == "army" else "wrap"}
     if s["id"] == "border":

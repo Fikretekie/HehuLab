@@ -2994,6 +2994,10 @@ def test_3d_map_and_cameras(api):
     assert foot({"id": "map", "lang": "ti", "places": p})["key"] == m["key"] != foot({"id": "map", "lang": "ti", "places": p[:2]})["key"]
     assert foot({"id": "map", "lang": "xx", "places": [{**p[0], "role": "?"}] * 12})["shot"] == {"id": "map", "lang": "en", "places": [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "name"}] * 8}
     wrap = foot({"id": "map", "lang": "ti", "places": p, "force": "wrap"})
+    for shot, key in (({"id": "cars"}, "3d/cars-city-follow-morning"), ({"id": "cars", "place": "highway", "cam": "drone", "light": "night"}, "3d/cars-highway-drone-morning"), ({"id": "cars", "light": "night"}, "3d/cars-city-follow-night"),
+                      ({"id": "plane", "kind": "drone", "act": "takeoff", "light": "noon"}, "3d/plane-drone-fly-noon"), ({"id": "ship", "kind": "warship", "cam": "bow", "x": 1}, "3d/ship-warship-bow-morning")):
+        w = foot(shot)
+        assert w["key"] == key and "-".join(["3d/" + w["shot"]["id"], *list(w["shot"].values())[1:]]) == key and w["seconds"] == 8 and api.shot_min(w["shot"]) == api.SHOT_GPU_MIN[shot["id"]]  # 🚗✈️🚢
     rsf = foot({"id": "map", "lang": "ti", "places": p, "force": "wrap", "who": "  ኣር ኤስ  ኤፍ " + " " * 40})
     assert rsf["shot"]["who"] == "ኣር ኤስ ኤፍ" and rsf["key"] != wrap["key"] and "who" not in foot({"id": "map", "places": p, "force": "none", "who": "RSF"})["shot"] and "who" not in wrap["shot"]
     assert wrap["shot"]["force"] == "wrap" and wrap["key"] != m["key"] and "force" not in foot({"id": "map", "lang": "ti", "places": p[:2], "force": "army"})["shot"] and "force" not in foot({"id": "map", "places": p, "force": 5})["shot"]

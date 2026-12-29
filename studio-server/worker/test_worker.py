@@ -928,7 +928,11 @@ def test_3d_map_and_cameras_names(env, monkeypatch):
     for shot in (base, {**base, "cam": "drone"}, place("ጎንደር"), place("ጎንደር"), place("መተማ"), {**base, "cam": "drone"}):
         worker.shot3d(jobs, "1", shot, w, 0)
     assert len(made) == 4
+    for shot in ({"id": "cars", "place": "city", "cam": "drone", "light": "night"}, {"id": "plane", "kind": "airliner", "act": "takeoff", "light": "noon"}):
+        worker.shot3d(jobs, "1", shot, w, 0), worker.shot3d(jobs, "1", shot, w, 0)
+    assert len(made) == 6 and {"cars-city-drone-night-v1.mp4", "plane-airliner-takeoff-noon-v1.mp4"} <= {x["Key"].split("/")[-1] for x in s3.list_objects_v2(Bucket="bkt", Prefix="studio/shots3d/")["Contents"]}
     names = sorted(x["Key"].split("/")[-1] for x in s3.list_objects_v2(Bucket="bkt", Prefix="studio/shots3d/")["Contents"])
+    names = [x for x in names if x[:3] in ("con", "map")]
     assert names[:2] == ["convoy-few-none-noon-army-drone-v1.mp4", "convoy-few-none-noon-army-v1.mp4"] and [n[:4] for n in names[2:]] == ["map-", "map-"]
 
 
@@ -942,10 +946,10 @@ def test_3d_job_picks_the_scene(tmp_path, monkeypatch):
         seen.append(os.path.basename(cmd[2]))
         raise RuntimeError("stop")
     monkeypatch.setattr(scene3d_job.subprocess, "Popen", popen)
-    for shot in ({"id": "map"}, {"id": "convoy"}, None):
+    for shot in ({"id": "map"}, {"id": "convoy"}, None, {"id": "plane"}):
         with pytest.raises(RuntimeError):
             scene3d_job.film({"shot": shot}, tmp_path, print, print, lambda *a: None)
-    assert seen == ["scene3d_map.py", "scene3d_scene.py", "scene3d_scene.py"] and all((scene3d_job.HERE / x).exists() for x in seen)
+    assert seen == ["scene3d_map.py", "scene3d_scene.py", "scene3d_scene.py", "scene3d_world.py"] and all((scene3d_job.HERE / x).exists() for x in seen)
 
 
 def test_short_names_without_dots():

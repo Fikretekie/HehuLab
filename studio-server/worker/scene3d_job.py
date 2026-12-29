@@ -80,6 +80,8 @@ def film(job, work, sh, log, say, scene="scene3d_scene.py"):
     """→ (video path, report). say(percent, message)."""
     if (job.get("shot") or {}).get("id") == "map":
         scene = "scene3d_map.py"
+    elif (job.get("shot") or {}).get("id") in ("cars", "plane", "ship"):  # 🚗✈️🚢 Dec 29
+        scene = "scene3d_world.py"
     say(4, "Installing Blender")
     t0 = time.time()
     py = setup(sh, log)

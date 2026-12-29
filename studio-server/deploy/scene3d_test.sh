@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🛠️ HehuLab — 8 seconds of 3D film by Blender on our video machine (Dec 28, Fik: "that's the look I want"). Nothing changes for customers.
 #   bash ~/scene3d_test.sh start          -> makes the Gallabat film, shows live progress, prints a page to watch it
-#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead · start drone | side | gunner | shoulder -> a new camera
+#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead · start city | night | highway | plane | takeoff | jet | ship | warship -> a new scene (Dec 29) · start drone | side | gunner | shoulder -> a new camera
 #   bash ~/scene3d_test.sh card <order>   -> this film plays on the "3D films" card of the Studio page
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
@@ -17,8 +17,8 @@ D=$(mktemp -d); trap 'rm -rf $D' EXIT
 if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
   [ "$ON" = "0" ] || { echo "🟡 STOP: the video machine is on now. Wait about 5 minutes after your last film and run this again. Nothing was started."; exit 1; }
-  echo "1. Putting the 3D test on our server (8 files)..."
-  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py world_map.py map_water.py scene3d_job.py worker.py"
+  echo "1. Putting the 3D test on our server (10 files)..."
+  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py scene3d_world.py world_map.py map_water.py scene3d_job.py worker.py"
   for F in $FILES; do curl -fsSL $RAW/worker/$F -o $D/$F || { echo "   STOP: GitHub did not answer. Nothing was started."; exit 1; }; done
   grep -q 'def do_scene3d' $D/worker.py && grep -q 'CLEANER' $D/scene3d_job.py && grep -q 'ALL_DONE' $D/scene3d_scene.py || { echo "   STOP: GitHub gave an old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   for F in $FILES; do aws s3 cp $D/$F s3://$B/${P}worker/$F --only-show-errors || { echo "   STOP: a file could not be saved. Nothing was started."; exit 1; }; done; echo "   ✓ done"
@@ -34,6 +34,10 @@ what = os.environ["WHAT"]
 shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
 if what == "map":
     shot = {"id": "map", "lang": "ti", "force": "wrap", "who": "ኣር ኤስ ኤፍ", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("ጎንደር", 12.6, 37.47, "road"), ("መተማ", 12.96, 36.20, "road"), ("ጋላባት", 12.97, 36.12, "attack"), ("ዶካ", 13.52, 35.77, "attack"))]}
+world = {"city": ("cars", {"place": "city", "cam": "follow"}), "night": ("cars", {"place": "city", "cam": "follow", "light": "night"}), "highway": ("cars", {"place": "highway", "cam": "follow"}), "plane": ("plane", {"kind": "airliner", "act": "fly"}), "takeoff": ("plane", {"kind": "airliner", "act": "takeoff"}),
+         "jet": ("plane", {"kind": "fighter", "act": "fly"}), "ship": ("ship", {"kind": "cargo", "cam": "side"}), "warship": ("ship", {"kind": "warship", "cam": "side"})}
+if what in world:
+    shot = {"id": world[what][0], "light": "morning", **world[what][1]}
 put("job", {"id": W, "kind": "scene3d", "owner": "admin", "email": "", "style": "docu", "title": "🛠️ 3D test: Gallabat", "created": datetime.now(timezone.utc).isoformat(),
             "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 336 if what == "map" else 192, "shot": shot, "samples": 96, "limit_min": 45})
 put("status", {"id": W, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
