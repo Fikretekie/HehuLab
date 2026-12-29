@@ -946,3 +946,18 @@ def test_3d_job_picks_the_scene(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError):
             scene3d_job.film({"shot": shot}, tmp_path, print, print, lambda *a: None)
     assert seen == ["scene3d_map.py", "scene3d_scene.py", "scene3d_scene.py"] and all((scene3d_job.HERE / x).exists() for x in seen)
+
+
+def test_short_names_without_dots():
+    """🔤 Dec 29: ኣር.ኤስ.ኤፍ (RSF) was read with a stop at every dot."""
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "voice_job.py"), encoding="utf-8").read()
+    ns = {"re": re}
+    exec(src[src.index("ABC_NAMES = "):src.index('QUOTES = "')], ns)
+    f = ns["short_names"]
+    assert f("ኣር.ኤስ.ኤፍ ኣጥቂዑ።") == "ኣር ኤስ ኤፍ ኣጥቂዑ።"
+    assert f("ኣር. ኤስ. ኤፍ. ኣጥቂዑ።") == "ኣር ኤስ ኤፍ ኣጥቂዑ።"
+    assert f("ንኣር.ኤስ.ኤፍን") == "ንኣር ኤስ ኤፍን" and f("ብኣር.ኤስ.ኤፍ፡ ኣብ") == "ብኣር ኤስ ኤፍ፡ ኣብ"
+    assert f("ተዋጋእቲ ኣር.ኤስ.ኤፍን ሰራዊትን") == "ተዋጋእቲ ኣር ኤስ ኤፍን ሰራዊትን"
+    for same in ("ኣር ኤስ ኤፍ ኣጥቂዑ። ሰራዊት መኪቱ።", "ሰራዊት መጺኡ. ኣብ ጋላባት ኣሎ.", "ሓደ፡ ክልተ፡ ሰለስተ", "ዋጋ 1.7 ትሪልዮን"):
+        assert f(same) == same
