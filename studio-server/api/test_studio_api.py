@@ -2011,11 +2011,11 @@ def test_true_cost_counts_every_ai_call(api):
     api.SPEND["pid"] = pid
     try:
         for _ in range(12):
-            api._spend(0.035)
-        api._spend(api._tokens_usd("gpt-6-sol-2026", {"prompt_tokens": 100000, "completion_tokens": 10000}))
+            api._spend(0.035, "seedream")
+        api._spend(api._tokens_usd("gpt-6-sol-2026", {"prompt_tokens": 100000, "completion_tokens": 10000}), "openai")
     finally:
         api.SPEND["pid"] = None
-    api._spend(5)  # no picture set: nothing is noted
+    api._spend(5, "qwen")  # no picture set: nothing is noted
     assert api.real_cost(job, st) == round(api.GPU_RATE + 0.42 + 0.30, 2)
 
 
@@ -2989,11 +2989,13 @@ def test_3d_map_and_cameras(api):
     assert "cam" not in foot({**base, "id": "border", "cam": "drone"})["shot"]
     p = [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "road", "x": 1}, {"name": "መተማ", "lat": "12.95", "lon": 36.17, "role": "road"}, {"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "attack"}]
     m = foot({"id": "map", "lang": "ti", "places": p + [{"name": "", "lat": 1, "lon": 1}, {"name": "?", "lat": 99, "lon": 0}, "bad", None], "size": "army"})
-    assert re.fullmatch(r"3d/map-[0-9a-f]{16}", m["key"]) and m["seconds"] == 8 and m["credit"] == api.SHOT_MARK
+    assert re.fullmatch(r"3d/map-[0-9a-f]{16}", m["key"]) and m["seconds"] == 14 and m["credit"] == api.SHOT_MARK
     assert set(m["shot"]) == {"id", "lang", "places"} and [x["role"] for x in m["shot"]["places"]] == ["road", "road", "attack"] and set(m["shot"]["places"][0]) == {"name", "lat", "lon", "role"}
     assert foot({"id": "map", "lang": "ti", "places": p})["key"] == m["key"] != foot({"id": "map", "lang": "ti", "places": p[:2]})["key"]
     assert foot({"id": "map", "lang": "xx", "places": [{**p[0], "role": "?"}] * 12})["shot"] == {"id": "map", "lang": "en", "places": [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "name"}] * 8}
     wrap = foot({"id": "map", "lang": "ti", "places": p, "force": "wrap"})
+    rsf = foot({"id": "map", "lang": "ti", "places": p, "force": "wrap", "who": "  ኣር ኤስ  ኤፍ " + " " * 40})
+    assert rsf["shot"]["who"] == "ኣር ኤስ ኤፍ" and rsf["key"] != wrap["key"] and "who" not in foot({"id": "map", "places": p, "force": "none", "who": "RSF"})["shot"] and "who" not in wrap["shot"]
     assert wrap["shot"]["force"] == "wrap" and wrap["key"] != m["key"] and "force" not in foot({"id": "map", "lang": "ti", "places": p[:2], "force": "army"})["shot"] and "force" not in foot({"id": "map", "places": p, "force": 5})["shot"]
     for bad in ([], None, "x", [{"name": "a"}], [5], {"a": 1}):
         with pytest.raises(ValueError):
@@ -3001,3 +3003,42 @@ def test_3d_map_and_cameras(api):
     assert api.shot_min(m["shot"]) == api.SHOT_GPU_MIN["map"] and api.shot_min({**base, "cam": "side"}) == api.SHOT_GPU_MIN["many"]
     j = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሀ", "image": pic, "motion": True, "footage": {"key": "x", "shot": {"id": "map", "lang": "ti", "places": p}}}]})
     assert j["scenes"][0]["motion"] is False and api.quote(j, minimum=0)["scenes_3d"] == 1
+
+
+def test_costs_page(acc, monkeypatch):
+    """💰 Dec 29 (Fik): each finished video with Seedream / Qwen / OpenAI / GPU, my cost and profit, and the net income of each day."""
+    monkeypatch.setattr(acc, "openrouter_says", lambda: {"daily": 1.9})
+    pid = "1229-010101-aaaaaa"
+    acc.SPEND["pid"] = pid
+    acc._spend(1.0, "seedream"), acc._spend(0.5, "qwen"), acc._spend(0.1, "openai")
+    acc.SPEND["pid"] = None
+    acc._spend(0.2, "qwen")  # the chat: no film, but it costs money today
+    boto3.client("s3").put_object(Bucket=acc.BUCKET, Key=acc._pv(pid, "spent/300000-0123456789"), Body=b"")  # an old note without a name
+    now = acc._now()
+    made = now.isoformat()
+
+    def put(jid, job, st):
+        acc._put(f"{acc.P}jobs/{jid}/job.json", {"id": jid, "created": made, "kind": "video", **job})
+        acc._put(f"{acc.P}jobs/{jid}/status.json", {"id": jid, "ended": now.timestamp(), **st})
+    d = now.strftime("%m%d")
+    put(f"{d}-100000-aaaaaa", {"title": "ጋላባት", "pv_ids": [pid], "owner": "c1", "quote": {}, "payment": {"amount_usd": 21, "tax_usd": 1, "fee_usd": 1.5, "paid": made}},
+        {"status": "done", "took_seconds": 3600 - acc.COST["idle_min"] * 60, "ai_spent": {"qwen": 0.05}})
+    put(f"{d}-100001-bbbbbb", {"title": "test", "owner": "admin", "quote": {"owner_video": True}}, {"status": "failed", "took_seconds": 1800 - acc.COST["idle_min"] * 60})
+    put(f"{d}-100002-cccccc", {"title": "unpaid", "owner": "c1", "quote": {}}, {"status": "awaiting_payment"})
+    b = call(acc, "GET", "/studio/admin/costs")[1]
+    v = {x["title"]: x for x in b["videos"]}
+    a = v["ጋላባት"]
+    assert (a["seedream"], a["qwen"], a["openai"], a["ai"], a["fee"], a["paid"]) == (1.0, 0.55, 0.1, 0.3, 1.5, 20) and abs(a["gpu"] - acc.GPU_RATE) < 0.01
+    assert a["cost"] == round(3.45 + acc.GPU_RATE, 2) and a["profit"] == round(20 - 3.45 - acc.GPU_RATE, 2) and v["test"]["profit"] == -v["test"]["cost"] < 0 and "unpaid" not in v
+    t = b["days"][0]
+    assert t["day"] == acc.ny_day() == b["since"] and t["videos"] == 1 and t["failed"] == 1 and t["income"] == 20 and t["qwen"] == 0.75 and len(b["days"]) == acc.COST_DAYS
+    assert abs(t["net"] - (20 - 3.65 - 1.5 * acc.GPU_RATE)) < 0.02 and b["openrouter"] == {"daily": 1.9}
+    # 🔁 a try that failed stays in the cost of the video
+    jid = f"{d}-100001-bbbbbb"
+    assert call(acc, "POST", f"/studio/jobs/{jid}/again")[0] == 200
+    acc._put(f"{acc.P}jobs/{jid}/status.json", {"id": jid, "status": "done", "took_seconds": 1800 - acc.COST["idle_min"] * 60, "ended": now.timestamp()})
+    assert abs(acc.real_cost(acc._get(f"{acc.P}jobs/{jid}/job.json"), acc._get(f"{acc.P}jobs/{jid}/status.json")) - acc.GPU_RATE) < 0.02
+    # staff never see the money · in January the new orders are still first
+    assert acc.admin_route("/studio/admin/costs", "GET", {}, {"areas": ["overview", "orders"], "role": "staff"})["statusCode"] == 403
+    monkeypatch.setattr(acc, "_now", lambda: datetime(2027, 1, 3, 12, tzinfo=timezone.utc))
+    assert acc.newest_first(["1231-1", "0101-1", "0102-1", "1215-1"]) == ["0102-1", "0101-1", "1231-1", "1215-1"]

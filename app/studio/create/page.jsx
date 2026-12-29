@@ -1,5 +1,6 @@
 "use client";
 
+import ChangeWords, { changeWord } from "../../../components/ChangeWords";
 import { readBig, bigScenes, sayIn, noNumber, withWord } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -2192,6 +2193,11 @@ export default function StudioCreate() {
         case "kind_of": {
           const t = String(a.text || "").trim();
           if (editBase || t.length > 200 || text.trim() || (scenes || []).length) return "";
+          if (/^\W*(voice only|only (a |the )?voice|just (a |the )?voice|ድምጺ ጥራይ|ድምፅ ብቻ|sauti tu|cod kaliya)\W*$/iu.test(t)) { // 🎙️ Dec 29 (Fik: "no voice only")
+            if (chatLang !== "en") { setLang(chatLang); langRef.current = chatLang; }
+            setKind("voice"); kindRef.current = "voice"; setStep(1);
+            return { opened: true };
+          }
           const kds = kindSaid(t), kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40) ? kds[0] : "", lg = t.length < 24 ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
           if (lg) { setLang(lg); langRef.current = lg; }
           if (kd) {
@@ -2479,6 +2485,13 @@ export default function StudioCreate() {
           setScene(n, { text: r.text, ...(sc.pic === null ? { draw: r.draw } : {}), ...((subs === "en" || subs === "both") && r.sub ? { sub: r.sub } : {}) });
           return `New words for scene ${n + 1}`;
         }
+        case "change_word": { // 🔤 Dec 29: "write X as Y everywhere": first how many scenes, then the tap
+          const k = scenes.filter((x) => changeWord(x, a.from, a.to)).length, w = String(a.from || "").trim(), t = String(a.to || "").trim();
+          if (!w || !t) return "";
+          if (!k) return `⚠️ “${w}” is not in your scenes. Please check the spelling, or paste the word from your story.`;
+          return { ask: { text: `Change “${w}” to “${t}” in ${k} scene${k > 1 ? "s" : ""}? Your pictures stay.`, chips: [{ label: `✅ Yes, change ${k} scene${k > 1 ? "s" : ""}`, act: { do: "change_word_yes", from: w, to: t } }, { label: "No, leave it", act: { do: "next_step" } }] } };
+        }
+        case "change_word_yes": { const l = scenes.map((x) => changeWord(x, a.from, a.to) || x); newWords(l); return `“${a.from}” is now “${a.to}” in ${l.filter((x, i) => x !== scenes[i]).length} scenes`; }
         case "add_graphics": if (kind === "anim") return "Screen graphics are not used in animation"; runGfx(Array.isArray(a.only) ? a.only : null);
           return Array.isArray(a.only) && a.only.length ? `Adding screen graphics (${a.only.join(", ")})` : "Adding screen graphics (points, numbers, charts)";
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
@@ -2537,6 +2550,21 @@ export default function StudioCreate() {
   }
 
   const setScene = (i, patch) => setScenes((cur) => cur.map((s, k) => (k === i ? { ...s, ...(s.footage && !("footage" in patch) && ("pic" in patch || "pv" in patch) ? { footage: null, clipWas: null } : {}), ...patch } : s))); // (Dec 25: on the newest list — two pictures changing at once no longer undo each other)
+  // 🔤 Dec 29: new words in many scenes at once. The drawn pictures belong to their scene by its words, so those are renamed too (nothing is drawn or paid again)
+  function newWords(list, undo) {
+    const was = new Map(scenes.map((x, i) => [x.text, list[i]?.text ?? x.text]));
+    if (pv?.texts) {
+      const texts = pv.texts.map((t) => was.get(t) ?? t);
+      if (keptPv.current) keptPv.current = { ...keptPv.current, texts };
+      setPv((v) => (v ? { ...v, texts } : v));
+      if (pvFor === storySig) setPvFor(list.map((x) => x.text).join("\n") + "|" + lookNow);
+    }
+    // only the words: a picture that became ready meanwhile stays
+    setScenes((cur) => (cur.length !== list.length ? cur : cur.map((x, i) => ({ ...x, text: list[i].text, sub: list[i].sub, headline: list[i].headline, ...(undo || list[i] !== scenes[i] ? { gfx: list[i].gfx, gfxOff: list[i].gfxOff } : {}) }))));
+  }
+  const wordsBox = () => scenes.length > 0 && !isVoice && (
+    <ChangeWords scenes={scenes} onApply={newWords} priceOf={editBase ? (list) => { const n = quote(quoteJobFor(list), account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo), k = quoteJobFor(list).changedCount;
+      return owner ? `👑 ${k} scenes are made again: free for you · our cost about ${money(n.cost)} · customers pay ${money(n.price)}` : `${k} scenes are made again: ${money(n.price)} for this edit. You pay only when you press Make it.`; } : null} />);
   const moveScene = (i, d) => {
     const j = i + d;
     if (j < 0 || j >= scenes.length) return;
@@ -2913,7 +2941,7 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{footPanel()}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
@@ -3265,6 +3293,7 @@ export default function StudioCreate() {
               </div>
             </div>
             <div className="grid gap-4">
+              {wordsBox()}
               {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
                 <div className="card border-2 border-sun p-5">
                   <p className="text-xl font-extrabold">🎨 Your storyboard is ready</p>

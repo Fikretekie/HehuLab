@@ -24,11 +24,11 @@ B, P, W = os.environ["B"], os.environ["P"], os.environ["W"]
 s3 = boto3.client("s3")
 put = lambda n, o: s3.put_object(Bucket=B, Key=f"{P}jobs/{W}/{n}.json", Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 what = os.environ["WHAT"]
-shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
+shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", "who": "ኣር ኤስ ኤፍ", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
 if what == "map":
     shot = {"id": "map", "lang": "ti", "force": "wrap", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("ጎንደር", 12.6, 37.47, "road"), ("መተማ", 12.96, 36.16, "road"), ("ጋላባት", 12.97, 36.15, "attack"), ("ገዳርፍ", 14.03, 35.38, "name"))]}
 put("job", {"id": W, "kind": "scene3d", "owner": "admin", "email": "", "style": "docu", "title": "🛠️ 3D test: Gallabat", "created": datetime.now(timezone.utc).isoformat(),
-            "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 192, "shot": shot, "samples": 96, "limit_min": 45})
+            "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 336 if what == "map" else 192, "shot": shot, "samples": 96, "limit_min": 45})
 put("status", {"id": W, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
 s3.put_object(Bucket=B, Key=f"{P}queue/{W}", Body=b"")
 print("   ✓ saved")

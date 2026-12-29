@@ -272,12 +272,15 @@ def lum(h):
 def text_ais(w, *openai):
     """💲 Dec 25 (Fik: "I need all Qwen"): who is asked, in this order — Qwen4 Max, then OpenAI's models as the back-up. The switch of
     deploy/text_ai.sh (openai / qwen) counts here too. Returns [(name, ask(question) -> text)]."""
-    def ask_at(url, key, extra):
+    def ask_at(url, key, extra, who, price=(0, 0)):
         def ask(q):
             req = urllib.request.Request(url, method="POST", data=json.dumps({**extra, "messages": [{"role": "user", "content": q}]}).encode(),
                                          headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=40) as r:
-                return json.loads(r.read())["choices"][0]["message"]["content"]
+                said = json.loads(r.read())
+            use = said.get("usage") or {}  # 👑 Dec 29: what this call cost, for the Costs page
+            w.ai_paid(who, use.get("cost") or (float(use.get("prompt_tokens") or 0) * price[0] + float(use.get("completion_tokens") or 0) * price[1]) / 1e6)
+            return said["choices"][0]["message"]["content"]
         return ask
     try:
         off = json.loads(w.sh(["aws", "s3", "cp", f"s3://{w.BUCKET}/studio/config/text_ai.json", "-"])).get("ai") == "openai"
@@ -285,9 +288,9 @@ def text_ais(w, *openai):
         off = False
     out, q_key, o_key = [], "" if off else w._ssm("/hehulab/openrouter_key"), w._ssm("/hehulab/openai_key")
     if q_key:
-        out.append(("qwen4-max", ask_at("https://openrouter.ai/api/v1/chat/completions", q_key, {"model": "qwen/qwen4-max", "reasoning": {"enabled": False}})))
+        out.append(("qwen4-max", ask_at("https://openrouter.ai/api/v1/chat/completions", q_key, {"model": "qwen/qwen4-max", "reasoning": {"enabled": False}}, "qwen")))
     if o_key:
-        out += [(m, ask_at("https://api.openai.com/v1/chat/completions", o_key, {"model": m})) for m in openai]
+        out += [(m, ask_at("https://api.openai.com/v1/chat/completions", o_key, {"model": m}, "openai", {"gpt-6-sol": (2, 10), "gpt-6-luna": (0.10, 0.50)}.get(m, (5, 30)))) for m in openai]
     return out
 
 

@@ -69,6 +69,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 import boto3
@@ -151,6 +152,12 @@ def _json(code, body):
         "headers": {"content-type": "application/json", "cache-control": "no-store"},
         "body": json.dumps(body, ensure_ascii=False),
     }
+
+
+try:
+    NY = ZoneInfo("America/New_York")
+except Exception:  # (a server without time zone files)
+    NY = timezone(timedelta(hours=-5))
 
 
 def _now():
@@ -257,7 +264,7 @@ EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed sc
 
 # 🛠️ Dec 28 (Fik: "that's the look I want"): GPU minutes for one 3D scene (8 seconds of film). few = measured on Dec 28 (3.1 s a picture, 192 pictures);
 # many / army = my guess until deploy/scene3d_test.sh has measured the big army. The same numbers stand in components/studioApi.js.
-SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0, "map": 12.0}  # (map = my guess, Dec 28: measure it with deploy/scene3d_test.sh map)
+SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0, "map": 24.0}  # (map = my guess, Dec 29, 14 seconds: measure it with deploy/scene3d_test.sh map)
 CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
 
 
@@ -2311,12 +2318,18 @@ def all_profiles():
     return out
 
 
+def newest_first(ids):
+    """Order ids start with month + day, without a year: in January "1231-…" is older than "0101-…" (else new orders would hide behind December's)."""
+    top = (_now() + timedelta(days=2)).strftime("%m%d")
+    return sorted(ids, key=lambda x: (x[:4] <= top, x), reverse=True)
+
+
 def all_jobs(limit=400):
     ids = []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
         ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
     out = []
-    for jid in sorted(ids, reverse=True)[:limit]:
+    for jid in newest_first(ids)[:limit]:
         job = _get(f"{P}jobs/{jid}/job.json") or {}
         st = _get(f"{P}jobs/{jid}/status.json") or {}
         q = job.get("quote") or {}
@@ -2388,6 +2401,95 @@ def admin_overview():
                 "start_error": (_get(P + "worker/started.json", {}) or {}).get("error")},
         "payments": PAYMENTS,
     })
+
+
+def openrouter_says():
+    """What OpenRouter itself counted for our key (Seedream + Qwen), to compare with our own notes. Its days start at midnight UTC."""
+    try:
+        req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {secret('openrouter_key')}"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            d = json.loads(r.read()).get("data") or {}
+        return {k: round(float(d[f"usage_{k}"]), 2) for k in ("daily", "weekly", "monthly") if d.get(f"usage_{k}") is not None} or None
+    except Exception as e:
+        print("openrouter usage:", str(e)[:150])
+        return None
+
+
+CREDIT_WORTH = 15 / 18  # ⭐ $18 of credit was bought with a $15 plan
+COST_DAYS = 35
+
+
+def admin_costs():
+    """💰 Dec 29 (Fik: "cost monitoring on my owner's page: Seedream, Qwen and OpenAI after every video is done, plus the GPU and my profit, my cost and
+    daily net income, weekly"). His own videos bring $0 income but cost money; failed videos, tests and drawings without a film cost money too."""
+    now = _now()
+    first = ny_day(now - timedelta(days=COST_DAYS - 1))
+    ids = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
+        ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
+
+    def one(jid):
+        job, st = _get(f"{P}jobs/{jid}/job.json") or {}, _get(f"{P}jobs/{jid}/status.json") or {}
+        pay = paid_view(job.get("payment") or {}) if job.get("payment") else {"paid_usd": 0, "credit_usd": 0, "card_fee_usd": 0, "fee_exact": True}
+        if st.get("status") not in ("done", "failed") and not pay["paid_usd"]:
+            return None
+        try:
+            made = datetime.fromisoformat(job["created"])
+            made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+        end = datetime.fromtimestamp(float(st["ended"]), timezone.utc) if st.get("ended") else made
+        paid_at = pay_day = None
+        try:
+            paid_at = datetime.fromisoformat(str((job.get("payment") or {}).get("paid")))
+            pay_day = ny_day(paid_at if paid_at.tzinfo else paid_at.replace(tzinfo=timezone.utc))
+        except Exception:
+            pay_day = ny_day(made)
+        x = cost_split({**job, "id": jid}, st) if st.get("status") in ("done", "failed") else {k: 0.0 for k in (*PAID_TO, "ai", "gpu")}
+        fee = float(pay["card_fee_usd"] or 0) if pay["paid_usd"] else 0.0
+        cost = sum(x.values()) + fee
+        return {"id": jid, "title": str(job.get("title") or "")[:90], "kind": job.get("kind"), "style": (job.get("quote") or {}).get("style"), "status": st.get("status"),
+                "edit": bool(job.get("base")), "owner_video": bool((job.get("quote") or {}).get("owner_video") or job.get("owner") == "admin"),
+                "at": end.isoformat(), "day": ny_day(end), "pay_day": pay_day, "gpu_min": round(float(st.get("took_seconds") or 0) / 60), "place": st.get("made_in") or "",
+                "seconds": (job.get("quote") or {}).get("seconds"), **{k: round(v, 3) for k, v in x.items()}, "fee": round(fee, 2), "fee_exact": pay["fee_exact"], "cost": round(cost, 2),
+                "paid": pay["paid_usd"], "credit": pay["credit_usd"], "profit": round(pay["paid_usd"] + pay["credit_usd"] * CREDIT_WORTH - cost, 2),
+                "late": {k: float(v or 0) for k, v in (st.get("ai_spent") or {}).items() if k in PAID_TO}}
+    with ThreadPoolExecutor(16) as pool:
+        rows = [x for x in pool.map(one, newest_first(ids)[:400]) if x and max(x["day"], x["pay_day"]) >= first]
+        ask = pool.submit(openrouter_says)
+        # every AI call since Dec 29 is in its own day's list, with or without a film
+        notes = {}
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}spent_days/", StartAfter=f"{P}spent_days/{first}"):
+            for o in page.get("Contents", []):
+                spent_add([o["Key"]], notes.setdefault(o["Key"].split("/")[-2], {}))
+        since = _get(P + "config/costs_since.json", {}) or {}
+        if notes and not since.get("day"):
+            since = {"day": min(notes)}
+            _put(P + "config/costs_since.json", since)
+        plans = {}
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}plan_income/", StartAfter=f"{P}plan_income/{first}"):
+            for o in page.get("Contents", []):
+                plans.setdefault(o["Key"].split("/")[-2], []).append(int(o["Key"].rsplit("/", 1)[-1].split("-")[0]) / 100)
+        says = ask.result()
+    days = []
+    for n in range(COST_DAYS):
+        d = ny_day(now - timedelta(days=n))
+        mine = [x for x in rows if x["day"] == d]
+        x = {"day": d, **{k: sum(r[k] for r in mine) for k in (*PAID_TO, "ai", "gpu")}}
+        if since.get("day") and d >= since["day"]:  # the day's own list is complete (the set of a film may be from the day before)
+            own = {k: notes.get(d, {}).get(k, 0.0) + sum(r["late"].get(k, 0.0) for r in mine) for k in PAID_TO}
+            if d > since["day"]:
+                x.update(own, ai=0.0)
+            else:  # the first day is only half noted
+                x.update({k: max(x[k], own[k]) for k in PAID_TO})
+        x["fee"] = sum(r["fee"] for r in rows if r["pay_day"] == d) + sum(card_fee(p) for p in plans.get(d, []))
+        x["videos_income"], x["plans_income"] = sum(r["paid"] for r in rows if r["pay_day"] == d), sum(plans.get(d, []))
+        x["cost"] = sum(x[k] for k in (*PAID_TO, "ai", "gpu", "fee"))
+        x["income"] = x["videos_income"] + x["plans_income"]
+        x["net"] = x["income"] - x["cost"]
+        days.append({**{k: v if k == "day" else round(v, 2) for k, v in x.items()}, "videos": sum(r["status"] == "done" for r in mine), "failed": sum(r["status"] == "failed" for r in mine)})
+    rows.sort(key=lambda r: r["at"], reverse=True)
+    return {"days": days, "since": since.get("day"), "videos": [{k: v for k, v in r.items() if k != "late"} for r in rows if r["day"] >= first][:200], "openrouter": says, "at": now.isoformat()}
 
 
 def admin_customers(data=None):
@@ -2720,7 +2822,7 @@ def _openai_text(system, msgs, models, deadline=None):
             errors.append(f"{mdl}: {str(e)[:160]}")
     raise RuntimeError(" | ".join(errors))
 HEHU_ACTIONS = ("tap", "set_kind", "set_lang", "set_voice", "use_story", "write_script", "set_style", "draw_pictures", "fix_picture",
-                "change_words", "add_graphics", "set_subtitles", "set_subscribe", "set_quality", "ask_logo", "approve_samples", "ready")
+                "change_words", "change_word", "add_graphics", "set_subtitles", "set_subscribe", "set_quality", "ask_logo", "approve_samples", "ready")
 HEHU_RULES = """You are Hehu, the friendly helper of HehuLab Studio (an AI video maker). You chat with a customer who has
 NO video skills and make their video together, step by step. ALWAYS answer in {chat_lang}. Short: 1-3 sentences.
 Ask at most ONE question at a time, only when you need it. Family friendly. Politics: never in kids' videos (animation,
@@ -2740,6 +2842,7 @@ Actions you may ask the page to do (only these, only when the customer wants it)
   The page asks for the narrator by itself, with a ▶ to listen. The kind of video sets the reading style by itself (news, story, lively) — never ask about style.
 - {{"do": "draw_pictures"}} — when kind, language and story are set and the customer is ready to see pictures
 - {{"do": "fix_picture", "n": scene number, "what": "what is wrong, in English"}}
+- {{"do": "change_word", "from": "the word now, exactly as written in the story", "to": "the new word"}}  (one word or name in ALL scenes)
 - {{"do": "change_words", "n": scene number, "how": "how to change the spoken words, in English"}}
 - {{"do": "add_graphics", "only": ["place", "timeline"]}} — screen graphics; "only" = the types the customer wants
   (dates & places = ["place", "timeline"]; leave it out for all kinds). Never a name strip if the customer says no.
@@ -3179,6 +3282,10 @@ def stripe_webhook(event):
             set_plan(meta["user"], meta["plan"], subscription=obj.get("subscription"), note="bought")
         return _json(200, {"ok": True, "plan": meta.get("plan")})
     if ev.get("type") == "invoice.paid":  # every month (and the first time): the plan's video credit
+        ours = int(obj.get("amount_paid") or 0) - int(obj.get("tax") or sum(int(t_.get("amount") or 0) for t_ in obj.get("total_taxes") or []))
+        if ours > 0 and re.fullmatch(r"[A-Za-z0-9_]{4,80}", str(obj.get("id") or "")):  # 💰 for the Costs page (Stripe may tell us twice: the same name = once)
+            at = datetime.fromtimestamp(int(obj.get("created") or time.time()), timezone.utc)
+            s3.put_object(Bucket=BUCKET, Key=f"{P}plan_income/{ny_day(at)}/{ours}-{obj['id']}", Body=b"")
         line = ((obj.get("lines") or {}).get("data") or [{}])[0]
         m = (obj.get("subscription_details") or {}).get("metadata") or line.get("metadata") or {}
         if m.get("user") and m.get("plan") in PLANS:
@@ -3227,6 +3334,10 @@ def job_again(jid, user):
     tries = int(job.get("tries") or 0)
     if tries >= 3 and not user["admin"]:
         return _json(429, {"error": "This video was tried 3 times. Please write to us — we'll fix it for you."})
+    if st.get("took_seconds") or st.get("ai_spent"):  # 👑 the failed try cost money too (own file: job.json stays the same order)
+        lost = _get(f"{P}jobs/{jid}/lost.json", {}) or {}
+        now_ = cost_split({"kind": job.get("kind")}, st)
+        _put(f"{P}jobs/{jid}/lost.json", {k: round(float(lost.get(k) or 0) + v, 4) for k, v in now_.items()})
     job["tries"] = tries + 1
     _put(f"{P}jobs/{jid}/job.json", job)
     _put(f"{P}jobs/{jid}/status.json", {"id": jid, "status": "queued", "progress": 0, "message": "Starting again",
@@ -3544,18 +3655,39 @@ def live_plain(x):
     return {"t": (x or {}).get("t"), "m": m[:160]}
 
 
+PAID_TO = ("seedream", "qwen", "openai")  # 👑 Dec 29 (Fik): who the AI money went to
+
+
+def cost_split(job, st):
+    """👑 Dec 29 (Fik: "seedream, qwen and openai after every video is done, plus the GPU"): what one order really cost us, by who was paid.
+    "ai" = AI money from before Dec 29, when we did not note the name yet. A failed order costs money too."""
+    out = {**{k: 0.0 for k in PAID_TO}, "ai": 0.0, "gpu": 0.0}
+    noted = spent_by(job.get("pv_ids"))  # 💲 Dec 25: every AI call + every drawing, from their own bills
+    late = {k: float(v or 0) for k, v in (st.get("ai_spent") or {}).items() if k in PAID_TO}  # (drawn or written while the film was made)
+    if noted is None:
+        guess = int((job.get("quote") or {}).get("pictures") or 0) * picture_usd()
+        out["ai"] = max(0.0, guess - sum(late.values()))
+    for k, v in [*(noted or {}).items(), *late.items()]:
+        out[k] += v
+    if st.get("took_seconds"):
+        secs = float(st["took_seconds"]) + (COST["idle_min"] * 60 if job.get("kind") in ("video", "voice") else 0)
+        # 🏔️ gpu_rate = the machine that finished it (Oregon says its own price)
+        out["gpu"] += secs / 3600 * float(st.get("gpu_rate") or GPU_RATE)
+    # 👥 + the helping machines · oregon_usd = what earlier machines spent on it before AWS took them back
+    out["gpu"] += float(st.get("helper_seconds") or 0) / 3600 * GPU_RATE + float(st.get("oregon_usd") or 0)
+    if job.get("tries") and job.get("id"):  # 🔁 the tries that failed before
+        for k, v in (_get(f"{P}jobs/{job['id']}/lost.json", {}) or {}).items():
+            if k in out:
+                out[k] += float(v or 0)
+    return out
+
+
 def real_cost(job, st):
     """👑 Dec 24 (Fik: "I need the true cost"): the GPU minutes this video REALLY used + its pictures. None while it is
     not finished. Dec 25: + the minutes the machine waits before it switches off."""
     if st.get("status") != "done" or not st.get("took_seconds"):
         return None
-    ai = spent_on(job.get("pv_ids"))  # 💲 Dec 25: every AI call + every drawing, from their own bills
-    if ai is None:
-        ai = int((job.get("quote") or {}).get("pictures") or 0) * picture_usd()
-    secs = float(st["took_seconds"]) + (COST["idle_min"] * 60 if job.get("kind") in ("video", "voice") else 0)
-    # 🏔️ gpu_rate = the machine that finished it (Oregon says its own price) · oregon_usd = what earlier machines spent on it before AWS took them back
-    gpu = secs * float(st.get("gpu_rate") or GPU_RATE) + float(st.get("helper_seconds") or 0) * GPU_RATE
-    return round(gpu / 3600.0 + float(st.get("oregon_usd") or 0) + ai, 2)  # 👥 + the helping machines
+    return round(sum(cost_split(job, st).values()), 2)
 
 
 def learn_costs():
@@ -3566,7 +3698,7 @@ def learn_costs():
     ids = []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
         ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
-    for jid in sorted(ids, reverse=True)[:60]:
+    for jid in newest_first(ids)[:60]:
         job = _get(f"{P}jobs/{jid}/job.json") or {}
         pay = job.get("payment") or {}
         if pay.get("intent") and "fee_usd" not in pay:
@@ -4912,6 +5044,10 @@ def admin_route(path, method, event, user):
     if path == "/studio/admin/overview":
         need(user, "overview")
         return admin_overview()
+    if path == "/studio/admin/costs":  # 💰 only the owner: money is not for the staff
+        if user.get("role") != "owner":
+            return _json(403, {"error": "Only the owner can see the costs."})
+        return _json(200, admin_costs())
     if path in ("/studio/admin/customers", "/studio/admin/users"):
         need(user, "customers")
         return admin_customers(body(event) if post else None)
@@ -5095,7 +5231,7 @@ def _seedream(prompt, refs=()):
             PAINTED["seedream"] += 1
             PAINTED["model"] = m
             PAINTED["seedream_usd"] += float((out.get("usage") or {}).get("cost") or 0)
-            _spend(float((out.get("usage") or {}).get("cost") or 0) or (FLASH_PICTURE if m == SEEDREAM_FLASH else SEEDREAM_PICTURE))
+            _spend(float((out.get("usage") or {}).get("cost") or 0) or (FLASH_PICTURE if m == SEEDREAM_FLASH else SEEDREAM_PICTURE), "seedream")
             return raw
         last = f"{m}: no picture in the answer"
     raise RuntimeError("Seedream " + last)
@@ -5129,12 +5265,21 @@ TEXT_PRICE = {"gpt-6-sol": (2, 10), "gpt-6-luna": (0.10, 0.50), "gpt-5": (5, 30)
 SPEND = {"pid": None}  # 👑 the picture set this run works for (set at the start of each run)
 
 
-def _spend(usd):
+def ny_day(t=None):
+    """The day in New York (Fik's day), as 2026-12-29."""
+    return (t or _now()).astimezone(NY).strftime("%Y-%m-%d")
+
+
+def _spend(usd, who):
     """👑 Dec 25 (Fik: "I need the true cost"): what every AI call and every drawing REALLY cost — also the drawings our own check threw
-    away — kept beside the picture set (the amount is in the file's name, so adding up is only a list)."""
-    if SPEND["pid"] and usd and usd > 0:
+    away — kept beside the picture set (the amount and who was paid are in the file's name, so adding up is only a list).
+    Dec 29: every call is also in that day's list (chat, titles, sets that never became a film), for 💰 Costs on the Owner page."""
+    if not usd or usd <= 0:
+        return
+    name = f"{int(round(usd * 1e6))}-{who}-{uuid.uuid4().hex[:10]}"
+    for key in ([_pv(SPEND["pid"], "spent/" + name)] if SPEND["pid"] else []) + [f"{P}spent_days/{ny_day()}/{name}"]:
         try:
-            s3.put_object(Bucket=BUCKET, Key=_pv(SPEND["pid"], f"spent/{int(round(usd * 1e6))}-{uuid.uuid4().hex[:10]}"), Body=b"")
+            s3.put_object(Bucket=BUCKET, Key=key, Body=b"")
         except Exception as e:
             print("spend note failed:", str(e)[:120])
 
@@ -5144,15 +5289,23 @@ def _tokens_usd(model, usage):
     return (float((usage or {}).get("prompt_tokens") or 0) * p[0] + float((usage or {}).get("completion_tokens") or 0) * p[1]) / 1e6
 
 
-def spent_on(pids):
-    """$ really spent on these picture sets, or None when nothing was noted (videos from before Dec 25)."""
-    total, seen = 0, False
+def spent_add(keys, total=None):
+    """Adds up spend notes: "<millionths of a $>-<who>-<id>", or the old "<millionths of a $>-<id>" (then "ai")."""
+    total = {} if total is None else total
+    for k in keys:
+        x = k.rsplit("/", 1)[-1].split("-")
+        who = x[1] if len(x) > 2 and x[1] in PAID_TO else "ai"
+        total[who] = total.get(who, 0.0) + int(x[0]) / 1e6
+    return total
+
+
+def spent_by(pids):
+    """{who: $} really spent on these picture sets, or None when nothing was noted (videos from before Dec 25)."""
+    total = {}
     for pid in list(pids or [])[:20]:
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=_pv(pid, "spent/")):
-            for o in page.get("Contents", []):
-                seen = True
-                total += int(o["Key"].rsplit("/", 1)[-1].split("-")[0])
-    return total / 1e6 if seen else None
+            spent_add([o["Key"] for o in page.get("Contents", [])], total)
+    return total or None
 
 
 TEXT_SPENT = {"qwen": 0, "qwen_usd": 0.0, "openai": 0, "last_error": ""}  # this Lambda run (for the logs)
@@ -5187,7 +5340,7 @@ def _qwen(payload, timeout, check=False, need=None, plain=False):
         raise RuntimeError(str(out["error"])[:200])
     usd = float((out.get("usage") or {}).get("cost") or 0)  # (an answer we can't use is paid too)
     TEXT_SPENT["qwen_usd"] += usd
-    _spend(usd)
+    _spend(usd, "qwen")
     ch = out["choices"][0]
     if ch.get("finish_reason") not in (None, "stop"):
         raise RuntimeError(f"not finished ({ch.get('finish_reason')})")
@@ -5236,7 +5389,7 @@ def _openai(path, payload=None, files=None, timeout=170):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.loads(r.read())
     if path == "/v1/chat/completions" and isinstance(out, dict):
-        _spend(_tokens_usd(out.get("model") or (payload or {}).get("model"), out.get("usage")))
+        _spend(_tokens_usd(out.get("model") or (payload or {}).get("model"), out.get("usage")), "openai")
     return out
 
 
@@ -5900,7 +6053,10 @@ def shot_clean(v, image, style):
         s = {"id": "map", "lang": x.get("lang") if x.get("lang") in LANG_NAMES else "en", "places": places}
         if x.get("force") in ("wrap", "army", "none") and any(p["role"] == "attack" for p in places):  # 🛻 Dec 29: vehicles drive along the road and the arrows
             s["force"] = x["force"]
-        return {"key": "3d/map-" + hashlib.sha256(json.dumps(s, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16], "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D["map"], "page": "", "library": "3d", "shot": s}
+            who = re.sub(r"\s+", " ", str(x.get("who") or "")).strip()[:24] if x["force"] != "none" else ""
+            if who:  # 🏷️ the name that goes with the first vehicle ("RSF")
+                s["who"] = who
+        return {"key": "3d/map-" + hashlib.sha256(json.dumps(s, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16], "from": 0, "seconds": 14.0, "credit": SHOT_MARK, "title": SHOTS_3D["map"], "page": "", "library": "3d", "shot": s}
     s = {"id": x["id"], "size": x.get("size") if x.get("size") in ("few", "many", "army") else "many", "flag": x.get("flag") if x.get("flag") in SHOT_FLAGS else "none",
          "light": x.get("light") if x.get("light") in ("morning", "noon", "evening") else "morning", "force": "army" if x.get("force") == "army" else "wrap"}
     if s["id"] == "border":
@@ -6246,7 +6402,7 @@ def draw_one(prompt, style, refs=(), jobs=None):
             PAINTED["last_error"] = str(e)[:300]
             print(f"🎨 Seedream failed, OpenAI draws: {str(e)[:300]}")
     PAINTED["openai"] += 1
-    _spend(0.15)  # (what one OpenAI picture cost us, Dec 21)
+    _spend(0.15, "openai")  # (what one OpenAI picture cost us, Dec 21)
     model = _openai_model("image")
     if refs:
         out = _openai("/v1/images/edits", {"model": model, "prompt": full, "size": "1536x1024", "quality": "high", "n": "1"},

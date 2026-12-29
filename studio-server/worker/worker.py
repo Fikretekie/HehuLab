@@ -803,6 +803,19 @@ OPENAI_STYLE = {
     "bible": "A classic painted Bible illustration in natural, true-to-life daylight colors (not golden, no orange tint), soft oil-painting texture, reverent and gentle, ancient Middle Eastern clothing and places. ",
     "book": "A soft watercolor children's picture-book illustration, gentle colors, warm and friendly, original characters only. ",
 }
+AI_SPENT = {}  # 👑 Dec 29 (Fik: "Seedream, Qwen and OpenAI after every video"): $ paid while this film is made, by who was paid
+
+
+def ai_paid(who, usd):
+    with AI_LOCK:
+        AI_SPENT[who] = AI_SPENT.get(who, 0.0) + max(0.0, float(usd or 0))
+
+
+def ai_spent():
+    return {k: round(v, 5) for k, v in AI_SPENT.items()}
+
+
+AI_LOCK = threading.Lock()
 OPENAI_USED = [0]  # pictures OpenAI drew in this job (for the owner's cost)
 
 
@@ -848,7 +861,9 @@ def seedream_draw(items, style="photo"):
             "Authorization": f"Bearer {key}", "Content-Type": "application/json",
             "HTTP-Referer": "https://hehulab.org", "X-Title": "HehuLab Studio"})
         with urllib.request.urlopen(req, timeout=180) as r:
-            data = (json.loads(r.read()).get("data") or [{}])[0]
+            said = json.loads(r.read())
+        data = (said.get("data") or [{}])[0]
+        ai_paid("seedream", float((said.get("usage") or {}).get("cost") or 0) or (0.018 if model.endswith("-flash") else 0.035))
         raw = base64.b64decode(data["b64_json"]) if data.get("b64_json") else urllib.request.urlopen(data["url"], timeout=60).read()
         src = Path(it["out"] + ".src.img")
         src.write_bytes(raw)
@@ -903,6 +918,7 @@ def openai_draw(items, style="photo"):
                                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=180) as r:
             data = json.loads(r.read())["data"][0]
+        ai_paid("openai", 0.15)
         raw = base64.b64decode(data["b64_json"]) if data.get("b64_json") else urllib.request.urlopen(data["url"], timeout=60).read()
         png = Path(it["out"] + ".src.png")
         png.write_bytes(raw)
@@ -3698,7 +3714,7 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
-MAP_VERSION = 2  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
+MAP_VERSION = 3  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
 
 
@@ -3722,7 +3738,7 @@ def shot3d(jobs, jid, shot, work, i):
         pass
     part = work / f"shot_{i}"
     part.mkdir(exist_ok=True)
-    film, rep = scene3d_job.film({"frames": 192, "shot": shot, "plain": True, "limit_min": 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
+    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" else 192, "shot": shot, "plain": True, "limit_min": 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
     log(f"🛠️ scene {i + 1}: 3D scene drawn in {rep['drawing_s']} s ({rep['frame_s']} s a picture)")
     shutil.move(str(film), str(f))
     shutil.rmtree(part, ignore_errors=True)
@@ -4167,6 +4183,7 @@ def process(jobs, jid, root):
     work.mkdir(parents=True, exist_ok=True)
     job = jobs.get(f"{jobs.p}jobs/{jid}/job.json")
     t = time.time()
+    AI_SPENT.clear()
     try:
         note = ""
         if job["kind"] == "voice":
@@ -4202,11 +4219,12 @@ def process(jobs, jid, root):
         else:
             outs, note = do_video(jobs, jid, job, work)
         jobs.status(jid, status="done", progress=100, outputs=outs, message=note or "Ready",
-                    took_seconds=round(time.time() - t), **({"gpu_rate": RATE, "made_in": "oregon"} if OREGON else {}))
+                    took_seconds=round(time.time() - t), ended=int(time.time()), ai_spent=ai_spent(), **({"gpu_rate": RATE, "made_in": "oregon"} if OREGON else {}))
         log(f"✅ {jid} done in {time.time() - t:.0f} s")
     except CustomerError as e:  # 🛑 a clear reason for the customer, the technical one for the owner
         log(f"❌ {jid}: {e} | {e.owner}")
-        jobs.status(jid, status="failed", message=str(e), owner_error=e.owner[-300:])
+        jobs.status(jid, status="failed", message=str(e), owner_error=e.owner[-300:], took_seconds=round(time.time() - t), ended=int(time.time()), ai_spent=ai_spent(),
+                    **({"gpu_rate": RATE, "made_in": "oregon"} if OREGON else {}))
     except Exception as e:
         log(f"❌ {jid}: {e}")
         if OREGON:  # 🏔️ a problem on a cheap machine is never the customer's problem: a normal one goes on from here
@@ -4215,7 +4233,8 @@ def process(jobs, jid, root):
                 NOW["jid"] = None  # (a warning in this moment must not send it back twice)
             return
         jobs.status(jid, status="failed", message="Something went wrong while making it. Press 🔁 Try again — no new payment, "
-                    "nothing to set up again.", owner_error=str(e)[-300:])  # (the technical reason: owner only)
+                    "nothing to set up again.", owner_error=str(e)[-300:],  # (the technical reason: owner only)
+                    took_seconds=round(time.time() - t), ended=int(time.time()), ai_spent=ai_spent())
     finally:
         if NOW["film"]:  # (the video stopped half-way: nobody helps it any more)
             NOW["film"].clean()

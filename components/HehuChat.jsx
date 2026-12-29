@@ -20,7 +20,7 @@ const HELLO = {
   sw: "Habari! 👋 Mimi ni Hehu. Bandika hadithi yako hapa, au niambie wazo lako — tutatengeneza video pamoja.",
   so: "Salaan! 👋 Waxaan ahay Hehu. Halkan ku dheji sheekadaada, ama ii sheeg fikraddaada — si wadajir ah ayaan u samaynaynaa fiidiyowga.",
 };
-const START_CHIPS = ["📖 A story", "📣 An ad", "🎞️ A documentary", "📰 News", "🎨 A cartoon"];
+const START_CHIPS = ["📖 A story", "📣 An ad", "🎞️ A documentary", "📰 News", "🎨 A cartoon", "🎙️ Voice only"];
 const CHAT_WAIT = 35000; // ⏱️ Dec 23 (Fik: "the chat froze"): never wait longer than this for Hehu
 const withTime = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
 // 📋 Dec 23 (Fik, RSF): "use this story word for word, documentary, Tigrinya" + the script in ONE paste → the first line is

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SiteHeader from "../../components/SiteHeader";
+import CostsPage from "../../components/CostsPage";
 import { MAKES } from "../../components/StudioShowcase";
 import { PRICES, usual, cardFee, money, profitOf, signed, adminGet, adminPost, signedIn, musicAdd, MUSIC_FOLDERS } from "../../components/studioApi";
 
@@ -14,6 +15,7 @@ import { PRICES, usual, cardFee, money, profitOf, signed, adminGet, adminPost, s
 
 const TABS = [
   { id: "overview", name: "Overview", icon: "📊" },
+  { id: "costs", name: "Costs", icon: "💰", owner: true, area: "overview" },
   { id: "customers", name: "Customers", icon: "👥" },
   { id: "orders", name: "Orders", icon: "🎞️" },
   { id: "prices", name: "Prices", icon: "💲" },
@@ -862,7 +864,7 @@ export default function OwnerPage() {
       setTab(TABS.some((t) => t.id === want && can(t)) ? want : TABS.find((t) => can(t) && !t.soon)?.id || "overview");
     }).catch((e) => setErr(e.message));
   }, []);
-  const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.area || t.id)), [me]);
+  const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.area || t.id) && (!t.owner || me.role === "owner")), [me]);
 
   return (
     <>
@@ -888,6 +890,7 @@ export default function OwnerPage() {
                 ))}
               </div>
               {tab === "overview" && <Overview />}
+              {tab === "costs" && me.role === "owner" && <CostsPage />}
               {tab === "customers" && <Customers />}
               {tab === "orders" && <Orders />}
               {tab === "prices" && <Prices canEdit={me.areas.includes("prices")} />}

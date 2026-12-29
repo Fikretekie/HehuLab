@@ -7,12 +7,20 @@ from mathutils import Vector, noise
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOT = json.loads(os.environ.get("SHOT") or "{}")
-PL = SHOT["places"]; LANG = SHOT.get("lang") or "en"; FORCE = SHOT.get("force") if SHOT.get("force") in ("wrap", "army") else ""
+PL = SHOT["places"]; LANG = SHOT.get("lang") or "en"; FORCE = SHOT.get("force") if SHOT.get("force") in ("wrap", "army") else ""; WHO = str(SHOT.get("who") or "").strip()[:24] if FORCE else ""
 bpy.ops.wm.read_factory_settings(use_empty=True)
 CARS = []
 if FORCE and any(p["role"] == "attack" for p in PL):  # 🛻 the same pickups and motorcycles as in the military column (its program up to the ground)
     src = open(os.path.join(HERE, "scene3d_scene.py"), encoding="utf-8").read(); G_ = {"__name__": "cars", "__file__": os.path.join(HERE, "scene3d_scene.py")}
-    exec(compile(src[:src.index("# ---------- ground")], "scene3d_scene.py", "exec"), G_); CARS = [G_[k] for k in ("T1", "M1", "T2", "M3", "T4", "T3")]
+    src = src[:src.index("# ---------- ground")]  # (sharp although they are small here: dust, scratches and folds follow the vehicle, not the map)
+    for a, b in (('l.new(geo.outputs["Position"],sp.inputs[0])', 'l.new(tc.outputs["Object"],sp.inputs[0])'), ('"Distance"].default_value=.01;', '"Distance"].default_value=.00025;'), ('"Distance"].default_value=.035;', '"Distance"].default_value=.0007;'),
+                 # clear paints: seen from a drone every truck, uniform and head cloth must stand out from the sand
+                 ('amount=.5,scale=5):', 'amount=.24,scale=5):'), ('else (.5,.47,.41))', 'else (.66,.64,.58))'), ('else (.29,.22,.13))', 'else (.12,.13,.075))'), ('else (.36,.25,.14))', 'else (.40,.29,.15))'),
+                 ('[(.40,.29,.18),(.30,.20,.115),(.46,.36,.24),(.19,.125,.075)]', '[(.33,.26,.16),(.19,.135,.075),(.43,.36,.24),(.085,.065,.04)]'), ('[(.36,.27,.18),(.25,.18,.11),(.42,.33,.22),(.16,.11,.07)]', '[(.25,.20,.12),(.15,.11,.06),(.36,.29,.18),(.07,.055,.035)]'),
+                 ('[(.47,.36,.22),(.40,.28,.16),(.52,.44,.32),(.33,.25,.15)]', '[(.62,.54,.40),(.30,.20,.11),(.50,.37,.20),(.17,.18,.11)]')):
+        if a not in src: raise RuntimeError("scene3d_scene.py changed: " + a)
+        src = src.replace(a, b)
+    exec(compile(src, "scene3d_scene.py", "exec"), G_); CARS = [G_[k] for k in ("T1", "M1", "T2", "M3", "T4", "T3")]
 random.seed(4)
 S = bpy.context.scene; D = bpy.data; R = math.radians
 FPS = 24; N = int(sys.argv[2]) if len(sys.argv) > 2 else 192; F = N / 192  # (all times below are for 192 pictures)
@@ -119,6 +127,10 @@ def glow(name, c, power=1, alpha=None):
     if isinstance(a, (int, float)): x.inputs[0].default_value = a
     else: l.new(a, x.inputs[0])
     l.new(t.outputs[0], x.inputs[1]); l.new(e.outputs[0], x.inputs[2]); l.new(x.outputs[0], out); return m
+def lit(name, c, light, alpha):
+    """a painted way: the sun and the shadows of the vehicles are seen on it"""
+    m = glow(name, c, light, alpha); n, l = m.node_tree.nodes, m.node_tree.links; e = next(q for q in n if q.type == "EMISSION"); x = next(q for q in n if q.type == "MIX_SHADER"); d = n.new("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = (*c, 1); a = n.new("ShaderNodeAddShader")
+    l.new(e.outputs[0], a.inputs[0]); l.new(d.outputs[0], a.inputs[1]); l.new(a.outputs[0], x.inputs[2]); return m
 def quiet(o):  # a graphic throws no shadow and no light on the land
     o.visible_shadow = False; o.visible_diffuse = False; o.visible_glossy = False; return o
 def obj(name, me, m):
@@ -138,13 +150,46 @@ LAKE = soft((WETS > 0).astype(np.float32), 1)
 # ---------- what the camera must show
 ROAD = [p for p in PL if p["role"] == "road"]; HIT = [p for p in PL if p["role"] == "attack"]; NAME = [p for p in PL if p["role"] == "name"]
 P3 = lambda p: Vector((*XY(p["lat"], p["lon"]), H(*XY(p["lat"], p["lon"]))))
+def drape(pts, step=.07):
+    out = []
+    for (a, b_), (c, d) in zip(pts, pts[1:]):
+        k = max(1, int(math.hypot(c - a, d - b_) / step)); out += [(a + (c - a) * i / k, b_ + (d - b_) * i / k) for i in range(k)]
+    return out + [pts[-1]]
+def smooth(P, k=12):
+    out = []
+    for i in range(len(P) - 1):
+        p = [P[max(0, i - 1)], P[i], P[i + 1], P[min(len(P) - 1, i + 2)]]
+        for s in range(k): t = s / k; out.append(tuple(.5 * (2 * p[1][d] + (p[2][d] - p[0][d]) * t + (2 * p[0][d] - 5 * p[1][d] + 4 * p[2][d] - p[3][d]) * t * t + (3 * p[1][d] - p[0][d] - 3 * p[2][d] + p[3][d]) * t ** 3) for d in (0, 1)))
+    return out + [P[-1]]
 def fit(ps):
     xs = [P3(p).x for p in ps]; ys = [P3(p).y for p in ps]; w, h = max(xs) - min(xs), max(ys) - min(ys)
     return Vector(((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, 0)), max(2.4, w * 1.45, h * 2.0)
 start = ROAD[-1] if ROAD else (NAME[0] if NAME else None)  # the arrows leave from the end of the road (or from the first named place)
 END = HIT + ([start] + [p for p in NAME if p is not start] if start and HIT else []) or PL
 ce, de = fit(END); ca_, da = fit(PL); ce.y += de * .07; ce.z = H(ce.x, ce.y); ca_.z = H(ca_.x, ca_.y)
-W = de * .0024  # line width that looks the same at the end of the film, near or far
+W = de * .0024; CELL = 2 * SX / nx
+def curve(i, p):
+    """the way of attack arrow i on the map, or None"""
+    a, b_ = P3(start).xy, P3(p).xy; d = b_ - a; L = d.length
+    if L < .02: return None
+    u = d / L; q = Vector((-u.y, u.x)); bend = L * .18 * (1 if i % 2 else -1) if len(HIT) > 1 else L * .13; a2, tip = a + u * min(L * .1, de * .02), b_ - u * min(L * .1, de * .012)
+    return drape([tuple(a2 * (1 - t) ** 2 + ((a2 + tip) / 2 + q * bend) * 2 * t * (1 - t) + tip * t * t) for t in [k / 60 for k in range(61)]], max(.004, L / 90))
+def bed(pts, half):
+    """a real road is built into the land: an even way for the wheels, without holes and steps, and the ground beside it joins softly"""
+    pts = drape(pts, CELL * .6); z = np.array([H(*q) for q in pts]); k = max(1, int(.55 / (CELL * .6)))
+    z = (z + np.array([z[max(0, i - k):i + k + 1].min() for i in range(len(z))])) / 2  # more cut into the hill than built up over the valley
+    for _ in range(3): c = np.concatenate([np.repeat(z[:1], k + 1), z, np.repeat(z[-1:], k)]).cumsum(); z = (c[2 * k + 1:] - c[:-2 * k - 1]) / (2 * k + 1)
+    r1, r2 = half, half + W * 24; near_, tall_ = np.full(HG.shape, 9e9), np.zeros(HG.shape); m_ = int(r2 / CELL) + 2; m2 = int(r2 / (gy[1] - gy[0])) + 2
+    for (x, y), h_ in zip(pts, z):
+        i, j = int((x + SX) / CELL), int((y + SY) / (gy[1] - gy[0])); a = (slice(max(0, j - m2), j + m2), slice(max(0, i - m_), i + m_)); d_ = np.hypot(GX[a] - x, GY[a] - y); k_ = d_ < near_[a]; near_[a] = np.where(k_, d_, near_[a]); tall_[a] = np.where(k_, h_, tall_[a])
+    u = np.clip((r2 - near_) / (r2 - r1), 0, 1); u = u * u * (3 - 2 * u); HG[:] = HG * (1 - u) + tall_ * u
+if len(ROAD) > 1: bed(smooth([XY(p["lat"], p["lon"]) for p in ROAD]), max(W * 6, CELL * 2.5))
+if CARS and start:
+    for i, p in enumerate(HIT):
+        q = curve(i, p)
+        if q: bed(q, max(W * 6, CELL * 2.5))
+ce.z = H(ce.x, ce.y); ca_.z = H(ca_.x, ca_.y)
+# line width that looks the same at the end of the film, near or far
 def cam(c, d, el, az): return (c.x + d * math.sin(R(az)) * math.cos(R(el)), c.y - d * math.cos(R(az)) * math.cos(R(el)), c.z + d * math.sin(R(el)), c.x, c.y, c.z)
 KEY = [(1, *cam(ca_, da * 1.55, 60, -14), 38)]
 if len(ROAD) > 1:
@@ -158,7 +203,7 @@ if len(ROAD) > 1:
             if all(H(*q.lerp(c, k / 24).xy) < q.lerp(c, k / 24).z - .012 * d for k in range(23)): break
             el += 3
         return cam(c, d, el, az)
-    near = max(.9, de * .40); KEY += [(38, *cam(along(.32), da * .72, 40, -10), 35), (64, *low_(along(.60), near, 24, 24), 33), (80, *low_(along(.82), near * 1.05, 26, 16), 33), (102, *cam(e, max(2.2, min(da * .8, de * .8)), 34, 9), 32)]
+    near = max(.7, de * .185); back_ = W * 22 / max(.01, far_[-1]); on = lambda f: along(max(0, (f - 14) / 78 - back_)) + Vector((0, 0, W * 4)); KEY += [(34, *cam(along(.22), da * .66, 38, -10), 35), (56, *low_(on(56), near * 1.15, 20, 30), 34), (72, *low_(on(72), near, 17, 38), 34), (84, *low_(on(84), near * 1.2, 22, 26), 34), (102, *cam(e, max(2.2, min(da * .8, de * .8)), 34, 9), 32)]
 KEY += [(142 if HIT else 170, *cam(ce, de * 1.08, 46, 5), 34), (192, *cam(ce, de * 1.16, 50, -3), 35)]
 def at(f):
     f = f / F; P = KEY
@@ -215,17 +260,6 @@ if WET:
     sm, n, l, b = new("sea"); b.inputs["Base Color"].default_value = (.012, .085, .15, 1); b.inputs["Roughness"].default_value = .2; no = n.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 160 / de; no.inputs["Detail"].default_value = 6; q = n.new("ShaderNodeTexCoord"); l.new(q.outputs["Object"], no.inputs[0])
     bu = n.new("ShaderNodeBump"); bu.inputs["Strength"].default_value = .15; bu.inputs["Distance"].default_value = de * .002; l.new(no.outputs[0], bu.inputs["Height"]); l.new(bu.outputs[0], b.inputs["Normal"]); obj("sea", pyd([(-SX, -SY, SEA), (SX, -SY, SEA), (SX, SY, SEA), (-SX, SY, SEA)], [(0, 1, 2, 3)]), sm)
 # ---------- ribbons that lie on the land
-def drape(pts, step=.07):
-    out = []
-    for (a, b_), (c, d) in zip(pts, pts[1:]):
-        k = max(1, int(math.hypot(c - a, d - b_) / step)); out += [(a + (c - a) * i / k, b_ + (d - b_) * i / k) for i in range(k)]
-    return out + [pts[-1]]
-def smooth(P, k=12):
-    out = []
-    for i in range(len(P) - 1):
-        p = [P[max(0, i - 1)], P[i], P[i + 1], P[min(len(P) - 1, i + 2)]]
-        for s in range(k): t = s / k; out.append(tuple(.5 * (2 * p[1][d] + (p[2][d] - p[0][d]) * t + (2 * p[0][d] - 5 * p[1][d] + 4 * p[2][d] - p[3][d]) * t * t + (3 * p[1][d] - p[0][d] - 3 * p[2][d] + p[3][d]) * t ** 3) for d in (0, 1)))
-    return out + [P[-1]]
 def normals(pts):
     o = []
     for i in range(len(pts)):
@@ -294,7 +328,8 @@ def keep_linear(o):
             for cb in st.channelbags:
                 for fc in cb.fcurves:
                     for kp in fc.keyframe_points: kp.interpolation = "LINEAR"
-def drive(pts, zs, up, when, gap, count, f1, scale, wide):
+LEAD = {}; PUFF = []
+def drive(pts, zs, up, when, gap, count, f1, scale, wide, name=""):
     """vehicles along a line; when(f) = how far the front one is (0..1)"""
     tot = [0]
     for a, c in zip(pts, pts[1:]): tot.append(tot[-1] + math.dist(a, c))
@@ -305,16 +340,18 @@ def drive(pts, zs, up, when, gap, count, f1, scale, wide):
         for f in range(0, N + 2, 2):
             d = when(f / F) * L - (i // 2 if wide and count > 3 else i) * gap - (gap * .45 if i % 2 and wide and count > 3 else 0); o.hide_render = d <= 0; o.keyframe_insert("hide_render", frame=f); d = max(1e-3, min(L * .999, d)); e = scale * 1.6
             x0, y0, z0 = spot(max(0, d - e)); x1, y1, z1 = spot(min(L, d + e)); h = math.atan2(y1 - y0, x1 - x0); s = math.hypot(x1 - x0, y1 - y0) or 1; x, y, z = spot(d)
-            o.location = (x - math.sin(h) * off, y + math.cos(h) * off, z + up + W * .3); o.rotation_euler = (math.atan2(z1 - z0, s), 0, h - math.pi / 2); o.keyframe_insert("location", frame=f); o.keyframe_insert("rotation_euler", frame=f)
+            o.location = (x - math.sin(h) * off, y + math.cos(h) * off, z + up + W * .03); o.rotation_euler = (math.atan2(z1 - z0, s), 0, h - math.pi / 2); o.keyframe_insert("location", frame=f); o.keyframe_insert("rotation_euler", frame=f)
+            if i == 0 and name: LEAD.setdefault(name, {})[f] = (o.location.copy(), not o.hide_render)
+            if f % max(2, 2 * round(3 * F)) == (2 * i) % max(2, 2 * round(3 * F)) and not o.hide_render and d < L * .985: PUFF.append((o.location - Vector((math.cos(h), math.sin(h), 0)) * scale * 2.6, f, scale))
         keep_linear(o)
 CAR = W * 3.4; WHEN = {}
 if ROAD:
     WHEN[id(ROAD[0])] = 6
     if len(ROAD) > 1:
         pts = [XY(p["lat"], p["lon"]) for p in ROAD]; road = drape(smooth(pts), .045); zs = lift(road, [W * 4.6] * len(road), 4); lens = [math.dist(a, b_) for a, b_ in zip(pts, pts[1:])]
-        ribbon(road, W * 9, glow("road light", (1, .45, .03), 1.1, lambda n, l: math_(n, l, "MULTIPLY", reveal(n, l, 14, 92)[0], halo(2.2, .38)(n, l))), W * 1.5, zs); ribbon(road, W * 4.0, glow("road edge", (.05, .035, .025), .5, lambda n, l: reveal(n, l, 14, 92)[0]), W * 2.0, zs); ribbon(road, W * 3.0, glow("road", (1, .33, .005), .95, lambda n, l: reveal(n, l, 14, 92)[0]), W * 2.4, zs)
+        ribbon(road, W * 9, glow("road light", (1, .45, .03), 1.1, lambda n, l: math_(n, l, "MULTIPLY", reveal(n, l, 14, 92)[0], halo(2.2, .30)(n, l))), W * .25, zs); ribbon(road, W * 3.5, lit("road edge", (.055, .04, .03), .05, lambda n, l: reveal(n, l, 14, 92)[0]), W * .34, zs); ribbon(road, W * 3.0, lit("road", (.86, .27, .012), .30, lambda n, l: reveal(n, l, 14, 92)[0]), W * .43, zs)
         for i, p in enumerate(ROAD[1:]): WHEN[id(p)] = 14 + 78 * sum(lens[:i + 1]) / max(.001, sum(lens)) - 6
-        if CARS: drive(road, zs, W * 2.4, lambda f: max(0, min(1, (f - 14) / 78 * 1.02)) * .985, CAR * 5.6, 5, 92, CAR * .92, 0)
+        if CARS: drive(road, zs, W * .43, lambda f: max(0, min(1, (f - 14) / 78 * 1.02)) * .985, CAR * 5.6, 5, 92, CAR * .92, 0, "road")
 for i, p in enumerate(NAME): WHEN[id(p)] = 8 + 6 * i
 t0 = 100 if len(ROAD) > 1 else 40; each = min(20, 62 / max(1, len(HIT))); ease = lambda u: (lambda q: q * q * (3 - 2 * q))(max(0, min(1, u)))
 SOFT = lambda k: lambda n, l: (lambda oi: math_(n, l, "MULTIPLY", math_(n, l, "MULTIPLY", n.new("ShaderNodeObjectInfo").outputs["Alpha"], 1.0), k))(None)
@@ -343,10 +380,9 @@ def ring(c, r0, f0):
 for i, p in enumerate(HIT):
     f0 = t0 + i * each; WHEN[id(p)] = f0 + 12 if start else f0; far_ = de * .05; ring(P3(p), far_, f0 + 17 if start else f0 + 2)
     if not start: continue
-    a, b_ = P3(start).xy, P3(p).xy; d = b_ - a; L = d.length
-    if L < .02: continue
-    u = d / L; q = Vector((-u.y, u.x)); head = min(L * .42, de * .052); bend = L * .18 * (1 if i % 2 else -1) if len(HIT) > 1 else L * .13; a2, tip = a + u * min(L * .1, de * .02), b_ - u * min(L * .1, de * .012)
-    full = [tuple(a2 * (1 - t) ** 2 + ((a2 + tip) / 2 + q * bend) * 2 * t * (1 - t) + tip * t * t) for t in [k / 60 for k in range(61)]]; full = drape(full, max(.004, L / 90)); wid = min(W * 5.2, L * .09)
+    a, b_ = P3(start).xy, P3(p).xy; L = (b_ - a).length; full = curve(i, p)
+    if not full: continue
+    head = min(L * .42, de * .052); wid = min(W * 5.2, L * .09)
     wd = [wid * (.38 + .62 * (k / (len(full) - 1)) ** .8) for k in range(len(full))]; zs = lift(full, [wid * 2.1] * len(full), 5); tot = [0]
     for m_, k in zip(full, full[1:]): tot.append(tot[-1] + math.dist(m_, k))
     LL = tot[-1]; stop = max(.3, 1 - head * .8 / LL); go = lambda f, f0=f0, stop=stop: ease((f - f0) / 20) * stop
@@ -355,13 +391,22 @@ for i, p in enumerate(HIT):
             v = n.new("ShaderNodeValue"); o = v.outputs[0]
             for f in range(max(0, int(f0) - 1), int(f0) + 23): o.default_value = go(f) if go(f) > 0 else -.02; o.keyframe_insert("default_value", frame=fr(f))
             q = n.new("ShaderNodeAttribute"); q.attribute_name = "t"; return math_(n, l, "MULTIPLY", math_(n, l, "LESS_THAN", q.outputs["Fac"], o), rng_(n, l, q.outputs["Fac"], 0, .22, .25, k0))
-        ribbon(full, [w_ + grow_ for w_ in wd], glow(name, c, pw, al), up, zs); me = pyd([(head + grow_ * 1.9, 0, 0), (-grow_, wid * 2.05 + grow_ * 1.7, 0), (head * .16 - grow_, 0, 0), (-grow_, -wid * 2.05 - grow_ * 1.7, 0)], [(0, 1, 2), (0, 2, 3)]); o = quiet(obj("head", me, glow(name + " head", c, pw, k0))); show(o, f0 + 1)
+        ribbon(full, [w_ + grow_ for w_ in wd], lit(name, c, pw * .45, al), up, zs); me = pyd([(head + grow_ * 1.9, 0, 0), (-grow_, wid * 2.05 + grow_ * 1.7, 0), (head * .16 - grow_, 0, 0), (-grow_, -wid * 2.05 - grow_ * 1.7, 0)], [(0, 1, 2), (0, 2, 3)]); o = quiet(obj("head", me, glow(name + " head", c, pw, k0))); show(o, f0 + 1)
         for f in range(max(0, int(f0) - 1), int(f0) + 23):
             s = go(f) * LL; k = min(len(full) - 2, max(0, int(np.searchsorted(tot, s)) - 1)); t = (s - tot[k]) / max(1e-6, tot[k + 1] - tot[k]); x, y = [full[k][c_] + (full[k + 1][c_] - full[k][c_]) * t for c_ in (0, 1)]; k2 = min(len(full) - 1, k + 6); h = math.atan2(full[k2][1] - y, full[k2][0] - x) if k2 > k else 0
             z = max(H(x + math.cos(h) * head * a_ - math.sin(h) * wid * 2 * c_, y + math.sin(h) * head * a_ + math.cos(h) * wid * 2 * c_) for a_ in (0, .33, .66, 1) for c_ in (-1, -.5, 0, .5, 1) if abs(c_) <= 1 - a_ + .01)
             o.location = (x, y, max(z, zs[k]) + up); o.rotation_euler = (0, 0, h); o.keyframe_insert("location", frame=fr(f)); o.keyframe_insert("rotation_euler", frame=fr(f))
-    arrow("arrow edge", (1, .80, .72), .95, W * .8, W * 2.6, .95); arrow("arrow", (.80, .004, .004), .82, 0, W * 3.0, .96)
-    if CARS and L > de * .12: drive(full, zs, W * 3.0, lambda f, f0=f0, stop=stop: ease((f - f0 - 5) / 44) * stop * .9, CAR * 6.2, max(2, min(6, int(L * .55 / (CAR * 3.1)))), f0, CAR * .8, CAR * 1.25)
+    arrow("arrow edge", (1, .80, .72), .95, W * .8, W * .7, .95); arrow("arrow", (.80, .004, .004), .82, 0, W * 1.0, .96)
+    if CARS and L > de * .12: drive(full, zs, W * .75, lambda f, f0=f0, stop=stop: max(0, min(1, (f - f0 - 6) / max(30, 196 - f0 - 6))) * stop * .60, CAR * 7.2, max(2, min(6, int(L * .55 / (CAR * 3.6)))), f0, CAR * .95, CAR * 1.4, "attack" if i == max(range(len(HIT)), key=lambda k: (P3(HIT[k]).xy - a).length) else "")
+# dust behind the wheels
+if PUFF:
+    m, n, l, b = new("dust"); n.remove(b); tc = n.new("ShaderNodeTexCoord"); oi = n.new("ShaderNodeObjectInfo"); mv = n.new("ShaderNodeVectorMath"); l.new(tc.outputs["Object"], mv.inputs[0]); l.new(math_(n, l, "MULTIPLY", oi.outputs["Random"], 50.0), mv.inputs[1]); no = n.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 1.5; no.inputs["Detail"].default_value = 6; l.new(mv.outputs[0], no.inputs[0])
+    g = n.new("ShaderNodeTexGradient"); g.gradient_type = "SPHERICAL"; l.new(tc.outputs["Object"], g.inputs[0]); a = math_(n, l, "MULTIPLY", math_(n, l, "MULTIPLY", rng_(n, l, no.outputs[0], .32, .68, smooth=True), g.outputs[1]), oi.outputs["Alpha"], True); d = n.new("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = (.72, .52, .34, 1); t = n.new("ShaderNodeBsdfTransparent"); x = n.new("ShaderNodeMixShader"); l.new(a, x.inputs[0]); l.new(t.outputs[0], x.inputs[1]); l.new(d.outputs[0], x.inputs[2]); l.new(x.outputs[0], n["Material Output"].inputs[0])
+    CARD2 = pyd([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(0, 1, 2, 3)]); CARD2.materials.append(m); random.seed(6)
+    for q, f, k in PUFF[:260]:
+        o = obj("puff", CARD2, None); look(o); o.visible_shadow = False; w_ = random.uniform(.8, 1.2); life = 26 * F
+        for u, z, al in ((0, 1.0, 0), (.12, 1.5, .8), (.5, 2.6, .5), (1, 3.8, 0)): o.location = q + Vector((k * u * 1.2, k * u * .6, k * (.5 + 1.6 * u))); o.scale = (k * z * w_,) * 3; o.color = (1, 1, 1, al); fz = round(f + life * u); o.keyframe_insert("location", frame=fz); o.keyframe_insert("scale", frame=fz); o.keyframe_insert("color", frame=fz)
+        for fz, hid in ((0, True), (f, False), (round(f + life), True)): o.hide_render = hid; o.keyframe_insert("hide_render", frame=fz)
 # ---------- name plates: always the same size on the screen, never on top of each other at the end
 def fontfile(eth):
     if os.environ.get("FONT_ETH") and eth: return os.environ["FONT_ETH"]
@@ -401,6 +446,19 @@ for p in sorted(PL, key=lambda p: (p["role"] == "name", -P3(p).y)):
     for o in (pl_, mk, t): o.parent = e; show(o, WHEN[id(p)])
     r = .045; pole = quiet(obj("pole", pyd([(r * math.cos(a), r * math.sin(a), q) for q in (0, 1) for a in [i * math.pi / 3 for i in range(6)]], [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]), WHITE)); show(pole, WHEN[id(p)]); dot = D.meshes.new("dot"); import bmesh
     bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=.17); bm.to_mesh(dot); dq = quiet(obj("dot", dot, ROLE[p["role"]])); show(dq, WHEN[id(p)]); stand(dq, pos, SZ, WHEN[id(p)], .05); stand(e, pos, SZ, WHEN[id(p)], z, pole)
+# who drives: a plate that goes with the first vehicle
+SAND = glow("mark who", (.95, .72, .30), 1.2)
+for key, track in LEAD.items():
+    if not WHO: break
+    t, (x0, x1, y0, y1) = words(WHO, WHITE); w = x1 - x0 + 1.25; h = 1.55; e = D.objects.new("e", None); S.collection.objects.link(e); look(e); pl_ = quiet(obj("plate", plate(w, h, .22), DARK)); mk = quiet(obj("mark", plate(.16, h - .5, .07), SAND)); mk.location = (-w / 2 + .33, 0, .02); t.location = (.14 - (x0 + x1) / 2, -.36, .03); r = .045
+    pole = quiet(obj("pole", pyd([(r * math.cos(a), r * math.sin(a), q) for q in (0, 1) for a in [i * math.pi / 3 for i in range(6)]], [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]), WHITE))
+    for o in (pl_, mk, t): o.parent = e
+    first_ = [f for f, (_, on) in sorted(track.items()) if on and f / F > (26 if key == "road" else 0)]; last_ = 97 if key == "road" else 999; far_side = -1 if key == "attack" else 0
+    for f, (q, on) in sorted(track.items()):
+        far = (CAMS[f] - q).length * SZ * .92; up = (3.4 if key == "road" else 2.5) * far; u = min(1, max(0, (f - first_[0]) / F / 9)) if first_ else 0; see = bool(first_) and f >= first_[0] and f / F < last_; e.location = q + Vector((0, 0, up)); e.scale = (max(1e-4, far * (1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2)),) * 3; pole.location = q; pole.scale = (far, far, max(1e-4, up - .8 * far)); e.keyframe_insert("location", frame=f); e.keyframe_insert("scale", frame=f); pole.keyframe_insert("location", frame=f); pole.keyframe_insert("scale", frame=f)
+        for o in (pl_, mk, t, pole): o.hide_render = not see; o.keyframe_insert("hide_render", frame=f)
+    for o in (e, pole): keep_linear(o)
+    if key == "attack" and track: q = seen(S, co, track[max(track)][0]); put.append((q.x, q.y + 2.5 * tilt * unit * asp, w * unit, h * unit * asp))
 NAMES = {"ti": dict(ER="ኤርትራ", ET="ኢትዮጵያ", SD="ሱዳን", SS="ደቡብ ሱዳን", DJ="ጅቡቲ", SO="ሶማልያ", KE="ኬንያ", UG="ኡጋንዳ", EG="ግብጺ", LY="ሊብያ", TD="ቻድ", SA="ስዑዲ ዓረብ", YE="የመን", CF="ማእከላይ ኣፍሪቃ"),
          "am": dict(ER="ኤርትራ", ET="ኢትዮጵያ", SD="ሱዳን", SS="ደቡብ ሱዳን", DJ="ጂቡቲ", SO="ሶማሊያ", KE="ኬንያ", UG="ኡጋንዳ", EG="ግብፅ", LY="ሊቢያ", TD="ቻድ", SA="ሳዑዲ አረቢያ", YE="የመን", CF="ማዕከላዊ አፍሪካ"),
          "": dict(ER="Eritrea", ET="Ethiopia", SD="Sudan", SS="South Sudan", DJ="Djibouti", SO="Somalia", KE="Kenya", UG="Uganda", EG="Egypt", LY="Libya", TD="Chad", SA="Saudi Arabia", YE="Yemen", CF="Central African Rep.", TZ="Tanzania", CD="DR Congo", RW="Rwanda", BI="Burundi", FR="France", GB="United Kingdom", DE="Germany", IT="Italy", ES="Spain", US="United States", RU="Russia", UA="Ukraine", IL="Israel", PS="Palestine", JO="Jordan", SY="Syria", IQ="Iraq", IR="Iran", TR="Turkey", LB="Lebanon")}
@@ -428,9 +486,11 @@ for who, spots in sorted(best.items(), key=lambda q: -max(q[1])[0])[:6]:  # (the
 import bmesh
 def tree(c, lobes):
     bm = bmesh.new()
-    for x, y, z, r in lobes: bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r, matrix=Matrix.Translation((x, y, z)) @ Matrix.Diagonal((1, 1, .62, 1)))
-    for v in bm.verts: v.co += v.normal * .16 * noise.noise(v.co * 3.1)
-    me = D.meshes.new("tr"); bm.to_mesh(me); me.materials.append(mat("tree", c, .95)); return me
+    for x, y, z, r in lobes: bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r, matrix=Matrix.Translation((x, y, z + .75)) @ Matrix.Diagonal((1, 1, .42, 1)))
+    for v in bm.verts: v.co += v.normal * (.20 * noise.noise(v.co * 3.1) + .10 * noise.noise(v.co * 8.3))
+    k = len(bm.faces); bmesh.ops.create_cone(bm, segments=7, radius1=.10, radius2=.06, depth=1.3, matrix=Matrix.Translation((0, 0, .5))); bm.faces.ensure_lookup_table(); bark = [q.index for q in bm.faces][k:]; me = D.meshes.new("tr"); bm.to_mesh(me); me.materials.append(mat("tree", c, .95)); me.materials.append(mat("bark", (.16, .10, .06), .95))
+    for q in bark: me.polygons[q].material_index = 1
+    return me
 from mathutils import Matrix
 WOOD = [tree((.085, .125, .03), ((0, 0, .5, 1), (.8, .3, .35, .65))), tree((.12, .14, .045), ((0, 0, .45, .9), (-.6, .5, .3, .6), (.3, -.7, .3, .55))), tree((.065, .105, .03), ((0, 0, .6, 1),))]; k = 0; random.seed(8)
 clear = [(q, W * 9) for q in (road[::6] if len(ROAD) > 1 else [])]; cx_ = np.array([q[0] for q in clear]) if clear else np.zeros((0, 2))
@@ -440,7 +500,7 @@ for _ in range(60000):
     if abs(x) > SX or abs(y) > SY or noise.noise((x * 7 / de, y * 7 / de, 9)) + random.uniform(-.16, .16) < .13: continue
     j, i = int((y + SY) / (2 * SY) * (ny - 1)), int((x + SX) / (2 * SX) * (nx - 1)); e = de * .006
     if LAKE[j, i] > .05 or not LAND[j, i] or abs(H(x + e, y) - H(x - e, y)) + abs(H(x, y + e) - H(x, y - e)) > e * 1.6 or any(math.hypot(x - a, y - b_) < r for a, b_, r in TOWN) or (len(cx_) and np.min(np.hypot(cx_[:, 0] - x, cx_[:, 1] - y)) < W * 9): continue
-    inst(random.choice(WOOD), x, y, random.uniform(.0009, .0021) * de, random.random() * 6); k += 1
+    inst(random.choice(WOOD), x, y, random.uniform(.0011, .0024) * de, random.random() * 6); k += 1
 # ---------- thin clouds: the camera falls through them at the start
 m, n, l, b = new("cloud"); n.remove(b); tc = n.new("ShaderNodeTexCoord"); oi = n.new("ShaderNodeObjectInfo"); mv = n.new("ShaderNodeVectorMath"); l.new(tc.outputs["Object"], mv.inputs[0]); l.new(math_(n, l, "MULTIPLY", oi.outputs["Random"], 40.0), mv.inputs[1]); no = n.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 1.5; no.inputs["Detail"].default_value = 9; no.inputs["Roughness"].default_value = .6; no.inputs["Distortion"].default_value = .3; l.new(mv.outputs[0], no.inputs[0])
 g = n.new("ShaderNodeTexGradient"); g.gradient_type = "SPHERICAL"; l.new(tc.outputs["Object"], g.inputs[0]); a = math_(n, l, "MULTIPLY", math_(n, l, "MULTIPLY", rng_(n, l, no.outputs[0], .46, .72, smooth=True), rng_(n, l, g.outputs[1], 0, .5, smooth=True)), oi.outputs["Alpha"]); e = n.new("ShaderNodeEmission"); e.inputs[0].default_value = (.95, .97, 1, 1); e.inputs[1].default_value = 1.0; t = n.new("ShaderNodeBsdfTransparent"); x = n.new("ShaderNodeMixShader"); l.new(a, x.inputs[0]); l.new(t.outputs[0], x.inputs[1]); l.new(e.outputs[0], x.inputs[2]); l.new(x.outputs[0], n["Material Output"].inputs[0])
