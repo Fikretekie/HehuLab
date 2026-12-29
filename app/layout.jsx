@@ -17,7 +17,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Noto+Sans+Ethiopic:wght@500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;700&family=Playfair+Display:wght@600;700&family=Manrope:wght@500;600;700;800&family=Noto+Sans+Ethiopic:wght@500;700&display=swap"
         />
       </head>
       <body className="font-body text-ink antialiased">{children}</body>

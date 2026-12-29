@@ -41,7 +41,36 @@ function MakeMenu() {
   );
 }
 
-export default function SiteHeader({ area = "edu" }) {
+// 🎞️ Dec 29: Fik's own design for My videos — a quiet bar, the open page is lit up. (The gold "Make a new video" button is in the page.)
+const ICON = { "/studio/my/": <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5" /></>, "/studio/library/": <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m3 17 5-5 4 4 3-3 6 5" /><circle cx="9" cy="9" r="1.3" /></>, "/studio/info/": <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.7-.9 1.4M12 16.5v.1" /></> };
+function QuietHeader({ here }) {
+  const seg = (on) => `rounded-lg px-3.5 py-1.5 ${on ? "bg-brand/15 text-brand" : "text-ink hover:text-brand"}`;
+  return (
+    <header className="border-b border-line/60">
+      <div className="wrap flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5 text-sm font-semibold">
+        <Link href="/studio/" className="flex items-center gap-2.5 no-underline">
+          <span className="rounded-lg bg-brand px-2 py-1 font-geez text-base font-bold" style={{ color: "rgb(var(--c-on-brand))" }}>ሀሁ</span>
+          <span className="font-library text-2xl font-bold text-ink">HehuLab</span>
+        </Link>
+        <div className="flex rounded-xl border border-line bg-panel p-1" aria-label="HehuLab sections">
+          <Link href="/education/" className={seg(false)}>Education</Link>
+          <Link href="/studio/" className={seg(true)}>Studio</Link>
+        </div>
+        <nav aria-label="Main" className="flex flex-wrap items-center gap-1">
+          {MENUS.studio.map((m) => (
+            <a key={m.href} href={m.href} aria-current={here === m.href ? "page" : undefined} className={`flex items-center gap-2 rounded-lg px-3 py-2 ${here === m.href ? "bg-brand/15 text-brand" : "hover:text-brand"}`}>
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{ICON[m.href]}</svg>{m.label.replace("🎞️ ", "")}
+            </a>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-4"><StudioUser menu /></div>
+      </div>
+    </header>
+  );
+}
+
+export default function SiteHeader({ area = "edu", quiet = "" }) {
+  if (quiet) return <QuietHeader here={quiet} />;
   const studio = area === "studio";
   const tab = (on) =>
     `rounded-full px-4 py-1.5 text-sm font-bold transition ${on ? "bg-brand text-white" : "text-muted hover:text-ink"}`;

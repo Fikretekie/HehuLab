@@ -2299,13 +2299,13 @@ def my_jobs(user):
     folder = f"{P}users/{user['sub']}/jobs/"
     keys = [o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=folder).get("Contents", [])]
     out = []
-    for k in sorted(keys, reverse=True)[:50]:
-        jid = k.rsplit("/", 1)[-1]
+    for jid in newest_first([k.rsplit("/", 1)[-1] for k in keys])[:50]:  # (ids have no year: on January 1 new videos would sit under December's)
         job = _get(f"{P}jobs/{jid}/job.json", {})
         st = json.loads(get_job(jid, user)["body"])
         out.append({"id": jid, "kind": job.get("kind"), "style": job.get("style", "voice"), "title": job.get("title", ""),
                     "created": job.get("created"), "status": st.get("status"), "progress": st.get("progress", 0),
                     "message": st.get("message", ""), "price_usd": (job.get("quote") or {}).get("price_usd"),
+                    **({"cost_usd": st.get("cost_usd"), "cost_real_usd": st.get("cost_real_usd")} if user["admin"] else {}),  # 👑 rule 10
                     "downloads": st.get("downloads", []), "can_edit": bool(st.get("can_edit")), "music": job.get("music"), "scenes": len(job.get("scenes") or []),
                     "can_change_music": st.get("status") == "done" and job.get("kind") in ("video", "remix")
                     and bool(st.get("music_master"))})

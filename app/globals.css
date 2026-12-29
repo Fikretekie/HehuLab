@@ -132,3 +132,8 @@
 .bg-brand.text-white, .bg-brand .text-white { color: rgb(var(--c-on-brand)); }
 /* Serif titles look best light, like the Figma design (Dec 11) */
 h1.font-bold, h2.font-bold, h1, h2 { font-weight: 500; letter-spacing: -0.01em; }
+
+/* 🎞️ My videos (Fik's design, Dec 29): a deeper night and Manrope letters, only on this page */
+.library { --c-soft: 12 14 16; --c-panel: 23 24 31; --c-line: 43 45 56; font-family: Manrope, Inter, system-ui, sans-serif; }
+.library-hero { background: linear-gradient(100deg, #201b1b 0%, #1f1a1a 48%, #3b2717 100%); }
+.library h1.font-bold, .library h2.font-bold { font-weight: 700; }

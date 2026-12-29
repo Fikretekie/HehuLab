@@ -19,6 +19,7 @@ module.exports = {
       fontFamily: {
         display: ["Fraunces", "Georgia", "'Times New Roman'", "serif"],
         body: ["Inter", "Nunito", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        library: ["'Playfair Display'", "Fraunces", "Georgia", "serif"], // My videos (Fik's design, Dec 29)
         geez: ["'Noto Sans Ethiopic'", "Nyala", "'Abyssinica SIL'", "sans-serif"],
       },
       borderRadius: { xl2: "1.25rem", xl3: "1.75rem" },
