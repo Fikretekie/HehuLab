@@ -522,7 +522,7 @@ function Examples() {
       {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
       {!d ? <p className="text-muted">Loading…</p> : (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {MAKES.map((m) => {
+          {MAKES.filter((m) => m.sub !== "book").map((x) => (x.sample === "3d" ? { ...x, kind: "3d" } : x)).map((m) => {
             const s = d[m.kind];
             const pct = busy[m.kind];
             return (

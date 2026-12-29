@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PRICES, loadPrices, money, signedIn, studioConfig, costPerMinute } from "./studioApi";
+import { ThreeList } from "./Shots3D";
+import { PRICES, loadPrices, money, signedIn, studioConfig, costPerMinute, shotCostUsd, shotPrice } from "./studioApi";
 
 // 🎬 "What would you like to make?" — every service with a small example video (Fik, Dec 9).
 // The examples come from the Studio server (/studio/samples): the owner picks them on the Owner page.
@@ -19,6 +20,10 @@ export const MAKES = [
     give: "Your website link or a few words", get: "A 6–60 second ad, wide and upright", time: "About 20 to 40 minutes" },
   { kind: "docu", pic: "🎞️", title: "Documentaries", text: "A place, a tradition or a person, told calmly in chapters.",
     give: "Your topic and photos", get: "A film in chapters", time: "About 20 minutes" },
+  // 🛠️ Dec 29 (Fik: "put it in there, and say clearly it has a map and military, others are coming soon"): opens Create like a documentary, the 3D question comes first
+  { kind: "docu", sub: "3d", sample: "3d", pic: "🛠️", title: "3D films", tag: "New", link: "/studio/create/?kind=docu&three=1", demo: "/images/3d/preview.mp4",
+    text: "Show how it happened: a 3D map that flies to the real places, roads, arrows and moving vehicles.",
+    give: "Your story and the names of the places", get: "A film with 3D scenes", time: "About 40 to 60 minutes" },
   { kind: "movie", pic: "🎬", title: "Short movies", text: "A story told scene by scene, with moving AI video and subtitles.",
     give: "Your story and pictures", get: "A short film", time: "About 30 minutes" },
   { kind: "anim", pic: "🎨", title: "Animation", tag: "New",
@@ -64,12 +69,13 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
   const cards = withLesson ? MAKES.map((m) => (m.kind === "anim" ? { ...m, subs: [["story", "📖 Cartoon story"], ["lesson", "🧒 Kids lesson"]] } : m)) : MAKES;
   const [pickSub, setPickSub] = useState({});
   const sel = open && MAKES.find((m) => (m.sample || m.kind) === open);
+  const selFilm = sel && (samples[sel.sample || sel.kind] || (sel.demo ? { url: sel.demo, title: "" } : null));
 
   return (
     <>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {cards.map((m) => {
-          const s = samples[m.sample || m.kind];
+          const s = samples[m.sample || m.kind] || (m.demo ? { url: m.demo, title: "RSF on the map" } : null);
           const price = PRICES[m.kind];
           const make = m.href || m.link || `/studio/create/?kind=${m.kind}`;
           return (
@@ -93,6 +99,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
                   {price && <span className="whitespace-nowrap text-sm text-muted"><b className="font-display text-lg text-ink">{money(price.perMin)}</b> about a min</span>}
                 </div>
                 <p className="mb-4 text-muted">{m.text} <span className="whitespace-nowrap">⏱ {m.time.toLowerCase()}.</span></p>
+                {m.sub === "3d" && <div className="-mt-2 mb-4"><ThreeList small /><p className="mt-2 text-sm font-bold">💲 + about {money(shotPrice({ id: "map" }, "docu"))} for each 3D map{owner ? ` · 👑 our cost about ${money(shotCostUsd({ id: "map" }))}` : ""}</p></div>}
                 {m.subs && (
                   <div className="-mt-2 mb-3 flex flex-wrap gap-2">
                     {m.subs.map(([id, label]) => (
@@ -122,21 +129,21 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6" onClick={() => setOpen(null)}>
           <div className="card w-full max-w-4xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-2xl font-bold">{sel.pic} {sel.title}{samples[sel.sample || sel.kind]?.title ? ` · ${samples[sel.sample || sel.kind].title}` : ""}</h3>
+              <h3 className="text-2xl font-bold">{sel.pic} {sel.title}{selFilm?.title ? ` · ${selFilm.title}` : ""}</h3>
               <button className="text-2xl text-muted" onClick={() => setOpen(null)} aria-label="Close">✕</button>
             </div>
-            {samples[sel.sample || sel.kind] ? (
+            {selFilm ? (
               sel.kind === "voice"
-                ? <audio src={samples[sel.sample || sel.kind].url} controls autoPlay className="w-full" />
-                : <video src={samples[sel.sample || sel.kind].url} controls autoPlay playsInline className="aspect-video w-full rounded-2xl bg-black" />
+                ? <audio src={selFilm.url} controls autoPlay className="w-full" />
+                : <video src={selFilm.url} controls autoPlay playsInline className="aspect-video w-full rounded-2xl bg-black" />
             ) : (
               <div className="aspect-video w-full overflow-hidden rounded-2xl"><Placeholder m={sel} /></div>
             )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-muted">Made with HehuLab Studio · AI voice and AI video · marked “Made with AI”.</p>
               {onPick && !sel.href
-                ? <button type="button" className="btn-brand px-6" onClick={() => { setOpen(null); onPick(sel.kind); }}>✨ Make this →</button>
-                : <Link href={member ? sel.href || `/studio/create/?kind=${sel.kind}` : "/studio/signup/"} className="btn-brand px-6">{member ? "✨ Make this →" : "Sign up to make this →"}</Link>}
+                ? <button type="button" className="btn-brand px-6" onClick={() => { setOpen(null); onPick(sel.kind, sel.sub); }}>✨ Make this →</button>
+                : <Link href={member ? sel.href || sel.link || `/studio/create/?kind=${sel.kind}` : "/studio/signup/"} className="btn-brand px-6">{member ? "✨ Make this →" : "Sign up to make this →"}</Link>}
             </div>
           </div>
         </div>

@@ -24,6 +24,28 @@ const whoOf = (x) => String(x.who || "").replace(/\s+/g, " ").trim().slice(0, 24
 const RSF = /ኣር\W{0,2}ኤስ\W{0,2}ኤፍ|አር\W{0,2}ኤስ\W{0,2}ኤፍ|ፈጣን ደራሽ|ቅልጡፍ|ጃንጃዊድ|\bRSF\b|rapid support/i; // 🏷️ the scene talks about the RSF → their name is already in the box
 const rsfName = (lang) => (lang === "ti" ? "ኣር ኤስ ኤፍ" : lang === "am" ? "አር ኤስ ኤፍ" : "RSF");
 export const cleanShot = (x) => (x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, role: p.role || "name" })), ...((x.places || []).some((p) => p.role === "attack") ? { force: carsOf(x), ...(carsOf(x) !== "none" && whoOf(x) ? { who: whoOf(x) } : {}) } : {}) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force === "army" ? "army" : "wrap", ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
+// 🗺️ Dec 29 (Fik: "put it clearly: it has a map, military, and soon others"): the 3D card's own film (the picker starts on the map)
+export const firstMap = (lang, texts = []) => ({ id: "map", lang, places: [], fresh: true, who: texts.some((t) => RSF.test(t || "")) ? rsfName(lang) : "" });
+export const THREE_NOW = ["🗺️ 3D map of any place", "🚙 Military column", "🚧 Border gate"];
+export const THREE_SOON = ["🚗 Cars", "✈️ Planes", "🚢 Ships", "🏙️ City streets"];
+export function ThreeList({ small = false }) {
+  const chip = `rounded-full border-2 px-3 py-1 font-bold ${small ? "text-xs" : "text-sm"}`;
+  return (
+    <div className="grid gap-2">
+      <p className="flex flex-wrap items-center gap-2"><b className="text-sm text-good">✅ Ready now</b>{THREE_NOW.map((x) => <span key={x} className={`${chip} border-good`}>{x}</span>)}</p>
+      <p className="flex flex-wrap items-center gap-2"><b className="text-sm text-muted">⏳ Coming soon</b>{THREE_SOON.map((x) => <span key={x} className={`${chip} border-dashed border-line text-muted`}>{x}</span>)}</p>
+    </div>
+  );
+}
+export function ThreeIntro() { // at the top of Create when it was opened from the 3D card
+  return (
+    <div className="mb-4 grid gap-4 rounded-2xl border-2 border-brand p-4 sm:grid-cols-[220px_1fr]">
+      <video src="/images/3d/preview.mp4" poster="/images/3d/map.jpg" muted loop autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
+      <div className="min-w-0"><p className="mb-1 text-lg font-extrabold">🛠️ Your film with 3D scenes</p>
+        <p className="mb-3 text-sm text-muted">First give us your story and pick a voice. Then you choose your 3D scene: write the places, and our map flies there. The other scenes get AI pictures.</p><ThreeList small /></div>
+    </div>
+  );
+}
 export const shotPoster = (x) => x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
 export const shotName = (x) => SHOTS.find((s) => s.id === x.id)?.name || "3D scene";
 export const shotWords = (x) => x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");

@@ -2,10 +2,17 @@
 # 🛠️ HehuLab — 8 seconds of 3D film by Blender on our video machine (Dec 28, Fik: "that's the look I want"). Nothing changes for customers.
 #   bash ~/scene3d_test.sh start          -> makes the Gallabat film, shows live progress, prints a page to watch it
 #   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead · start drone | side | gunner | shoulder -> a new camera
+#   bash ~/scene3d_test.sh card <order>   -> this film plays on the "3D films" card of the Studio page
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
 export B=hehulab-voices-data P=studio/ SITE=${SITE:-hehulab-kids-staging-807954077262} AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-CODE=${CODE:-0802119186371a625fea2c3b1a273310e026f01e}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
+CODE=${CODE:-studio-v1}; RAW=https://raw.githubusercontent.com/Fikretekie/HehuLab/$CODE/studio-server; W=""
+if [ "${1:-}" = "card" ]; then  # the finished film becomes the preview on the "3D films" card
+  F=$(aws s3 cp s3://$B/${P}jobs/${2:-none}/status.json - 2>/dev/null | python3 -c "import json,sys; s=json.load(sys.stdin); print(s['outputs'][0] if s.get('status')=='done' else '')" 2>/dev/null)
+  [ -n "$F" ] || { echo "🟡 That order is not finished. Nothing was changed."; exit 1; }
+  aws s3 cp "s3://$B/$F" s3://$B/${P}samples/3d.mp4 --content-type video/mp4 --only-show-errors && echo '{"title": "3D map"}' | aws s3 cp - s3://$B/${P}samples/3d.json --only-show-errors && echo "✅ The 3D films card plays your new film now."
+  exit 0
+fi
 D=$(mktemp -d); trap 'rm -rf $D' EXIT
 if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
@@ -24,9 +31,9 @@ B, P, W = os.environ["B"], os.environ["P"], os.environ["W"]
 s3 = boto3.client("s3")
 put = lambda n, o: s3.put_object(Bucket=B, Key=f"{P}jobs/{W}/{n}.json", Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 what = os.environ["WHAT"]
-shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", "who": "ኣር ኤስ ኤፍ", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
+shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
 if what == "map":
-    shot = {"id": "map", "lang": "ti", "force": "wrap", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("ጎንደር", 12.6, 37.47, "road"), ("መተማ", 12.96, 36.16, "road"), ("ጋላባት", 12.97, 36.15, "attack"), ("ገዳርፍ", 14.03, 35.38, "name"))]}
+    shot = {"id": "map", "lang": "ti", "force": "wrap", "who": "ኣር ኤስ ኤፍ", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("ጎንደር", 12.6, 37.47, "road"), ("መተማ", 12.96, 36.20, "road"), ("ጋላባት", 12.97, 36.12, "attack"), ("ዶካ", 13.52, 35.77, "attack"))]}
 put("job", {"id": W, "kind": "scene3d", "owner": "admin", "email": "", "style": "docu", "title": "🛠️ 3D test: Gallabat", "created": datetime.now(timezone.utc).isoformat(),
             "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 336 if what == "map" else 192, "shot": shot, "samples": 96, "limit_min": 45})
 put("status", {"id": W, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})

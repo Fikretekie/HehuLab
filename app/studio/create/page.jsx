@@ -16,7 +16,7 @@ import EndClips from "../../../components/EndClips";
 import PictureViewer from "../../../components/PictureViewer";
 import { PictureLoading } from "../../../components/PictureFix";
 import StudioShowcase from "../../../components/StudioShowcase";
-import { FIRST_SHOT, MotionGuide, MotionHelp, ShotBox, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
+import { FIRST_SHOT, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
@@ -676,6 +676,8 @@ export default function StudioCreate() {
   // 🛠️ Dec 28: the 3D scene the customer is choosing in the Easy chat; shotWait = chosen before the scenes were made
   const [shotPick, setShotPick] = useState(FIRST_SHOT);
   const [shotAt, setShotAt] = useState(0);
+  const [threeOn, setThreeOn] = useState(false), threeAsk = useRef(false); // 🛠️ Dec 29: opened from the 3D card → the chat asks for the 3D scene right after the voice
+  const startThree = () => { setThreeOn(true); threeAsk.current = true; };
   const shotRef = useRef({}), shotWait = useRef([]);
   shotRef.current = { shot: shotPick, at: shotAt };
   const freshClips = async (list) => { // the links of the clips (draft or edit opened again): new ones
@@ -1012,6 +1014,7 @@ export default function StudioCreate() {
     loadPrices().then((ok) => ok && setPricesTick((t) => t + 1));
     const want = new URLSearchParams(window.location.search).get("kind"); // from the Studio home page "Make this"
     if (["news", "movie", "ad", "docu", "voice", "anim"].includes(want)) { setKind(want); setStep(1); }
+    if (want === "docu" && new URLSearchParams(window.location.search).get("three") === "1") startThree();
     if (want === "voice" && new URLSearchParams(window.location.search).get("book") === "1") setBookOn(true); // 📚
     const wantPresenter = new URLSearchParams(window.location.search).get("presenter"); // 🎤 picked on the News Builder
     if (want === "news" && wantPresenter) setBrandState((b) => ({ ...b, presenter: wantPresenter, use_intro: true }));
@@ -1947,6 +1950,7 @@ export default function StudioCreate() {
   const ASKS = [...(POINT_KINDS.includes(kindRef.current || kind) && !gfxLook.none ? [["big", () => bigAsk()]] : []), ["title", () => titleAsk()], ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()],
     ...(footOpen() ? [["footage", () => footAsk()]] : [])];
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
+    if (threeAsk.current && (kindRef.current || kind) === "docu") { threeAsk.current = "draw"; return threeStart(); } // (the logo question was skipped: "my usual settings")
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
     return open.length ? { ...open[0][1](), left: open.length } : drawAskNow();
   };
@@ -1991,6 +1995,12 @@ export default function StudioCreate() {
   // 🛠️ Dec 28 (Fik): one scene in real 3D (a military column, a border gate): picked here, or under any scene in the Editor
   const shotTexts = () => (scenes.length ? scenes.map((x) => x.text) : planParts().parts.map((x) => x.text ?? x));
   const shotAsk = () => ({ text: "🛠️ Pick your 3D scene. It moves in your finished film.", card: "shot3d", chips: [{ label: "✅ Add this 3D scene", act: { do: "shot_add" } }, { label: "← Back", act: { do: "shot_back" } }] });
+  const threeStart = () => { // the 3D question of the 3D card (once): the map is picked already
+    const t = shotTexts();
+    setShotPick(firstMap(langRef.current || lang, t)); setShotAt(bestScene(t));
+    return { ...shotAsk(), text: "🛠️ Now your 3D scene. The map is ready to fill in: write the places. You can also pick the military column or the border gate." };
+  };
+  const threeNext = () => { if (!threeAsk.current) return null; const to = threeAsk.current; threeAsk.current = false; return to === "draw" ? drawAsk() : logoAsk(); }; // after it the normal questions go on
   const motionAsk = () => {
     const n = planParts().parts.length;
     const pay = (k) => (owner ? `👑 ${money(k * clipCost)}` : money(k * clipPrice(kind)));
@@ -2047,7 +2057,7 @@ export default function StudioCreate() {
     voiceEarly.current = null; // only for this story, the next one asks again
     if (!v) return { ask: voiceAsk(lg), note: "" };
     setVoiceSaid(true);
-    return { ask: kd === "news" ? newsPicsAsk(false) : logoAsk(), note: `Narrator: ${v.name}` }; // (news: no price yet, the story is only just saved; the draw question shows it before anything is paid)
+    return { ask: kd === "news" ? newsPicsAsk(false) : threeAsk.current && kd === "docu" ? threeStart() : logoAsk(), note: `Narrator: ${v.name}` }; // (news: no price yet, the story is only just saved; the draw question shows it before anything is paid)
   };
   const voiceAsk = (lg) => {
     const list = voicePicks(lg);
@@ -2250,7 +2260,7 @@ export default function StudioCreate() {
             setBrandState((b) => ({ ...b, voice: v.id }));
             setVoiceSaid(true);
             voiceEarly.current = a.next === "logo" ? null : v.id;
-            if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: isNews() && !askedRef.current.newsPics ? newsPicsAsk() : logoAsk() }; // 📷 photos first: they decide how many scenes there are
+            if (a.next === "logo") return { note: `Narrator: ${v.name}`, ask: isNews() && !askedRef.current.newsPics ? newsPicsAsk() : threeAsk.current && (kindRef.current || kind) === "docu" ? threeStart() : logoAsk() }; // 📷 photos first: they decide how many scenes there are
             return `Voice: ${v.name}`;
           }
           return "";
@@ -2381,7 +2391,7 @@ export default function StudioCreate() {
         }
         case "motion_help": return { note: "", ask: { text: "AI video or 3D? This is the difference:", card: "motionHelp", chips: [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, { label: "← Back", act: { do: "shot_back" } }] } };
         case "shot_open": setShotAt(bestScene(shotTexts())); setTimeout(() => document.getElementById("shot-picker")?.scrollIntoView({ behavior: "smooth", block: "start" }), 500); return { note: "", ask: shotAsk() };
-        case "shot_back": return { note: "", ask: motionAsk() };
+        case "shot_back": return { note: "", ask: threeNext() || motionAsk() };
         case "shot_add": {
           const x = shotRef.current, texts = shotTexts(), i = Math.min(x.at, texts.length - 1);
           if (upGate()) return { note: "", ask: shotAsk() };
@@ -2390,6 +2400,8 @@ export default function StudioCreate() {
           if (scenes.length) setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)));
           else shotWait.current = [...shotWait.current.filter((w) => w.text !== texts[i]), { text: texts[i], t }]; // (the scenes are made in the next step)
           await new Promise((z) => setTimeout(z, 60));
+          const nx = threeNext();
+          if (nx) return { note: `🛠️ 3D on scene ${i + 1}: ${shotWords(x.shot)}`, thumbs: [t.url], ask: nx };
           return { note: `🛠️ 3D on scene ${i + 1}: ${shotWords(x.shot)}`, thumbs: [t.url], ask: { ...motionAsk(), text: `✅ Your 3D scene is in. Now the other scenes: ${motionAsk().text}` } };
         }
         case "footage_no": askedRef.current.footage = true; return { note: "No real clips: AI pictures only", ask: drawAsk() };
@@ -2486,12 +2498,14 @@ export default function StudioCreate() {
           return `New words for scene ${n + 1}`;
         }
         case "change_word": { // 🔤 Dec 29: "write X as Y everywhere": first how many scenes, then the tap
-          const k = scenes.filter((x) => changeWord(x, a.from, a.to)).length, w = String(a.from || "").trim(), t = String(a.to || "").trim();
+          const k = (scenes.length ? scenes : splitScenes(text).map((x) => ({ text: x }))).filter((x) => changeWord(x, a.from, a.to)).length, w = String(a.from || "").trim(), t = String(a.to || "").trim();
           if (!w || !t) return "";
           if (!k) return `⚠️ “${w}” is not in your scenes. Please check the spelling, or paste the word from your story.`;
           return { ask: { text: `Change “${w}” to “${t}” in ${k} scene${k > 1 ? "s" : ""}? Your pictures stay.`, chips: [{ label: `✅ Yes, change ${k} scene${k > 1 ? "s" : ""}`, act: { do: "change_word_yes", from: w, to: t } }, { label: "No, leave it", act: { do: "next_step" } }] } };
         }
-        case "change_word_yes": { const l = scenes.map((x) => changeWord(x, a.from, a.to) || x); newWords(l); return `“${a.from}” is now “${a.to}” in ${l.filter((x, i) => x !== scenes[i]).length} scenes`; }
+        case "change_word_yes": {
+          if (!scenes.length) { setText(changeWord({ text }, a.from, a.to)?.text || text); return `“${a.from}” is now “${a.to}” in your story`; } // (no scenes yet: the story itself)
+           const l = scenes.map((x) => changeWord(x, a.from, a.to) || x); newWords(l); return `“${a.from}” is now “${a.to}” in ${l.filter((x, i) => x !== scenes[i]).length} scenes`; }
         case "add_graphics": if (kind === "anim") return "Screen graphics are not used in animation"; runGfx(Array.isArray(a.only) ? a.only : null);
           return Array.isArray(a.only) && a.only.length ? `Adding screen graphics (${a.only.join(", ")})` : "Adding screen graphics (points, numbers, charts)";
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
@@ -2913,6 +2927,7 @@ export default function StudioCreate() {
             </div>
           </div>
         )}
+        {threeOn && kind === "docu" && !editBase && (step < 4 || (chatOn && !scenes.length)) && <ThreeIntro />}
         {chatOn && (
           <HehuChat gate={chatGate} firstWords={firstWords} modeSwitch={(
               <div className="flex rounded-full border border-line p-0.5">
@@ -2988,7 +3003,7 @@ export default function StudioCreate() {
             <p className="mb-8 text-lg text-muted">Pick one. We guide you the rest of the way — no editing skills needed.</p>
             {/* Dec 17 (Fik): the SAME cards as the Studio home page — example videos, words, prices (+ 👑 our cost) */}
             <StudioShowcase withLesson owner={owner}
-              onPick={(k, sub) => { setKind(k); if (k === "anim") setAnimType(sub || "story"); setBookOn(k === "voice" && sub === "book"); setStep(1); }} />
+              onPick={(k, sub) => { setKind(k); if (sub === "3d") startThree(); else { setThreeOn(false); threeAsk.current = false; } if (k === "anim") setAnimType(sub || "story"); setBookOn(k === "voice" && sub === "book"); setStep(1); }} />
             <p className="mt-6 text-sm text-muted">
               {owner
                 ? `👑 Owner: you are never charged. Our cost is the GPU time, plus about ${money(startupCost())} when the GPU has to start (it was off).`

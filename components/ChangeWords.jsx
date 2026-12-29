@@ -17,7 +17,7 @@ export function changeWord(scene, from, to) { // the scene with the new word, or
   const has = FIELDS.some((k) => typeof scene[k] === "string" && scene[k].search(re) >= 0);
   if (!has) return null;
   const out = { ...scene };
-  FIELDS.forEach((k) => { if (typeof out[k] === "string") out[k] = f(out[k]).replace(/ {2,}/g, " "); });
+  FIELDS.forEach((k) => { if (typeof out[k] === "string") out[k] = f(out[k]); });
   if (out.gfx) out.gfx = deep(out.gfx, f);
   if (out.gfxOff) out.gfxOff = deep(out.gfxOff, f);
   return out;

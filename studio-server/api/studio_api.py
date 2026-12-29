@@ -4516,7 +4516,7 @@ def presenters_save(data):
 # ---------- ⭐ samples on the Studio home page (studio/samples/<kind>.mp4 | voice.mp3) ----------
 # Short examples of what the Studio makes. The owner picks any finished order on the Owner page ("Use as sample");
 # studio_deploy.sh seeds the first ones from our GPU tests (camel, jebena, Rodas talking).
-SAMPLE_KINDS = ["news", "movie", "anim", "ad", "docu", "series", "voice"]  # Dec 17: + series (every card on the Studio page)
+SAMPLE_KINDS = ["news", "movie", "anim", "ad", "docu", "3d", "series", "voice"]  # Dec 29: + 3d · Dec 17: + series (every card on the Studio page)
 
 
 def samples_list():
