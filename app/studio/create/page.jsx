@@ -1895,6 +1895,10 @@ export default function StudioCreate() {
   // 4 the graphics it found (a preview, left/right) · 5 draw the pictures. Every step is a tap; nothing pays by itself.
   const KIND_WORDS = [["docu", /documentar|ዶክመንታሪ|ዶኩመንታሪ|ዘጋቢ/i], ["news", /\bnews\b|ዜና/i], ["anim", /cartoon|animation|ካርቱን|ኣኒሜሽን/i],
     ["ad", /\badvert|\bads?\b|commercial|ምልክታ|ማስታወቂያ/i], ["movie", /\bstory\b|\bmovie\b|ዛንታ|ፊልም/i]];
+  // 🐞 Dec 28 (Fik chose Documentary, tapped "I'll type the story" → the film became a Story): the word "story" or "movie" alone never changes a kind that is
+  // already chosen; "make it a story instead" does.
+  const kindSaid = (t) => KIND_WORDS.filter(([, re]) => re.test(t)).map(([id]) => id)
+    .filter((id) => id !== "movie" || !(kindRef.current || kind) || /\b(change|switch|instead|rather|make (it|this) (a|an|into))\b/i.test(t));
   const LANG_WORDS = [["ti", /tigrinya|ትግርኛ/i], ["am", /amharic|ኣምሓርኛ|አማርኛ/i], ["so", /somali|soomaali/i], ["sw", /swahili|kiswahili/i], ["en", /\benglish\b/i]];
   // 🎬🎵 Dec 23 (Fik): before drawing, the chat asks how many scenes move and which music (intro / outro too)
   // 📝 Dec 25: the title is the big text on the thumbnails and the Short — a pasted story had none
@@ -2174,7 +2178,7 @@ export default function StudioCreate() {
       search={() => ({ kind, title, scenes: scenes.map((y) => y.text) })} onAdd={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))}
       onRemove={() => clipGone(x, i)}
       onStart={(from) => setScene(i, { footage: { ...x.footage, from } })} />}
-    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))} onRemove={() => clipGone(x, i)} />}
+    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))} onRemove={() => clipGone(x, i)} />}
   </>);
 
   // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
@@ -2188,7 +2192,7 @@ export default function StudioCreate() {
         case "kind_of": {
           const t = String(a.text || "").trim();
           if (editBase || t.length > 200 || text.trim() || (scenes || []).length) return "";
-          const kds = KIND_WORDS.filter(([, re]) => re.test(t)).map(([id]) => id), kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40) ? kds[0] : "", lg = t.length < 24 ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
+          const kds = kindSaid(t), kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40) ? kds[0] : "", lg = t.length < 24 ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
           if (lg) { setLang(lg); langRef.current = lg; }
           if (kd) {
             if (kd === "ad") { setAdOld(false); setAdAbout(t.length > 24 ? t : ""); }
@@ -2211,7 +2215,7 @@ export default function StudioCreate() {
           askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           // 🎞️ Dec 23 (Fik, RSF: "documentary" + "Tigrinya" were written, the video came out a Story in English)
           const said = String(a.said || "");
-          const kd = (KIND_WORDS.find(([, re]) => re.test(said)) || [])[0];
+          const kd = kindSaid(said)[0];
           const lg = (LANG_WORDS.find(([, re]) => re.test(said)) || [])[0];
           const notes = [];
           if (kd) { setKind(kd); kindRef.current = kd; if (kd === "anim") setAnimType("story"); notes.push(`Video kind: ${PRICES[kd]?.label || kd}`); }
@@ -2915,7 +2919,7 @@ export default function StudioCreate() {
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
                   {v.play && <video src={v.play} controls preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black" />}
                 </div>))}</div>)}</>}
-            cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : c === "footage" && foot.offers.length ? <FreeClipOffer offers={foot.offers} off={foot.off} setOff={(f) => setFootBoth((o) => ({ ...o, off: f(o.off) }))} scenes={scenes} /> : c === "motionHelp" ? <div className="mt-3"><MotionGuide kind={kind || "docu"} /></div> : c === "shot3d" ? <div className="mt-3"><ShotPicker value={shotPick} onChange={setShotPick} texts={shotTexts()} at={shotAt} onAt={setShotAt} kind={kind || "docu"} owner={owner} /></div> : null)} extraCard={simPanel()}
+            cardUI={(c) => (c === "newsPhotos" ? newsPhotosCard() : c === "footage" && foot.offers.length ? <FreeClipOffer offers={foot.offers} off={foot.off} setOff={(f) => setFootBoth((o) => ({ ...o, off: f(o.off) }))} scenes={scenes} /> : c === "motionHelp" ? <div className="mt-3"><MotionGuide kind={kind || "docu"} /></div> : c === "shot3d" ? <div className="mt-3"><ShotPicker value={shotPick} onChange={setShotPick} texts={shotTexts()} at={shotAt} onAt={setShotAt} kind={kind || "docu"} owner={owner} lang={lang} /></div> : null)} extraCard={simPanel()}
             guidesUI={(next) => <SamplePictures videoTitle={title} items={askItems} change={changeGuides} share={shareGuides} setShare={setShareGuides} onDone={next} doneLabel="✅ Go on" />}
             makeNote={[`🎙️ ${voiceName(brand.voice)}`, gfxList.length ? `📊 ${gfxList.length} graphics` : "no graphics", noLogo || !brand.logo ? "no logo" : "🏷️ logo", ytSub ? "🔔 Subscribe" : "", ownIntro || ownOutro ? "📼 your own intro/outro" : ""].filter(Boolean).join(" · ")}
             price={creditUsed && !owner ? `${money(q.price)} − ⭐ ${money(creditUsed)} credit = ${money(toPay)}` : money(q.price)} owner={owner} cost={money(q.cost)} logoUrl={(logoSaid || scenes.length > 0) && !noLogo ? brand.logo : null} onLogoError={logoBroke}

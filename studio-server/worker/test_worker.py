@@ -906,3 +906,43 @@ def test_3d_scenes_in_a_film(env, monkeypatch):
     s3.download_file("bkt", p[1]["key"], str(f))
     px = subprocess.run(["ffmpeg", "-loglevel", "error", "-sseof", "-0.4", "-i", str(f), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
     assert px[2] > 150 > px[0]  # it ends with the end of the 3D film (the gate)
+
+
+def test_3d_map_and_cameras_names(env, monkeypatch):
+    """🗺️🎥 Dec 28: the same map is drawn once; a new camera is a new film; a choice without a camera keeps the name (and the film) it had."""
+    worker, s3, tmp = env
+    import scene3d_job
+    made = []
+
+    def film(job, work, sh, log, say, scene=""):
+        made.append(job["shot"])
+        out = work / "shot.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=24:d=8", "-pix_fmt", "yuv420p", str(out)], check=True)
+        return out, {"drawing_s": 9, "frame_s": 0.1}
+    monkeypatch.setattr(scene3d_job, "film", film)
+    monkeypatch.setattr("importlib.reload", lambda m: m)
+    jobs, w = worker.Jobs("bkt", "studio/"), tmp / "w"
+    w.mkdir(exist_ok=True)
+    base = {"id": "convoy", "size": "few", "flag": "none", "light": "noon", "force": "army"}
+    place = lambda n: {"id": "map", "lang": "ti", "places": [{"name": n, "lat": 12.6, "lon": 37.47, "role": "road"}]}
+    for shot in (base, {**base, "cam": "drone"}, place("ጎንደር"), place("ጎንደር"), place("መተማ"), {**base, "cam": "drone"}):
+        worker.shot3d(jobs, "1", shot, w, 0)
+    assert len(made) == 4
+    names = sorted(x["Key"].split("/")[-1] for x in s3.list_objects_v2(Bucket="bkt", Prefix="studio/shots3d/")["Contents"])
+    assert names[:2] == ["convoy-few-none-noon-army-drone-v1.mp4", "convoy-few-none-noon-army-v1.mp4"] and [n[:4] for n in names[2:]] == ["map-", "map-"]
+
+
+def test_3d_job_picks_the_scene(tmp_path, monkeypatch):
+    import scene3d_job
+    seen = []
+    monkeypatch.setattr(scene3d_job, "setup", lambda sh, log: "py")
+    monkeypatch.setattr(scene3d_job, "way_in", lambda *a: ("CUDA", []))
+
+    def popen(cmd, **k):
+        seen.append(os.path.basename(cmd[2]))
+        raise RuntimeError("stop")
+    monkeypatch.setattr(scene3d_job.subprocess, "Popen", popen)
+    for shot in ({"id": "map"}, {"id": "convoy"}, None):
+        with pytest.raises(RuntimeError):
+            scene3d_job.film({"shot": shot}, tmp_path, print, print, lambda *a: None)
+    assert seen == ["scene3d_map.py", "scene3d_scene.py", "scene3d_scene.py"] and all((scene3d_job.HERE / x).exists() for x in seen)

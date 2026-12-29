@@ -78,6 +78,8 @@ def way_in(py, work, env, log):
 
 def film(job, work, sh, log, say, scene="scene3d_scene.py"):
     """→ (video path, report). say(percent, message)."""
+    if (job.get("shot") or {}).get("id") == "map":
+        scene = "scene3d_map.py"
     say(4, "Installing Blender")
     t0 = time.time()
     py = setup(sh, log)

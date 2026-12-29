@@ -1,7 +1,9 @@
 """🛠️ One 3D scene of the HehuLab library, made only by code: a column of pickups and motorcycles comes to a border gate (or only the gate and the road).
-python scene3d_scene.py x <pictures>   ·   SHOT = {"id": convoy | border, "size": few | many | army, "flag": sd … | none, "light": morning | noon | evening, "force": wrap | army}"""
+python scene3d_scene.py x <pictures>   ·   SHOT = {"id": convoy | border, "size": few | many | army, "flag": sd … | none, "light": morning | noon | evening, "force": wrap | army, "cam": gate | drone | side | gunner | shoulder}
+cam = where the camera is (Dec 28, Fik: "bird eye view, close lens changes, like AiTelly"); gate = the first one, unchanged."""
 import bpy, bmesh, math, random, sys, json, os, base64
 SHOT = {"id": "convoy", "size": "army", "flag": "sd", "light": "morning", "force": "wrap", **json.loads(os.environ.get("SHOT") or "{}")}
+CAM = SHOT.get("cam") or "gate"; CAM = CAM if SHOT["id"] != "border" and CAM in ("drone", "side", "gunner", "shoulder") else "gate"
 SIZE = "none" if SHOT["id"] == "border" else SHOT["size"]; ARMY = SHOT["force"] == "army"
 from mathutils import Vector, Matrix, noise
 random.seed(7)
@@ -286,7 +288,7 @@ def gz(x,y):
     z+=.03*noise.noise((x*.9,y*.9,4))+.016*noise.noise((x*3.1,y*3.1,4)); 
     if y>150: z+=max(0,(y-150)/60)**1.4*(1.2+1.6*noise.noise((x*.012,y*.008,8)))
     return z
-ys=[-14+.11*i for i in range(640)]; y=ys[-1]; st=.11
+ys=([-11-3*1.12**i for i in range(48,0,-1)] if CAM=="shoulder" else [])+[-14+.11*i for i in range(640)]; y=ys[-1]; st=.11
 while y<700: st*=1.035; y+=st; ys.append(y)
 us=[]; u=0; st=.09
 while u<420: us.append(u); st*=1.0 if u<7 else 1.045; u+=st
@@ -322,7 +324,9 @@ def clump(nb,h):
 CL=[clump(70,h) for h in (.3,.45,.6,.8)]
 random.seed(11); cnt=0
 while cnt<15000:
-    y=-11+165*random.random()**1.6; x=roadx(y)+random.choice((-1,1))*(3.4+(12+y*.75)*random.random()**1.25)
+    y=-11+165*random.random()**1.6
+    if CAM=="shoulder" and random.random()<.6: y=-11-70*random.random()**1.3
+    x=roadx(y)+random.choice((-1,1))*(3.4+(12+(abs(y) if CAM=="shoulder" else y)*.75)*random.random()**1.25)
     if noise.noise((x*.12,y*.12,5))+random.uniform(-.3,.35)<-.02: continue
     link(random.choice(CL),(x,y,gz(x,y)-.02),(0,0,random.uniform(0,6.28)),random.uniform(.7,1.5)); cnt+=1
 ROCK=plain("rock",(.24,.16,.10),.95)
@@ -342,7 +346,7 @@ LANES=(-24,-18,-12.6,-7.6,7.6,12.6,18,24); GAPS=(-21,-15.3,-10.1,10.1,15.3,21)
 def free(x,y):
     o=x-roadx(y); return x if abs(o)>27.5 or y>175 else roadx(y)+min(GAPS,key=lambda g:abs(g-o))
 AC=[acacia(i) for i in (1,2,3)]; CUR[0]=W; random.seed(21)
-for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]]: x=free(x,y); link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
+for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]+([random.uniform(-190,-18) for _ in range(45)] if CAM=="shoulder" else [])]: x=free(x,y); link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
 def hut(x,y,s):
     z=gz(x,y); tube((x,y,z-.3),(x,y,z+1.7*s),1.7*s,MUDW,n=30); o=tube((x,y,z+1.5*s),(x,y,z+3.6*s),2.35*s,THATCH,r2=.05,n=40)
 for x,y,s in [(-17,72,1),(-22,77,1.1),(-13,84,.9),(-29,86,1.1),(24,92,1),(31,97,1.1),(18,104,1),(-20,100,1)]: hut(roadx(y)+x*1.35+(17 if x>0 else -17),y,s)
@@ -438,7 +442,18 @@ def dustmat(i):
     d=n.new("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value=(.66,.46,.30,1); t=n.new("ShaderNodeBsdfTranslucent"); t.inputs[0].default_value=(.80,.56,.36,1); q=n.new("ShaderNodeMixShader"); l.new(d.outputs[0],q.inputs[1]); l.new(t.outputs[0],q.inputs[2])
     tr=n.new("ShaderNodeBsdfTransparent"); mx=n.new("ShaderNodeMixShader"); l.new(y.outputs[0],mx.inputs[0]); l.new(tr.outputs[0],mx.inputs[1]); l.new(q.outputs[0],mx.inputs[2]); l.new(mx.outputs[0],n.get("Material Output").inputs[0]); return m
 DM=dustmat(0); DME=pyd([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0)],[(0,1,2,3)]); DME.materials.append(DM); random.seed(5)
-def campos(t): y=-4.6+VC*(T-t); s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); return Vector((roadx(y)-1.9,y,4.5+11.5*s))
+def lead(t): return Vector(at(.75,8.6,t,0,0,False)[0])  # the first pickup
+def ease(u): u=max(0,min(1,u)); return u*u*(3-2*u)
+def shotcam(t):
+    """where the camera is, what it looks at, the lens, the f-stop"""
+    L=lead(t); u=t/T
+    if CAM=="drone": return Vector((roadx(L.y+6)-1.5+3*u,L.y-9+4*u,44-15*ease(u))),Vector((roadx(L.y+13),L.y+14,0)),32,16
+    if CAM=="side": return L+Vector((-7.4+.9*u,3.2-7.5*ease(u),.75+.5*u)),L+Vector((-.5,-.2,1.2)),27,4
+    if CAM=="gunner": return L+Vector((-5.2+1.4*u,-10.5+.8*u,2.15)),L+Vector((-.1,1.5,2.12)),78+16*ease(u),2.2
+    return L+Vector((1.15-.35*u,5.0,3.25+.25*u)),L+Vector((-.75,-12,1.2)),26,5.6
+def campos(t):
+    if CAM!="gate": return shotcam(t)[0]
+    y=-4.6+VC*(T-t); s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); return Vector((roadx(y)-1.9,y,4.5+11.5*s))
 for vi,(o,off,y0,ex,ph,mo) in enumerate(FLEET):
     off_=abs(off)>5; far=max(1,(y0-8)/22); step=(1.05 if mo else .62 if y0<60 else 1.0) if off_ else (.3 if mo else .17)*min(2.2,far**.6); life=(1.3 if mo else 3.2); s0=(.75 if mo else 1.6)*min(2.8,far**.6); t=-life
     while t<T:
@@ -447,6 +462,7 @@ for vi,(o,off,y0,ex,ph,mo) in enumerate(FLEET):
         for f in range(f0,f1+1,3 if f1-f0>6 else 1):
             tt=f/FPS; a=min(1,max(0,(tt-t0)/life)); gr=.35+1.15*a**.55; cam=campos(tt); q=Vector((x+dr*(tt-t0),y,0)); 
             p.location=(q.x,q.y,z+.18+s0*(.22+.75*a)); p.scale=(sg*1.9*s0*gr*sx,.95*s0*gr*sy,1); dv=cam-Vector(p.location); p.rotation_euler=(R(90),0,math.atan2(dv.y,dv.x)+R(90))
+            if CAM=="drone": p.location.z=z+.9+a; p.rotation_euler=(0,0,sg*(ph+t0))  # (from above the dust lies flat)
             al=(0 if a<=0 else (2.9 if not mo else 1.7)*(.62 if off_ else 1)*min(1,a*8)*(1-a)**.9); near=min(1,max(0,(dv.length-3)/5)); p.color=(1,1,1,al*near)
             for k in ("location","scale","rotation_euler","color"): key(p,k,f)
         linear(p); 
@@ -461,11 +477,18 @@ bg=n.get("Background") or n.new("ShaderNodeBackground"); ou=n.get("World Output"
 su=D.lights.new("sun","SUN"); su.energy=PW; su.angle=R(.9); su.color=CO; so=D.objects.new("sun",su); W.objects.link(so)
 az=R(AZ); el=R(EL+2); dirn=Vector((math.cos(az)*math.cos(el),math.sin(az)*math.cos(el),math.sin(el))); so.rotation_euler=dirn.to_track_quat("Z","Y").to_euler()
 ca=D.cameras.new("c"); co=D.objects.new("c",ca); W.objects.link(co); S.camera=co; ca.lens=31; ca.dof.use_dof=True; ca.dof.aperture_fstop=5.6
-for f in range(0,N+2):
-    t=f/FPS; c0=campos(t); lead=at(.75,8.6,t,0,0,False)[0]; s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); y=10+(V*.9)*(T-t)+26*s; tg=Vector((roadx(y)+.35,y,1.75)); co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=max(4,(Vector(lead)-c0).length-1.8)
-    key(co,"location",f); key(co,"rotation_euler",f); ca.dof.keyframe_insert("focus_distance",frame=f)
+if CAM=="gate":
+  for f in range(0,N+2):
+      t=f/FPS; c0=campos(t); lead_=at(.75,8.6,t,0,0,False)[0]; s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); y=10+(V*.9)*(T-t)+26*s; tg=Vector((roadx(y)+.35,y,1.75)); co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=max(4,(Vector(lead_)-c0).length-1.8)
+      key(co,"location",f); key(co,"rotation_euler",f); ca.dof.keyframe_insert("focus_distance",frame=f)
+else:
+  for f in range(0,N+2):
+    t=f/FPS; c0,tg,ca.lens,ca.dof.aperture_fstop=shotcam(t); sh=0 if CAM=="drone" else .012; c0=c0+Vector((sh*math.sin(t*9.1),0,sh*math.sin(t*13.7+1)))
+    co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=(tg-c0).length
+    key(co,"location",f); key(co,"rotation_euler",f); ca.keyframe_insert("lens",frame=f); ca.dof.keyframe_insert("focus_distance",frame=f)
 linear(co)
 ca.clip_end=2000
+# ---------- draw (scene3d_map.py uses everything from here on, so the way to the graphics card stands in one place)
 S.render.engine="CYCLES"; c=S.cycles; c.device="CPU"; c.use_denoising=True; c.transparent_max_bounces=40; c.max_bounces=6; c.diffuse_bounces=3; c.glossy_bounces=3; c.use_adaptive_sampling=True; c.adaptive_threshold=.02
 import os,time,json,glob
 OUT=os.environ.get("OUT","frames"); os.makedirs(OUT,exist_ok=True); pct=int(os.environ.get("PCT","100")); c.samples=int(os.environ.get("SPP","96")); LIMIT=float(os.environ.get("LIMIT_MIN","45"))*60

@@ -2976,3 +2976,26 @@ def test_3d_scenes(api):
     assert api.edit_changes(j, json.loads(json.dumps(j))) == []
     code, up = call(api, "POST", "/studio/uploads", {"type": "image/jpeg", "purpose": "scene3d"})
     assert code == 200 and api.is_real_photo(up["key"])
+
+
+def test_3d_map_and_cameras(api):
+    """🗺️🎥 Dec 28 (Fik: "the 3D map and the four camera shots into the Studio"): real places only, one price, the old choices keep their old names."""
+    pic = "studio/uploads/real-3d-0123456789ab.jpg"
+    foot = lambda shot: api.shot_clean({"key": "x", "shot": shot}, pic, "docu")
+    base = {"id": "convoy", "size": "many", "flag": "sd", "light": "evening", "force": "wrap"}
+    assert foot({**base, "cam": "drone"})["key"] == "3d/convoy-many-sd-evening-wrap-drone" and foot({**base, "cam": "drone"})["shot"]["cam"] == "drone"
+    for cam in ("gate", "zz", None, 5):
+        assert foot({**base, "cam": cam}) == foot(base) and "cam" not in foot(base)["shot"]
+    assert "cam" not in foot({**base, "id": "border", "cam": "drone"})["shot"]
+    p = [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "road", "x": 1}, {"name": "መተማ", "lat": "12.95", "lon": 36.17, "role": "road"}, {"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "attack"}]
+    m = foot({"id": "map", "lang": "ti", "places": p + [{"name": "", "lat": 1, "lon": 1}, {"name": "?", "lat": 99, "lon": 0}, "bad", None], "size": "army"})
+    assert re.fullmatch(r"3d/map-[0-9a-f]{16}", m["key"]) and m["seconds"] == 8 and m["credit"] == api.SHOT_MARK
+    assert set(m["shot"]) == {"id", "lang", "places"} and [x["role"] for x in m["shot"]["places"]] == ["road", "road", "attack"] and set(m["shot"]["places"][0]) == {"name", "lat", "lon", "role"}
+    assert foot({"id": "map", "lang": "ti", "places": p})["key"] == m["key"] != foot({"id": "map", "lang": "ti", "places": p[:2]})["key"]
+    assert foot({"id": "map", "lang": "xx", "places": [{**p[0], "role": "?"}] * 12})["shot"] == {"id": "map", "lang": "en", "places": [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "name"}] * 8}
+    for bad in ([], None, "x", [{"name": "a"}], [5], {"a": 1}):
+        with pytest.raises(ValueError):
+            foot({"id": "map", "places": bad})
+    assert api.shot_min(m["shot"]) == api.SHOT_GPU_MIN["map"] and api.shot_min({**base, "cam": "side"}) == api.SHOT_GPU_MIN["many"]
+    j = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሀ", "image": pic, "motion": True, "footage": {"key": "x", "shot": {"id": "map", "lang": "ti", "places": p}}}]})
+    assert j["scenes"][0]["motion"] is False and api.quote(j, minimum=0)["scenes_3d"] == 1

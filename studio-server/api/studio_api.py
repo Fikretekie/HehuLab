@@ -257,7 +257,7 @@ EDIT_MINIMUM = 1.0     # ✏️ an edit of a finished video: only the changed sc
 
 # 🛠️ Dec 28 (Fik: "that's the look I want"): GPU minutes for one 3D scene (8 seconds of film). few = measured on Dec 28 (3.1 s a picture, 192 pictures);
 # many / army = my guess until deploy/scene3d_test.sh has measured the big army. The same numbers stand in components/studioApi.js.
-SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0}
+SHOT_GPU_MIN = {"border": 9.0, "few": 11.0, "many": 15.0, "army": 22.0, "map": 12.0}  # (map = my guess, Dec 28: measure it with deploy/scene3d_test.sh map)
 CLIP_GPU_MIN = 5.5      # ⏱️ GPU minutes for one moving clip (Dec 17 Lost Goat test)
 
 
@@ -303,12 +303,12 @@ def clip_price(style="docu", rate=None):
 
 
 def shot_of(sc):
-    """🛠️ The 3D scene on this scene ({id, size, flag, light, force}) or None."""
+    """🛠️ The 3D scene on this scene ({id, size, flag, light, force[, cam]} or {id: map, lang, places}) or None."""
     return ((sc or {}).get("footage") or {}).get("shot") or None
 
 
 def shot_min(shot):
-    return SHOT_GPU_MIN.get("border" if shot.get("id") == "border" else shot.get("size"), SHOT_GPU_MIN["army"])
+    return SHOT_GPU_MIN.get(shot["id"] if shot.get("id") in ("border", "map") else shot.get("size"), SHOT_GPU_MIN["army"])
 
 
 def shot_price(shot, style="docu", rate=None):
@@ -5879,7 +5879,8 @@ def foot_took(tid):
 
 # 🛠️ Dec 28 (Fik: "3D motion… go ahead and start building"): a 3D scene of our own library stands on a scene like a free clip (`footage` with `shot`):
 # never drawn, never AI video. The worker makes it with Blender (scene3d_job.py) once per choice and keeps it in studio/shots3d/.
-SHOTS_3D = {"convoy": "Military column", "border": "Border gate and road"}
+SHOTS_3D = {"convoy": "Military column", "border": "Border gate and road", "map": "3D map"}
+SHOT_CAMS = ("drone", "side", "gunner", "shoulder")  # 🎥 Dec 28 (Fik: "bird eye view, close lens changes"); no cam = the first camera, down to the gate
 SHOT_FLAGS = ("sd", "ss", "er", "et", "so", "dj", "eg", "ke", "ug", "td", "ly", "sa", "ae", "ye", "none")
 SHOT_MARK = "3D reconstruction · made with AI"
 
@@ -5888,10 +5889,22 @@ def shot_clean(v, image, style):
     x = v.get("shot")
     if style not in FOOT_KINDS or not isinstance(x, dict) or x.get("id") not in SHOTS_3D or not is_real_photo(image):
         raise ValueError("Please add the 3D scene again.")
+    if x["id"] == "map":  # 🗺️ real places only: each one has its own position on earth
+        places = []
+        for r in (x.get("places") if isinstance(x.get("places"), list) else [])[:8]:
+            m = map_clean({"places": [r]}) if isinstance(r, dict) else None
+            if m:
+                places.append({**m["places"][0], "role": r.get("role") if r.get("role") in ("road", "attack", "name") else "name"})
+        if not places:
+            raise ValueError("Your 3D map has no place yet. Please add at least one place to it.")
+        s = {"id": "map", "lang": x.get("lang") if x.get("lang") in LANG_NAMES else "en", "places": places}
+        return {"key": "3d/map-" + hashlib.sha256(json.dumps(s, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16], "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D["map"], "page": "", "library": "3d", "shot": s}
     s = {"id": x["id"], "size": x.get("size") if x.get("size") in ("few", "many", "army") else "many", "flag": x.get("flag") if x.get("flag") in SHOT_FLAGS else "none",
          "light": x.get("light") if x.get("light") in ("morning", "noon", "evening") else "morning", "force": "army" if x.get("force") == "army" else "wrap"}
     if s["id"] == "border":
         s.update(size="few", force="wrap")
+    elif x.get("cam") in SHOT_CAMS:
+        s["cam"] = x["cam"]
     return {"key": "3d/" + "-".join(s.values()), "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D[s["id"]], "page": "", "library": "3d", "shot": s}
 
 

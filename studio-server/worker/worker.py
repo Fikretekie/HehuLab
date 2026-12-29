@@ -3698,6 +3698,7 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
+MAP_VERSION = 1  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
 
 
@@ -3706,7 +3707,11 @@ def shot3d(jobs, jid, shot, work, i):
     import importlib
     import scene3d_job
     importlib.reload(scene3d_job)
-    name = "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force")) + f"-v{SHOT_VERSION}.mp4"
+    if shot.get("id") == "map":  # 🗺️ the same places = the same film
+        import hashlib
+        name = "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
+    else:
+        name = "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
     key, f = f"{jobs.p}shots3d/{name}", work / f"shot_{i}.mp4"
     try:
         s3.download_file(jobs.b, key, str(f))
