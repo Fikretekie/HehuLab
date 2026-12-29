@@ -5898,6 +5898,8 @@ def shot_clean(v, image, style):
         if not places:
             raise ValueError("Your 3D map has no place yet. Please add at least one place to it.")
         s = {"id": "map", "lang": x.get("lang") if x.get("lang") in LANG_NAMES else "en", "places": places}
+        if x.get("force") in ("wrap", "army", "none") and any(p["role"] == "attack" for p in places):  # 🛻 Dec 29: vehicles drive along the road and the arrows
+            s["force"] = x["force"]
         return {"key": "3d/map-" + hashlib.sha256(json.dumps(s, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16], "from": 0, "seconds": 8.0, "credit": SHOT_MARK, "title": SHOTS_3D["map"], "page": "", "library": "3d", "shot": s}
     s = {"id": x["id"], "size": x.get("size") if x.get("size") in ("few", "many", "army") else "many", "flag": x.get("flag") if x.get("flag") in SHOT_FLAGS else "none",
          "light": x.get("light") if x.get("light") in ("morning", "noon", "evening") else "morning", "force": "army" if x.get("force") == "army" else "wrap"}

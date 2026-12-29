@@ -9,15 +9,18 @@ import { clipPrice, findPlace, getGraphics, money, startGraphics, shotCostUsd, s
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
   { id: "border", icon: "🚧", name: "Border gate and road", note: "An empty road, a gate and a flag" },
-  { id: "map", icon: "🗺️", name: "3D map", note: "Real mountains, a road that grows, red attack arrows" },
+  { id: "map", icon: "🗺️", name: "3D map", note: "Real mountains, countries in colors, a road, attacks and moving vehicles" },
 ];
 const CAMS = [["gate", "🚧 Down to the gate"], ["drone", "🚁 Drone from above"], ["side", "🏍️ Beside the wheels"], ["gunner", "🔭 Close on the gunner"], ["shoulder", "👤 Over the shoulder"]]; // 🎥 Dec 28
 const SIZES = [["few", "A few", "about 13 vehicles"], ["many", "Many", "about 37 vehicles"], ["army", "An army", "over 110 vehicles"]];
 const LIGHTS = [["morning", "🌅 Morning"], ["noon", "☀️ Noon"], ["evening", "🌇 Evening"]];
+const CARS = [["wrap", "🛻 Head cloth, sand color"], ["army", "🛻 Helmets, green"], ["none", "No vehicles"]];
 const FORCES = [["wrap", "Head cloth, sand color"], ["army", "Helmets, green"]];
 export const FLAGS = [["sd", "Sudan"], ["ss", "South Sudan"], ["er", "Eritrea"], ["et", "Ethiopia"], ["so", "Somalia"], ["dj", "Djibouti"], ["eg", "Egypt"], ["ke", "Kenya"], ["ug", "Uganda"], ["td", "Chad"], ["ly", "Libya"], ["sa", "Saudi Arabia"], ["ae", "United Arab Emirates"], ["ye", "Yemen"], ["none", "No flag"]];
 export const FIRST_SHOT = { id: "convoy", size: "many", flag: "none", light: "morning", force: "wrap" };
-export const cleanShot = (x) => (x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, role: p.role || "name" })) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force, ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
+// 🛻 the vehicles on a map with an attack: "none" | "wrap" | "army"; nothing chosen yet = head cloth in Sudan, none elsewhere
+const carsOf = (x) => x.cars || (x.id === "map" && x.places && ["wrap", "army", "none"].includes(x.force) && !x.fresh ? x.force : (x.places || []).some((p) => p.role === "attack" && p.lat > 8 && p.lat < 23 && p.lon > 21.5 && p.lon < 38.5) ? "wrap" : "none");
+export const cleanShot = (x) => (x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, role: p.role || "name" })), ...((x.places || []).some((p) => p.role === "attack") ? { force: carsOf(x) } : {}) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force === "army" ? "army" : "wrap", ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
 export const shotPoster = (x) => x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
 export const shotName = (x) => SHOTS.find((s) => s.id === x.id)?.name || "3D scene";
 export const shotWords = (x) => x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");
@@ -133,8 +136,9 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
   return (
     <div id={texts ? "shot-picker" : undefined} className="grid min-w-0 grid-cols-1 gap-3">
       {isMap ? <MapLook value={value} /> : <img src={shotPoster(value)} alt={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />}
-      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang, places: value.places || [] } : {}) })} />
+      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang, places: value.places || [], fresh: value.id !== "map" || value.fresh } : { flag: value.flag || "none", light: value.light || "morning", size: value.size || "many", force: value.force || "wrap" }) })} />
       {isMap && <MapPlaces value={value} onChange={set} lang={lang} text={texts ? texts[at] || "" : sceneText} />}
+      {isMap && (value.places || []).some((p) => p.role === "attack") && <Pick label="Who drives along the road and the red arrows?" list={CARS} value={carsOf(value)} onPick={(cars) => set({ cars })} />}
       {value.id === "convoy" && <Pick label="Where is the camera?" list={CAMS} value={value.cam || "gate"} onPick={(cam) => set({ cam })} />}
       {value.id === "convoy" && <Pick label="How many?" list={SIZES} value={value.size} onPick={(size) => set({ size })} />}
       {value.id === "convoy" && <Pick label="What do they wear?" list={FORCES} value={value.force} onPick={(force) => set({ force })} />}
@@ -143,7 +147,7 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
         {!isMap && <label className="text-sm font-bold text-muted">The flag at the gate<select className="input mt-1 block !w-auto py-2 text-base text-ink" value={value.flag} onChange={(e) => set({ flag: e.target.value })}>{FLAGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         {texts && texts.length > 1 && <label className="w-full min-w-0 text-sm font-bold text-muted sm:w-auto">On which scene?<select className="input mt-1 block !w-auto max-w-full py-2 text-base text-ink" value={at} onChange={(e) => onAt(Number(e.target.value))}>{texts.map((t, i) => <option key={i} value={i}>{i + 1}. {(t || "").slice(0, 38)}</option>)}</select></label>}
       </div>
-      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· 8 seconds{isMap ? ", from high above down to your places" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : ""}</span></p>
+      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· 8 seconds{isMap ? ": through the clouds, low along the road, then the attacks from above" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : ""}</span></p>
       {children}
     </div>
   );

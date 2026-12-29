@@ -9,6 +9,8 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
 ## Fik's rules (follow every time)
 0. 🍰 **Our motto: "A piece of cake."** (Fik, Dec 19) Every HehuLab screen and step must feel like a piece of cake for a
    first-time user. Check every new feature against it; if it adds a button or a question, say so and simplify.
+0a. 🏆 **Best professional level from the start** (Fik, Dec 29: "when I ask for a feature I need the best pro level, always, don't start with the simple one"). Never show him a simple first version: look at how the best do it, build that, judge the result
+   yourself, and say honestly what is not professional yet.
 1. State these rules at the start of each session/task, then begin.
 2. **Short replies: about 6 sentences max.** No long pages.
 3. **Web (desktop) view first**, not mobile.
@@ -435,6 +437,10 @@ session, not here.
   Measure: `bash ~/scene3d_test.sh start map` → correct SHOT_GPU_MIN.map in studio_api.py + studioApi.js. Heights were tested with made-up height files only (the cloud chat cannot reach the tiles).
   ⚠️ The credit line for the heights (Mapzen / Tilezen Terrain Tiles: SRTM, GMTED and others) is not on a page yet → add it to the credits page.
   🐞 Same push: Documentary became "Story / movie" when he tapped "I'll type the story" (KIND_WORDS saw "story") → kindSaid(): story / movie alone never changes a kind that is already chosen.
+- 🗺️🏆 **3D MAP, PROFESSIONAL LOOK — BUILT Dec 29 (Fik 06:30 "yes, better map", he did not like the plain one; on studio-next, NOT deployed, NOT run on the GPU):** worker/scene3d_map.py (MAP_VERSION 2): countries in colors with a light along the border, lakes + rivers
+  (map_water.py, Natural Earth), fields, trees, small houses, name plates with a mark (orange road, red attack), wide red arrows, waves + smoke at the attack, the pickups + motorcycles of the military column drive along the road and the arrows (shot.force wrap | army | none; the
+  page picks head cloth by itself for an attack in Sudan), camera: clouds → low beside the vehicles → the attacks from above. Page: "Who drives along the road and the red arrows?". Sample here = rough heights read from a relief PICTURE (basemap-data) + made-up small ridges; the machine uses
+  real heights. The land grid (860 x 731) costs seconds on EVERY picture: a finer one = slower. SHOT_GPU_MIN.map 12 is still a guess: measure with scene3d_test.sh start map.
 - 🔤🏗️ **"RSF" READ TOO SLOWLY — Dec 29 (Fik about film 1229-030930-0ad54b: "the video is good, only when saying RSF it is very slow, I think because of the dot"):** voice_job.short_names(): dots between letter names (ኣር.ኤስ.ኤፍ) are not read, every voice + kind; the text itself stays.
   📏 HIS TEST (Dec 29 06:22, Voice only, Senait, measured): from the word before RSF to the word after it: dots 1.63 s · spaces 1.17 s · one word 1.13 s; whole sentence 3.79 / 3.05 / 3.22 s → SPACES stay (what short_names does). Film spelling not seen: "ኣር. ኤስ. ኤፍ"
   (space after the dot) would be 3 sentences with a full pause after each; short_names covers it too. Asked: "Voice only" button in the Easy chat (START_CHIPS has none; the page is /studio/create/?kind=voice).

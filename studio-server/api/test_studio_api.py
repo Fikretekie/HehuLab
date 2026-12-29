@@ -2993,6 +2993,8 @@ def test_3d_map_and_cameras(api):
     assert set(m["shot"]) == {"id", "lang", "places"} and [x["role"] for x in m["shot"]["places"]] == ["road", "road", "attack"] and set(m["shot"]["places"][0]) == {"name", "lat", "lon", "role"}
     assert foot({"id": "map", "lang": "ti", "places": p})["key"] == m["key"] != foot({"id": "map", "lang": "ti", "places": p[:2]})["key"]
     assert foot({"id": "map", "lang": "xx", "places": [{**p[0], "role": "?"}] * 12})["shot"] == {"id": "map", "lang": "en", "places": [{"name": "ጎንደር", "lat": 12.6, "lon": 37.47, "role": "name"}] * 8}
+    wrap = foot({"id": "map", "lang": "ti", "places": p, "force": "wrap"})
+    assert wrap["shot"]["force"] == "wrap" and wrap["key"] != m["key"] and "force" not in foot({"id": "map", "lang": "ti", "places": p[:2], "force": "army"})["shot"] and "force" not in foot({"id": "map", "places": p, "force": 5})["shot"]
     for bad in ([], None, "x", [{"name": "a"}], [5], {"a": 1}):
         with pytest.raises(ValueError):
             foot({"id": "map", "places": bad})

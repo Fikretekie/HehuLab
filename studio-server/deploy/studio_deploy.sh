@@ -29,7 +29,7 @@ cd $W/studio-server
 echo "   ✓ $(git log -1 --format='%h · %s' | cut -c1-80)"
 
 echo "2. Copying the GPU worker programs to S3..."
-for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/voice_learn.py worker/style_cards.py worker/promo.py worker/gfx_motion.py worker/share.py worker/avatar_job.py worker/avatar_run.py worker/ad_film.py worker/ad_page.py worker/world_map.py worker/scene3d_job.py worker/scene3d_scene.py worker/scene3d_map.py worker/scene3d_flags.py; do
+for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/voice_learn.py worker/style_cards.py worker/promo.py worker/gfx_motion.py worker/share.py worker/avatar_job.py worker/avatar_run.py worker/ad_film.py worker/ad_page.py worker/world_map.py worker/map_water.py worker/scene3d_job.py worker/scene3d_scene.py worker/scene3d_map.py worker/scene3d_flags.py; do
   aws s3 cp $f s3://$B/${P}worker/$(basename $f) --only-show-errors && echo "   ⬆️  $(basename $f)"
 done
 

@@ -3698,7 +3698,7 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
-MAP_VERSION = 1  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
+MAP_VERSION = 2  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
 
 
