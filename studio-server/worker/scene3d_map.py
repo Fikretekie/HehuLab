@@ -142,7 +142,7 @@ def fit(ps):
     xs = [P3(p).x for p in ps]; ys = [P3(p).y for p in ps]; w, h = max(xs) - min(xs), max(ys) - min(ys)
     return Vector(((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, 0)), max(2.4, w * 1.45, h * 2.0)
 start = ROAD[-1] if ROAD else (NAME[0] if NAME else None)  # the arrows leave from the end of the road (or from the first named place)
-END = HIT + ([start] if start and HIT else []) or PL
+END = HIT + ([start] + [p for p in NAME if p is not start] if start and HIT else []) or PL
 ce, de = fit(END); ca_, da = fit(PL); ce.y += de * .07; ce.z = H(ce.x, ce.y); ca_.z = H(ca_.x, ca_.y)
 W = de * .0024  # line width that looks the same at the end of the film, near or far
 def cam(c, d, el, az): return (c.x + d * math.sin(R(az)) * math.cos(R(el)), c.y - d * math.cos(R(az)) * math.cos(R(el)), c.z + d * math.sin(R(el)), c.x, c.y, c.z)
