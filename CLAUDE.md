@@ -1,5 +1,7 @@
 # HehuLab — notes for Claude
 
+> 📒 **Read `docs/PLAYBOOK.md` FIRST, every session** (what must never be asked twice, checks before a push, checks before Fik presses Make). Robot customer: `tests/easy_chat.mjs`.
+>
 > Full history of decisions and the voices app: read `docs/HANDOFF.md` too.
 
 HehuLab (hehulab.org) is an AI learning website for Eritrean diaspora kids: Tigrinya (plus Tigre, Bilen, and
@@ -464,6 +466,9 @@ session, not here.
   📌 also in the SECOND UPDATE (Fik, Dec 29 12:12: "I didn't find that it says I found free footage… put it somewhere noticeable so the customer can choose", NOT built): 🎞️ his 76-scene film had 0 free clips and he never saw the question. Why (code): the question comes only in Easy, new docu / news,
   LAST, and a search with nothing found, failed or too slow says NOTHING (cause for his film not proven; the Pixabay / Pexels / DVIDS keys may not be saved, then only Wikimedia is searched). Fix: a "🎞️ Free real clips" card always to see near the top of the storyboard, Easy panel and edit (every kind but animation):
   "Found 3 for your film: ▶ look · ✅ add · 🚫 no" / "Searching…" / "Nothing found for this story · 🔍 search with your own words" / failed → 🔁 try again; the chat says the result too, also when it is nothing. In an edit: only when tapped, price of the changed scenes before Make, never over an AI video without asking.
+  💬✅ **BUILT Dec 29 13:00 on studio-next (Fik 12:15: "when I select documentary and enter my text, it asks again… all the features should be in the easy chat"; robot customer tests/easy_chat.mjs on computer + phone, 160 API tests; NOT deployed, NOT tested with the real AI):** the kind, script,
+  language and narrator questions are the PAGE's (kindAsk, scriptAsk, langAsk, ideaAsk; acts pick_kind, kind_again, script_help, script_own, script_is, idea_is, idea_lang, lang_is, lang_other); all 10 Studio cards in the first question (PICKS, message card "kinds"); a card opened with ?kind= starts at the script; a pasted script no
+  longer goes to the AI; findLang reads the language from the script; no script → our AI writes it. 🐞 fixed on the way: "Start a new one" kept the old chat, narrator and kind (kindRef) · set_kind turned a kids lesson into a cartoon story · a Tigrinya script stayed on English until somebody said Tigrinya.
   ⏭️ **AFTER this deploy (Fik): "please do full 3D with cars, planes etc."** → more scenes by code: cars, planes, ships, city streets; then an AI that picks and places them.
 - 🚚💰🔤🏗️ **BIG BUILD Dec 29 morning (Fik 07:47: "cars slower, show it's RSF, really defined, the map slower… start build the update"; API tests + clicked on computer + phone (edit, Editor, Easy, chat, Costs); NOT run on the GPU, NOT tested with the real AI):**
   🗺️ map film 14 s (was 8; worker frames 336), MAP_VERSION 3, `shot.who` = name plate that goes with the first vehicle (≤ 24 letters; filled in by itself when the scene talks about the RSF), the road is built into the land (bed()), shadows on the road, clear paints, camera follows the convoy. SHOT_GPU_MIN.map 24 = a GUESS: scene3d_test.sh start map.

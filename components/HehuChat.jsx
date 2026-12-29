@@ -9,18 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import PictureViewer from "./PictureViewer";
 import { PictureLoading } from "./PictureFix";
 import { PlayButton } from "./MusicChooser";
+import { PICKS } from "./StudioShowcase";
 
 export const CHAT_LANGS = [
   ["en", "English"], ["ti", "Tigrinya · ትግርኛ"], ["so", "Somali · Soomaali"], ["am", "Amharic · አማርኛ"], ["sw", "Swahili · Kiswahili"],
 ];
-const HELLO = {
-  en: "Hello! 👋 I'm Hehu. Paste your story here, or tell me your idea — I'll make the video with you.",
-  ti: "ሰላም! 👋 ኣነ ሄሁ እየ። ዛንታኻ ኣብዚ ለጥፎ፡ ወይ ሓሳብካ ንገረኒ — ብሓባር ቪድዮ ክንሰርሕ ኢና።",
-  am: "ሰላም! 👋 እኔ ሄሁ ነኝ። ታሪክህን እዚህ ለጥፍ፣ ወይም ሀሳብህን ንገረኝ — አብረን ቪዲዮውን እንሠራለን።",
-  sw: "Habari! 👋 Mimi ni Hehu. Bandika hadithi yako hapa, au niambie wazo lako — tutatengeneza video pamoja.",
-  so: "Salaan! 👋 Waxaan ahay Hehu. Halkan ku dheji sheekadaada, ama ii sheeg fikraddaada — si wadajir ah ayaan u samaynaynaa fiidiyowga.",
-};
-const START_CHIPS = ["📖 A story", "📣 An ad", "🎞️ A documentary", "📰 News", "🎨 A cartoon", "🎙️ Voice only"];
 const CHAT_WAIT = 35000; // ⏱️ Dec 23 (Fik: "the chat froze"): never wait longer than this for Hehu
 const withTime = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
 // 📋 Dec 23 (Fik, RSF): "use this story word for word, documentary, Tigrinya" + the script in ONE paste → the first line is
@@ -91,7 +84,7 @@ const needsFile = (act) => ["pick_logo", "pick_clip", "none"].includes(act?.do);
 
 export default function HehuChat({ chatLang, setChatLang, messages, setMessages, ask, onAction, summary, pictures,
   price, owner, cost, logoUrl, onLogoError, onLogo, showMake, onMake, onOpenEditor, modeSwitch, onApproveSamples, makeNote,
-  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null, voicePlay = null, gate = null, firstWords = "" }) {
+  steps = [], sampleCard = null, onFixPicture, onOwnPicture, guidesUI, sideExtra, gfxOffList = [], onGfx = null, fixPrice = "", picErr = "", onPicErr, cardUI = null, extraCard = null, voicePlay = null, gate = null, firstWords = "", start = null }) {
   const [input, setInput] = useState("");
   useEffect(() => { if (firstWords) setInput((x) => x || firstWords); }, [firstWords]); // 💬 Dec 26: typed before signing up → still in the box
   const [busy, setBusy] = useState(false);
@@ -119,12 +112,13 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const fileRef = useRef(null);
   const clipRef = useRef(null); // 📼 Dec 24: my own intro / outro video
   const clipPart = useRef("intro");
-  useEffect(() => { listRef.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing, Boolean(extraCard)]);
-  const shown = messages.length ? messages : [{ role: "assistant", content: HELLO[chatLang] || HELLO.en, chips: START_CHIPS }];
+  useEffect(() => { listRef.current?.scrollTo({ top: messages.length ? 1e9 : 0, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing, Boolean(extraCard)]);
+  const asMsg = (a) => ({ role: "assistant", content: a.text, q: a.text, left: a.left || 0, typed: a.typed || "", card: a.card || "", clip: a.clip || null, thumbs: a.thumbs || null, preview: a.preview || null, chips: a.chips.map((c) => c.label), acts: Object.fromEntries(a.chips.map((c) => [c.label, c.act])) });
+  const shown = messages.length ? messages : start ? [asMsg(start)] : []; // 💬 Dec 29: the page knows what is chosen already (a card was opened) and asks only the next thing
   // ✕ Dec 26 (Fik: "there is no remove button"): it stays on the graphics after the question is answered (only for the story of now)
   const storyAt = shown.map((m) => m.role === "user" && String(m.content || "").length > 280).lastIndexOf(true);
 
-  const lastMsg = messages[messages.length - 1];
+  const lastMsg = shown[shown.length - 1];
   const waiting = !busy && lastMsg?.role === "assistant" && Boolean((lastMsg.acts && (lastMsg.chips || []).length) || lastMsg.guides || lastMsg.pick);
   // 🎨 Dec 25 (Fik: "the chat should show the image is drawing, so the customer knows what's going on")
   const tell = (content, thumbs) => setMessages((m) => { // a small news line — it never covers an open question (that stays last)
@@ -164,6 +158,12 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     }
     if (act.do === "clip_done") act = { ...act, onProgress: (p) => setBusyText(`Uploading your video: ${p}%`) };
     else act = { ...act, onProgress: (t) => setBusyText(t) }; // ⏳ Dec 25: long work says how far it is
+    if (!messages.length && gate?.(label)) return setInput(label); // 🆓 a visitor: the free-account window, the choice stays in the box
+    if (act.do === "pick_kind") { // some kinds open their own page part (ad, voice, book, season): no chat line stays behind
+      const o = await onAction(act);
+      if (o?.opened) return;
+      return answer([...messages, { role: "user", content: label, tap: true }], o);
+    }
     const list = [...messages, { role: "user", content: label, tap: true }]; // (tap = the open question is answered)
     setMessages(list);
     setBusy(true); setErr("");
@@ -179,7 +179,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       else answer(list, o);
     } catch (e) { // the question comes back with its buttons, so nobody is stuck
       setErr(e.message);
-      const q = [...messages].reverse().find((m) => m.role === "assistant" && (m.acts || m.guides || m.pick));
+      const q = [...shown].reverse().find((m) => m.role === "assistant" && (m.acts || m.guides || m.pick));
       if (q) setMessages([...messages, { ...q, notes: [] }]);
     }
     setBusy(false); setBusyText("");
@@ -207,15 +207,24 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     if (!t || busy) return;
     if (gate?.(t)) return setInput(t); // 🆓 a visitor: the free-account window opens, the words stay in the box
     // ⏳ the question that is still open: the page asked it and nobody tapped an answer yet (buttons, a song list or the sample card)
-    const lastQ = messages.map((m) => m.role === "assistant" && ((m.acts && (m.chips || []).length > 0) || m.guides || m.pick)).lastIndexOf(true);
-    const openQ = lastQ >= 0 && !messages.slice(lastQ + 1).some((m) => m.tap) ? messages[lastQ] : null;
+    const lastQ = shown.map((m) => m.role === "assistant" && ((m.acts && (m.chips || []).length > 0) || m.guides || m.pick)).lastIndexOf(true);
+    const openQ = lastQ >= 0 && !shown.slice(lastQ + 1).some((m) => m.tap) ? shown[lastQ] : null;
     const hit = openQ ? typedChip(t, openQ.acts) : null;
     if (hit && !needsFile(openQ.acts[hit])) { setInput(""); await tapLocal(t, openQ.acts[hit]); return; }
-    if (openQ?.typed && t.length <= (openQ.typed === "title_is" ? 110 : openQ.typed === "big_numbers" ? 200 : 60) && !/\?\s*$/.test(openQ.typed === "title_is" ? "" : t)) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
+    if (openQ?.typed === "idea_is" && t.length <= 600 && !/\?\s*$/.test(t)) { setInput(""); await tapLocal(t, { do: "idea_is", text: t }); return; }
+    if (openQ?.typed === "script_is" && t.length <= 280 && t.split(/\n\s*\n/).length <= 2 && !(t.length < 120 && /\?\s*$/.test(t))) { // 📋 also a short script is the script (it went to the AI, which asked for the kind again)
+      const k = t.length < 40 && t.split(/\s+/).length <= 3 ? await onAction({ do: "kind_of", text: t }) : null; // "no, news" typed here
+      if (k?.opened) return setInput("");
+      setInput("");
+      if (k?.ask && k.state?.kind) return answer([...messages, { role: "user", content: t, tap: true }], { note: "", ask: k.ask });
+      await tapLocal(t, { do: "script_is", text: t }); return;
+    }
+    if (["script_is", "idea_is"].includes(openQ?.typed)) { /* a question or a long paste: goes on below */ } else if (openQ?.typed && t.length <= (openQ.typed === "title_is" ? 110 : openQ.typed === "big_numbers" ? 200 : 60) && !/\?\s*$/.test(openQ.typed === "title_is" ? "" : t)) { setInput(""); await tapLocal(t, { do: openQ.typed, text: t }); return; } // ✏️ the page asked to type it (channel name)
     setInput(""); setErr(""); setBusyText("Hehu is reading your message…");
     let toAI = t;
     // 📋 a long paste is the story itself: the page keeps it word for word, Hehu only hears that it arrived
-    const pasted = t.length > 280 || t.split(/\n\s*\n/).length > 2;
+    const pasted = t.length > 280 || t.split(/\n\s*\n/).length > 2 // (Dec 29: a few full sentences as the very first message are a script too)
+      || (openQ?.card === "kinds" && !summary.story_set && t.length >= 80 && (t.match(/[.!።]/g) || []).length >= 2 && !/^(can|could|please|i |we |make|write|create|how|what|hi|hello)\b|\babout\b|ብዛዕባ/i.test(t));
     let pasteAsk = null, pasteNote = "";
     if (pasted) {
       const lines = t.split("\n");
@@ -224,12 +233,14 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
       const story = said ? lines.slice(1).join("\n").trim() : t;
       const pn = await onAction({ do: "use_story", text: story, said });
       if (pn && typeof pn === "object") { pasteAsk = pn.ask || null; pasteNote = pn.note || ""; }
+      if (pasteAsk && !said) { setBusyText(""); return answer([...messages, { role: "user", content: t, ai: `[My whole story is saved on the page: ${story.length} letters.]`, tap: true }], { note: pasteNote, ask: pasteAsk }); } // 💬 no AI in between: it had asked for the kind again
       toAI = `[The customer pasted their whole story: ${story.split(/\n\s*\n/).filter(Boolean).length} parts, ${story.length} letters. It is saved on the page. First words: "${story.slice(0, 120)}"${said ? ` They also wrote: "${said}"` : ""}. The page now asks ${pasteNote.includes("Narrator:") ? "" : "the narrator, "}the logo and the graphics by itself — do NOT ask those; answer in ONE short sentence.]`;
     }
     let now = summary;
     if (!pasted) { // 📣 Dec 27: "An ad" always opens the ad maker, also when the AI forgets it
       const k = await onAction({ do: "kind_of", text: t });
       if (k?.opened) { setBusyText(""); return; }
+      if (k?.ask) { setBusyText(""); return answer([...messages, { role: "user", content: t, tap: true }], { note: "", ask: k.ask }); }
       if (k?.state) now = { ...summary, ...k.state };
     }
     const mine = { role: "user", content: t, ai: toAI };
@@ -285,12 +296,12 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         if (["draw_pictures", "approve_samples", "ready"].includes(a.do) && !guides) moved = true; // (the page goes on by itself)
       }
       if (ask2) moved = true;
-      if (!moved && !openQ && !(r.chips || []).length) { // 💬 never a silent chat: the page asks what comes next
+      if (!moved && ((!openQ && !(r.chips || []).length) || (!summary.story_set && !["script_is", "idea_is"].includes(openQ?.typed) && !wrote))) { // (before the script the page asks, never the AI's own list of kinds) // 💬 never a silent chat: the page asks what comes next
         const nx = await onAction({ do: "next_step" });
         if (nx?.ask) { ask2 = nx.ask; extra = { preview: nx.preview || null, side: nx.side, pick: nx.pick || null }; }
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra, preview: extra.preview || ask2.preview || null }
+        ? { role: "assistant", content: [pasteAsk && /\?/.test(r.say || "") ? "" : r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra, preview: extra.preview || ask2.preview || null }
         : openQ && !moved // the open question comes back with its buttons (or its song list / sample card)
           ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, typed: openQ.typed, card: openQ.card, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
           : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
@@ -376,13 +387,22 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   )}
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && ( // 👉 Dec 25 (Fik: "nothing happens, we are stuck"): it must look like YOUR turn
                     <div className={`mt-3 ${m.acts ? "rounded-2xl border-2 border-sun bg-sun/10 p-4" : ""}`}>
-                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed", "big_scene"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
+                      {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed", "big_scene"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed === "script_is" ? "Your turn — paste or type your script in the box below:" : m.typed === "idea_is" ? "Your turn — type your idea below, or tap one:" : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
                         {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}</span>}</p>}
-                      <div className="flex flex-wrap gap-2">
+                      {m.card === "kinds" ? ( // 💬 Dec 29 (Fik: "all the features should be in there"): every Studio card
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {m.chips.map((c) => { const p = PICKS.find((x) => `${x.pic} ${x.title}` === c); return (
+                            <button key={c} type="button" onClick={() => tapLocal(c, m.acts[c])} title={p?.text} className="flex min-w-0 items-center gap-2 rounded-xl border-2 border-line bg-white px-2.5 py-1.5 text-left hover:border-sun hover:bg-sun/20 sm:gap-3">
+                              <span className="text-xl sm:text-2xl">{p?.pic || "🎬"}</span>
+                              <span className="min-w-0"><span className="block text-sm font-extrabold sm:text-base">{p?.title || c}{p?.tag === "New" && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs text-[#102542]">New</span>}</span>
+                                <span className="hidden truncate text-sm font-semibold text-muted sm:block">{p?.text}</span></span>
+                            </button>); })}
+                        </div>
+                      ) : <div className="flex flex-wrap gap-2">
                         {m.chips.map((c) => <span key={c} className="inline-flex max-w-full items-center gap-1.5"><button type="button" onClick={() => (m.acts?.[c] ? (m.acts[c].do === "none" ? setInput("") : tapLocal(c, m.acts[c])) : send(c))}
                           className={m.acts ? "rounded-2xl border-2 border-sun bg-white px-4 py-2.5 text-base font-extrabold font-geez hover:bg-sun hover:text-[#102542]"
                             : "rounded-full border border-line px-3 py-1 text-sm font-semibold font-geez hover:border-brand hover:text-brand"}>{c}</button>{m.acts?.[c]?.do === "set_voice" && voicePlay?.(m.acts[c].voice)}</span>)}
-                      </div>
+                      </div>}
                     </div>
                   )}
                 </div>
@@ -502,7 +522,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                 onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) logoPicked(f); else logoNext.current = false; }} />
               <textarea ref={taRef} rows={1} value={input} disabled={busy} autoFocus
                 className="max-h-[220px] flex-1 resize-none bg-transparent py-2 font-geez outline-none placeholder:text-muted"
-                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? (lastMsg.typed === "title_is" ? "Tap a title above ☝️ or type your own here, then press Enter…" : lastMsg.typed === "motion_typed" ? "Tap one ☝️ or type any number, then press Enter…" : lastMsg.typed === "big_numbers" ? "Type it like the example above ☝️, then press Enter…" : lastMsg.typed === "big_scene" ? "Tap a scene ☝️ or type its number, then press Enter…" : "Type your channel name here, then press Enter…") : "Tap an answer above ☝️ or type it here…"}
+                placeholder={!waiting ? "Paste your story, or tell Hehu your idea…" : lastMsg.typed ? (lastMsg.typed === "script_is" ? "Paste your script here…" : lastMsg.typed === "idea_is" ? "Type your idea here, then press Enter…" : lastMsg.typed === "title_is" ? "Tap a title above ☝️ or type your own here, then press Enter…" : lastMsg.typed === "motion_typed" ? "Tap one ☝️ or type any number, then press Enter…" : lastMsg.typed === "big_numbers" ? "Type it like the example above ☝️, then press Enter…" : lastMsg.typed === "big_scene" ? "Tap a scene ☝️ or type its number, then press Enter…" : "Type your channel name here, then press Enter…") : "Tap an answer above ☝️ or type it here…"}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
               <button type="button" title="Send" disabled={busy || !input.trim()} onClick={() => send(input)}

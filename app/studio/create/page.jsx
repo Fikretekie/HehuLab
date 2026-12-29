@@ -16,7 +16,8 @@ import { FreeClipOffer, FreeClipBox, searchClips, copyClip } from "../../../comp
 import EndClips from "../../../components/EndClips";
 import PictureViewer from "../../../components/PictureViewer";
 import { PictureLoading } from "../../../components/PictureFix";
-import StudioShowcase from "../../../components/StudioShowcase";
+import StudioShowcase, { PICKS } from "../../../components/StudioShowcase";
+import findLang from "../../../components/findLang";
 import { FIRST_SHOT, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
@@ -573,6 +574,7 @@ export default function StudioCreate() {
   const gfxFound = useRef([]); // 📊 Dec 23: the graphics the chat found and showed as a preview
   const langRef = useRef(null); // 🔤 the language Hehu just set (state updates arrive one render later)
   useEffect(() => { langRef.current = lang; }, [lang]);
+  useEffect(() => { kindRef.current = kind; }, [kind]); // 🐞 Dec 29: "Start a new one" / another kind left the OLD kind here
   const [myPresets, setMyPresets] = useState([]); // ⭐ the customer's own saved choices (this browser)
   const [presetOn, setPresetOn] = useState("");
   useEffect(() => { try { setMyPresets(JSON.parse(localStorage.getItem("hehu-my-presets") || "[]")); } catch (e) { setMyPresets([]); } }, []);
@@ -980,6 +982,8 @@ export default function StudioCreate() {
     clearDraft(true).then(() => getDraftInfo()).then((r) => setPrevDraft(r.previous));
     setLogoSaid(false); setDraftNote(null); setFewPics(false); setBoxPics([]); setNewsMine(true); setNewsWarn(false); setSimFix(null); setHehuReady(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
+    setHehuChat([]); setVoiceSaid(false); setAnimType("story"); setThreeOn(false); threeAsk.current = false; setBookOn(false); // 💬 Dec 29: a new video = a new chat (the old one stayed)
+    kindRef.current = null; voiceEarly.current = null; askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; setFootBoth(FOOT_EMPTY);
   };
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState("");
@@ -2066,12 +2070,34 @@ export default function StudioCreate() {
     setVoiceSaid(true);
     return { ask: kd === "news" ? newsPicsAsk(false) : threeAsk.current && kd === "docu" ? threeStart() : logoAsk(), note: `Narrator: ${v.name}` }; // (news: no price yet, the story is only just saved; the draw question shows it before anything is paid)
   };
+  // 💬 Dec 29 (Fik: "I select documentary, I enter my text, and again it asks me: a documentary?… you should remember"): kind → script → narrator are
+  // questions of the PAGE, not of the AI. What is said once is never asked again. Kind: PICKS (all Studio cards) · language: read from the script.
+  const pickNow = () => PICKS.find((m) => m.kind === (kindRef.current || kind) && (m.kind === "anim" ? m.sub === animType : threeOn ? m.sub === "3d" : !m.sub));
+  const kindAsk = (hello = "") => ({ text: `${hello ? `${hello}\n\n` : ""}What do you want to make?`, card: "kinds",
+    chips: PICKS.map((m) => ({ label: `${m.pic} ${m.title}`, act: { do: "pick_kind", kind: m.kind, sub: m.sub || "", href: m.href || "" } })) });
+  const scriptAsk = (hello = "") => {
+    const m = pickNow(), news = isNews();
+    return { typed: "script_is", text: [hello, `${m ? `${m.pic} ${m.title}. ` : ""}${news ? "Now paste your news here. Leave one empty line between two news." : "Now paste your script here."} I keep it word for word.`].filter(Boolean).join("\n\n"),
+      chips: [{ label: "✍️ I have no script, write it for me", act: { do: "script_help" } }, { label: "↩ Make something else", act: { do: "kind_again" } }] };
+  };
+  const langAsk = (next = "", idea = "") => ({ text: next ? "In which language should I write it?" : "Which language is your script?",
+    chips: LANGS.map((x) => ({ label: x.name, act: { do: "lang_is", lang: x.id, next, idea } })) });
+  const ideaAsk = () => ({ typed: "idea_is", text: "What is it about? Write a few words. I write about 1 minute; for more, add for example “3 minutes” (3 is the most).",
+    chips: (CHIPS[kindRef.current || kind] || CHIPS.movie).map((t) => ({ label: `💡 ${t}`, act: { do: "idea_is", text: t } })) });
+  const writeAsk = (idea) => ({ text: `Shall I write it in ${LANGS.find((x) => x.id === (langRef.current || lang))?.name}?`,
+    chips: [{ label: "✅ Yes, write it", act: { do: "idea_is", text: idea } }, { label: "🌍 Another language", act: { do: "lang_other", next: "write", idea } }, { label: "📋 No, I have my own script", act: { do: "script_own" } }] });
+  const chatStart = () => { // the first message of an empty chat: only what is not known yet
+    const hello = { ti: "ሰላም! 👋 ኣነ ሄሁ እየ። ብሓባር ቪድዮ ክንሰርሕ ኢና።", am: "ሰላም! 👋 እኔ ሄሁ ነኝ። አብረን ቪዲዮውን እንሠራለን።", sw: "Habari! 👋 Mimi ni Hehu. Tutatengeneza video pamoja.",
+      so: "Salaan! 👋 Waxaan ahay Hehu. Si wadajir ah ayaan u samaynaynaa fiidiyowga." }[chatLang] || "Hello! 👋 I'm Hehu. I'll make the video with you.";
+    if (!text.trim()) return kind ? scriptAsk(hello) : kindAsk(hello);
+    return { text: `${hello}\n\nYour story is saved.`, chips: pvReady > 0 || hehuSummary.drawing ? [] : [{ label: "➡️ Go on", act: { do: "next_step" } }] };
+  };
   const voiceAsk = (lg) => {
     const list = voicePicks(lg);
     const men = list.filter((v) => v.sex === "m");
     return { text: (men.length ? "Who should narrate — 👩 a woman or 👨 a man?" : "Which voice should narrate?") + (list.some((v) => samplesOf(v, lg, kindRef.current || kind)) ? "\nTap ▶ to listen, then tap the name you like." : ""),
       chips: [...(usualOf(kindRef.current || kind, lg) ? [{ label: `⚡ My usual settings: ${usualWords(usualOf(kindRef.current || kind, lg))}`, act: { do: "use_usual" } }] : []),
-        ...list.map((v) => ({ label: `${v.sex === "m" ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } }))] };
+        ...list.map((v) => ({ label: `${v.sex === "m" ? "👨" : "👩"} ${v.name}`, act: { do: "set_voice", voice: v.id, next: "logo" } })), { label: `🌍 Not ${(LANGS.find((x) => x.id === lg)?.name || "this language").split(" · ")[0]}? Change the language`, act: { do: "lang_other" } }] };
   };
   // 💾 Dec 25 (Fik: "the same logo and the same intro: just ask me, I say yes — no uploading over and over"): the logo, the own intro /
   // outro and the channel name are kept on the account the moment they are given, not only after "Make"
@@ -2215,18 +2241,66 @@ export default function StudioCreate() {
             setKind("voice"); kindRef.current = "voice"; setStep(1);
             return { opened: true };
           }
-          const kds = kindSaid(t), kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40) ? kds[0] : "", lg = t.length < 24 ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
+          let kds = kindSaid(t); if (kds.length > 1) kds = kds.filter((x) => x !== "movie");
+          const about = /\babout\b|ብዛዕባ|ስለ|\bkuhusu\b|\bku saabsan\b/i.test(t) && t.split(/\s+/).length > 3; // "a documentary about Keren" = the kind AND the idea
+          const kd = kds.length === 1 && (kds[0] === "ad" || t.length < 40 || about) ? kds[0] : "", lg = t.length < 24 || (kd && about) ? (LANG_WORDS.find(([, re]) => re.test(t)) || [])[0] : "";
           if (lg) { setLang(lg); langRef.current = lg; }
           if (kd) {
             if (kd === "ad") { setAdOld(false); setAdAbout(t.length > 24 ? t : ""); }
-            setKind(kd); kindRef.current = kd; if (kd === "anim") setAnimType("story"); if (step === 0) setStep(1);
+            const same = (kindRef.current || kind) === kd;
+            setKind(kd); kindRef.current = kd; if (kd === "anim" && !same) setAnimType(/lesson|ትምህርቲ|ትምህርት/i.test(t) ? "lesson" : "story"); if (step === 0) setStep(1);
+            if (kd === "docu" && /\b3 ?d\b/i.test(t)) startThree();
           }
-          return { opened: kd === "ad", state: { ...(kd ? { kind: kd, kind_name: PRICES[kd]?.label || kd } : {}), ...(lg ? { lang: lg, lang_name: LANGS.find((x) => x.id === lg)?.name } : {}) } };
+          return { opened: kd === "ad", ask: !kd || kd === "ad" ? null : about ? (lg ? writeAsk(t) : langAsk("write", t)) : t.length < 40 ? scriptAsk() : null, state: { ...(kd ? { kind: kd, kind_name: PRICES[kd]?.label || kd } : {}), ...(lg ? { lang: lg, lang_name: LANGS.find((x) => x.id === lg)?.name } : {}) } };
         }
         case "set_kind": {
           if (a.kind === "ad" && !text.trim()) setAdOld(false);
-          if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { setKind(a.kind); kindRef.current = a.kind; if (a.kind === "anim") setAnimType("story"); if (step === 0) setStep(1); }
+          if (["news", "movie", "ad", "docu", "anim"].includes(a.kind)) { if (a.kind === "anim" && (kindRef.current || kind) !== "anim") setAnimType("story"); setKind(a.kind); kindRef.current = a.kind; if (step === 0) setStep(1); }
           return `Video kind: ${PRICES[a.kind]?.label || a.kind}`;
+        }
+        case "pick_kind": { // 💬 Dec 29: a tap on one of ALL the Studio cards
+          if (a.href) { window.location.href = a.href; return { opened: true }; } // (a season has its own plan page)
+          setKind(a.kind); kindRef.current = a.kind; if (step === 0) setStep(1);
+          if (a.kind === "anim") setAnimType(a.sub || "story");
+          if (a.sub === "3d") startThree(); else { setThreeOn(false); threeAsk.current = false; }
+          setBookOn(a.kind === "voice" && a.sub === "book");
+          if (a.kind === "ad") { setAdOld(false); if (!text.trim()) setAdAbout(""); }
+          if (a.kind === "voice" || (a.kind === "ad" && !text.trim())) return { opened: true }; // their own page part takes over
+          const m = PICKS.find((x) => x.kind === a.kind && (x.sub || "") === (a.sub || ""));
+          if (!text.trim()) return { ask: { ...scriptAsk(), text: `${m.pic} ${m.title}. ${a.kind === "news" ? "Now paste your news here. Leave one empty line between two news." : "Now paste your script here."} I keep it word for word.` } };
+          return { note: m.title, ask: voiceSaid ? drawAsk() : (() => { const x = afterStory(langNow, a.kind); return x.ask; })() }; // (the script was there first)
+        }
+        case "kind_again": return { ask: kindAsk() };
+        case "script_help": return { ask: langAsk("idea") };
+        case "script_own": return { ask: scriptAsk() };
+        case "lang_other": return { ask: langAsk(a.next, a.idea) };
+        case "lang_is": {
+          if (!LANGS.some((x) => x.id === a.lang)) return { ask: langAsk(a.next, a.idea) };
+          setLang(a.lang); langRef.current = a.lang;
+          if (a.next === "idea") return { note: LANGS.find((x) => x.id === a.lang).name, ask: ideaAsk() };
+          if (a.next === "write") return actRef.current({ do: "idea_is", text: a.idea, onProgress: a.onProgress });
+          findTitles(text, a.lang, kindRef.current || kind || "movie");
+          return { note: LANGS.find((x) => x.id === a.lang).name, ask: kindRef.current || kind ? afterStory(a.lang, kindRef.current || kind).ask : kindAsk() };
+        }
+        case "idea_is": {
+          const t = String(a.text || "").trim();
+          if (t.length < 4) return { ask: ideaAsk() };
+          a.onProgress?.("Hehu is writing your script… (up to 1 minute)");
+          const min = Number((t.match(/(\d+(?:[.,]\d+)?)\s*[- ]?\s*(?:min|ደቒቕ|ደቓይቕ|ደቂቃ|dakika|daqiiqo)/i) || [])[1]?.replace(",", ".")) || 1;
+          const r = await actRef.current({ do: "write_script", idea: t, minutes: min });
+          return typeof r === "string" ? { warn: r.replace(/^⚠️\s*/, ""), ask: writeAsk(t) } : r; // (the writer is busy: one tap tries again)
+        }
+        case "script_is": { // typed under "paste your script": a script of any length, or only an idea?
+          const t = String(a.text || "").trim(), words = t.split(/\s+/).length;
+          if (!a.sure && (words < 4 || (words < 30 && (/^(please )?(can you |could you )?(write|make|create|tell)\b|^(about|on)\b|\babout\b|ጽሓፈለይ|ጸሓፈለይ|ጻፍልኝ|ብዛዕባ/i.test(t) || !/[.!?።፧፤]/.test(t)))))
+            return { ask: { text: "Is this your finished script, or an idea that I should write?", chips: [{ label: "📋 It is my script, word for word", act: { do: "script_is", text: t, sure: true } },
+              { label: "✍️ It is an idea, write it for me", act: { do: "idea_lang", idea: t } }] } };
+          return actRef.current({ do: "use_story", text: t, said: "" });
+        }
+        case "idea_lang": { // the idea names or shows its language → one tap; else the language question
+          const lg = (LANG_WORDS.find(([, re]) => re.test(a.idea)) || [])[0];
+          if (lg) { setLang(lg); langRef.current = lg; return { ask: writeAsk(a.idea) }; }
+          return { ask: langAsk("write", a.idea) };
         }
         case "set_lang":
           if (LANGS.some((x) => x.id === a.lang)) { setLang(a.lang); langRef.current = a.lang; return `Voice language: ${LANGS.find((x) => x.id === a.lang).name}`; }
@@ -2242,20 +2316,21 @@ export default function StudioCreate() {
           const lg = (LANG_WORDS.find(([, re]) => re.test(said)) || [])[0];
           const notes = [];
           if (kd) { setKind(kd); kindRef.current = kd; if (kd === "anim") setAnimType("story"); notes.push(`Video kind: ${PRICES[kd]?.label || kd}`); }
-          else if (!kind) { setKind("movie"); kindRef.current = "movie"; }
-          if (lg) { setLang(lg); langRef.current = lg; notes.push(`Voice language: ${LANGS.find((x) => x.id === lg)?.name}`); }
+          const heard = lg || findLang(t); // 🌍 the script itself says its language (an English voice never reads a Tigrinya script)
+          if (heard) { setLang(heard); langRef.current = heard; notes.push(`Voice language: ${LANGS.find((x) => x.id === heard)?.name}`); }
           if (step === 0) setStep(1);
-          findTitles(t, lg || langRef.current || lang, kindRef.current || kind || "movie");
-          const nxt = afterStory(lg || langRef.current || lang, kindRef.current || kind); if (nxt.note) notes.push(nxt.note);
+          if (heard) findTitles(t, heard, kindRef.current || kind || "movie");
+          setVoiceSaid(false);
+          const nxt = !heard ? { ask: langAsk() } : !(kindRef.current || kind) ? { ask: { ...kindAsk(), text: "What should I make from it?" } } : afterStory(heard, kindRef.current || kind); if (nxt.note) notes.push(nxt.note);
           return { note: [`Story saved (${splitScenes(t).length} parts)`, ...notes].join(" · "), // then the narrator, logo, graphics, pictures
-            ask: nxt.ask };
+            ask: nxt.ask, said: Boolean(said) };
         }
         case "write_script": {
-          const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
+          const r = await writeScript({ idea: String(a.idea || "").slice(0, 600), kind: kindRef.current || kind || "movie", lang: langNow, minutes: Math.min(3, Math.max(0.5, Number(a.minutes) || 1)) });
           setText(r.scenes.map((x) => x.text).join("\n\n")); setDraws(r.scenes.map((x) => x.draw || ""));
           askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; recApplied.current = null;
           if (r.title) { setTitle(r.title); askedRef.current.title = true; } else findTitles(r.scenes.map((x) => x.text).join("\n"), langNow, kind || "movie");
-          if (!kind) { setKind("movie"); if (step === 0) setStep(1); }
+          if (!(kindRef.current || kind)) { setKind("movie"); kindRef.current = "movie"; if (step === 0) setStep(1); }
           const nxt = afterStory(langNow, kindRef.current || kind);
           return { note: [`Script written: ${r.scenes.length} scenes${r.title ? ` · “${r.title}”` : ""}`, nxt.note].filter(Boolean).join(" · "),
             story: (r.title ? `📖 ${r.title}\n\n` : "") + r.scenes.map((x, i) => `${i + 1}. ${x.text}`).join("\n"),
@@ -2518,7 +2593,9 @@ export default function StudioCreate() {
         case "set_subtitles": if (["spoken", "en", "both", "none"].includes(a.subs)) { setSubs(a.subs); return `Subtitles: ${a.subs}`; } return "";
         case "set_quality": if (["hd", "4k"].includes(a.quality)) { setQuality(a.quality); return a.quality === "4k" ? "Quality: 4K" : "Quality: HD"; } return "";
         case "next_step": // 💬 Dec 24 (Fik: "how does the customer know the next step?"): the chat never stops without a next question
+          if (!text.trim() && step < 5 && kind !== "voice") return { note: "", ask: kindRef.current || kind ? scriptAsk() : kindAsk() };
           if (!text.trim() || step >= 5 || hehuSummary.drawing || pvReady > 0 || kind === "voice") return "";
+          if (!(kindRef.current || kind)) return { note: "", ask: kindAsk() };
           return { note: "", ask: !voiceSaid ? voiceAsk(langNow) : drawAsk() };
         case "ready": setHehuReady(true); return "";
         default: return "";
@@ -2937,7 +3014,7 @@ export default function StudioCreate() {
         )}
         {threeOn && kind === "docu" && !editBase && (step < 4 || (chatOn && !scenes.length)) && <ThreeIntro />}
         {chatOn && (
-          <HehuChat gate={chatGate} firstWords={firstWords} modeSwitch={(
+          <HehuChat start={chatStart()} gate={chatGate} firstWords={firstWords} modeSwitch={(
               <div className="flex rounded-full border border-line p-0.5">
                 {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
                   <button key={id} type="button" onClick={() => setUiMode(id)}

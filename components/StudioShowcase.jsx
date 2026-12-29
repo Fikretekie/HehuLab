@@ -44,6 +44,9 @@ export const MAKES = [
 const LESSON = { kind: "anim", sub: "lesson", pic: "🎨", title: "Animation · kids lesson",
   text: "A cartoon that teaches: letters, numbers, colors, good manners.", time: "About 30 minutes" };
 
+// 💬 Dec 29 (Fik: "all the features should be in the Easy chat"): the chat's first question shows EVERY card from this one list (a new card is there by itself)
+export const PICKS = MAKES.flatMap((m) => (m.kind === "anim" ? [{ ...m, sub: "story", title: "Animation · cartoon story", text: "Cartoon pictures that move, a lively voice and happy music." }, LESSON] : [m]));
+
 function Placeholder({ m }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#1d4f9e] via-[#16305a] to-[#0b1528]">

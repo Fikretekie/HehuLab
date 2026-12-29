@@ -2859,6 +2859,8 @@ Actions you may ask the page to do (only these, only when the customer wants it)
 - {{"do": "ask_logo"}} — show the logo upload button
 - {{"do": "approve_samples"}} — ONLY after the customer said the first sample pictures look right (state "samples_waiting")
 - {{"do": "ready"}} — when the pictures are done and the customer is happy: the page shows the price and "Make it"
+NEVER ask what the state already says: when "kind" is set, never ask what kind of video and never offer kinds as chips; when
+"story_set" is true, never ask for the story. The page itself asks the kind, the script and the narrator.
 Order: 1 what kind of video · 2 language · 3 story (paste or idea) · 4 narrator (woman or man) · 5 graphics (documentary,
 news, ad: dates & places / all / none) · 6 style · 7 draw pictures · 8 fixes · 9 logo (optional) · 10 ready.
 When the customer NAMES a kind anywhere (documentary, news, ad, cartoon, story — any language, e.g. ዶክመንታሪ, ዜና), ALWAYS
