@@ -3046,3 +3046,40 @@ def test_costs_page(acc, monkeypatch):
     assert acc.admin_route("/studio/admin/costs", "GET", {}, {"areas": ["overview", "orders"], "role": "staff"})["statusCode"] == 403
     monkeypatch.setattr(acc, "_now", lambda: datetime(2027, 1, 3, 12, tzinfo=timezone.utc))
     assert acc.newest_first(["1231-1", "0101-1", "0102-1", "1215-1"]) == ["0102-1", "0101-1", "1231-1", "1215-1"]
+
+
+def test_ai_picks_the_3d_scenes(api, monkeypatch):
+    """🤖🛠️ Dec 30 (Fik: "the chat box should select which one is attack, which one is places"): real positions only, nothing half true, no two alike."""
+    P = lambda name, en, lat, lon, role="road": {"name": name, "en": en, "lat": lat, "lon": lon, "role": role}
+    real = {"Gondar, Ethiopia": (12.6, 37.47), "Gallabat, Sudan": (12.97, 36.15), "Lagos, Nigeria": (6.45, 3.4)}
+    monkeypatch.setattr(api, "find_place", lambda q: real.get(q))
+    said = [
+        {"n": 1, "id": "map", "tag": "place", "best": 3, "places": [P("ጋላባት", "Gallabat, Sudan", 13, 36, "name")]},
+        {"n": 4, "id": "map", "tag": "attack", "best": 5, "force": "wrap", "places": [P("ጎንደር", "Gondar, Ethiopia", 12.6, 37.5), P("ጋላባት", "Gallabat, Sudan", 13, 36, "attack")]},
+        {"n": 5, "id": "plane", "kind": "fighter", "best": 5},  # next to scene 4
+        {"n": 7, "id": "convoy", "tag": "move", "size": "army", "force": "wrap", "cam": "drone", "flag": "sd", "best": 4, "why": "300 vehicles"},
+        {"n": 9, "id": "convoy", "size": "army", "force": "wrap", "cam": "drone", "flag": "sd", "light": "evening", "best": 4},  # the same film again
+        {"n": 11, "id": "map", "best": 5, "places": [P("ሓደ", "Nowhere, Sudan", 13, 36), P("ጋላባት", "Gallabat, Sudan", 13, 36, "attack")]},  # half of the way is missing
+        {"n": 13, "id": "map", "best": 5, "places": [P("ላጎስ", "Lagos, Nigeria", 37.1, -8.6)]},  # another Lagos
+        {"n": 15, "id": "tank", "best": 5}, {"n": 99, "id": "border", "best": 5}, {"n": 17, "id": "ship", "best": 1}, "x"]
+    asked = []
+
+    def ai(path, payload=None, **k):
+        asked.append(payload)
+        return {"choices": [{"message": {"content": json.dumps({"shots": said})}}]}
+    monkeypatch.setattr(api, "_openai", ai)
+    monkeypatch.setattr(api, "_openai_model", lambda k: "m")
+    scenes = [{"text": "ኣር ኤስ ኤፍ ኣጥቂዖም"} for _ in range(50)]
+    got = api.shots_suggest(scenes, "ti", "docu")
+    assert [(x["n"], x["tag"]) for x in got] == [(1, "📍 Place"), (4, "🎯 Attack"), (7, "🚙 On the move")]
+    assert got[1]["shot"]["places"][1] == {"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "attack"} and got[1]["shot"]["who"] == "ኣር ኤስ ኤፍ" and "force" not in got[0]["shot"]
+    assert got[2]["shot"]["cam"] == "drone" and "At most 5 scenes" in asked[0]["messages"][0]["content"]
+    assert [x["n"] for x in api.shots_suggest(scenes[:12], "ti", "docu")] == [4]  # a short film: only the best one
+    for x in got:  # what the AI picked is a valid order too
+        assert api.shot_clean({"shot": x["shot"]}, "studio/uploads/real-3d-1.jpg", "docu")["shot"] == x["shot"]
+    said[:] = []
+    assert api.shots_suggest(scenes, "ti", "docu") == []
+
+
+def test_hehu_can_pick_3d(api):
+    assert "pick_3d" in api.HEHU_ACTIONS and '"pick_3d"' in api.HEHU_RULES.format(chat_lang="x", state="x", voices="x")

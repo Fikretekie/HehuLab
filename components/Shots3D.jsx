@@ -4,7 +4,7 @@
 // SHOTS = our library of 3D scenes · ShotPicker = the choices of one scene (Easy chat + Editor) · ShotBox = a 3D scene that stands on a scene ·
 // MotionHelp = the guide "AI video or 3D?". The film itself is made by Blender on our machine (worker/scene3d_scene.py), never by AI guessing.
 import { useEffect, useRef, useState } from "react";
-import { clipPrice, findPlace, getGraphics, money, startGraphics, shotCostUsd, shotPrice, uploadPicture } from "./studioApi";
+import { clipPrice, findPlace, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
 
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
@@ -57,7 +57,7 @@ export function ThreeIntro() { // at the top of Create when it was opened from t
     <div className="mb-4 grid gap-4 rounded-2xl border-2 border-brand p-4 sm:grid-cols-[220px_1fr]">
       <video src="/images/3d/preview.mp4" poster="/images/3d/map.jpg" muted loop autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
       <div className="min-w-0"><p className="mb-1 text-lg font-extrabold">🛠️ Your film with 3D scenes</p>
-        <p className="mb-3 text-sm text-muted">First give us your story and pick a voice. Then you choose your 3D scene: a map that flies to your places, vehicles, a city street, a plane or a ship. The other scenes get AI pictures.</p><ThreeList small /></div>
+        <p className="mb-3 text-sm text-muted">First give us your story and pick a voice. Then our AI reads it and picks the scenes for 3D: a map that flies to your places, an attack, vehicles, a city street, a plane or a ship. You look at them and say yes. The other scenes get AI pictures.</p><ThreeList small /></div>
     </div>
   );
 }
@@ -79,7 +79,7 @@ export async function makeShot(x) { // -> {footage, image, url}: the same shape 
   }
   const url = shot.id === "map" ? await mapPicture(shot) : shotPoster(shot);
   const image = await uploadPicture(url, "scene3d");
-  return { image, url, footage: { key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.lat},${p.lon}`).join("_")}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shot.id === "map" ? 14 : 8, credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
+  return { image, url: url instanceof Blob ? URL.createObjectURL(url) : url, footage: { key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.lat},${p.lon}`).join("_")}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shot.id === "map" ? 14 : 8, credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
 }
 
 // 🗺️ the 3D map: a flat picture of it here (same places, same borders), so a wrong place is seen BEFORE it is paid
@@ -90,11 +90,11 @@ const world = () => (WORLD = WORLD || fetch("/ad/world.json").then((r) => r.json
   return w.geo.map((g) => (g.t === "P" ? [g.a] : g.a).map((p) => ring(p[0])));
 }).catch(() => { WORLD = null; return []; }));
 const ROLES = [["road", "🛣️ On the road"], ["attack", "🎯 Attacked"], ["name", "📍 Only the name"]];
-async function drawMap(cv, places) {
+async function drawMap(cv, places, big = 1) { // big = larger letters for a small picture
   const land = await world(), c = cv.getContext("2d"), W = cv.width, H = cv.height;
   c.fillStyle = "#12304a"; c.fillRect(0, 0, W, H);
   const la = places.map((p) => p.lat), lo = places.map((p) => p.lon), y0 = places.length ? (Math.max(...la) + Math.min(...la)) / 2 : 14, x0 = places.length ? (Math.max(...lo) + Math.min(...lo)) / 2 : 37, k = Math.cos((y0 * Math.PI) / 180);
-  const z = places.length ? Math.min((W * 0.6) / Math.max(0.5, (Math.max(...lo) - Math.min(...lo)) * k), (H * 0.52) / Math.max(0.4, Math.max(...la) - Math.min(...la))) : W / 24;
+  const z = places.length === 1 ? H / 7 : places.length ? Math.min((W * 0.6) / Math.max(0.5, (Math.max(...lo) - Math.min(...lo)) * k), (H * 0.52) / Math.max(0.4, Math.max(...la) - Math.min(...la))) : W / 24;
   const at = (x, y) => [W / 2 + (x - x0) * k * z, H / 2 - (y - y0) * z];
   c.lineJoin = "round"; c.lineWidth = W / 420; c.strokeStyle = "#f3ead2"; c.fillStyle = "#a98650";
   land.forEach((polys) => polys.forEach((r) => { const q = r.map(([x, y]) => at(x, y)); if (q.every((p) => p[0] < 0) || q.every((p) => p[0] > W) || q.every((p) => p[1] < 0) || q.every((p) => p[1] > H)) return; c.beginPath(); q.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fill(); c.stroke(); }));
@@ -103,7 +103,7 @@ async function drawMap(cv, places) {
   places.filter((p) => p.role === "attack").forEach((p) => { if (!from) return; const t = at(p.lon, p.lat), d = Math.hypot(t[0] - from[0], t[1] - from[1]) || 1, u = [(t[0] - from[0]) / d, (t[1] - from[1]) / d], h = Math.min(W / 45, d * 0.6);
     c.strokeStyle = c.fillStyle = "#e0231c"; c.lineWidth = W / 160; c.beginPath(); c.moveTo(...from); c.lineTo(t[0] - u[0] * h, t[1] - u[1] * h); c.stroke();
     c.beginPath(); c.moveTo(...t); c.lineTo(t[0] - u[0] * h - u[1] * h * 0.55, t[1] - u[1] * h + u[0] * h * 0.55); c.lineTo(t[0] - u[0] * h + u[1] * h * 0.55, t[1] - u[1] * h - u[0] * h * 0.55); c.fill(); });
-  const f = W / 30, put = []; c.font = `800 ${f}px "Noto Sans Ethiopic", system-ui, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
+  const f = (W / 30) * big, put = []; c.font = `800 ${f}px "Noto Sans Ethiopic", system-ui, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
   places.forEach((p) => { const [x, y] = at(p.lon, p.lat), w = c.measureText(p.name).width; c.fillStyle = "#fff"; c.strokeStyle = "#101820"; c.lineWidth = f / 8; c.beginPath(); c.arc(x, y, f / 4, 0, 7); c.fill(); c.stroke();
     const spot = [[0, -1], [0, 1.1], [w / 2 / f + 0.6, 0], [-w / 2 / f - 0.6, 0], [0, -2.1], [0, 2.2], [0, -3.2]].map(([a, b]) => [Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, x + a * f)), y + b * f]).find(([a, b]) => put.every((q) => Math.abs(q[0] - a) > (q[2] + w) / 2 || Math.abs(q[1] - b) > f)) || [x, y - f];
     put.push([...spot, w]); c.lineWidth = f / 5; c.strokeText(p.name, ...spot); c.fillText(p.name, ...spot); });
@@ -113,9 +113,9 @@ async function mapPicture(shot) { // the still picture of the scene (on the stor
   await document.fonts?.ready; await drawMap(cv, shot.places);
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("The map picture could not be made. Please try again."))), "image/jpeg", 0.9));
 }
-function MapLook({ value }) {
+function MapLook({ value, big = 1 }) {
   const ref = useRef(null), now = JSON.stringify(value.places || []);
-  useEffect(() => { if (ref.current) drawMap(ref.current, JSON.parse(now)); }, [now]);
+  useEffect(() => { if (ref.current) drawMap(ref.current, JSON.parse(now), big); }, [now, big]);
   if (!(value.places || []).length) return <img src="/images/3d/map.jpg" alt="A 3D map with mountains, a road and red arrows" className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />;
   return <canvas ref={ref} width={960} height={540} role="img" aria-label={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl" />;
 }
@@ -226,6 +226,45 @@ export function ShotBox({ scene, onChange, onRemove, kind, owner, gate, lang }) 
     </div>
   );
   return <button type="button" className="mt-2 block text-left text-sm font-extrabold text-brand" onClick={() => setDraft({ ...FIRST_SHOT })}>🛠️ Use a 3D scene</button>;
+}
+
+// 🤖🛠️ Dec 30 (Fik: "the chat box should select which one is attack, which one is places… automated"): our AI read the story and picked these scenes.
+// The customer sees each one, can remove or change it, and says yes once. The same card in the Easy chat, the Editor and an edit.
+export async function findShots(lang, kind, scenes, more = false, alive = () => true) { // -> [{n, tag, why, best, shot}] (10 to 60 seconds)
+  let r = await startShots(lang, kind, scenes, more), lost = 0;
+  const id = r.id;
+  for (let k = 0; k < 75 && r.status === "working" && alive(); k++) {
+    await new Promise((z) => setTimeout(z, 2000));
+    try { r = await getShots(id); lost = 0; } catch (e) { if ((lost += 1) > 4) throw e; } // (a short lost connection is no failure)
+  }
+  if (r.status !== "done") throw new Error(r.error || "Our AI could not pick 3D scenes right now. Please try again.");
+  return r.shots || [];
+}
+export const shotsPay = (list, kind, owner) => { const usd = list.reduce((n, x) => n + (owner ? shotCostUsd(cleanShot(x.shot)) : shotPrice(cleanShot(x.shot), kind)), 0); return `${owner ? "👑 " : "+ "}${money(usd)}`; };
+export const shotsWait = (list) => `~${Math.round(list.reduce((n, x) => n + shotMin(x.shot), 0))} min more`;
+const speaks = (t, lang) => (t || "").length / (lang === "ti" || lang === "am" ? 7.8 : 15); // seconds the narrator needs, about
+export function ShotOffers({ offers, off, setOff, onShot, texts, kind, owner, lang }) {
+  const [open, setOpen] = useState(null);
+  return (
+    <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
+      {offers.map((x) => { const gone = Boolean(off[x.n]), full = x.shot.id === "map" ? 14 : 8, says = Math.round(speaks(texts[x.n - 1], lang)); return (
+        <div key={x.n} className={`min-w-0 rounded-2xl border-2 p-3 ${gone ? "border-line opacity-60" : "border-good"}`}>
+          <p className="text-base font-extrabold">{gone ? "✕ Not in 3D" : "✅"} Scene {x.n} · {x.tag}</p>
+          {open === x.n ? (
+            <div className="mt-2"><ShotPicker value={x.shot} onChange={(v) => onShot(x.n, v)} kind={kind} owner={owner} lang={lang} sceneText={texts[x.n - 1] || ""}><button type="button" className="btn-brand justify-self-start py-1.5" onClick={() => setOpen(null)}>✓ Done</button></ShotPicker></div>
+          ) : (
+            <div className="mt-2 grid min-w-0 gap-3 sm:grid-cols-[250px_1fr]">
+              {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
+              <div className="min-w-0"><p className="font-geez text-sm font-bold">{shotWords(cleanShot(x.shot))}</p>
+                <p className="mt-1 line-clamp-2 font-geez text-sm text-muted">“{texts[x.n - 1] || ""}”</p>
+                {!gone && says > 0 && says < full - 2 && <p className="mt-1 text-xs font-bold text-muted">This scene is about {says} s long, so your film shows the last {says} s of the {full} s.</p>}
+                <p className="mt-1 text-sm font-bold">{shotsPay([x], kind, owner)}</p>
+                <p className="mt-1 flex flex-wrap gap-4"><button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOff((o) => ({ ...o, [x.n]: !o[x.n] }))}>{gone ? "↩ Bring it back" : "✕ Remove"}</button>
+                  {!gone && <button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOpen(x.n)}>✏️ Change</button>}</p></div>
+            </div>)}
+        </div>); })}
+    </div>
+  );
 }
 
 // ❓ the guide: three tabs, one picture each, plain words

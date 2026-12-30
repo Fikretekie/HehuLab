@@ -618,3 +618,11 @@ export function adQuote(ad, discountPct = 0, promo = null, had = null) { // had 
   if (price > 0 && price < 0.5) price = 0.5;
   return { seconds: Math.round(seconds), price, listPrice, filmUsd, avatarUsd, talk: Math.round(talk), cost: r2(base + face), readyMinutes: Math.round(10 + minutes * 2 + AD_COST.film_min + faceMin + (uhd ? uhdMinutes(minutes, false, false) : 0)) };
 }
+
+// 🖼️ Dec 30: the thumbnail files: thumb_1_map.jpg, thumb_2_question.jpg, thumb_3_big.jpg, thumb_4.jpg … (older films: thumb_1.jpg)
+const THUMB_WHAT = { map: "🗺️ Map", question: "❓ Question", big: "🎬 Big picture" };
+export const thumbWhat = (name) => THUMB_WHAT[(String(name).match(/^thumb_\d_(\w+)\.jpg$/) || [])[1]] || "";
+export const thumbName = (name) => (/^thumb_\d(_\w+)?\.jpg$/.test(name) ? `Thumbnail ${name[6]}${thumbWhat(name) ? ` · ${thumbWhat(name)}` : ""}` : name);
+// 🤖🛠️ Dec 30: our AI reads the story and picks the scenes that are better in 3D (an attack, a place, vehicles, planes, ships)
+export const startShots = (lang, kind, scenes, more = false) => call("/studio/shots", { method: "POST", body: { lang, kind, scenes, ...(more ? { more: true } : {}) } });
+export const getShots = (id) => call(`/studio/shots/${id}`);

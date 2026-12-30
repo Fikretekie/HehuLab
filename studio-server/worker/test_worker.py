@@ -2,6 +2,7 @@
 the AI clip). It checks the real ffmpeg steps: scenes, held last frame, zoom on pictures, subtitles, logo.
 Run:  python3 -m pytest -q studio-server/worker"""
 import json
+import re
 import os
 import subprocess
 import sys
@@ -530,7 +531,7 @@ def test_robot_video_every_kind(env, style):
     s3.download_file("bkt", f"studio/jobs/{jid}/out/video_youtube.mp4", str(out))
     # 📱🖼️ Dec 25: the upright Short (30 seconds at most) + 4 designed thumbnails, for every kind
     names = [k.rsplit("/", 1)[-1] for k in st["outputs"]]
-    assert names[0] == "video.mp4" and "short.mp4" in names and [n for n in names if n.startswith("thumb_")] == [f"thumb_{k}.jpg" for k in range(1, 5)]
+    assert names[0] == "video.mp4" and "short.mp4" in names and [n for n in names if re.fullmatch(r"thumb_\d\.jpg", n)].__len__() == 4 and any(n.endswith("_big.jpg") for n in names)
     s3.download_file("bkt", f"studio/jobs/{jid}/out/short.mp4", str(out))
     assert worker.pic_size(out) == (1080, 1920) and 5 < worker.media_seconds(out) <= 30.05
     assert "Short could not" not in (st.get("message") or "")
@@ -563,7 +564,7 @@ def test_the_film_opens_for_helpers_and_cleans_up(env, monkeypatch):
     st = json.loads(s3.get_object(Bucket="bkt", Key="studio/jobs/1225-200000-aaaaaa/status.json")["Body"].read())
     assert st["status"] == "done", st
     names = [k.rsplit("/", 1)[-1] for k in st["outputs"]]
-    assert "video_tiktok_facebook.mp4" in names and "thumb_4.jpg" in names
+    assert "video_tiktok_facebook.mp4" in names and any(n.startswith("thumb_4") for n in names)
     assert seen[0] == (True, ["studio/parts_open/1225-200000-aaaaaa"], "1225-200000-aaaaaa")
     for left in ("parts_open/", "parts/", "worker/on/"):
         assert not s3.list_objects_v2(Bucket="bkt", Prefix="studio/" + left).get("Contents"), left
@@ -965,3 +966,32 @@ def test_short_names_without_dots():
     assert f("ተዋጋእቲ ኣር.ኤስ.ኤፍን ሰራዊትን") == "ተዋጋእቲ ኣር ኤስ ኤፍን ሰራዊትን"
     for same in ("ኣር ኤስ ኤፍ ኣጥቂዑ። ሰራዊት መኪቱ።", "ሰራዊት መጺኡ. ኣብ ጋላባት ኣሎ.", "ሓደ፡ ክልተ፡ ሰለስተ", "ዋጋ 1.7 ትሪልዮን"):
         assert f(same) == same
+
+
+def test_three_new_thumbnails(env, monkeypatch):
+    """🖼️ Dec 30 (Fik: "3 of them together so that the customer can choose"): map, question, big; nothing honest to show = that one is left out."""
+    import cv2
+    import numpy as np
+    import promo
+    worker, s3, tmp = env
+    pic = tmp / "a.jpg"
+    cv2.imwrite(str(pic), np.random.default_rng(1).integers(0, 255, (720, 1280, 3), np.uint8))
+    said = {"pair": ["Old", "New"], "sign": "vs", "hook": "Keren", "place": {"name": "Keren", "en": "Keren, Eritrea", "iso": "ER"}}
+    monkeypatch.setattr(promo, "text_ais", lambda w, *a: [("x", lambda q: json.dumps(said))])
+    monkeypatch.setattr(promo, "where_is", lambda w, n: (15.78, 38.45))
+    row = lambda i: {"path": pic, "scene": i, "frame": False, "strong": False}
+    go = lambda job, scenes, d: [x.name for x in promo.make_thumbs(worker, row, range(len(scenes)), job, scenes, None, d)]
+    for n, d in enumerate(("m1", "m2", "m3", "m4")):
+        (tmp / d).mkdir()
+    job = {"style": "docu", "lang": "en", "title": "The market of Keren"}
+    assert go(job, [{"text": "a"}, {"text": "b"}], tmp / "m1") == ["thumb_1_map.jpg", "thumb_2_question.jpg", "thumb_3_big.jpg"] + [f"thumb_{k}.jpg" for k in range(4, 8)]
+    said["place"]["iso"] = "FR"  # the position does not lie in the country the AI named: no map
+    said["pair"] = None
+    assert go(job, [{"text": "a"}], tmp / "m2") == ["thumb_1_big.jpg"] + [f"thumb_{k}.jpg" for k in range(2, 6)]
+    assert promo.thumb_plan(worker, "Gallabat: gateway or trap?", job, [])["pair"] == ["gateway", "trap", "?"]
+    monkeypatch.setattr(promo, "text_ais", lambda w, *a: [])  # the AI is down: the film's own map still gives the place, a border town counts
+    shot = {"footage": {"shot": {"id": "map", "force": "wrap", "places": [{"name": "Gondar", "lat": 12.6, "lon": 37.47, "role": "road"}, {"name": "Gallabat", "lat": 12.97, "lon": 36.15, "role": "attack"}]}}, "text": "x"}
+    assert promo.thumb_plan(worker, "T", job, [shot])["place"]["name"] == "Gallabat"
+    assert promo.near_land("SD", 12.97, 36.15) and not promo.near_land("KE", 12.97, 36.15)
+    assert go(job, [shot], tmp / "m3")[0] == "thumb_1_map.jpg"
+    assert "thumb_1_map.jpg" not in go({**job, "style": "anim"}, [shot], tmp / "m4")

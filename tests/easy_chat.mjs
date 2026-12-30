@@ -19,6 +19,7 @@ const EN = "The goat went to the market. It was happy and it ate all of the brea
 let bad = 0;
 const ok = (yes, what) => { if (!yes) bad++; console.log(yes ? "  ✅" : "  ❌", what); };
 
+const shots = { asked: [], list: [], fail: false }; // 🤖🛠️ Dec 30: what the pretend AI picks for 3D
 async function open(w, h, url, me = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: h } }), hehu = [], wrote = [];
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -33,6 +34,11 @@ async function open(w, h, url, me = {}) {
     else if (u === "/studio/titles") a = { titles: ["A", "B"] };
     else if (u === "/studio/footage") a = { id: "abcdefabcdef", status: "done", offers: [] };
     else if (u === "/studio/music") a = { tracks: [] };
+    else if (u === "/studio/shots") { shots.asked.push(JSON.parse(q.postData())); a = { id: "aaaaaaaaaaaa", status: "working" }; }
+    else if (u.startsWith("/studio/shots/")) a = shots.fail ? { status: "failed", error: "x" } : { id: "aaaaaaaaaaaa", status: "done", shots: shots.list };
+    else if (u === "/studio/graphics") a = { id: "bbbbbbbbbbbb", status: "working" };
+    else if (u.startsWith("/studio/graphics/")) a = { status: "done", graphics: [] };
+    else if (u === "/studio/uploads") a = { key: "studio/uploads/scene3d-1.jpg", url: "https://api.test/put", upload: "https://api.test/put" };
     return r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(a) });
   });
   const p = await ctx.newPage(); p.on("pageerror", (e) => ok(false, `page error: ${e.message.slice(0, 160)}`));
@@ -63,7 +69,7 @@ if (!process.env.QUICK) for (const [w, h, size] of [[1280, 900, "computer"], [39
     await say(p, TI); t = await last(p);
     ok(narr(t) && !wantsKind(t), "paste the script → it asks who narrates"); ok(/Voice language: Tigrinya/.test(t), "it hears Tigrinya from the script"); ok(hehu.length === 0, "no AI question in between");
     if (SHOTS && id === "docu") await p.screenshot({ path: `${SHOTS}/voice_${size}.png` });
-    await p.getByRole("button", { name: /Senait/ }).first().click(); await p.waitForTimeout(900);
+    await p.getByRole("button", { name: /Senait/ }).first().click(); await p.waitForTimeout(id === "docu3d" ? 5000 : 900); // (the AI reads the story for 3D first)
     t = await last(p); ok(after.test(t.slice(-900)) && !wantsKind(t), "narrator → the next question");
     await ctx.close();
   }
@@ -92,6 +98,36 @@ console.log("\ntyped, not tapped");
   x = await open(1280, 900, "/studio/create/"); await say(x.p, "Make a documentary about the coffee ceremony in Tigrinya"); t = await last(x.p); ok(/Shall I write it in Tigrinya/.test(t), "kind + idea + language in one sentence → one tap"); await x.ctx.close();
   x = await open(1280, 900, "/studio/create/"); await say(x.p, "How does this work?"); t = await last(x.p); ok(/Ads/.test(t) && x.hehu.length === 1, "a question → the AI answers, the cards stay"); await x.ctx.close();
   x = await open(1280, 900, "/studio/create/?kind=movie"); await say(x.p, "How long can it be?"); t = await last(x.p); ok(/paste your script here/i.test(t.slice(-900)), "a question at the script → answered, the script question stays"); await x.ctx.close();
+}
+console.log("\n3D scenes picked by the AI");
+const PICKED = [{ n: 1, tag: "📍 Place", why: "where", best: 3, shot: { id: "map", lang: "ti", places: [{ name: "ጋላባት", lat: 12.97, lon: 36.15, role: "name" }] } },
+  { n: 3, tag: "🎯 Attack", why: "attack", best: 5, shot: { id: "convoy", size: "many", flag: "sd", light: "morning", force: "wrap" } }];
+for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
+  for (const [url, what, list, fail] of [["?kind=docu", "documentary", PICKED, false], ["?kind=docu&three=1", "3D card", PICKED, false], ["?kind=docu&three=1", "3D card, nothing fits", [], false], ["?kind=movie", "short movie, the AI is down", [], true]]) {
+    console.log(`\n${size} · ${what}`); shots.asked = []; shots.list = list; shots.fail = fail;
+    const { p, ctx } = await open(w, h, `/studio/create/${url}`);
+    await say(p, TI); await p.getByRole("button", { name: /Senait/ }).first().click(); await p.waitForTimeout(1200);
+    const tap = async (re) => { const x = p.getByRole("button", { name: re }).last(); if (await x.count() && await x.isVisible()) { await x.click(); await p.waitForTimeout(900); return true; } return false; };
+    let t = "";
+    for (let k = 0; k < 14; k++) {
+      t = await last(p);
+      if (/picked \d+ scene|Pick your 3D scene|Now your 3D scene|really MOVE/.test(t.slice(-3500))) break;
+      if (/Reading your story|reading your story/i.test(t.slice(-900))) { await p.waitForTimeout(1500); continue; }
+      if (!(await tap(/No logo/) || await tap(/No big graphic/) || await tap(/^A$|Keep/) || await tap(/No, thanks|Skip/))) await p.waitForTimeout(900);
+    }
+    if (list.length) {
+      ok(/picked 2 scenes for real 3D/.test(t), "it shows what it picked"); ok(/Scene 1 · 📍 Place/.test(t) && /Scene 3 · 🎯 Attack/.test(t), "place and attack have their names"); ok(/2 scenes in 3D: 👑/.test(t), "the price stands there");
+      ok(shots.asked.length === 1, `one reading (${shots.asked.length})`); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");
+      if (SHOTS) { await p.getByText(/Scene 1 · 📍 Place/).last().scrollIntoViewIfNeeded(); await p.screenshot({ path: `${SHOTS}/ai3d_${size}_${url.includes("three") ? "card" : "docu"}.png` }); }
+      await p.getByRole("button", { name: "✕ Remove" }).first().click(); await p.waitForTimeout(300); ok(/1 scene in 3D/.test(await last(p)), "✕ Remove takes one out");
+      await p.getByRole("button", { name: /Bring it back/ }).first().click(); await p.getByRole("button", { name: "✏️ Change" }).last().click(); await p.waitForTimeout(400);
+      await p.getByRole("button", { name: /An army/ }).last().click(); await p.getByRole("button", { name: "✓ Done" }).last().click(); await p.waitForTimeout(300); ok(/an army/.test(await last(p)), "✏️ Change works");
+      await p.getByRole("button", { name: /Yes, add them/ }).last().click(); await p.waitForTimeout(3500); t = await last(p);
+      ok(/3D on scene 1, 3/.test(t), "✅ Yes adds both"); ok(url.includes("three") ? /logo/i.test(t.slice(-900)) : /really MOVE/.test(t), "… then the next question, never the 3D again");
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/ai3d_${size}_after.png` });
+    } else ok(fail ? /really MOVE/.test(t) && /could not read your story for 3D/.test(t) : /no scene clearly fits/.test(t), fail ? "it says so and goes on" : "nothing found: it says so and shows the picker");
+    await ctx.close();
+  }
 }
 await b.close(); srv.close();
 console.log(bad ? `\n❌ ${bad} problem(s): do NOT push` : "\n✅ The Easy chat remembers everything it was told"); process.exit(bad ? 1 : 0);

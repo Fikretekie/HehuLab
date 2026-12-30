@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
 import MakingCard from "../../../components/MakingCard";
 import PictureViewer from "../../../components/PictureViewer";
-import { PRICES, money, cardFee, profitOf, signed, getJob, signedIn, jobAgain, makeUpright } from "../../../components/studioApi";
+import { PRICES, money, cardFee, profitOf, signed, getJob, signedIn, jobAgain, makeUpright, thumbName, thumbWhat } from "../../../components/studioApi";
 
 const UPRIGHT = "video_tiktok_facebook.mp4";
 
@@ -53,14 +53,14 @@ export default function VideoPage() {
 
   const kind = job ? PRICES[job.kind === "voice" ? "voice" : job.style] || PRICES.news : null;
   const media = job?.downloads?.find((d) => /\.mp4$/.test(d.name) && !["short.mp4", UPRIGHT].includes(d.name)) || job?.downloads?.find((d) => /\.mp3$/.test(d.name));
-  const thumbs = (job?.downloads || []).filter((d) => /^thumb_\d\.jpg$/.test(d.name));
+  const thumbs = (job?.downloads || []).filter((d) => /^thumb_\d(_\w+)?\.jpg$/.test(d.name));
   const photos = (job?.downloads || []).filter((d) => /\.(jpg|png)$/.test(d.name) && !thumbs.includes(d)); // test pictures, presenter photos
   const sounds = (job?.downloads || []).filter((d) => /\.mp3$/.test(d.name) && d !== media);
   const short = (job?.downloads || []).find((d) => d.name === "short.mp4"); // 📱 Dec 25: the 30-second Short to share
   const upright = (job?.downloads || []).find((d) => d.name === UPRIGHT);
   const others = (job?.downloads || []).filter((d) => /\.mp4$/.test(d.name) && ![media, short, upright].includes(d)); // YouTube copy …
   const names = { "video.mp4": "the video", "video_youtube.mp4": "the YouTube copy (no words on the picture)", "training.zip": "the files" };
-  const viewList = (l) => l.map((d) => ({ n: d.name, url: d.play || d.url, dl: d.url, label: d.name.replace(/^thumb_(\d)\.jpg$/, "Thumbnail $1") }));
+  const viewList = (l) => l.map((d) => ({ n: d.name, url: d.play || d.url, dl: d.url, label: thumbName(d.name) }));
   const copyId = copy?.id || (job?.upright_job && !upright ? job.upright_job : "");
   useEffect(() => { // 📱 follow the copy until it is ready, then show it here
     if (!copyId) return undefined;
@@ -212,10 +212,12 @@ export default function VideoPage() {
               {thumbs.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-2 text-lg font-extrabold">🖼️ Pick a thumbnail <span className="text-sm font-semibold text-muted">(the picture people see before they press play)</span></p>
+                  {thumbs.some((d) => thumbWhat(d.name)) && <p className="mb-3 text-sm text-muted">💡 Not sure which one? On a computer, YouTube Studio can test 3 of them for you: your video → Thumbnail → A/B test.</p>}
                   <div className="grid sm:grid-cols-2 gap-3">
                     {thumbs.map((d) => (
                       <div key={d.name} className="overflow-hidden rounded-xl border-2 border-line hover:border-brand">
                         <button type="button" aria-label="See this thumbnail big" className="block w-full" onClick={() => setBig({ list: thumbs, at: d.name })}><img src={d.play || d.url} alt={d.name} className="w-full" /></button>
+                        {thumbWhat(d.name) && <p className="px-2 pt-2 text-center text-sm font-extrabold">{thumbWhat(d.name)}</p>}
                         <div className="flex">
                           <button type="button" className="flex-1 p-2 text-sm font-bold hover:text-brand" onClick={() => setBig({ list: thumbs, at: d.name })}>👁️ See it big</button>
                           <a href={d.url} download className="flex-1 border-l-2 border-line p-2 text-center text-sm font-bold hover:text-brand">⬇️ Download</a>

@@ -15,7 +15,7 @@ const b = await chromium.launch(exe ? { executablePath: exe } : {});
 let bad = 0; const ok = (y, what) => { if (!y) bad++; console.log(y ? "  ✅" : "  ❌", what); };
 const pic = fs.readdirSync(path.join(root, "images/3d")).filter((f) => f.endsWith(".jpg"));
 const files = (names) => names.map((n, i) => { const u = n.endsWith(".jpg") ? `/images/3d/${pic[i % pic.length]}` : n.endsWith(".mp4") ? "/images/3d/preview.mp4" : `/x/${n}`; return { name: n, url: `${u}?dl=1`, play: u }; });
-const film = ["video.mp4", "short.mp4", "thumb_1.jpg", "thumb_2.jpg", "thumb_3.jpg", "thumb_4.jpg", "music.mp3"];
+const film = ["video.mp4", "short.mp4", "thumb_1_map.jpg", "thumb_2_question.jpg", "thumb_3_big.jpg", "thumb_4.jpg", "music.mp3"];
 const J = (id, style, title, created, price, status = "done", extra = {}) => ({ id, kind: style === "voice" ? "voice" : "video", style, title, created, price_usd: price, status, progress: 0, message: "", downloads: status === "done" ? files(style === "voice" ? ["voice.mp3"] : film) : [], can_edit: status === "done", can_change_music: status === "done" && style !== "voice", ...extra });
 const JOBS = [
   J("1229-162801-52b3d5", "movie", "ጋላባት መእተዊ ድያ ወይስ መጻወድያ", "2026-12-29T16:28:01Z", 13.72, "done", { cost_usd: 5, cost_real_usd: 4.1 }),
@@ -45,13 +45,13 @@ for (const [w, h, size] of [[1440, 1000, "computer"], [390, 844, "phone"]]) {
   await p.getByRole("button", { name: "Fikre" }).click(); await shot("name", false);
   ok(await p.getByRole("button", { name: "Log out" }).isVisible() && await p.getByRole("link", { name: /Owner page/ }).isVisible() && await p.getByRole("link", { name: "My plan", exact: true }).isVisible(), "name menu: Owner page, Log out; My plan beside it"); await p.keyboard.press("Escape");
   ok(await p.getByRole("button", { name: /Look at thumb_/ }).count() === 4, "every thumbnail has its own 👁️");
-  await p.getByRole("button", { name: "Look at thumb_2.jpg" }).click(); await p.waitForTimeout(400);
-  ok(await p.getByText(/Thumbnail 2 · 2 of 4/).count() === 1 && await p.getByText("Download this picture").isVisible(), "👁️ opens thumbnail 2 big, with download"); await shot("eye", false);
-  await p.keyboard.press("ArrowRight"); await p.waitForTimeout(200); ok(await p.getByText(/Thumbnail 3 · 3 of 4/).count() === 1, "▶ goes to the next one");
+  await p.getByRole("button", { name: "Look at thumb_2_question.jpg" }).click(); await p.waitForTimeout(400);
+  ok(await p.getByText(/Thumbnail 2 · ❓ Question · 2 of 4/).count() === 1 && await p.getByText("Download this picture").isVisible(), "👁️ opens thumbnail 2 big, with download"); await shot("eye", false);
+  await p.keyboard.press("ArrowRight"); await p.waitForTimeout(200); ok(await p.getByText(/Thumbnail 3 · 🎬 Big picture · 3 of 4/).count() === 1, "▶ goes to the next one");
   await p.keyboard.press("Escape"); await p.waitForTimeout(200); ok(await p.getByText("Download this picture").count() === 0, "Esc closes it");
   await p.getByRole("button", { name: "Look at short.mp4" }).click(); ok(await p.locator("[role=dialog] video").count() === 1, "short.mp4 plays before the download"); await p.keyboard.press("Escape");
   await p.getByRole("button", { name: "Listen" }).click(); ok(await p.locator("[role=dialog] audio").count() === 1, "a voice plays"); await p.keyboard.press("Escape");
-  ok(await p.getByRole("link", { name: "Download thumb_1.jpg" }).getAttribute("href").then((x) => x.endsWith("dl=1")), "the arrow downloads the file");
+  ok(await p.getByRole("link", { name: "Download thumb_1_map.jpg" }).getAttribute("href").then((x) => x.endsWith("dl=1")), "the arrow downloads the file");
   await p.getByRole("button", { name: "More" }).nth(1).click(); await p.waitForTimeout(200); await shot("menu", false);
   const menu = p.locator("[data-job] span.absolute"); ok(await menu.getByText("Edit").isVisible(), "⋯ has Edit");
   ok(await menu.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), "the ⋯ menu is inside the screen");

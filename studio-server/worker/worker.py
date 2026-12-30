@@ -2812,7 +2812,8 @@ def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video,
     thumbs, short, note = [], None, ""
     try:
         once = [i for i in ids if not scenes[i].get("image") or next(k for k in ids if scenes[k].get("image") == scenes[i]["image"]) == i]  # 💰 a shared picture counts once
-        thumbs = promo.make_thumbs(me, picture, once, job, scenes, logo, work)
+        flat = [i for i in once if ((scenes[i].get("footage") or {}).get("shot") or {}).get("id") != "map"]  # 🗺️ (a 3D map's still is only a flat plan)
+        thumbs = promo.make_thumbs(me, picture, flat or once, job, scenes, logo, work)
     except Exception as e:
         log(f"⚠️ designed thumbnails: {str(e)[-300:]}")
     try:
@@ -3563,7 +3564,7 @@ def do_video(jobs, jid, job, work):
             log(f"⚠️ upright copy: {str(e)[-300:]}")
             status_extra["upright_note"] = "The TikTok / Facebook copy could not be made this time (your video is complete). Make it again from the video's page, free."
     # 🖼️ 4 thumbnail choices + 📱 a 30-second Short, for every video kind (news, story, ad, docu, animation, series)
-    jobs.status(jid, progress=97, message="Designing 4 thumbnails")
+    jobs.status(jid, progress=97, message="Designing your thumbnails")
     thumbs, short, short_note = share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, thumb_src, logo, mix, work)
     if not thumbs:  # the designs could not be made: the simple ones
         thumbs = make_thumbs(thumb_src, scenes, dur, job.get("title", ""), logo, work, subs_in=not clean and bool(job.get("subtitles", True)))

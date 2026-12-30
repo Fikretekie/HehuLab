@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../../../components/SiteHeader";
-import { PRICES, money, cardFee, profitOf, signed, myJobs, getMe, signedIn, payAgain, musicList, changeMusic, MUSIC_FOLDERS, jobAgain } from "../../../components/studioApi";
+import { PRICES, money, cardFee, profitOf, signed, myJobs, getMe, signedIn, payAgain, musicList, changeMusic, MUSIC_FOLDERS, jobAgain, thumbName } from "../../../components/studioApi";
 import PictureViewer from "../../../components/PictureViewer";
 import { PlayButton } from "../../../components/MusicChooser";
 
@@ -172,7 +172,7 @@ export default function MyVideos() {
   const see = (j, d) => {
     const title = j.title || label(j);
     if (!/\.(jpg|png)$/.test(d.name)) return setPlayer({ ...d, title });
-    return setPics({ at: d.name, list: j.downloads.filter((x) => /\.(jpg|png)$/.test(x.name)).map((x) => ({ n: x.name, url: x.play || x.url, dl: x.url, label: x.name.replace(/^thumb_(\d)\.jpg$/, "Thumbnail $1") })) });
+    return setPics({ at: d.name, list: j.downloads.filter((x) => /\.(jpg|png)$/.test(x.name)).map((x) => ({ n: x.name, url: x.play || x.url, dl: x.url, label: thumbName(x.name) })) });
   };
   const music = (j) => { setMore(null); setRemix(remix?.id === j.id ? null : { id: j.id, choice: "auto", volume: "low" }); };
   const cols = "lg:grid lg:grid-cols-[minmax(0,1fr)_9rem_6.5rem_9.5rem_21rem] lg:items-center lg:gap-3";
