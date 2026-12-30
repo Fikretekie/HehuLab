@@ -1024,3 +1024,21 @@ def test_an_edit_makes_only_the_touched_part(env, monkeypatch):
     assert voices == [] and clips == [] and p3[0]["parts"] == p2[0]["parts"]
     go("1230-130000-dddddd", {**base, "base": "1230-120000-cccccc", "scenes": [{**one, "text": "ሓድሽ ቃል።", "prompt": "y"}, two]})
     assert voices == [] and clips == [1]  # another movement: a new clip, the same voice
+
+
+def test_the_whole_3d_film_on_a_short_scene(env, monkeypatch):
+    """🗺️ Dec 30 (Fik: "from the sky all the way down… if it's cut like yesterday?"): "whole" = the scene is as long as the 14 s film, from its first second."""
+    worker, s3, tmp = env
+    film = tmp / "map.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=14", str(film)], check=True)
+    monkeypatch.setattr(worker, "shot3d", lambda *a: film)
+    starts = []
+    real = worker.segment_from_footage
+    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out: starts.append((round(start, 1), round(sec, 1))) or real(src, start, n, sec, out))
+    shot = {"key": "3d/map-x", "from": 0, "seconds": 14.0, "credit": "3D", "shot": {"id": "map", "places": []}}
+    sc = {"text": "ጋላባት።", "image": "studio/uploads/p.jpg", "motion": False, "prompt": "", "seconds": 5}
+    add_job(s3, "1230-200000-aaaaaa", {"kind": "video", "style": "docu", "voice": "hana", "title": "T", "lang": "ti", "scenes": [{**sc, "seconds": 14, "footage": {**shot, "whole": True}}, {**sc, "seconds": 3, "footage": shot}]})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    whole, cut = sorted(starts, key=lambda x: -x[1])
+    assert whole[0] == 0.0 and whole[1] >= 14 and cut[0] > 9

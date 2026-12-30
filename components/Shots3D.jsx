@@ -72,7 +72,7 @@ export const bestScene = (texts) => Math.max(0, texts.findIndex((t) => FITS.test
 
 export const shotSecs = (x) => (x.id === "map" || x.cam === "clouds" ? 14 : 8); // seconds of the whole 3D film
 export const speakSecs = (t, lang) => (t || "").length / (lang === "ti" || lang === "am" ? 7.8 : 15); // seconds the narrator needs, about
-export const wantsWhole = (shot, text, lang) => shotSecs(shot) === 14 && speakSecs(text, lang) < 12; // 🗺️ Dec 30: a map on a short scene showed only its end → the scene gets as long as the film
+export const wantsWhole = (shot, text, lang) => shotSecs(shot) === 14 && speakSecs(text, lang) < 14; // 🗺️ Dec 30: a map on a short scene showed only its end → the scene gets as long as the film
 export async function makeShot(x, whole = false) { // -> {footage, image, url}: the same shape as a free clip, so everything that works with clips works here
   const shot = cleanShot(x);
   if (shot.id === "map") {
@@ -244,7 +244,7 @@ export function ShotBox({ scene, onChange, onWhole, onRemove, kind, owner, gate,
     <div className="mt-3 rounded-2xl border-2 border-good p-3">
       <p className="text-sm font-extrabold">🛠️ 3D scene · {shotWords(now)}</p>
       {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
-      {speakSecs(scene.text, lang) < shotSecs(now) - 2 && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
+      {speakSecs(scene.text, lang) < shotSecs(now) && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
       <p className="mt-1 text-xs font-bold text-muted">It moves in your finished film. This is a still picture of it.</p>
       <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-1.5 text-sm" onClick={() => setDraft(now)}>✏️ Change</button><button type="button" className="btn-line py-1.5 text-sm" onClick={onRemove}>✕ Remove the 3D scene</button></div>
     </div>
@@ -286,7 +286,7 @@ export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, 
               {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
               <div className="min-w-0"><p className="font-geez text-sm font-bold">{shotWords(cleanShot(x.shot))}</p>
                 <p className="mt-1 line-clamp-2 font-geez text-sm text-muted">“{texts[x.n - 1] || ""}”</p>
-                {!gone && says > 0 && says < full - 2 && <WholeTick on={all} set={(v) => onWhole(x.n, v)} says={says} full={full} />}
+                {!gone && says > 0 && says < full && <WholeTick on={all} set={(v) => onWhole(x.n, v)} says={says} full={full} />}
                 <p className="mt-1 text-sm font-bold">{shotsPay([x], kind, owner)}</p>
                 <p className="mt-1 flex flex-wrap gap-4"><button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOff((o) => ({ ...o, [x.n]: !o[x.n] }))}>{gone ? "↩ Bring it back" : "✕ Remove"}</button>
                   {!gone && <button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOpen(x.n)}>✏️ Change</button>}</p></div>
