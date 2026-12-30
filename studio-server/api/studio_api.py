@@ -6248,7 +6248,7 @@ def shot_places(raw):
 
 def shots_suggest(scenes, lang, kind, more=False):
     """→ [{n, tag, why, best, shot}], the best ones, in the order of the film."""
-    most = max(1, min(8 if more else 5, len(scenes) // (5 if more else 10)))
+    most = max(1, min(3, (len(scenes) + 1) // 2), min(8 if more else 5, len(scenes) // (5 if more else 10)))  # (a short film gets up to 3 too: Dec 30, his 5-scene test got only 1)
     began = time.time()
 
     def read(start):

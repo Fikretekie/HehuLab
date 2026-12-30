@@ -3074,7 +3074,8 @@ def test_ai_picks_the_3d_scenes(api, monkeypatch):
     assert [(x["n"], x["tag"]) for x in got] == [(1, "📍 Place"), (4, "🎯 Attack"), (7, "🚙 On the move")]
     assert got[1]["shot"]["places"][1] == {"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "attack"} and got[1]["shot"]["who"] == "ኣር ኤስ ኤፍ" and "force" not in got[0]["shot"]
     assert got[2]["shot"]["cam"] == "drone" and "At most 5 scenes" in asked[0]["messages"][0]["content"]
-    assert [x["n"] for x in api.shots_suggest(scenes[:12], "ti", "docu")] == [4]  # a short film: only the best one
+    assert [x["n"] for x in api.shots_suggest(scenes[:12], "ti", "docu")] == [1, 4, 7]  # a short film gets up to 3, never next to each other
+    assert [x["n"] for x in api.shots_suggest(scenes[:2], "ti", "docu")] == [1]
     for x in got:  # what the AI picked is a valid order too
         assert api.shot_clean({"shot": x["shot"]}, "studio/uploads/real-3d-1.jpg", "docu")["shot"] == x["shot"]
     said[:] = []
