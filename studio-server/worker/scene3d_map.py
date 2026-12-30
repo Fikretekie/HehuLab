@@ -190,7 +190,8 @@ if CARS and start:
         if q: bed(q, max(W * 6, CELL * 2.5))
 ce.z = H(ce.x, ce.y); ca_.z = H(ca_.x, ca_.y)
 # line width that looks the same at the end of the film, near or far
-def cam(c, d, el, az): return (c.x + d * math.sin(R(az)) * math.cos(R(el)), c.y - d * math.cos(R(az)) * math.cos(R(el)), c.z + d * math.sin(R(el)), c.x, c.y, c.z)
+VIEW = {"north": 180, "east": 90, "west": -90}.get(SHOT.get("view"), 0)  # 🧭 Dec 30 (Fik: "the same map from several sides"): where the camera looks from; south = the usual one
+def cam(c, d, el, az): az += VIEW; return (c.x + d * math.sin(R(az)) * math.cos(R(el)), c.y - d * math.cos(R(az)) * math.cos(R(el)), c.z + d * math.sin(R(el)), c.x, c.y, c.z)
 KEY = [(1, *cam(ca_, da * 1.55, 60, -14), 38)]
 if len(ROAD) > 1:
     e = P3(ROAD[-1])

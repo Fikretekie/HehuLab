@@ -19,11 +19,11 @@ import PictureViewer from "../../../components/PictureViewer";
 import { PictureLoading } from "../../../components/PictureFix";
 import StudioShowcase, { PICKS } from "../../../components/StudioShowcase";
 import findLang from "../../../components/findLang";
-import { FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, wantsWhole, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
+import { ClockBox, clockIn, FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, wantsWhole, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
-import {
+import { clockOf,
   editPaid, writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -718,7 +718,7 @@ export default function StudioCreate() {
       setScenes(j.scenes.map((sc) => ({ text: sc.text, pic: sc.image ? idx[sc.image] : null, draw: sc.draw || "", motion: Boolean(sc.motion),
         prompt: sc.prompt || "", seconds: sc.seconds || 5, headline: sc.headline || "", sub: sc.sub || "",
         gentle: Boolean(sc.gentle), mood: sc.mood || null, moment: Boolean(sc.moment), whatMoves: sc.what_moves || "", // ✏️ Dec 18: keep everything the video had
-        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: withWord(sc.gfx, sc.text) || null, people: sc.people ?? null, noCap: Boolean(sc.date), newsNo: sc.news_no || null,
+        real: /\/real-/.test(sc.image || ""), move: sc.move || null, points: sc.points || [], date: sc.date || "", gfx: withWord(sc.gfx, sc.text) || null, clock: sc.clock || null, people: sc.people ?? null, noCap: Boolean(sc.date), newsNo: sc.news_no || null,
         ...(sc.footage?.key ? { footage: sc.footage, pic: null, real: false, pv: { key: sc.image, url: urls[idx[sc.image]] } } : {}) }))); // 🎞️
       if (j.style === "news") setAiMark(Boolean(j.ai_mark));
       setPlanFor(body + "|" + urls.length + "||");
@@ -1165,7 +1165,7 @@ export default function StudioCreate() {
           draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
           points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "",
-          gfx: s.gfx || null, footage: s.footage || null }));
+          gfx: s.gfx || null, footage: s.footage || null, clock: clockOf(s) }));
         const voiceNew = (brand.voice || editBase.job.voice) !== editBase.job.voice; // 👩 Dec 21: a new voice re-reads every scene
         const changed = voiceNew ? sc.map((_, i) => i) : editChanges(now, editBase.job.scenes);
         const keptSecs = sc.reduce((n, x, i) => (changed.includes(i) ? n : n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", editBase.job.speed || 1) : 0, 3)), 0);
@@ -1899,7 +1899,7 @@ export default function StudioCreate() {
       headline: kind === "news" && story[i] !== story[i - 1] ? autoHeadline(t) : "",
       newsNo: kind === "news" ? story[i] : null,
       sub: splitScenes(subText || "")[i] || "", // 🔤 the English line for this scene
-    })).map((x) => { const c = scenes.find((y) => y.footage && y.text === x.text); const w = !c && shotWait.current.find((y) => y.text === x.text); return c ? withClip(x, { footage: c.footage, image: c.pv.key, url: c.pv.url }) : w ? withClip(x, w.t) : x; })); // 🎞️ a clip stays with its words
+    })).map((x) => { const c = scenes.find((y) => y.footage && y.text === x.text); const w = !c && shotWait.current.find((y) => y.text === x.text); return c ? withClip(x, { footage: c.footage, image: c.pv.key, url: c.pv.url }) : w ? withClip(x, w.t) : x; }).map((x) => { const k = scenes.find((y) => y.clock && y.text === x.text); return k ? { ...x, clock: k.clock } : x; })); // 🎞️ a clip stays with its words
     setPlanFor(text + "|" + pics.length + "|" + subText + "|" + drawText + newsSig());
   }
   // 📷 the photos of each written news, in the order of the stories
@@ -2322,6 +2322,17 @@ export default function StudioCreate() {
       </details>
     ) : null;
   };
+  const clockPanel = () => { // 🕔 Dec 30: the clocks of this film, beside the Easy chat
+    if (!scenes.length || isVoice) return null;
+    const l = scenes.map((x, i) => ({ x, i })).filter(({ x }) => x.clock);
+    return (
+      <details className="mt-3 rounded-2xl border-2 border-line p-3">
+        <summary className="cursor-pointer text-sm font-extrabold">🕔 Clock on the screen{l.length ? ` (${l.length})` : ""}</summary>
+        {l.map(({ x, i }) => <div key={i} className="mt-2"><p className="text-xs font-bold text-muted">Scene {i + 1}: <span className="font-geez">{(x.text || "").slice(0, 60)}</span></p>{clockBox(x, i)}</div>)}
+        <label className="mt-3 block text-sm font-bold text-muted">Add a clock to a scene<select className="input mt-1 block w-full py-2 text-base text-ink" value="" onChange={(e) => { if (e.target.value !== "") setScene(Number(e.target.value), { clock: { time: clockIn(scenes[Number(e.target.value)].text), label: "" } }); }}>
+          <option value="">Choose the scene…</option>{scenes.map((x, i) => (x.clock ? null : <option key={i} value={i}>{i + 1}. {(x.text || "").slice(0, 38)}</option>))}</select></label>
+      </details>);
+  };
   const clipsAdd = async (list, say) => { // our own copy of each clip, then it is the scene's picture -> {got, bad}
     const got = [], bad = [];
     await Promise.all(list.map(async (x) => {
@@ -2375,8 +2386,9 @@ export default function StudioCreate() {
       search={() => ({ kind, title, scenes: scenes.map((y) => y.text) })} onAdd={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))}
       onRemove={() => clipGone(x, i)}
       onStart={(from) => setScene(i, { footage: { ...x.footage, from } })} />}
-    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v }, seconds: v ? x.footage.seconds : 5 })} onRemove={() => clipGone(x, i)} />}
+    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v }, seconds: v ? x.footage.seconds : 5 })} onSound={(v) => setScene(i, { footage: { ...x.footage, sound: v } })} onRemove={() => clipGone(x, i)} />}
   </>);
+  const clockBox = (x, i) => <ClockBox scene={x} onClock={(c) => setScene(i, { clock: c })} />; // 🕔 Dec 30: every kind, new + edit
 
   // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
   actRef.current = async (a) => {
@@ -2581,7 +2593,9 @@ export default function StudioCreate() {
           if (a.pick !== "all") askedRef.current.big = true; // (no graphics, or only dates & places: no question about a big one)
           if (a.pick === "none") { setScenes((l) => l.map((x) => ({ ...x, gfx: null, gfxAsk: "" }))); return { note: "No graphics", ...(await guideStep()) }; }
           if (a.pick === "dp") setScenes((l) => l.map((x) => (x.gfx && !["place", "timeline"].includes(x.gfx.type) ? { ...x, gfx: null, gfxAsk: "" } : x)));
-          return { note: a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${scenes.filter((x) => x.gfx).length} on the video`, ...(await guideStep()) };
+          const hours = ["docu", "news"].includes(kindRef.current || kind) ? scenes.filter((x) => !x.clock && clockIn(x.text)).length : 0; // 🕔 Dec 30: an hour that stands in the words ("05:00") comes as a clock with the other graphics
+          if (hours) setScenes((l) => l.map((x) => (!x.clock && clockIn(x.text) ? { ...x, clock: { time: clockIn(x.text), label: "" } } : x)));
+          return { note: `${a.pick === "dp" ? "Graphics: only dates & places" : `Graphics: ${scenes.filter((x) => x.gfx).length} on the video`}${hours ? ` · 🕔 a clock on ${hours} scene${hours === 1 ? "" : "s"}` : ""}`, ...(await guideStep()) };
         }
         case "guide_wrong": { // 📚 👎 a library picture is wrong → tell HehuLab, ask this one again
           reportGuide(a.type, a.name).catch(() => {});
@@ -2778,6 +2792,12 @@ export default function StudioCreate() {
           if (easyEdit) setEasyOpen(n); else setScene(n, { shut: false });
           setTimeout(() => document.getElementById(`scene-${n + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
           return `Scene ${n + 1} is open`;
+        }
+        case "set_clock": { // 🕔 Dec 30: "show 05:00 on scene 3"
+          if (!scenes[n]) return `This film has scenes 1 to ${scenes.length}`;
+          const c = clockOf({ clock: { time: String(a.time || ""), label: String(a.label || "") } });
+          setScene(n, { clock: a.time ? c : null });
+          return a.time && !c ? "" : c ? `🕔 A clock with ${c.time} is on scene ${n + 1}` : `No clock on scene ${n + 1} now`;
         }
         case "find_clips": clipsFind(); setTimeout(() => document.querySelector("[data-free-clips]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); return "🎞️ I am searching the free libraries. Look at the box “Free real clips”";
         case "ready": setHehuReady(true); return "";
@@ -3020,8 +3040,9 @@ export default function StudioCreate() {
             // 📅 Dec 24 (Fik: the old "ዳርፉር · 2017" box still showed next to the new card): a scene with a screen graphic
             // never gets the old caption too (a real photo keeps its credit line)
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !plainReal(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
+            ...(clockOf(s) ? { clock: clockOf(s) } : {}), // 🕔
             people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
-            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : {}) } : {}) } } : {}), // 🎞️
+            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : {}), ...(s.footage.sound ? { sound: true } : {}) } : {}) } } : {}), // 🎞️
             ...((s.gfx && !noNumber(s.gfx, s.gfxAsk)) || capCard(s) ? { gfx: noNumber(s.gfx, s.gfxAsk) ? capCard(s) : s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
@@ -3224,7 +3245,7 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{scenes.length > 0 && <div className="mt-3">{clipsPanel()}</div>}{talkPanel() && <div className="mt-3">{talkPanel()}</div>}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{clockPanel()}{scenes.length > 0 && <div className="mt-3">{clipsPanel()}</div>}{talkPanel() && <div className="mt-3">{talkPanel()}</div>}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
@@ -3584,7 +3605,7 @@ export default function StudioCreate() {
                 </div>
               )}
               {editBase && !isVoice && scenes.length > 0 && <EditChat ask={(m, st) => askHehu(m, st, chatLang)} act={(a) => actRef.current(a)} state={() => ({ editing: true, kind, language: lang, title, voice: brand.voice, subtitles: subs,
-                  scene_words: scenes.map((x, i) => `${i + 1}${x.footage?.shot ? " [3D]" : x.footage ? " [real clip]" : x.motion ? " [AI video]" : ""}: ${(x.text || "").slice(0, scenes.length > 90 ? 60 : 110)}`) })}
+                  scene_words: scenes.map((x, i) => `${i + 1}${x.footage?.shot ? " [3D]" : x.footage ? " [real clip]" : x.motion ? " [AI video]" : ""}${clockOf(x) ? ` [clock ${clockOf(x).time}]` : ""}: ${(x.text || "").slice(0, scenes.length > 90 ? 60 : 110)}`) })}
                 note={editWork.again ? `${editWorkWords}.` : "Nothing is changed yet."} price={editWork.again ? (owner ? `👑 our cost ${money(q.cost)}, you pay $0.` : `${money(toPay)} when you tap Make it.`) : ""} onLook={(k) => { if (easyEdit) setEasyOpen(k - 1); }} />}
               {talkPanel()}
               {clipsPanel()}
@@ -3894,7 +3915,7 @@ export default function StudioCreate() {
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 text-sm font-extrabold">Scene {i + 1}
                       {editedSet.has(s) ? <span className="text-good">✅ changed, saved</span> : !easyEdit && s.shut ? <span className="text-good">✅ done</span> : null}
-                      <span className="text-xs font-bold text-muted">{[s.footage?.shot ? "🛠️ 3D" : s.footage ? "🎞️ real clip" : s.motion ? "🎥 moving" : "", s.gfx ? "📊 graphic" : ""].filter(Boolean).join(" · ")}</span></span>
+                      <span className="text-xs font-bold text-muted">{[s.footage?.shot ? "🛠️ 3D" : s.footage ? "🎞️ real clip" : s.motion ? "🎥 moving" : "", s.gfx ? "📊 graphic" : "", clockOf(s) ? `🕔 ${clockOf(s).time}` : ""].filter(Boolean).join(" · ")}</span></span>
                     <span className="mt-0.5 line-clamp-2 font-geez text-base">{s.text || "(no words yet)"}</span>
                   </span>
                   <span className="shrink-0 text-sm font-extrabold text-brand">✏️ <span className="hidden sm:inline">Change</span></span>
@@ -3994,6 +4015,7 @@ export default function StudioCreate() {
                     )}
                     <textarea className="input min-h-[90px] font-geez" value={s.text} onChange={(e) => setScene(i, { text: e.target.value })} placeholder="What the voice says (also the subtitles)" />
                     {!isVoice && kind !== "anim" && clipBox(s, i)}
+                    {!isVoice && clockBox(s, i)}
                     <SceneAsk scene={s} lang={lang} kind={kind} subsOn={subs === "en" || subs === "both"} onChange={(patch) => setScene(i, patch)} />
                     {s.gfx && ( // 📊 Dec 19: this scene's screen graphic (made in the 📊 Screen graphics card)
                       <p className="mt-2 flex items-center gap-2 rounded-xl bg-soft px-3 py-2 text-sm">

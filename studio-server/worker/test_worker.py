@@ -1042,3 +1042,31 @@ def test_the_whole_3d_film_on_a_short_scene(env, monkeypatch):
     worker.process(jobs, jobs.claim(), tmp / "w")
     whole, cut = sorted(starts, key=lambda x: -x[1])
     assert whole[0] == 0.0 and whole[1] >= 14 and cut[0] > 9
+
+
+def test_battle_sounds_and_the_clock(env, monkeypatch):
+    """🔥🔊🕔 Dec 30 (Fik: "gunfire… clock… I need all"): a short scene still shows the explosion, the sounds play under the voice, the clock stands on the film."""
+    import battle_sound
+    worker, s3, tmp = env
+    for act in ("fire", "burn", "strike", "retreat", "falls", "broken"):
+        x = battle_sound.bed({"id": "battle", "act": act})
+        assert len(x) == 8 * battle_sound.SR and 0.05 < abs(x).max() <= 1
+    assert battle_sound.make({"id": "bridge", "act": "whole"}, tmp / "no.wav") is None and battle_sound.HIT == worker.SHOT_HIT
+    film = tmp / "fight.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:size=640x360:rate=24:duration=8", str(film)], check=True)
+    monkeypatch.setattr(worker, "shot3d", lambda *a: film)
+    starts, sounds, clocks = [], [], []
+    real, loud, clock = worker.segment_from_footage, worker.battle_sound_on, worker.add_clock
+    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out: starts.append(round(start, 1)) or real(src, start, n, sec, out))
+    monkeypatch.setattr(worker, "battle_sound_on", lambda seg, shot, *a: (lambda r: sounds.append((shot["act"], worker.media_seconds(r) > 2.5)) or r)(loud(seg, shot, *a)))
+    monkeypatch.setattr(worker, "add_clock", lambda *a: (lambda r: clocks.append(worker.media_seconds(r) > 2.5) or r)(clock(*a)))
+    foot = lambda act, **k: {"key": "3d/" + act, "from": 0, "seconds": 8.0, "credit": "3D", "shot": {"id": "battle", "act": act}, **k}
+    sc = {"text": "ጋላባት።", "image": "studio/uploads/p.jpg", "motion": False, "prompt": "", "seconds": 3}
+    scenes = [{**sc, "footage": foot("strike", sound=True), "clock": {"time": "05:00", "label": "ዓርቢ"}}, {**sc, "footage": foot("burn")}, {**sc, "clock": {"time": "2:00 AM"}, "date": "Keren"}]
+    add_job(s3, "1230-210000-aaaaaa", {"kind": "video", "style": "docu", "voice": "hana", "title": "T", "lang": "ti", "scenes": scenes})
+    jobs = worker.Jobs("bkt", "studio/")
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    assert min(starts) < 3.1 and sounds == [("strike", True)] and clocks == [True, True]
+    job = {"voice": "hana"}
+    assert worker.scene_print(scenes[0], job) != worker.scene_print({**scenes[0], "clock": {"time": "06:00"}}, job)
+    assert worker.scene_print(sc, job) == worker.scene_print({**sc, "clock": None}, job)

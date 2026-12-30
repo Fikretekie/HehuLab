@@ -87,7 +87,12 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
   await p.getByRole("button", { name: /Use a 3D scene/ }).first().click(); await p.getByRole("button", { name: /3D map/ }).last().click(); await p.waitForTimeout(300); t = await last(p); ok(/From where to where/.test(t), "the map asks: from where to where?");
   await p.getByLabel(/Starts at/).fill("ጎንደር"); await p.getByLabel(/Attacked places/).fill("ጋላባት"); await p.getByRole("button", { name: /Make my map/ }).click(); await p.waitForTimeout(900);
   ok(await p.getByLabel("What is place 2?").inputValue() === "attack" && await p.getByLabel("What is place 1?").inputValue() === "road", "road and attack are set by themselves"); await shot("map");
-  await p.locator("[data-done='1']").click(); await p.waitForTimeout(300); ok(await p.locator("[data-done='1']").count() === 0, "Done closes the scene"); await ctx.close();
+  await p.getByRole("button", { name: /^🔥 Battle/ }).last().click(); await p.getByRole("button", { name: "🛩️ Drone strike" }).last().click(); await p.getByRole("button", { name: "🌙 Night" }).last().click(); await p.waitForTimeout(400); t = await last(p); // 🔥 Dec 30
+  ok(/What happens\?/.test(t) && !/What do they wear\?/.test(t), "battle: gunfire, burning, drone strike, retreat; no clothes question when nobody is there"); await shot("battle");
+  await p.getByRole("button", { name: /Use this 3D scene/ }).last().click(); await p.waitForTimeout(1500); t = await last(p); ok(/battle · drone strike/i.test(t) && /With its sounds/.test(t), "the drone strike is on the scene, with its sounds");
+  await p.getByRole("button", { name: /Show a clock on the screen/ }).first().click(); await p.getByLabel("The hour").fill("05:00"); await p.waitForTimeout(300); await shot("clock"); ok(/A clock at the top left/.test(await last(p)), "a clock on the scene");
+  SAY.push({ say: "The clock is on.", actions: [{ do: "set_clock", n: 3, time: "02:00", label: "ለይቲ" }] }); await tell("show 02:00 on scene 3"); ok(/A clock with 02:00 is on scene 3/.test(await last(p)), "the chatbot sets a clock");
+  await p.locator("[data-done='3']").click(); await p.waitForTimeout(300); ok(await p.locator("[data-done]").count() === 0, "Done closes the scene"); await ctx.close();
 }
 {
   console.log("\nEditor edit"); const { p, ctx } = await open(1280, 900, "/studio/create/?edit=1229-030930-0ad54b"); await p.getByRole("button", { name: /Editor/ }).first().click(); await p.waitForTimeout(500);

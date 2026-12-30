@@ -27,8 +27,8 @@ export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * CO
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
 export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
 // 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
-export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18 };
-export const shotMin = (shot) => (SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
+export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18, battle: 24, bridge: 18 };
+export const shotMin = (shot) => (SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship", "battle", "bridge"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
 export const shotCostUsd = (shot, rate = GPU_RATE) => (shotMin(shot) / 60) * rate * COST.fix;
 export const shotPrice = (shot, style, rate = GPU_RATE) => r4(shotCostUsd(shot, rate) * timesCost(style));
 const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
@@ -529,7 +529,7 @@ export const getJob = (id) => call(`/studio/jobs/${id}`);
 export const getJobForEdit = (id) => call(`/studio/jobs/${id}/edit`); // ✏️ Edit my video (Dec 15)
 export const jobAgain = (id) => call(`/studio/jobs/${id}/again`, { method: "POST", body: {} }); // 🔁 Dec 19: a failed video again, no new payment
 export const EDIT_MINIMUM = 1;
-const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date", "gfx", "footage"]; // + Dec 19 screen graphic // + Dec 18 camera move, on-screen points/date
+const SCENE_SAME = ["text", "image", "draw", "motion", "prompt", "seconds", "headline", "gentle", "move", "points", "date", "gfx", "footage", "clock"]; // + Dec 19 screen graphic // + Dec 18 camera move, on-screen points/date
 // which scenes of an edit are new or changed (the server reuses the others, and they are not paid again)
 export function editChanges(scenes, baseScenes) {
   const TEXTY = ["headline", "draw", "prompt", "text"];
@@ -537,7 +537,7 @@ export function editChanges(scenes, baseScenes) {
     if (Array.isArray(v) && !v.length) return null;
     if (v === undefined || v === null || v === "") return TEXTY.includes(k) ? "" : null;
     if (k === "gentle" && v === false) return null;
-    if (k === "footage") return [v.key, v.from || 0, Boolean(v.whole)]; // 🎞️ (the play link is new every time)
+    if (k === "footage") return [v.key, v.from || 0, Boolean(v.whole), Boolean(v.sound)]; // 🎞️ (the play link is new every time)
     return v;
   };
   const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => norm(k, sc[k])));
@@ -548,6 +548,7 @@ export function editChanges(scenes, baseScenes) {
 
 // ✏️ Dec 30 (Fik's rule: "an edit makes only the part that was touched"): the changed scenes as they are PAID. A picture, an AI clip or a 3D scene that
 // this film has already is not made again. The same rules as edit_paid on the server.
+export const clockOf = (s) => (/\d/.test(s.clock?.time || "") ? { time: s.clock.time.trim().slice(0, 12), ...((s.clock.label || "").trim() ? { label: s.clock.label.trim().slice(0, 32) } : {}) } : null); // 🕔 Dec 30: the hour on the screen, only when there is a number in it
 const clipSig = (sc) => JSON.stringify([sc.image || null, (sc.draw || "").trim(), (sc.prompt || "").trim(), (sc.what_moves || "").trim(), Boolean(sc.gentle)]);
 export function editPaid(changed, now, full, base, sameLook = true) {
   const old = base.scenes || [], kept = new Set(sameLook ? base.clips_kept || [] : []);

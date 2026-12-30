@@ -3120,3 +3120,34 @@ def test_from_where_to_where(api, monkeypatch):
     w = api.shot_make({"id": "convoy", "size": "war", "cam": "clouds"})
     assert w["seconds"] == 14 and w["shot"]["size"] == "war" and api.shot_min(w["shot"]) > api.shot_min({"id": "convoy", "size": "army"})
     assert api.shot_clean({"shot": w["shot"], "whole": True}, "studio/uploads/real-3d-1.jpg", "docu")["whole"] is True
+
+
+def test_battle_bridge_night_clock(api, monkeypatch):
+    """🔥🌉🌙🕔 Dec 30 (Fik: "night, gunfire, smoke and fire, drone, the bridge, clock"): only choices that exist, their sounds, the hour as it was typed."""
+    pic = "studio/uploads/real-3d-0123456789ab.jpg"
+    foot = lambda shot, **k: api.shot_clean({"key": "x", "shot": shot, **k}, pic, "docu")
+    for shot, key in (({"id": "battle"}, "3d/battle-fire-ground-wrap-morning"), ({"id": "battle", "act": "fire", "cam": "drone", "force": "army", "light": "night"}, "3d/battle-fire-drone-army-night"),
+                      ({"id": "battle", "act": "strike", "force": "army", "light": "noon"}, "3d/battle-strike-ground-wrap-noon"), ({"id": "bridge", "act": "falls", "light": "night", "force": "army"}, "3d/bridge-falls-ground-night"),
+                      ({"id": "convoy", "size": "few", "light": "night"}, "3d/convoy-few-none-night-wrap"), ({"id": "border", "light": "night", "flag": "sd"}, "3d/border-few-sd-night-wrap"), ({"id": "ship", "light": "night"}, "3d/ship-cargo-side-morning")):
+        f = foot(shot, sound=True)
+        assert f["key"] == key and f["seconds"] == 8 and f.get("sound", False) == (shot["id"] in ("battle", "bridge"))
+    assert "sound" not in foot({"id": "bridge", "act": "whole"}, sound=True) and "sound" not in foot({"id": "battle"})
+    assert api.shot_min({"id": "battle", "act": "fire"}) == api.SHOT_GPU_MIN["battle"] and api.shot_min({"id": "bridge"}) == api.SHOT_GPU_MIN["bridge"]
+    p = [{"name": "Doka", "lat": 13.5, "lon": 35.8, "role": "name"}]
+    assert foot({"id": "map", "places": p, "view": "north"})["shot"]["view"] == "north" and foot({"id": "map", "places": p, "view": "up"})["shot"] == foot({"id": "map", "places": p})["shot"]
+    sc = {"text": "ሰዓት ክልተ።", "image": "studio/uploads/a.jpg", "motion": False}
+    job = lambda c, style="docu": api.validate({"kind": "video", "style": style, "voice": "hana", "scenes": [{**sc, **c}]})
+    for style in ("docu", "news", "movie", "anim"):
+        assert job({"clock": {"time": " 05:00 ", "label": "Friday,  December 25", "x": 1}}, style)["scenes"][0]["clock"] == {"time": "05:00", "label": "Friday, December 25"}
+    for none in (None, "05:00", {"time": ""}, {"time": "soon"}, {"label": "x"}):
+        assert "clock" not in job({"clock": none})["scenes"][0]
+    a, b = job({}), job({"clock": {"time": "05:00"}})
+    assert api.edit_changes(b, json.loads(json.dumps(b))) == [] and api.edit_changes(b, a) == [0]
+    loud = {**sc, "image": pic, "footage": foot({"id": "battle"}, sound=True)}
+    assert api.scene_sig(loud) != api.scene_sig({**loud, "footage": foot({"id": "battle"})})
+    said = [{"n": 2, "id": "battle", "tag": "fight", "act": "fire", "light": "night", "best": 5}, {"n": 6, "id": "bridge", "tag": "bridge", "act": "falls", "best": 4}]
+    monkeypatch.setattr(api, "_openai", lambda *a, **k: {"choices": [{"message": {"content": json.dumps({"shots": said})}}]})
+    monkeypatch.setattr(api, "_openai_model", lambda k: "m")
+    got = api.shots_suggest([{"text": "x"}] * 20, "ti", "docu")
+    assert [(x["n"], x["tag"], x["shot"]["id"], x["shot"]["light"]) for x in got] == [(2, "🔥 Battle", "battle", "night"), (6, "🌉 The bridge", "bridge", "morning")]
+    assert "set_clock" in api.HEHU_ACTIONS

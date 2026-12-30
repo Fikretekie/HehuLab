@@ -1191,6 +1191,21 @@ def segment_from_clip(clip, narration, seconds, out, slow=1.0):
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
 
+def battle_sound_on(seg, shot, start, seconds, have, out):
+    """🔊 Dec 30: guns, the explosion, fire … softly under the narrator, at the same moment as in the picture (battle_sound.py, made by our own code)."""
+    import battle_sound
+    wav = battle_sound.make(shot, Path(str(out) + ".wav"))
+    if not wav:
+        return seg
+    start = min(max(0.0, start), max(0.0, have - seconds))
+    slow = min(1.6, max(1.0, seconds / max(0.5, have - start - 0.1)))
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-ss", f"{start:.3f}", "-i", str(wav), "-filter_complex",
+        f"[1:a]aresample=48000,atempo={1 / slow:.4f},volume=0.30,apad,atrim=0:{seconds:.3f},asetpts=N/SR/TB,afade=t=in:d=0.08,afade=t=out:st={max(0.0, seconds - 0.4):.3f}:d=0.4,pan=stereo|c0=c0|c1=c0[b];"
+        "[0:a]aresample=48000,aformat=channel_layouts=stereo[v];[v][b]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]",
+        "-map", "0:v", "-map", "[a]", "-c:v", "copy", *ENC[ENC.index("-c:a"):], "-t", f"{seconds:.3f}", str(out)])
+    return out
+
+
 def segment_from_footage(src, start, narration, seconds, out):
     """🎞️ Dec 27 (Fik): a free REAL clip as a scene, from the second the customer picked, without its own sound. A clip that is too short starts
     a little earlier, then plays a little slower (at most 1.6×); only then its last picture stays."""
@@ -1344,6 +1359,49 @@ def add_points(seg, points, date, seconds, out):
         "Format: Layer, Start, End, Style, Text\n%s\n"
         % (W, H, FONT, int(H * 0.05), int(W * 0.03), int(W * 0.03), int(H * 0.05), FONT, int(H * 0.042), int(W * 0.03), "\n".join(rows)),
         encoding="utf-8")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
+    return out
+
+
+def add_clock(seg, clock, date, seconds, look, out):
+    """🕔 Dec 30 (Fik: "please clock"): the hour on the screen, top left: a small clock whose hands run to the hour, the time in big numbers, a short
+    line under it ("Friday, December 25"). The customer types it; we never make up an hour. Under the old date line when a scene has one."""
+    esc = lambda x: str(x or "").replace("{", "(").replace("}", ")").replace("\n", " ").replace("\\", "/").strip()
+    when, label = esc(clock.get("time")), esc(clock.get("label"))
+    if not when:
+        return seg
+    th, _ = gfx_colors(look)
+    size, when = fit_text(when, int(H * 0.088), W * 0.30, 1)
+    lsize, label = fit_text(label, int(H * 0.044), W * 0.36, 1) if label else (0, "")
+    r_, x0, y0 = int(H * 0.044), int(W * 0.05), int(H * (0.125 if date else 0.05))
+    tw = max(text_width(when, size), text_width(label, lsize) if label else 0)
+    w_, h_ = int(r_ * 2 + H * 0.075 + tw + H * 0.02), int(H * 0.125 + (H * 0.052 if label else 0))
+    end, t0 = max(1.0, seconds - 0.1), 0.25
+    cx, cy, tx = x0 + int(H * 0.03) + r_, y0 + h_ // 2, x0 + int(H * 0.055) + r_ * 2
+    m = re.search(r"(\d{1,2})\s*[:.]\s*(\d{2})", when) or re.search(r"(\d{1,2})()", when)
+    hh, mm = (int(m[1]) % 12, min(59, int(m[2] or 0))) if m else (10, 10)
+    main, box = ass_color(th["main"]), ass_color(th["box"])
+    k = 0.5523 * r_
+    ring = f"m {r_} 0 b {r_ + k:.0f} 0 {2 * r_} {r_ - k:.0f} {2 * r_} {r_} b {2 * r_} {r_ + k:.0f} {r_ + k:.0f} {2 * r_} {r_} {2 * r_} b {r_ - k:.0f} {2 * r_} 0 {r_ + k:.0f} 0 {r_} b 0 {r_ - k:.0f} {r_ - k:.0f} 0 {r_} 0"
+    hand = lambda l_, t_: f"m 0 0 l {t_} 0 {t_} {l_} 0 {l_}"
+    row = lambda layer, style, tags, words: f"Dialogue: {layer},{ts(t0)},{ts(end)},{style},,0,0,0,,{{{tags}}}{words}"
+    clip = f"\\clip({x0},{y0},{x0},{y0 + h_})\\t(0,450,0.35,\\clip({x0},{y0},{x0 + w_},{y0 + h_}))\\t({int((end - t0) * 1000) - 350},{int((end - t0) * 1000)},2.4,\\clip({x0},{y0},{x0},{y0 + h_}))"
+    ev = [row(1, "D", f"\\an7\\pos({x0},{y0})\\bord0\\shad0\\c{box}\\1a&H38&{clip}\\p1", f"m 0 0 l {w_} 0 {w_} {h_} 0 {h_}"),
+          row(2, "D", f"\\an7\\pos({x0},{y0})\\bord0\\shad0\\c{main}{clip}\\p1", f"m 0 0 l {int(H * 0.007)} 0 {int(H * 0.007)} {h_} 0 {h_}"),
+          row(3, "D", f"\\an7\\pos({cx - r_},{cy - r_})\\bord{max(2, int(H * 0.005))}\\shad0\\3c{main}\\1a&HFF&{clip}\\p1", ring)]
+    for l_, t_, deg in ((int(r_ * 0.52), int(H * 0.0065), hh * 30 + mm * 0.5), (int(r_ * 0.80), int(H * 0.0045), mm * 6)):  # the hands run one hour to the time
+        spin = 30 if l_ < r_ * 0.6 else 360
+        ev.append(row(4, "D", f"\\an2\\pos({cx},{cy})\\org({cx},{cy})\\bord0\\shad0\\c&HFFFFFF&\\frz{-(deg - spin):.0f}\\t(250,1450,0.45,\\frz{-deg:.0f}){clip}\\p1", hand(l_, t_)))
+    ty = y0 + int(h_ * (0.37 if label else 0.5))
+    ev.append(row(5, "G", f"\\an4\\pos({tx},{ty})\\fs{size}\\b1\\bord0\\shad0\\c&HFFFFFF&{clip}", when))
+    if label:
+        ev.append(row(5, "G", f"\\an4\\pos({tx},{y0 + int(h_ * 0.76)})\\fs{lsize}\\bord0\\shad0\\c{main}{clip}", label))
+    ass = Path(str(out) + ".ass")
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+        "Style: D,%s,20,&H00FFFFFF,&H00000000,&H00000000,0,1,0,0,7,0,0,0\nStyle: G,%s,40,&H00FFFFFF,&H00000000,&H00000000,1,1,0,0,7,0,0,0\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n%s\n" % (W, H, FONT, FONT, "\n".join(ev)), encoding="utf-8")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(seg), "-vf", f"subtitles='{ass}'", *ENC, str(out)])
     return out
 
@@ -2944,8 +3002,8 @@ def do_voice(jobs, jid, job, work):
 
 # ---------- ✏️ Edit my video (Dec 15): every scene is kept as its own piece, so an edit remakes only what changed ----------
 SCENE_KEYS = ("text", "image", "draw", "motion", "prompt", "card", "name", "label", "seconds", "big", "small", "gentle",
-              "move", "points", "date", "gfx", "own", "sources", "channel", "plain", "like", "footage")
-NEW_KEYS = ("gfx", "own", "sources", "channel", "plain", "like", "footage")  # only in the print when set, so older pieces keep their print
+              "move", "points", "date", "gfx", "own", "sources", "channel", "plain", "like", "footage", "clock")
+NEW_KEYS = ("gfx", "own", "sources", "channel", "plain", "like", "footage", "clock")  # only in the print when set, so older pieces keep their print
 
 
 def scene_print(sc, job):
@@ -2954,12 +3012,12 @@ def scene_print(sc, job):
     pres = job.get("presenter") or {}
     look = {k: sc.get(k) for k in SCENE_KEYS if k not in NEW_KEYS or sc.get(k)}  # (Dec 19: older pieces keep their print)
     if sc.get("footage"):  # 🎞️ (the name of the source is written over the whole film, not on the piece)
-        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from"), *(["whole"] if sc["footage"].get("whole") else [])]
+        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from"), *(["whole"] if sc["footage"].get("whole") else []), *(["sound"] if sc["footage"].get("sound") else [])]
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
                  "logo": job.get("logo") if sc.get("card") in ("logo", "sting", "title", "end") else None, "size": [LW, LH, W, H], "v": 4, "sync": job.get("look_sync"),
-                 **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") else {}),
+                 **({"gfx_look": job.get("gfx_look")} if sc.get("gfx") or sc.get("clock") else {}),
                  **({"gfx_logo": job.get("logo"), "people": sc.get("people")} if (sc.get("gfx") or {}).get("type") in ("line", "ring", "count", "bar") else {}),
                  **({"cards": 2, "colors": job.get("gfx_look")} if sc.get("card") in ("title", "end", "logo") else {})})  # ✨ Dec 24: the new card look
     return hashlib.sha1(json.dumps(look, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
@@ -3336,7 +3394,17 @@ def do_video(jobs, jid, job, work):
     def real_piece(i, sc, seg):
         try:
             start = max(0.0, media_seconds(real[i]) - dur[i] - 0.1) if sc["footage"].get("shot") else sc["footage"].get("from")  # (a 3D scene always ends at the gate)
+            shot = sc["footage"].get("shot") or {}
+            if shot.get("act") in SHOT_HIT:  # 💥 a short scene must still show the explosion
+                start = min(start, SHOT_HIT[shot["act"]] - min(1.3, dur[i] * 0.35))
             segment_from_footage(real[i], start, narr[i], dur[i], seg)
+            if sc["footage"].get("sound"):
+                try:
+                    loud = work / f"seg_{i:03d}_s.mp4"
+                    if battle_sound_on(seg, shot, start, dur[i], media_seconds(real[i]), loud) != seg:
+                        os.replace(loud, seg)
+                except Exception as e:
+                    log(f"⚠️ scene {i + 1}: without the battle sounds ({str(e)[-150:]})")
             return True
         except Exception as e:
             log(f"⚠️ scene {i + 1}: the free clip did not work ({str(e)[-150:]}) → its still picture")
@@ -3381,6 +3449,11 @@ def do_video(jobs, jid, job, work):
             segment_card(narr[i], dur[i], seg)
         if not sc.get("card") and (sc.get("points") or sc.get("date")):  # 📝 points / date on the screen
             seg = add_points(seg, sc.get("points"), sc.get("date"), dur[i], work / f"seg_{i:03d}_p.mp4")
+        if not sc.get("card") and sc.get("clock"):  # 🕔 Dec 30: the hour, top left
+            try:
+                seg = add_clock(seg, sc["clock"], sc.get("date"), dur[i], job.get("gfx_look"), work / f"seg_{i:03d}_k.mp4")
+            except Exception as e:
+                log(f"⚠️ the clock on scene {i + 1} skipped: {str(e)[-200:]}")
         if not sc.get("card") and sc.get("gfx"):  # 📊 Dec 19: a ready-made screen graphic (points, number, chart...)
             try:
                 seg = add_gfx(seg, sc["gfx"], sc.get("text", ""), dur[i] - PADS.get(i, 0.0) * 0.5, job.get("gfx_look"), work / f"seg_{i:03d}_g.mp4", sc.get("people"))
@@ -3754,8 +3827,10 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
+SHOT_HIT = {"strike": 3.1, "falls": 2.5}  # 💥 the second of the explosion (HIT_T in scene3d_battle.py, HIT in battle_sound.py)
 MAP_VERSION = 3  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 WORLD_VERSION = 1  # 🚗✈️🚢 (the same for scene3d_world.py)
+BATTLE_VERSION = 1  # 🔥🌉 (the same for scene3d_battle.py)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
 
 
@@ -3769,6 +3844,8 @@ def shot3d(jobs, jid, shot, work, i):
         name = "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
     elif shot.get("id") in ("cars", "plane", "ship"):
         name = "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
+    elif shot.get("id") in ("battle", "bridge"):  # 🔥🌉 Dec 30
+        name = "-".join(str(shot[k]) for k in ("id", "act", "cam", "force", "light") if shot.get(k)) + f"-v{BATTLE_VERSION}.mp4"
     else:
         name = "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
     key, f = f"{jobs.p}shots3d/{name}", work / f"shot_{i}.mp4"
