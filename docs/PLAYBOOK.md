@@ -13,6 +13,7 @@ Short on purpose. Details: CLAUDE.md. When Fik has to say something twice, add i
 ## 2. Before every push (Claude)
 1. `npx next build`
 2. `node tests/easy_chat.mjs` = the robot customer: every kind, computer + phone. One ❌ = no push.
+   and `node tests/edit.mjs` (editing a finished film) + `node tests/my_videos.mjs`.
 3. `cd studio-server/api && python3 -m pytest -q`
 4. A new feature is in ALL places: Easy + Editor, new + edit, every kind, computer + phone.
 5. Look at the screenshots myself. Say honestly what was not tested (GPU, real AI, real payment).

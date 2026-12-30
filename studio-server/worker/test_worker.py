@@ -995,3 +995,32 @@ def test_three_new_thumbnails(env, monkeypatch):
     assert promo.near_land("SD", 12.97, 36.15) and not promo.near_land("KE", 12.97, 36.15)
     assert go(job, [shot], tmp / "m3")[0] == "thumb_1_map.jpg"
     assert "thumb_1_map.jpg" not in go({**job, "style": "anim"}, [shot], tmp / "m4")
+
+
+def test_an_edit_makes_only_the_touched_part(env, monkeypatch):
+    """✏️ Dec 30 (Fik: "it is already made before"): new words = a new voice, the SAME AI clip; a new graphic = the same voice and clip."""
+    worker, s3, tmp = env
+    voices, clips = [], []
+    rv, rl = worker.run_voice, worker.run_ltx
+    monkeypatch.setattr(worker, "run_voice", lambda items, work, *a, **k: voices.extend(i["text"] for i in items) or rv(items, work, *a, **k))
+    monkeypatch.setattr(worker, "run_ltx", lambda c, work, *a, **k: clips.append(len(c)) or rl(c, work, *a, **k))
+    monkeypatch.setattr(worker, "clip_motion", lambda f: 99)
+    one = {"text": "ሓደ።", "image": "studio/uploads/p.jpg", "motion": True, "prompt": "x", "seconds": 2}
+    two = {"text": "ክልተ።", "image": "studio/uploads/p.jpg", "motion": False, "prompt": "", "seconds": 2}
+    base = {"kind": "video", "style": "movie", "voice": "hana", "title": "T", "lang": "ti", "scenes": [one, two]}
+    jobs = worker.Jobs("bkt", "studio/")
+
+    def go(jid, job):
+        voices.clear(), clips.clear()
+        add_job(s3, jid, job)
+        worker.process(jobs, jobs.claim(), tmp / jid)
+        assert jobs.get(f"studio/jobs/{jid}/status.json")["status"] == "done"
+        return jobs.get(f"studio/jobs/{jid}/segs/index.json")["pieces"]
+    p = go("1230-100000-aaaaaa", base)
+    assert clips == [1] and "/parts/clip_" in p[0]["parts"]["clip"] and "voice" in p[1]["parts"] and "clip" not in p[1]["parts"]
+    p2 = go("1230-110000-bbbbbb", {**base, "base": "1230-100000-aaaaaa", "scenes": [{**one, "text": "ሓድሽ ቃል።"}, two]})
+    assert voices == ["ሓድሽ ቃል።"] and clips == [] and p2[0]["parts"]["clip"] == p[0]["parts"]["clip"]
+    p3 = go("1230-120000-cccccc", {**base, "base": "1230-110000-bbbbbb", "scenes": [{**one, "text": "ሓድሽ ቃል።", "date": "ከረን · 1941"}, two]})
+    assert voices == [] and clips == [] and p3[0]["parts"] == p2[0]["parts"]
+    go("1230-130000-dddddd", {**base, "base": "1230-120000-cccccc", "scenes": [{**one, "text": "ሓድሽ ቃል።", "prompt": "y"}, two]})
+    assert voices == [] and clips == [1]  # another movement: a new clip, the same voice

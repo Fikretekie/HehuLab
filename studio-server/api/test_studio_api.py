@@ -3083,3 +3083,40 @@ def test_ai_picks_the_3d_scenes(api, monkeypatch):
 
 def test_hehu_can_pick_3d(api):
     assert "pick_3d" in api.HEHU_ACTIONS and '"pick_3d"' in api.HEHU_RULES.format(chat_lang="x", state="x", voices="x")
+
+
+def test_an_edit_pays_only_the_touched_part(api, monkeypatch):
+    """✏️ Dec 30 (Fik's rule): new words keep the picture, the AI clip and the 3D scene; another movement = a new clip."""
+    S = lambda t, i, **k: {"text": t, "image": f"studio/uploads/prev-{i}.jpg", "motion": False, "prompt": "", "draw": "", "seconds": 5.0, "headline": "", **k}
+    shot = api.shot_make({"id": "border"})
+    base = {"style": "docu", "scenes": [S("a", 0, motion=True, prompt="x"), S("b", 1), S("c", 2, footage=shot)]}
+    monkeypatch.setattr(api, "clips_kept", lambda b: {0})
+    pay = lambda l: (lambda j: api.edit_paid(j, base, api.edit_changes(j, base)))({**base, "base": "z", "scenes": l})
+    a, b, c = base["scenes"]
+    assert pay([a, b, c]) == []
+    one = pay([{**a, "text": "new"}, b, {**c, "text": "new"}])
+    assert one[0]["clip_kept"] and not one[0]["motion"] and one[0]["image"] == "kept" and one[1]["footage"] is None
+    assert pay([{**a, "prompt": "y"}, b, c])[0]["motion"] is True
+    assert len(pay([a, {**b, "date": "Keren"}, c])) == 1 and pay([a, {**b, "date": "", "points": [], "gentle": False, "move": None}, c]) == []
+    monkeypatch.setattr(api, "clips_kept", lambda b: set())  # an old film: its raw clip was not kept
+    assert pay([{**a, "text": "new"}, b, c])[0]["motion"] is True
+
+
+def test_from_where_to_where(api, monkeypatch):
+    """🍰 Dec 30: the easy map question → roles, order, names; positions are real; no arrow from nowhere."""
+    real = {"Gondar, Ethiopia": (12.6, 37.47), "Gallabat, Sudan": (12.97, 36.15)}
+    monkeypatch.setattr(api, "find_place", lambda q: real.get(q))
+    G = {"name": "ጎንደር", "en": "Gondar, Ethiopia", "lat": 12.6, "lon": 37.4, "role": "road"}
+    X = {"name": "ጋላባት", "en": "Gallabat, Sudan", "lat": 13, "lon": 36.2, "role": "attack"}
+    said = [G, X, {"name": "ሓደ", "en": "Nowhere, Sudan", "role": "road"}]
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: json.dumps({"places": said}))
+    go = lambda: json.loads(api.places_find({"way": {"from": "ጎንደር", "attack": "ጋላባት"}, "lang": "ti"})["body"])
+    r = go()
+    assert [(p["name"], p["role"], p["lat"]) for p in r["places"]] == [("ጎንደር", "road", 12.6), ("ጋላባት", "attack", 12.97)] and r["lost"] == ["ሓደ"] and not r["no_start"]
+    said[:] = [X]
+    r = go()
+    assert r["no_start"] and r["places"][0]["role"] == "name"
+    assert api.places_find({"way": {"from": " "}})["statusCode"] == 400
+    w = api.shot_make({"id": "convoy", "size": "war", "cam": "clouds"})
+    assert w["seconds"] == 14 and w["shot"]["size"] == "war" and api.shot_min(w["shot"]) > api.shot_min({"id": "convoy", "size": "army"})
+    assert api.shot_clean({"shot": w["shot"], "whole": True}, "studio/uploads/real-3d-1.jpg", "docu")["whole"] is True

@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🛠️ HehuLab — 8 seconds of 3D film by Blender on our video machine (Dec 28, Fik: "that's the look I want"). Nothing changes for customers.
 #   bash ~/scene3d_test.sh start          -> makes the Gallabat film, shows live progress, prints a page to watch it
-#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship -> a new scene (Dec 29) · start drone | side | gunner | shoulder -> a new camera
+#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship | war (300 pickups + 500 bikes) -> a new scene (Dec 29) · start drone | side | gunner | shoulder -> a new camera
 #   bash ~/scene3d_test.sh card <order>   -> this film plays on the "3D films" card of the Studio page
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
@@ -32,6 +32,8 @@ s3 = boto3.client("s3")
 put = lambda n, o: s3.put_object(Bucket=B, Key=f"{P}jobs/{W}/{n}.json", Body=json.dumps(o, ensure_ascii=False).encode(), ContentType="application/json")
 what = os.environ["WHAT"]
 shot = {"id": "convoy", "size": os.environ.get("SIZE", "army"), "flag": "sd", "light": "morning", "force": "wrap", **({"cam": what} if what in ("drone", "side", "gunner", "shoulder") else {})}
+if what == "war":  # Dec 30: the whole force, from the clouds down (14 seconds)
+    shot = {**shot, "size": "war", "cam": "clouds"}
 if what == "map":
     shot = {"id": "map", "lang": "ti", "force": "wrap", "who": "ኣር ኤስ ኤፍ", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("ጎንደር", 12.6, 37.47, "road"), ("መተማ", 12.96, 36.20, "road"), ("ጋላባት", 12.97, 36.12, "attack"), ("ዶካ", 13.52, 35.77, "attack"))]}
 if what == "map-en":  # the film for the "3D films" card: English names, and the cars start at the border town (Fik, Dec 29: Ethiopia denies they came from its side)
@@ -41,7 +43,7 @@ world = {"city": ("cars", {"place": "city", "cam": "follow"}), "night": ("cars",
 if what in world:
     shot = {"id": world[what][0], "light": "morning", **world[what][1]}
 put("job", {"id": W, "kind": "scene3d", "owner": "admin", "email": "", "style": "docu", "title": "🛠️ 3D test: Gallabat", "created": datetime.now(timezone.utc).isoformat(),
-            "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 336 if what in ("map", "map-en") else 192, "shot": shot, "samples": 96, "limit_min": 45})
+            "quote": {"price_usd": 0, "cost_usd": 0, "seconds": 0}, "frames": 336 if what in ("map", "map-en", "war") else 192, "shot": shot, "samples": 96, "limit_min": 75 if what == "war" else 45})
 put("status", {"id": W, "status": "queued", "progress": 0, "message": "Waiting for the studio machine"})
 s3.put_object(Bucket=B, Key=f"{P}queue/{W}", Body=b"")
 print("   ✓ saved")

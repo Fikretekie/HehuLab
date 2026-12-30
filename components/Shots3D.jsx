@@ -4,7 +4,7 @@
 // SHOTS = our library of 3D scenes · ShotPicker = the choices of one scene (Easy chat + Editor) · ShotBox = a 3D scene that stands on a scene ·
 // MotionHelp = the guide "AI video or 3D?". The film itself is made by Blender on our machine (worker/scene3d_scene.py), never by AI guessing.
 import { useEffect, useRef, useState } from "react";
-import { clipPrice, findPlace, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
+import { clipPrice, findPlace, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
 
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
@@ -26,8 +26,8 @@ const worldShot = (x) => { // only choices that fit together
   s.light = ["morning", "noon", "evening", ...(s.place === "city" ? ["night"] : [])].includes(x.light) ? x.light : "morning";
   return s;
 };
-const CAMS = [["gate", "🚧 Down to the gate"], ["drone", "🚁 Drone from above"], ["side", "🏍️ Beside the wheels"], ["gunner", "🔭 Close on the gunner"], ["shoulder", "👤 Over the shoulder"]]; // 🎥 Dec 28
-const SIZES = [["few", "A few", "about 13 vehicles"], ["many", "Many", "about 37 vehicles"], ["army", "An army", "over 110 vehicles"]];
+const CAMS = [["gate", "🚧 Down to the gate"], ["drone", "🚁 Drone from above"], ["side", "🏍️ Beside the wheels"], ["gunner", "🔭 Close on the gunner"], ["shoulder", "👤 Over the shoulder"], ["clouds", "☁️ From the clouds down · 14 s"]]; // 🎥 Dec 28
+const SIZES = [["few", "A few", "about 13 vehicles"], ["many", "Many", "about 37 vehicles"], ["army", "An army", "over 110 vehicles"], ["war", "The whole force", "300 pickups, 500 bikes"]];
 const LIGHTS = [["morning", "🌅 Morning"], ["noon", "☀️ Noon"], ["evening", "🌇 Evening"]], NIGHT = ["night", "🌙 Night"];
 const CARS = [["wrap", "🛻 Head cloth, sand color"], ["army", "🛻 Helmets, green"], ["none", "No vehicles"]];
 const FORCES = [["wrap", "Head cloth, sand color"], ["army", "Helmets, green"]];
@@ -62,7 +62,7 @@ export function ThreeIntro() { // at the top of Create when it was opened from t
   );
 }
 const worldPoster = (x) => { const s = worldShot(x); return `/images/3d/${[s.id, s.place, s.kind, s.act, s.cam].filter(Boolean).join("-")}${s.light === "night" && s.cam === "follow" ? "-night" : ""}.jpg`; };
-export const shotPoster = (x) => WORLD_OPTS[x.id] ? worldPoster(x) : x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
+export const shotPoster = (x) => WORLD_OPTS[x.id] ? worldPoster(x) : x.id === "convoy" && x.size === "war" && x.cam !== "clouds" ? "/images/3d/war.jpg" : x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
 export const shotName = (x) => SHOTS.find((s) => s.id === x.id)?.name || "3D scene";
 export const shotWords = (x) => WORLD_OPTS[x.id] ? [shotName(x), ...Object.entries(WORLD_OPTS[x.id]).map(([k, [, l]]) => l.find(([v]) => v === x[k])?.[1].replace(/^\S+ /, "").toLowerCase()), x.light].filter(Boolean).join(" · ") : x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");
 
@@ -70,7 +70,10 @@ export const shotWords = (x) => WORLD_OPTS[x.id] ? [shotName(x), ...Object.entri
 const FITS = /ነፋሪት|ኣውሮፕላን|አውሮፕላን|ድሮን|መርከብ|ባቡር ባሕሪ|ጎደና|ጽርግያ|መንገድ|ከተማ|plane|airport|flight|\bjet|drone|\bship|port\b|street|traffic|highway|\bcar\b|\bcars\b|diyaarad|markab|ndege|meli|gari|ሰራዊት|ወታደ|ወተሃደር|ውግእ|ውጊያ|ጦር|መጥቃዕ|ተሽከርከር|መኪና|መካይን|ሞተር|ዶብ|ድንበር|convoy|army|soldier|troop|border|attack|vehicle|pickup|ciidan|xuduud|xadka|jeshi|mpaka|askari/i;
 export const bestScene = (texts) => Math.max(0, texts.findIndex((t) => FITS.test(t || "")));
 
-export async function makeShot(x) { // -> {footage, image, url}: the same shape as a free clip, so everything that works with clips works here
+export const shotSecs = (x) => (x.id === "map" || x.cam === "clouds" ? 14 : 8); // seconds of the whole 3D film
+export const speakSecs = (t, lang) => (t || "").length / (lang === "ti" || lang === "am" ? 7.8 : 15); // seconds the narrator needs, about
+export const wantsWhole = (shot, text, lang) => shotSecs(shot) === 14 && speakSecs(text, lang) < 12; // 🗺️ Dec 30: a map on a short scene showed only its end → the scene gets as long as the film
+export async function makeShot(x, whole = false) { // -> {footage, image, url}: the same shape as a free clip, so everything that works with clips works here
   const shot = cleanShot(x);
   if (shot.id === "map") {
     if (!shot.places.length) throw new Error("Your map has no place yet. Add the first place, then press this again.");
@@ -79,7 +82,7 @@ export async function makeShot(x) { // -> {footage, image, url}: the same shape 
   }
   const url = shot.id === "map" ? await mapPicture(shot) : shotPoster(shot);
   const image = await uploadPicture(url, "scene3d");
-  return { image, url: url instanceof Blob ? URL.createObjectURL(url) : url, footage: { key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.lat},${p.lon}`).join("_")}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shot.id === "map" ? 14 : 8, credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
+  return { image, url: url instanceof Blob ? URL.createObjectURL(url) : url, footage: { key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.name}${p.lat},${p.lon}`).join("_")}${shot.force || ""}${shot.who || ""}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shotSecs(shot), ...(whole ? { whole: true } : {}), credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
 }
 
 // 🗺️ the 3D map: a flat picture of it here (same places, same borders), so a wrong place is seen BEFORE it is paid
@@ -122,6 +125,7 @@ function MapLook({ value, big = 1 }) {
 const ATTACK = /መጥቃዕ|ኣጥቂ|ኣጥቅ|ጥቃት|ውግእ|ውጊያ|weerar|duulaan|shambul|attack|assault|invad|offensive/i;
 function MapPlaces({ value, onChange, lang, text }) {
   const [q, setQ] = useState(""), [say, setSay] = useState(""), [wait, setWait] = useState("");
+  const [ask, setAsk] = useState({ from: "", via: "", to: "", attack: "" }), [askOpen, setAskOpen] = useState(false);
   const places = value.places || [], put = (l) => onChange({ places: l, lang });
   const add = async () => {
     const t = q.trim(), m = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/); // 12.97, 36.15 = a spot copied from Google Maps
@@ -149,8 +153,27 @@ function MapPlaces({ value, onChange, lang, text }) {
     } catch (e) { setSay(e.message); }
     setWait("");
   };
+  const way = async () => { // 🍰 Dec 30: "From where to where? Who attacks what?" → roles, order and names by themselves
+    setWait("way"); setSay("");
+    try {
+      const r = await placesWay(ask, lang);
+      if (!r.places.length) setSay(`We could not find ${r.lost.length ? r.lost.join(", ") : "these places"}. Add the country, for example “Metema, Ethiopia”.`);
+      else { put(r.places); setAskOpen(false); setSay(r.lost.length ? `We could not find: ${r.lost.join(", ")}. Add ${r.lost.length > 1 ? "them" : "it"} below with the country.` : r.no_start ? "The red arrow needs a start: write where the attack came from in “Starts at”." : ""); }
+    } catch (e) { setSay(e.message); }
+    setWait("");
+  };
+  const noWay = places.length > 0 && !places.some((p) => p.role === "attack") && places.filter((p) => p.role === "road").length < 2;
   return (
     <div className="grid gap-2 text-sm">
+      {askOpen || !places.length ? (
+        <div className="grid gap-2 rounded-2xl border-2 border-brand p-3">
+          <p className="text-base font-extrabold">🗺️ From where to where? <span className="text-sm font-semibold text-muted">Write in any language.</span></p>
+          {[["from", "🚩 Starts at", "Gondar"], ["via", "🛣️ Goes through (you can leave it empty)", "Azezo, Metema"], ["to", "🏁 Goes to", "Gallabat"], ["attack", "🎯 Attacked places (you can leave it empty)", "Gallabat, Doka"]].map(([k, label, eg]) => (
+            <label key={k} className="font-bold">{label}<input className="input mt-1 py-1.5 font-geez text-base" maxLength={120} placeholder={`for example ${eg}`} value={ask[k]} onChange={(e) => setAsk((o) => ({ ...o, [k]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!wait) way(); } }} /></label>))}
+          <button type="button" className="btn-brand justify-self-start py-2" disabled={Boolean(wait) || !Object.values(ask).some((x) => x.trim())} onClick={way}>{wait === "way" ? "⏳ Finding the places…" : "✅ Make my map"}</button>
+        </div>
+      ) : <button type="button" className="chip justify-self-start font-bold" onClick={() => setAskOpen(true)}>🗺️ From where to where? Make the map again</button>}
+      {noWay && <p role="alert" className="rounded-xl border-2 border-sun p-2 font-bold">This map has no road and no red arrow yet: it only shows the {places.length > 1 ? "names" : "name"}. For a road, set two places to “🛣️ On the road”.</p>}
       {text.trim() && <button type="button" className="chip justify-self-start font-bold" disabled={Boolean(wait)} onClick={read}>{wait === "read" ? "⏳ Reading your scene…" : "🤖 Find the places in this scene"}</button>}
       {places.map((p, k) => (
         <div key={k} className="grid gap-1 rounded-xl border-2 border-line p-2 sm:flex sm:items-center sm:gap-2">
@@ -191,13 +214,13 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
         {!isMap && !WORLD_OPTS[value.id] && <label className="text-sm font-bold text-muted">The flag at the gate<select className="input mt-1 block !w-auto py-2 text-base text-ink" value={value.flag} onChange={(e) => set({ flag: e.target.value })}>{FLAGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         {texts && texts.length > 1 && <label className="w-full min-w-0 text-sm font-bold text-muted sm:w-auto">On which scene?<select className="input mt-1 block !w-auto max-w-full py-2 text-base text-ink" value={at} onChange={(e) => onAt(Number(e.target.value))}>{texts.map((t, i) => <option key={i} value={i}>{i + 1}. {(t || "").slice(0, 38)}</option>)}</select></label>}
       </div>
-      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· {isMap ? 14 : 8} seconds{isMap ? ": through the clouds, low along the road, then the attacks from above" : WORLD_OPTS[value.id] ? ". The picture here is a sample; your film gets the light you chose" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : ""}</span></p>
+      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· {shotSecs(value)} seconds{isMap ? ": through the clouds, low along the road, then the attacks from above" : WORLD_OPTS[value.id] ? ". The picture here is a sample; your film gets the light you chose" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : ""}</span></p>
       {children}
     </div>
   );
 }
 
-export function ShotBox({ scene, onChange, onRemove, kind, owner, gate, lang }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
+export function ShotBox({ scene, onChange, onWhole, onRemove, kind, owner, gate, lang }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
   const now = scene.footage?.shot || null;
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -205,7 +228,7 @@ export function ShotBox({ scene, onChange, onRemove, kind, owner, gate, lang }) 
   const use = async () => {
     if (gate?.()) return;
     setBusy(true); setErr("");
-    try { onChange(await makeShot(draft)); setDraft(null); } catch (e) { setErr(e.message); }
+    try { onChange(await makeShot(draft, wantsWhole(cleanShot(draft), scene.text, lang))); setDraft(null); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   if (draft) return (
@@ -221,6 +244,7 @@ export function ShotBox({ scene, onChange, onRemove, kind, owner, gate, lang }) 
     <div className="mt-3 rounded-2xl border-2 border-good p-3">
       <p className="text-sm font-extrabold">🛠️ 3D scene · {shotWords(now)}</p>
       {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
+      {speakSecs(scene.text, lang) < shotSecs(now) - 2 && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
       <p className="mt-1 text-xs font-bold text-muted">It moves in your finished film. This is a still picture of it.</p>
       <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-1.5 text-sm" onClick={() => setDraft(now)}>✏️ Change</button><button type="button" className="btn-line py-1.5 text-sm" onClick={onRemove}>✕ Remove the 3D scene</button></div>
     </div>
@@ -242,12 +266,17 @@ export async function findShots(lang, kind, scenes, more = false, alive = () => 
 }
 export const shotsPay = (list, kind, owner) => { const usd = list.reduce((n, x) => n + (owner ? shotCostUsd(cleanShot(x.shot)) : shotPrice(cleanShot(x.shot), kind)), 0); return `${owner ? "👑 " : "+ "}${money(usd)}`; };
 export const shotsWait = (list) => `~${Math.round(list.reduce((n, x) => n + shotMin(x.shot), 0))} min more`;
-const speaks = (t, lang) => (t || "").length / (lang === "ti" || lang === "am" ? 7.8 : 15); // seconds the narrator needs, about
-export function ShotOffers({ offers, off, setOff, onShot, texts, kind, owner, lang }) {
+function WholeTick({ on, set, says, full }) { // 🗺️ the scene is shorter than its 3D film
+  return (
+    <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span>Show the whole 3D film ({full} s)<span className="block text-xs text-muted">{on ? `The narrator speaks about ${says} s, then the music plays until the film ends.` : `The narrator speaks about ${says} s, so only the last ${says} s of the film are shown.`}</span></span></label>
+  );
+}
+export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, owner, lang }) {
   const [open, setOpen] = useState(null);
   return (
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
-      {offers.map((x) => { const gone = Boolean(off[x.n]), full = x.shot.id === "map" ? 14 : 8, says = Math.round(speaks(texts[x.n - 1], lang)); return (
+      {offers.map((x) => { const gone = Boolean(off[x.n]), full = shotSecs(x.shot), says = Math.round(speakSecs(texts[x.n - 1], lang)), all = x.whole ?? wantsWhole(x.shot, texts[x.n - 1], lang); return (
         <div key={x.n} className={`min-w-0 rounded-2xl border-2 p-3 ${gone ? "border-line opacity-60" : "border-good"}`}>
           <p className="text-base font-extrabold">{gone ? "✕ Not in 3D" : "✅"} Scene {x.n} · {x.tag}</p>
           {open === x.n ? (
@@ -257,7 +286,7 @@ export function ShotOffers({ offers, off, setOff, onShot, texts, kind, owner, la
               {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
               <div className="min-w-0"><p className="font-geez text-sm font-bold">{shotWords(cleanShot(x.shot))}</p>
                 <p className="mt-1 line-clamp-2 font-geez text-sm text-muted">“{texts[x.n - 1] || ""}”</p>
-                {!gone && says > 0 && says < full - 2 && <p className="mt-1 text-xs font-bold text-muted">This scene is about {says} s long, so your film shows the last {says} s of the {full} s.</p>}
+                {!gone && says > 0 && says < full - 2 && <WholeTick on={all} set={(v) => onWhole(x.n, v)} says={says} full={full} />}
                 <p className="mt-1 text-sm font-bold">{shotsPay([x], kind, owner)}</p>
                 <p className="mt-1 flex flex-wrap gap-4"><button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOff((o) => ({ ...o, [x.n]: !o[x.n] }))}>{gone ? "↩ Bring it back" : "✕ Remove"}</button>
                   {!gone && <button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOpen(x.n)}>✏️ Change</button>}</p></div>

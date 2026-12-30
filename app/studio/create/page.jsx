@@ -1,6 +1,7 @@
 "use client";
 
 import ChangeWords, { changeWord } from "../../../components/ChangeWords";
+import EditChat from "../../../components/EditChat"; // 💬 Dec 30: the chatbot inside an edit
 import { cutSentences, matchSentences } from "../../../components/sentences";
 import { readBig, bigScenes, sayIn, noNumber, withWord } from "../../../components/bigGraphic";
 import Link from "next/link";
@@ -18,12 +19,12 @@ import PictureViewer from "../../../components/PictureViewer";
 import { PictureLoading } from "../../../components/PictureFix";
 import StudioShowcase, { PICKS } from "../../../components/StudioShowcase";
 import findLang from "../../../components/findLang";
-import { FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
+import { FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, wantsWhole, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
 import {
-  writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
+  editPaid, writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
@@ -402,8 +403,9 @@ const realPic = (s) => Boolean(s.pic === null ? /\/real-/.test(s.pv?.key || "") 
 // clipWas = what the scene showed before, for "Remove the clip".
 const SHOT_KINDS = ["docu", "news", "movie", "series"]; // 🛠️ 3D scenes: never cartoons
 const FOOT_ASK_KINDS = ["docu", "news"]; // the Easy chat offers clips here; the Editor's button is in every kind but animation
-const withClip = (s, t) => ({ ...s, footage: { ...t.footage }, clipWas: s.footage ? s.clipWas || null : { pic: s.pic ?? null, pv: s.pv || null, real: Boolean(s.real), motion: Boolean(s.motion) }, pic: null, real: false, pv: { key: t.image, url: t.url }, motion: false, fixOpen: false });
-const noClip = (s) => ({ ...s, footage: null, clipWas: null, pic: s.clipWas?.pic ?? null, pv: s.clipWas?.pv || null, real: Boolean(s.clipWas?.real), motion: Boolean(s.clipWas?.motion) });
+const wholeSecs = (f) => (f?.whole ? { seconds: f.seconds } : {}); // 🗺️ Dec 30: the scene is as long as its 3D film
+const withClip = (s, t) => ({ ...s, footage: { ...t.footage }, clipWas: s.footage ? s.clipWas || null : { pic: s.pic ?? null, pv: s.pv || null, real: Boolean(s.real), motion: Boolean(s.motion) }, pic: null, real: false, pv: { key: t.image, url: t.url }, motion: false, fixOpen: false, ...wholeSecs(t.footage) });
+const noClip = (s) => ({ ...s, ...(s.footage?.whole ? { seconds: 5 } : {}), footage: null, clipWas: null, pic: s.clipWas?.pic ?? null, pv: s.clipWas?.pv || null, real: Boolean(s.clipWas?.real), motion: Boolean(s.clipWas?.motion) });
 const plainReal = (s) => realPic(s) && !s.footage; // a leader's photo keeps its credit line; a clip has its own mark
 // ✏️ Dec 23 (Fik: the sample check must be a piece of cake): the one-tap reasons to redraw a picture (Easy chat + Editor)
 const FIX_REASONS = [["🙂 Wrong face", "the people's faces are wrong — they must look like the people of the story's real place"],
@@ -1159,7 +1161,7 @@ export default function StudioCreate() {
         + (hasBookends && !editBase ? (opening.on ? cardSecs("opening", sc) : 0) + (closing.on ? cardSecs("closing", sc) : 0) : 0); // 🎬 opening / closing
       const presenter = brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null; // 🎤 the AI presenter is for NEWS only (Fik, Dec 12): not stories, ads, documentaries or series
       if (editBase) { // ✏️ an edit pays only for the new / changed scenes (at least $1)
-        const now = sc.map((s) => ({ text: (s.text || "").trim(), prompt: s.prompt || "", image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
+        const now = sc.map((s) => ({ what_moves: s.motion ? s.whatMoves || "" : "", text: (s.text || "").trim(), prompt: s.prompt || (s.pic === null && s.pv?.key && s.motion ? s.draw || "" : ""), image: s.pic !== null && s.pic !== undefined ? libKeys[pics[s.pic]] || "new" : s.pv?.key || null,
           draw: (s.pic !== null && s.pic !== undefined) || s.pv?.key ? "" : s.draw || "", motion: Boolean(s.motion), seconds: s.seconds, headline: kind === "news" ? (s.headline || "").trim() : "",
           gentle: Boolean(s.motion && s.gentle), move: s.motion ? null : s.move || null, // (same as the job, so unchanged scenes aren't paid again)
           points: POINT_KINDS.includes(kind) ? (s.points || []).map((x) => x.trim()).filter(Boolean).slice(0, 5) : [], date: DATE_KINDS.includes(kind) ? (s.date || "").trim() : "",
@@ -1168,7 +1170,7 @@ export default function StudioCreate() {
         const changed = voiceNew ? sc.map((_, i) => i) : editChanges(now, editBase.job.scenes);
         const keptSecs = sc.reduce((n, x, i) => (changed.includes(i) ? n : n + Math.max(Number(x.seconds) || 0, x.text ? readSeconds(x.text, kind || "news", editBase.job.speed || 1) : 0, 3)), 0);
         return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, minimum: EDIT_MINIMUM, speed: editBase.job.speed || 1, youtubeCopy: ytCopy,
-          scenes: changed.map((i) => sc[i]), changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
+          scenes: editPaid(changed, now, sc, editBase.job), changed, changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.plain && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
       return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
@@ -1178,7 +1180,10 @@ export default function StudioCreate() {
     () => quoteJobFor(scenes),
     [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets, account?.own_rate],
   );
-  const editedSet = new Set(editBase ? jobForQuote.scenes : []); // the scenes that are made again
+  const editedSet = new Set(editBase ? (jobForQuote.changed || []).map((i) => scenes[i]) : []); // the scenes that are made again
+  const editWork = editBase && !isVoice ? { // ✏️ Dec 30: said BEFORE Make: what is made new, what stays
+    again: jobForQuote.changedCount || 0, clipsNew: (jobForQuote.scenes || []).filter((x) => x.motion).length, clipsKept: (jobForQuote.scenes || []).filter((x) => x.clipKept).length + scenes.filter((x) => x.motion && !editedSet.has(x)).length } : null;
+  const editWorkWords = editWork ? [`${editWork.again} of ${scenes.length} scenes are made again`, editWork.clipsKept ? `🎥 ${editWork.clipsKept} AI clip${editWork.clipsKept > 1 ? "s stay" : " stays"} (not made again, not paid)` : "", editWork.clipsNew ? `🎥 ${editWork.clipsNew} AI clip${editWork.clipsNew > 1 ? "s are" : " is"} made new` : ""].filter(Boolean).join(" · ") : "";
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   // ⭐ Dec 26: the plan's credit always counts; what waits on an unfinished payment comes back with the next order
@@ -1458,13 +1463,13 @@ export default function StudioCreate() {
       setScene(i, { lookBusy: false });
     } catch (e) { setScene(i, { lookBusy: false, lookErr: e.message || "Could not save it — try again." }); }
   }
-  async function checkAll() {
+  async function checkAll(only = null) { // only = the scene numbers (from 0) to look at
     setChkBusy("Getting the pictures ready…");
     try {
       const items = [];
       for (let i = 0; i < scenes.length; i++) {
         const s = scenes[i];
-        if ((s.pic === null && !s.pv?.key) || realPic(s)) continue;
+        if ((s.pic === null && !s.pv?.key) || realPic(s) || (Array.isArray(only) && !only.includes(i))) continue;
         const key = await sceneKey(s);
         const near = [i - 1, i + 1].filter((k) => k >= 0 && k < scenes.length).map((k) => `scene ${k + 1}: ${scenes[k].text}`).join(" | ");
         if (key) items.push({ n: i + 1, key, text: s.text, near });
@@ -1480,6 +1485,38 @@ export default function StudioCreate() {
     }, 4000);
     return () => clearTimeout(t);
   }, [chk]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 🖼️ Dec 30 (Fik about his edited film: "the voice talks about something, the picture is another thing"): scenes with really new words and the OLD picture
+  const wordsOf = (t) => new Set((t || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
+  const newTalk = (now, was) => { const a = wordsOf(now), b = wordsOf(was); return a.size > 2 && [...a].filter((w) => b.has(w)).length / a.size < 0.6; }; // (one changed name is not a new story)
+  const [talkSeen, setTalkSeen] = useState({}); // "scene words" that were checked or kept
+  const picId = (x) => (x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || pics[x.pic] : x.pv?.key || "");
+  const oldPicture = () => scenes.map((x, i) => ({ x, i })).filter(({ x }) => {
+    const id = picId(x);
+    if (!id || realPic(x) || x.footage || talkSeen[`${id}|${x.text}`]) return false;
+    const was = editBase ? (editBase.job.scenes || []).filter((y) => y.image === id).map((y) => y.text) : x.pic === null && pv?.stage === "drawing" && x.pv?.key && pvTextOf.current[id] ? [pvTextOf.current[id]] : [];
+    return was.length > 0 && was.every((t) => newTalk(x.text, t));
+  }).map(({ i }) => i);
+  const pvTextOf = useRef({}); // the words each picture was drawn for
+  useEffect(() => { if (!editBase) scenes.forEach((x) => { if (x.pic === null && x.pv?.key && !pvTextOf.current[x.pv.key]) pvTextOf.current[x.pv.key] = x.text; }); }, [scenes, editBase]);
+  const talkPanel = () => {
+    const l = isVoice || kind === "ad" ? [] : oldPicture();
+    if (!l.length) return null;
+    const seen = () => setTalkSeen((o) => ({ ...o, ...Object.fromEntries(l.map((i) => [`${picId(scenes[i])}|${scenes[i].text}`, true])) }));
+    return (
+      <div className="rounded-2xl border-2 border-sun p-4" data-old-pictures>
+        <p className="text-lg font-extrabold">🖼️ {l.length === 1 ? `Scene ${l[0] + 1} has new words, but its old picture` : `${l.length} scenes have new words, but their old pictures`}</p>
+        <p className="mt-1 text-sm font-semibold text-muted">{l.length > 1 ? `Scenes ${l.map((i) => i + 1).join(", ")}. ` : ""}Our AI looks if the picture still fits what the narrator says now. Checking is free.</p>
+        <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn-brand py-2" disabled={Boolean(chkBusy) || Boolean(chk && !chk.done)} onClick={() => { seen(); checkAll(l); }}>🔍 Check {l.length === 1 ? "this picture" : `these ${l.length} pictures`}</button>
+          <button type="button" className="btn-line py-2" onClick={seen}>They are right, keep them</button></div>
+      </div>
+    );
+  };
+  const borrow = (i, k) => { // ↔ the picture of the scene before / after
+    const from = scenes[k];
+    setScene(i, { pic: from.pic ?? null, pv: from.pv ? { ...from.pv } : null, real: Boolean(from.real), motion: false, move: from.move === "pan_left" ? "pan_right" : "pan_left" });
+    setChk((o) => (o ? { ...o, fixed: { ...o.fixed, [i + 1]: "ok" } } : o));
+  };
+  const canBorrow = (k) => scenes[k] && !scenes[k].footage && (scenes[k].pic !== null && scenes[k].pic !== undefined ? true : Boolean(scenes[k].pv?.key));
   async function fixProblems(list) { // 🔄 3 at a time
     const queue = [...list];
     const one = async () => {
@@ -2039,20 +2076,20 @@ export default function StudioCreate() {
     let error = "";
     for (const x of list) {
       say?.(`Adding the 3D scenes: ${done.length + bad.length + 1} of ${list.length}`);
-      try { got[t[x.n - 1]] = await makeShot(x.shot); done.push(x.n); thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
+      try { got[t[x.n - 1]] = await makeShot(x.shot, x.whole ?? wantsWhole(x.shot, t[x.n - 1], langRef.current || lang)); done.push(x.n); thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
     }
     if (scenes.length) setScenes((l) => l.map((y) => (got[y.text] && !y.footage ? withClip(y, got[y.text]) : y)));
     else shotWait.current = [...shotWait.current.filter((w) => !got[w.text]), ...Object.entries(got).map(([text_, t_]) => ({ text: text_, t: t_ }))];
     return { done, bad, thumbs, error };
   };
-  const ai3dCard = () => <ShotOffers offers={ai3d.offers} off={ai3d.off} setOff={(f) => setAi3d((o) => ({ ...o, off: f(o.off) }))} onShot={(n, shot) => setAi3d((o) => ({ ...o, offers: o.offers.map((x) => (x.n === n ? { ...x, shot } : x)) }))}
+  const ai3dCard = () => <ShotOffers offers={ai3d.offers} off={ai3d.off} setOff={(f) => setAi3d((o) => ({ ...o, off: f(o.off) }))} onShot={(n, shot) => setAi3d((o) => ({ ...o, offers: o.offers.map((x) => (x.n === n ? { ...x, shot } : x)) }))} onWhole={(n, whole) => setAi3d((o) => ({ ...o, offers: o.offers.map((x) => (x.n === n ? { ...x, whole } : x)) }))}
     texts={ai3d.texts || []} kind={kind || "docu"} owner={owner} lang={lang} />;
   const ai3dTotal = () => { const l = ai3d.offers.filter((x) => !ai3d.off[x.n]); return l.length ? <p className="mt-3 text-base font-extrabold">{l.length} scene{l.length === 1 ? "" : "s"} in 3D: {shotsPay(l, kind || "docu", owner)} · {shotsWait(l)}</p> : null; };
   const ai3dPanel = () => { // 🎛️ Editor + every edit: one button on top of the scenes
     if (isVoice || !SHOT_KINDS.includes(kind) || !scenes.length) return null;
     const on = ai3d.offers.filter((x) => !ai3d.off[x.n]), here = scenes.filter((x) => x.footage?.shot).length, fresh = ai3d.status === "done" && ai3d.sig === ai3dSig();
     return (
-      <div className="card border-2 border-line p-5">
+      <div className="card border-2 border-line p-5" data-ai3d>
         <p className="text-lg font-extrabold">🛠️ 3D scenes <span className="text-sm font-semibold text-muted">{here ? `${here} in your film` : "maps, attacks, vehicles, planes, ships"}</span></p>
         {ai3d.status === "working" ? <p className="mt-2 font-bold" role="status">⏳ Our AI is reading your {scenes.length} scenes… (up to 1 minute)</p>
           : !fresh || !ai3d.offers.length ? <button type="button" className="btn-line mt-2 py-2" onClick={() => { if (!upGate()) ai3dRun(true); }}>🤖 Pick the scenes for me</button> : null}
@@ -2102,7 +2139,8 @@ export default function StudioCreate() {
   const drawAskNow = () => {
     if (isNews() && allMine()) return { text: "Your photos are on every scene, so there is nothing to draw.", chips: [{ label: "✅ Show me my video", act: { do: "news_ready" } }] };
     const n = toDraw(), nPics = picCount(false, n); // the scenes + about 3 character / place cards
-    const old = pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "";
+    const ff = footRef.current, noClips = FOOT_ASK_KINDS.includes(kindRef.current || kind) && ff.sig === footSig() && !scenes.some((x) => x.footage && !x.footage.shot) && !ff.offers.length ? (ff.status === "done" ? "🎞️ I looked for free real clips: nothing really shows your story.\n\n" : ff.status === "failed" ? "🎞️ I could not search for free real clips right now. You find “🎞️ Find a free real clip” under each scene.\n\n" : "") : "";
+    const old = noClips + (pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "");
     const free = owner ? "👑 free for you" : signedIn() && account?.free_left > 0 ? `free — ${account.free_left} free pictures left` : "";
     if (n < 4) return { text: `${old}Shall I draw the pictures now? (about ${nPics} pictures · ${free || money(nPics * picturePrice(kind))})`,
       chips: [{ label: "🎨 Yes, draw my pictures", act: { do: "draw_pictures", few: false } }, { label: "✏️ Change something first", act: { do: "none" } }] };
@@ -2251,7 +2289,7 @@ export default function StudioCreate() {
     askedRef.current.footage = false;
     const mine = () => footRef.current.sig === sig;
     searchClips({ kind, title, scenes: scenes.map((x) => x.text), skip }, mine)
-      .then((r) => { if (mine()) setFootBoth({ ...FOOT_EMPTY, sig, status: "done", id: r.id, offers: r.offers }); })
+      .then((r) => { if (mine()) setFootBoth({ ...FOOT_EMPTY, sig, status: "done", id: r.id, offers: r.offers, libs: r.libs || null }); })
       .catch(() => { if (mine()) setFootBoth({ ...FOOT_EMPTY, sig, status: "failed" }); }); // (only an extra: the film goes on)
   }, [uiMode, kind, scenes, step, pv, account, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatAct = async (a) => { // the last question may have to wait a moment for the search
@@ -2284,6 +2322,46 @@ export default function StudioCreate() {
       </details>
     ) : null;
   };
+  const clipsAdd = async (list, say) => { // our own copy of each clip, then it is the scene's picture -> {got, bad}
+    const got = [], bad = [];
+    await Promise.all(list.map(async (x) => {
+      try { got.push({ n: x.n, t: await copyClip(footRef.current.id, x.clip.id) }); } catch (e) { bad.push(x.n); }
+      say?.(`Adding the real clips: ${got.length + bad.length} of ${list.length}`);
+    }));
+    got.sort((x, y) => x.n - y.n); bad.sort((x, y) => x - y);
+    const words = Object.fromEntries(got.map((x) => [scenes[x.n - 1]?.text, x.t]));
+    setScenes((l) => l.map((x) => (words[x.text] && !x.footage?.shot ? withClip(x, words[x.text]) : x)));
+    return { got, bad };
+  };
+  const clipsFind = () => { // 🎞️ look for the whole film (Editor + every edit: only when tapped)
+    const sig = footSig(), mine = () => footRef.current.sig === sig;
+    setFootBoth({ ...FOOT_EMPTY, sig, status: "working" });
+    const skip = scenes.map((x, i) => (x.footage || realPic(x) || x.motion ? i + 1 : 0)).filter(Boolean); // (never over an AI video or a real photo)
+    searchClips({ kind, title, scenes: scenes.map((x) => x.text), skip }, mine)
+      .then((r) => { if (mine()) setFootBoth({ ...FOOT_EMPTY, sig, status: "done", id: r.id, offers: r.offers, libs: r.libs || null }); })
+      .catch((e) => { if (mine()) setFootBoth({ ...FOOT_EMPTY, sig, status: "failed", error: e.message }); });
+  };
+  const [clipsBusy, setClipsBusy] = useState("");
+  const clipsPanel = () => { // 🎞️ Dec 30 (Fik: "I didn't find that it says I found free footage… put it somewhere noticeable"): always there, also when nothing was found
+    if (isVoice || !scenes.length || kind === "anim") return null;
+    const f = foot, here = scenes.filter((x) => x.footage && !x.footage.shot).length, fresh = f.sig === footSig(), on = f.offers.filter((x) => !f.off[x.clip.id]);
+    return (
+      <div className={`card border-2 p-5 ${fresh && f.status === "done" && on.length ? "border-sun" : "border-line"}`} data-free-clips>
+        <p className="text-lg font-extrabold">🎞️ Free real clips <span className="text-sm font-semibold text-muted">{here ? `${here} in your film` : "real film from free libraries, no cost"}</span></p>
+        {fresh && f.status === "working" ? <p role="status" className="mt-2 font-bold"><span className="inline-block animate-spin">⏳</span> Searching the free libraries for your story… (up to 1 minute)</p>
+          : fresh && f.status === "done" && f.offers.length ? <>
+            <p className="mt-1 font-bold">I found {f.offers.length} for your film. Play {f.offers.length === 1 ? "it" : "them"} first: {f.offers.length === 1 ? "it" : "they"} must really show what your story says.{editBase ? " A scene that gets a clip is made again." : ""}</p>
+            <FreeClipOffer offers={f.offers} off={f.off} setOff={(g) => setFootBoth((o) => ({ ...o, off: g(o.off) }))} scenes={scenes} />
+            <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn-brand py-2" disabled={!on.length || Boolean(clipsBusy)} onClick={async () => { if (upGate()) return; setClipsBusy("⏳ Adding…"); const r = await clipsAdd(on, (t) => setClipsBusy(`⏳ ${t}`)); setClipsBusy(""); setFootBoth((o) => ({ ...o, offers: o.offers.filter((x) => r.bad.includes(x.n)), sig: footSig(), note: r.bad.length ? `Scene ${r.bad.join(", ")} could not be copied.` : "" })); askedRef.current.footage = true; }}>{clipsBusy || `✅ Add ${on.length === 1 ? "this clip" : `these ${on.length} clips`} · free`}</button>
+              <button type="button" className="btn-line py-2" onClick={() => { askedRef.current.footage = true; setFootBoth((o) => ({ ...o, offers: [], status: "", sig: "" })); }}>🚫 No, thanks</button></div></>
+          : <>
+            {fresh && f.status === "done" && <p className="mt-2 font-bold">{f.note || (here ? "Your clips are in the film." : "Nothing found that really shows your story.")} You can search with your own words: open a scene and tap “🎞️ Find a free real clip”.</p>}
+            {fresh && f.status === "failed" && <p role="alert" className="mt-2 font-bold text-accent">⚠️ The free libraries did not answer. Please try again.</p>}
+            <button type="button" className="btn-line mt-2 py-2" onClick={() => { if (!upGate()) clipsFind(); }}>{fresh && f.status ? "🔁 Search again" : "🔍 Look for free real clips"}</button></>}
+        {owner && fresh && f.libs && <p className="mt-2 text-xs font-bold text-muted">👑 searched: {f.libs.join(", ")}</p>}
+      </div>
+    );
+  };
   const clipGone = (x, i) => {
     const bare = !x.clipWas?.pv?.key && (x.clipWas?.pic ?? null) === null; // (nothing was there before the clip)
     const draw = bare && !editBase && pv?.stage === "drawing" && (pv.texts || []).includes(x.text);
@@ -2297,7 +2375,7 @@ export default function StudioCreate() {
       search={() => ({ kind, title, scenes: scenes.map((y) => y.text) })} onAdd={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))}
       onRemove={() => clipGone(x, i)}
       onStart={(from) => setScene(i, { footage: { ...x.footage, from } })} />}
-    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))} onRemove={() => clipGone(x, i)} />}
+    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v }, seconds: v ? x.footage.seconds : 5 })} onRemove={() => clipGone(x, i)} />}
   </>);
 
   // 💬 Dec 19: what Hehu (the Easy-mode chat) may do — each action uses the page's own buttons, nothing that pays
@@ -2567,6 +2645,7 @@ export default function StudioCreate() {
         case "pick_3d": { // the customer typed "add 3D", "make the attack in 3D"…
           if (!SHOT_KINDS.includes(kindRef.current || kind)) return "3D scenes are for documentaries, news, short movies and series";
           if (!shotTexts().some((x) => String(x || "").trim())) return "First I need your story. Then I pick the 3D scenes for you";
+          if (editBase || !chatOn) { ai3dRun(true); setTimeout(() => document.querySelector("[data-ai3d]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); return "🛠️ I am reading your scenes for 3D. Look at the box “3D scenes” in a moment: you say yes there"; }
           askedRef.current.ai3d = false; setAi3d(AI3D_EMPTY); ai3dRef.current = AI3D_EMPTY;
           return { note: "", ask: ai3dAsk(true) };
         }
@@ -2577,7 +2656,7 @@ export default function StudioCreate() {
           const x = shotRef.current, texts = shotTexts(), i = Math.min(x.at, texts.length - 1);
           if (upGate()) return { note: "", ask: shotAsk() };
           let t;
-          try { t = await makeShot(x.shot); } catch (e) { return { warn: `The 3D scene could not be added: ${e.message}`, ask: shotAsk() }; }
+          try { t = await makeShot(x.shot, wantsWhole(x.shot, texts[i], langRef.current || lang)); } catch (e) { return { warn: `The 3D scene could not be added: ${e.message}`, ask: shotAsk() }; }
           if (scenes.length) setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)));
           else shotWait.current = [...shotWait.current.filter((w) => w.text !== texts[i]), { text: texts[i], t }]; // (the scenes are made in the next step)
           await new Promise((z) => setTimeout(z, 60));
@@ -2590,14 +2669,7 @@ export default function StudioCreate() {
           const f = footRef.current, want = f.offers.filter((x) => !f.off[x.clip.id]);
           askedRef.current.footage = true;
           if (!want.length) return { note: "No real clips: you removed them all", ask: drawAsk() };
-          const got = [], bad = [];
-          await Promise.all(want.map(async (x) => {
-            try { got.push({ n: x.n, t: await copyClip(f.id, x.clip.id) }); } catch (e) { bad.push(x.n); }
-            a.onProgress?.(`Adding the real clips: ${got.length + bad.length} of ${want.length}`);
-          }));
-          got.sort((x, y) => x.n - y.n); bad.sort((x, y) => x - y);
-          const words = Object.fromEntries(got.map((x) => [scenes[x.n - 1]?.text, x.t]));
-          setScenes((l) => l.map((x) => (words[x.text] && !x.footage?.shot ? withClip(x, words[x.text]) : x)));
+          const { got, bad } = await clipsAdd(want, a.onProgress);
           await new Promise((r) => setTimeout(r, 60)); // (the next question counts the pictures that are still needed)
           const nx = await actRef.current({ do: "next_step" });
           return { note: got.length ? `🎞️ Real clip${got.length === 1 ? "" : "s"} on scene ${got.map((x) => x.n).join(", ")}${bad.length ? ` · scene ${bad.join(", ")} could not be copied and gets an AI picture` : ""}` : "",
@@ -2696,6 +2768,18 @@ export default function StudioCreate() {
           if (!text.trim() || step >= 5 || hehuSummary.drawing || pvReady > 0 || kind === "voice") return "";
           if (!(kindRef.current || kind)) return { note: "", ask: kindAsk() };
           return { note: "", ask: !voiceSaid ? voiceAsk(langNow) : drawAsk() };
+        case "set_music_mode": {
+          if (!["auto", "ai", "none"].includes(a.mode)) return "";
+          setBrandState((b) => ({ ...b, music: a.mode === "none" ? "" : a.mode, ...(a.mode === "none" ? { pick_intro: "", pick_outro: "" } : {}) }));
+          return a.mode === "none" ? "No music now" : a.mode === "ai" ? "🎼 Our AI makes new music for this film" : "🎵 Our AI picks other songs by the mood. You can choose each song yourself in the 🎵 Music box below";
+        }
+        case "open_scene": {
+          if (!scenes[n]) return `This film has scenes 1 to ${scenes.length}`;
+          if (easyEdit) setEasyOpen(n); else setScene(n, { shut: false });
+          setTimeout(() => document.getElementById(`scene-${n + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+          return `Scene ${n + 1} is open`;
+        }
+        case "find_clips": clipsFind(); setTimeout(() => document.querySelector("[data-free-clips]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); return "🎞️ I am searching the free libraries. Look at the box “Free real clips”";
         case "ready": setHehuReady(true); return "";
         default: return "";
       }
@@ -2937,7 +3021,7 @@ export default function StudioCreate() {
             // never gets the old caption too (a real photo keeps its credit line)
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !plainReal(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
             people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
-            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot } : {}) } } : {}), // 🎞️
+            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : {}) } : {}) } } : {}), // 🎞️
             ...((s.gfx && !noNumber(s.gfx, s.gfxAsk)) || capCard(s) ? { gfx: noNumber(s.gfx, s.gfxAsk) ? capCard(s) : s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
@@ -3087,7 +3171,7 @@ export default function StudioCreate() {
               }}>♻️ Bring back my picture fixes from today</button>
               {editRestored !== null && <> Your changes from {editRestored} came back. <button className="underline" onClick={() => { try { localStorage.removeItem(EDIT_SAVE(editBase.id)); } catch (e) { /* fine */ } window.location.reload(); }}>↺ Start again from the video</button></>}</p>
             <p className="text-sm font-semibold text-muted">
-              Only the new or changed scenes are made again{jobForQuote.changedCount !== undefined ? ` (now ${jobForQuote.changedCount} of ${scenes.length})` : ""} — and only those are paid.
+              {editWorkWords}. Only what you change is paid: new words = a new voice, the same picture and the same AI clip.{editBase.job.scenes.some((x) => x.motion) && !(editBase.job.clips_kept || []).length ? " (This video was made before our update of Dec 30, so its raw AI clips were not kept: an AI video scene you change gets a new clip this one time.)" : ""}
               The voice, music and look stay as in your video. The video you have now is kept.
             </p>
           </div>
@@ -3140,7 +3224,7 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{scenes.length > 0 && <div className="mt-3">{clipsPanel()}</div>}{talkPanel() && <div className="mt-3">{talkPanel()}</div>}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
@@ -3499,6 +3583,11 @@ export default function StudioCreate() {
                   <button type="button" className="btn-line py-2 text-sm" onClick={() => setEasyMore((v) => !v)}>{easyMore ? "▴ Fewer choices" : "⚙️ More: moving scenes, graphics, opening and closing, check pictures"}</button>
                 </div>
               )}
+              {editBase && !isVoice && scenes.length > 0 && <EditChat ask={(m, st) => askHehu(m, st, chatLang)} act={(a) => actRef.current(a)} state={() => ({ editing: true, kind, language: lang, title, voice: brand.voice, subtitles: subs,
+                  scene_words: scenes.map((x, i) => `${i + 1}${x.footage?.shot ? " [3D]" : x.footage ? " [real clip]" : x.motion ? " [AI video]" : ""}: ${(x.text || "").slice(0, scenes.length > 90 ? 60 : 110)}`) })}
+                note={editWork.again ? `${editWorkWords}.` : "Nothing is changed yet."} price={editWork.again ? (owner ? `👑 our cost ${money(q.cost)}, you pay $0.` : `${money(toPay)} when you tap Make it.`) : ""} onLook={(k) => { if (easyEdit) setEasyOpen(k - 1); }} />}
+              {talkPanel()}
+              {clipsPanel()}
               {ai3dPanel()}
               {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
                 <div className="card border-2 border-sun p-5">
@@ -3746,14 +3835,14 @@ export default function StudioCreate() {
                   {gfxRun?.found === 0 && <p className="mt-3 text-sm font-bold text-muted">The AI found no good places for graphics in this story.</p>}
                 </div>
               )}
-              {!isVoice && scenes.length > 1 && !(easyEdit && !easyMore && !chk) && ( // 🔍 Dec 19: check all pictures against their scenes
+              {!isVoice && scenes.length > 1 && !(easyEdit && !easyMore && !chk && !chkBusy) && ( // 🔍 Dec 19: check all pictures against their scenes
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-xl font-bold">🔍 Check all pictures</h2>
                       <p className="text-sm text-muted">Our AI looks at every picture and compares it with its scene: the right people, the right place (still in the pit?), day or night, cut-off heads. Free.</p>
                     </div>
-                    <button className="btn-line py-2 text-sm" disabled={Boolean(chkBusy) || (chk && !chk.done)} onClick={checkAll}>
+                    <button className="btn-line py-2 text-sm" disabled={Boolean(chkBusy) || (chk && !chk.done)} onClick={() => checkAll()}>
                       {chkBusy ? `⏳ ${chkBusy}` : chk && !chk.done ? `⏳ Checked ${chk.checked} of ${chk.total}…` : chk ? "🔍 Check again" : "🔍 Check all pictures"}</button>
                   </div>
                   {chk && (
@@ -3763,13 +3852,15 @@ export default function StudioCreate() {
                         <>
                           <div className="mt-2 max-h-72 overflow-y-auto rounded-2xl border-2 border-line">
                             {chk.problems.map((p) => (
-                              <div key={p.n} className={`flex items-center gap-3 border-b border-line px-3 py-2 text-sm ${chk.skip?.[p.n] ? "opacity-50" : ""}`}>
+                              <div key={p.n} className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-2 text-sm ${chk.skip?.[p.n] ? "opacity-50" : ""}`}>
                                 <input type="checkbox" className="h-4 w-4 shrink-0" title="Untick if the AI is wrong about this one" checked={!chk.skip?.[p.n]}
                                   disabled={Boolean(chk.fixed?.[p.n])} onChange={(e) => setChk((o) => ({ ...o, skip: { ...(o.skip || {}), [p.n]: !e.target.checked } }))} />
                                 <button className="w-20 shrink-0 text-left font-extrabold text-brand" onClick={() => document.getElementById(`scene-${p.n}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>Scene {p.n}</button>
-                                <span className="flex-1">{p.why}</span>
+                                <span className="min-w-[8rem] flex-1">{p.why}</span>
                                 <span className="shrink-0 font-bold">{{ fixing: "⏳ fixing…", ok: "✅ fixed", failed: "❌ try again" }[chk.fixed?.[p.n]] || (
-                                  <button className="font-extrabold text-brand" onClick={() => fixProblems([p])}>🔄 Fix</button>)}</span>
+                                  <span className="flex flex-wrap justify-end gap-x-3"><button className="font-extrabold text-brand" onClick={() => fixProblems([p])}>🔄 Fix</button>
+                                    {canBorrow(p.n - 2) && <button className="font-extrabold text-brand" title={`Use the picture of scene ${p.n - 1}`} onClick={() => borrow(p.n - 1, p.n - 2)}>⬅ Picture of {p.n - 1}</button>}
+                                    {canBorrow(p.n) && <button className="font-extrabold text-brand" title={`Use the picture of scene ${p.n + 1}`} onClick={() => borrow(p.n - 1, p.n)}>Picture of {p.n + 1} ➡</button>}</span>)}</span>
                               </div>
                             ))}
                           </div>
@@ -3794,15 +3885,15 @@ export default function StudioCreate() {
               {hasBookends && !(easyEdit && !easyMore) && <BookendCard part="opening" value={opening} set={setOpening} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("opening")}
                 scenePics={scenes.map((x, i) => ({ n: i + 1, key: x.pic !== null && x.pic !== undefined ? libKeys[pics[x.pic]] || null : x.pv?.key || null, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || null })).filter((x) => x.url)}
                 onRedraw={pv?.id && opening.fromPv ? () => redrawItem("open") : null} />}
-              {scenes.map((s, i) => (easyEdit && easyOpen !== i && !s.fixOpen && !s.pfBusy && simFix?.i !== i ? ( // ✏️ Easy edit: one short line per scene
-                <button key={i} type="button" id={`scene-${i + 1}`} onClick={() => { setEasyOpen(i); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }}
-                  className={`card flex w-full items-center gap-3 p-3 text-left hover:border-brand ${editedSet.has(s) ? "border-2 border-good" : ""}`}>
+              {scenes.map((s, i) => ((easyEdit ? easyOpen !== i : s.shut) && !s.fixOpen && !s.pfBusy && simFix?.i !== i ? ( // ✏️ Easy edit: one short line per scene
+                <button key={i} type="button" id={`scene-${i + 1}`} onClick={() => { if (easyEdit) setEasyOpen(i); else setScene(i, { shut: false }); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }}
+                  className={`card flex w-full items-center gap-3 p-3 text-left hover:border-brand ${editedSet.has(s) || (!easyEdit && s.shut) ? "border-2 border-good" : ""}`}>
                   <span className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-xl bg-soft md:w-36">
                     {(s.pic !== null && s.pic !== undefined ? pics[s.pic] : s.pv?.url) ? <img src={s.pic !== null && s.pic !== undefined ? pics[s.pic] : s.pv?.url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center text-xs text-muted">No picture</span>}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 text-sm font-extrabold">Scene {i + 1}
-                      {editedSet.has(s) && <span className="text-good">✅ changed</span>}
+                      {editedSet.has(s) ? <span className="text-good">✅ changed, saved</span> : !easyEdit && s.shut ? <span className="text-good">✅ done</span> : null}
                       <span className="text-xs font-bold text-muted">{[s.footage?.shot ? "🛠️ 3D" : s.footage ? "🎞️ real clip" : s.motion ? "🎥 moving" : "", s.gfx ? "📊 graphic" : ""].filter(Boolean).join(" · ")}</span></span>
                     <span className="mt-0.5 line-clamp-2 font-geez text-base">{s.text || "(no words yet)"}</span>
                   </span>
@@ -3991,6 +4082,8 @@ export default function StudioCreate() {
                     </div>
                   </div>
                 </div>
+                <button type="button" className={`${easyEdit ? "btn-brand" : "btn-line"} justify-self-end py-2`} data-done={i + 1} onClick={() => { if (easyEdit) setEasyOpen(null); else setScene(i, { shut: true }); setTimeout(() => document.getElementById(`scene-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }}>
+                  ✓ Done with scene {i + 1}{editedSet.has(s) ? " · your change is saved" : ""}</button>
                 </div>
               )))}
               {hasBookends && !(easyEdit && !easyMore) && <BookendCard part="closing" value={closing} set={setClosing} title={title} kind={kind} lang={lang} channel={brand.name} noDraw={Boolean(editBase)} seconds={cardSecs("closing")}
@@ -4416,6 +4509,7 @@ export default function StudioCreate() {
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
                 <li>⏱️ about {minutesText(q.seconds)}</li>
+                {editWork && <li>✏️ {editWorkWords}</li>}
                 <li>🎙️ {voiceName(brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
                   <span className="mt-1 flex flex-wrap gap-1">{/* 👩 Dec 21: change the voice right here — every kind, Easy and Editor, new or edit */}
                     {[...voicesNow.filter((v) => !isOldVoice(v.id)), ...editVoice].map((v) => (

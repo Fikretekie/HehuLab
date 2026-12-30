@@ -1182,10 +1182,11 @@ def audio_input(narration, seconds):
     return ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"], f"[1:a]atrim=0:{seconds:.3f},asetpts=N/SR/TB[a]"
 
 
-def segment_from_clip(clip, narration, seconds, out):
-    """An AI clip, held on its last frame if the scene is longer."""
+def segment_from_clip(clip, narration, seconds, out, slow=1.0):
+    """An AI clip, held on its last frame if the scene is longer. slow = up to this much slower first (a kept clip under a longer voice)."""
     ain, af = audio_input(narration, seconds)
-    vf = f"[0:v]{FIT},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f},trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]"
+    k = min(slow, max(1.0, seconds / max(0.5, media_seconds(clip)))) if slow > 1 else 1.0
+    vf = f"[0:v]{f'setpts={k:.4f}*PTS,' if k > 1.01 else ''}{FIT},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f},trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]"
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip), *ain, "-filter_complex", f"{vf};{af}",
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
 
@@ -2451,7 +2452,7 @@ class Keep:
 
     def __init__(self, jobs, jid, save):
         self.jobs, self.pre, self.save, self.n = jobs, f"{jobs.p}jobs/{jid}/keep/", save, 0
-        self.have = {}
+        self.have, self.old = {}, set()  # old = files that were made before (not looked at again)
         try:
             for page in s3.get_paginator("list_objects_v2").paginate(Bucket=jobs.b, Prefix=self.pre):
                 for o in page.get("Contents", []):
@@ -2459,6 +2460,11 @@ class Keep:
                     self.have["_".join(name.rsplit(".", 1)[0].split("_")[:2])] = o["Key"]
         except Exception as e:
             log(f"⚠️ kept parts: {str(e)[:150]}")
+
+    def add(self, key):
+        """✏️ Dec 30: a voice or a raw AI clip of the video being edited (index.json says where it is): used again when nothing that decides it changed."""
+        name = str(key).rsplit("/", 1)[-1]
+        self.have.setdefault("_".join(name.rsplit(".", 1)[0].split("_")[:2]), key)
 
     @staticmethod
     def name(kind, what):
@@ -2515,8 +2521,9 @@ class Keep:
         made, left, names = set(), [], {}
         for c in clips:
             names[c["out"]] = c["keep"]
-            if self.get(c["keep"], c["out"]):
+            if self.get(c["keep"], c["out"]) or self.get(c.get("raw"), c["out"]):
                 made.add(c["out"])
+                self.old.add(c["out"])
             else:
                 left.append(c)
         if made:
@@ -2552,6 +2559,8 @@ class Keep:
 
     def clear(self):
         for key in self.have.values():
+            if not str(key).startswith(self.pre):
+                continue  # ✏️ (a part of the video being edited: never deleted)
             try:
                 s3.delete_object(Bucket=self.jobs.b, Key=key)
             except Exception:
@@ -2945,7 +2954,7 @@ def scene_print(sc, job):
     pres = job.get("presenter") or {}
     look = {k: sc.get(k) for k in SCENE_KEYS if k not in NEW_KEYS or sc.get(k)}  # (Dec 19: older pieces keep their print)
     if sc.get("footage"):  # 🎞️ (the name of the source is written over the whole film, not on the piece)
-        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from")]
+        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from"), *(["whole"] if sc["footage"].get("whole") else [])]
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
@@ -3021,8 +3030,10 @@ def do_video(jobs, jid, job, work):
     tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)
     prints = [scene_print(sc, job) for sc in scenes]
     reuse = {}  # i -> old piece {"key", "dur"}: unchanged scenes of the video being edited
+    base_parts = []
     if job.get("base"):
         old = old_pieces(jobs, job["base"])
+        base_parts = [k for l in old.values() for x in l for k in (x.get("parts") or {}).values() if k]
         for i, fp in enumerate(prints):
             while old.get(fp) and old[fp][0].get("nomo"):
                 old[fp].pop(0)  # 🎥 Dec 20: a piece whose AI motion failed is never reused
@@ -3062,6 +3073,11 @@ def do_video(jobs, jid, job, work):
               "lang": job.get("lang", "ti")}
              for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse]
     keep = Keep(jobs, jid, OREGON or job.get("delivery") == "nohurry")
+    for x in base_parts:  # ✏️ Dec 30 (Fik: "it is already made before"): the voices and raw AI clips of the video being edited
+        keep.add(x)
+    voice_of = {}  # i -> the name its voice is kept under
+    for i, it in zip([i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse], voice_items(job, items)):
+        voice_of[i] = Keep.name("voice", {k: v for k, v in it.items() if k != "out"})
     voiced = keep.voices(voice_items(job, items), work)
     owned = {}  # 📼 i -> (file, its real length)
     for i, sc in enumerate(scenes):
@@ -3103,15 +3119,17 @@ def do_video(jobs, jid, job, work):
             dur.append(round(max(sc["seconds"], min(read, 25.0), voiced[p] + tune["pad"], 2.0), 3))
         else:
             dur.append(round(max(sc["seconds"], min(read, 25.0), 2.0), 3))
+        if (sc.get("footage") or {}).get("whole"):  # 🗺️ Dec 30: "show the whole 3D film": the scene is as long as the film, the music plays after the voice
+            dur[-1] = max(dur[-1], float(sc["footage"].get("seconds") or 8.0))
     # 1a) 🎵 Dec 24 (Fik: "music after the title, and music in between like movies and documentaries do"): a music
     # BREATH — the voice pauses, the music comes up (the ducking lets go): 4 s after the title line, 2.5 s every 4 scenes
     global PADS
     PADS = {}
     if job.get("music") and job.get("music_breaths", job.get("style") in BREATH_KINDS):
-        spoken = [i for i, sc in enumerate(scenes) if not sc.get("card") and narr[i] and i not in reuse]
+        spoken = [i for i, sc in enumerate(scenes) if not sc.get("card") and sc.get("text")]  # (all of them: in an edit the first CHANGED scene is not the title)
         for k, i in enumerate(spoken[:-1]):
             pad = BREATH_TITLE if k == 0 else BREATH_EVERY_PAD if k % BREATH_EVERY == 0 else 0.0
-            if pad and not scenes[i].get("motion"):  # (an AI video scene would freeze on its last frame)
+            if pad and i not in reuse and narr[i] and not (scenes[i].get("footage") or {}).get("whole") and not scenes[i].get("motion"):  # (an AI video scene would freeze on its last frame)
                 PADS[i] = pad
                 dur[i] = round(dur[i] + pad, 3)
         if PADS:
@@ -3241,7 +3259,9 @@ def do_video(jobs, jid, job, work):
                 prompt = (what + ". " if what else "") + GENTLE
             clips.append({"prompt": prompt, "image": str(pics[i]) if pics[i] else None,
                           "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4"),
-                          "keep": Keep.name("clip", [i, prompt, round(dur[i], 1), sc.get("image"), sc.get("draw"), sync])})
+                          "keep": Keep.name("clip", [i, prompt, round(dur[i], 1), sc.get("image"), sc.get("draw"), sync]),
+                          "raw": Keep.name("clip", ["raw", prompt, sc.get("image"), sc.get("draw"), sync])})  # (without the length: new words, same clip)
+    raw_of = {c["out"]: c["raw"] for c in clips}
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
     made = keep.clips(clips, work)
@@ -3254,7 +3274,10 @@ def do_video(jobs, jid, job, work):
             log(f"👥 {hn} other GPU machine(s) helped for {hs / 60:.0f} minutes together")
     # 🎥 Dec 24 (Fik: "I picked 3 AI videos, only 2 moved"): a clip that came out almost STILL is made once more with a
     # stronger "move" prompt; the one that moves more is kept (no extra cost to the customer)
-    still = [c for c in clips if c["out"] in made and clip_motion(c["out"]) < STILL_CLIP]
+    if keep.old and job.get("base"):
+        log(f"✏️ {len(keep.old)} AI clip(s) of your video are used again, not made again")
+        jobs.status(jid, clips_kept=len(keep.old))
+    still = [c for c in clips if c["out"] in made and c["out"] not in keep.old and clip_motion(c["out"]) < STILL_CLIP]
     if still:
         log(f"   🎥 {len(still)} AI clip(s) hardly moved — making them once more with stronger movement")
         again = [{**c, "prompt": STRONG_MOVE + c["prompt"], "out": c["out"].replace(".mp4", "_b.mp4")} for c in still]
@@ -3349,7 +3372,7 @@ def do_video(jobs, jid, job, work):
             segment_bookend(full.get(i) or pics[i], sc.get("big", ""), sc.get("small", ""), dur[i], seg, work,
                             {"logo": logo, "channel": sc.get("channel"), "sources": sc.get("sources"), "gfx": job.get("gfx_look"), "end": sc["card"] == "end"})
         elif clip in made:
-            segment_from_clip(clip, narr[i], dur[i], seg)
+            segment_from_clip(clip, narr[i], dur[i], seg, 1.35 if clip in keep.old else 1.0)
         elif i in real and real_piece(i, sc, seg):
             pass
         elif pics[i]:
@@ -3389,6 +3412,22 @@ def do_video(jobs, jid, job, work):
             pool.shutdown(wait=False, cancel_futures=True)
             raise
     segs = [made_segs[i] for i in range(len(scenes))]
+    # ✏️ Dec 30 (Fik's rule: "an edit makes only the part that was touched"): the voice and the raw AI clip of every scene stay with the film
+    parts = {i: dict(reuse[i].get("parts") or {}) for i in reuse}
+    for i in range(len(scenes)):
+        if i in reuse:
+            continue
+        for kind, f, name in (("voice", work / f"voice_{i}.mp3", voice_of.get(i)), ("clip", work / f"clip_{i}.mp4", raw_of.get(str(work / f"clip_{i}.mp4")))):
+            if not name or not f.exists() or (kind == "clip" and str(f) not in made) or (kind == "voice" and str(f) not in voiced):
+                continue
+            try:
+                here = keep.have.get(name)
+                if not (here and "/parts/" in here):  # (a kept one stays where it is)
+                    here = f"{jobs.p}jobs/{jid}/parts/{name}{f'_{voiced[str(f)]:.3f}' if kind == 'voice' else ''}{f.suffix}"
+                    s3.upload_file(str(f), jobs.b, here)
+                parts.setdefault(i, {})[kind] = here
+            except Exception as e:
+                log(f"⚠️ could not keep the {kind} of scene {i + 1}: {str(e)[:120]}")
     # ✏️ keep every scene as its own piece (and its fingerprint), so a later edit remakes only what changed
     try:
         pieces = []
@@ -3396,7 +3435,7 @@ def do_video(jobs, jid, job, work):
             key = reuse[i]["key"] if i in reuse else (saved[i]["key"] if i in saved else f"{jobs.p}jobs/{jid}/segs/seg_{i:03d}.mp4")
             if i not in reuse and i not in saved:
                 s3.upload_file(str(seg), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
-            pieces.append({"fp": prints[i], "key": key, "dur": dur[i],
+            pieces.append({"fp": prints[i], "key": key, "dur": dur[i], **({"scene": scenes[i]["_k"]} if "_k" in scenes[i] else {}), **({"parts": parts[i]} if parts.get(i) else {}),
                            **({"nomo": True} if i in nomo or (i in reuse and reuse[i].get("nomo")) else {})})
         jobs.put(f"{jobs.p}jobs/{jid}/segs/index.json", {"pieces": pieces, "base": job.get("base")})
     except Exception as e:
@@ -3742,7 +3781,7 @@ def shot3d(jobs, jid, shot, work, i):
         pass
     part = work / f"shot_{i}"
     part.mkdir(exist_ok=True)
-    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" else 192, "shot": shot, "plain": True, "limit_min": 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
+    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" or shot.get("cam") == "clouds" else 192, "shot": shot, "plain": True, "limit_min": 75 if shot.get("size") == "war" else 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
     log(f"🛠️ scene {i + 1}: 3D scene drawn in {rep['drawing_s']} s ({rep['frame_s']} s a picture)")
     shutil.move(str(film), str(f))
     shutil.rmtree(part, ignore_errors=True)

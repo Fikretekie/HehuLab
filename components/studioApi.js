@@ -27,8 +27,8 @@ export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * CO
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
 export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
 // 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
-export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, map: 24, cars: 16, plane: 18, ship: 18 };
-export const shotMin = (shot) => SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army;
+export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18 };
+export const shotMin = (shot) => (SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
 export const shotCostUsd = (shot, rate = GPU_RATE) => (shotMin(shot) / 60) * rate * COST.fix;
 export const shotPrice = (shot, style, rate = GPU_RATE) => r4(shotCostUsd(shot, rate) * timesCost(style));
 const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
@@ -537,13 +537,29 @@ export function editChanges(scenes, baseScenes) {
     if (Array.isArray(v) && !v.length) return null;
     if (v === undefined || v === null || v === "") return TEXTY.includes(k) ? "" : null;
     if (k === "gentle" && v === false) return null;
-    if (k === "footage") return [v.key, v.from || 0]; // 🎞️ (the play link is new every time)
+    if (k === "footage") return [v.key, v.from || 0, Boolean(v.whole)]; // 🎞️ (the play link is new every time)
     return v;
   };
   const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => norm(k, sc[k])));
   const old = {};
   for (const sc of baseScenes || []) old[sig(sc)] = (old[sig(sc)] || 0) + 1;
   return scenes.map((sc, i) => [i, sig(sc)]).filter(([, g]) => (old[g] ? (old[g]--, false) : true)).map(([i]) => i);
+}
+
+// ✏️ Dec 30 (Fik's rule: "an edit makes only the part that was touched"): the changed scenes as they are PAID. A picture, an AI clip or a 3D scene that
+// this film has already is not made again. The same rules as edit_paid on the server.
+const clipSig = (sc) => JSON.stringify([sc.image || null, (sc.draw || "").trim(), (sc.prompt || "").trim(), (sc.what_moves || "").trim(), Boolean(sc.gentle)]);
+export function editPaid(changed, now, full, base, sameLook = true) {
+  const old = base.scenes || [], kept = new Set(sameLook ? base.clips_kept || [] : []);
+  const clips = new Set(old.filter((sc, n) => kept.has(n) && sc.motion).map(clipSig)), pics = new Set(old.map((sc) => sc.image).filter(Boolean));
+  const shot = (sc) => (sc.footage?.shot ? JSON.stringify(Object.entries(sc.footage.shot).sort(([a], [b]) => (a < b ? -1 : 1))) : ""), shots = new Set(old.map(shot).filter(Boolean));
+  return changed.map((i) => {
+    const out = { ...full[i] };
+    if (now[i].motion && clips.has(clipSig(now[i]))) { out.motion = false; out.clipKept = true; }
+    if (now[i].image && (pics.has(now[i].image) || /\/fix-/.test(now[i].image))) out.image = "kept"; // (drawn and paid before; a fixed picture is free)
+    if (shot(full[i]) && shots.has(shot(full[i]))) out.footage = null;
+    return out;
+  });
 }
 
 // Wait for a job, telling `onStatus` each time something changes. Resolves with the finished status.
@@ -589,6 +605,7 @@ export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { meth
 export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write" | "sounds", …}
 export const getAd = (id) => call(`/studio/ad/plan/${id}`);
 export const findPlace = (q) => call("/studio/places", { method: "POST", body: { q } }); // 🗺️ where a place really is
+export const placesWay = (way, lang) => call("/studio/places", { method: "POST", body: { way, lang } }); // 🍰 from where to where → a whole map
 export const adFaces = () => call("/studio/ad/faces");
 export const adPartSeconds = (p, speed = 1) => Math.max(2.4, (String(p.say || "").replace(/\s/g, "").length * 0.11 * STYLE_PACE.ad) / speed + 0.55) + (p.type === "close" ? 0.8 : 0);
 export const AD_COST = { film_min: 5, face_start: 2.7, face_second: 54 };
