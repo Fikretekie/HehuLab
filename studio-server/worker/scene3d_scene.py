@@ -1,10 +1,10 @@
 """🛠️ One 3D scene of the HehuLab library, made only by code: a column of pickups and motorcycles comes to a border gate (or only the gate and the road).
-python scene3d_scene.py x <pictures>   ·   SHOT = {"id": convoy | border, "size": few | many | army, "flag": sd … | none, "light": morning | noon | evening, "force": wrap | army, "cam": gate | drone | side | gunner | shoulder}
+python scene3d_scene.py x <pictures>   ·   SHOT = {"id": convoy | border, "size": few | many | army | war (300 pickups + 500 two-man bikes, Dec 29), "flag": sd … | none, "light": morning | noon | evening, "force": wrap | army, "cam": gate | drone | side | gunner | shoulder | clouds}
 cam = where the camera is (Dec 28, Fik: "bird eye view, close lens changes, like AiTelly"); gate = the first one, unchanged."""
 import bpy, bmesh, math, random, sys, json, os, base64
 SHOT = {"id": "convoy", "size": "army", "flag": "sd", "light": "morning", "force": "wrap", **json.loads(os.environ.get("SHOT") or "{}")}
-CAM = SHOT.get("cam") or "gate"; CAM = CAM if SHOT["id"] != "border" and CAM in ("drone", "side", "gunner", "shoulder") else "gate"
-SIZE = "none" if SHOT["id"] == "border" else SHOT["size"]; ARMY = SHOT["force"] == "army"
+CAM = SHOT.get("cam") or "gate"; CAM = CAM if SHOT["id"] != "border" and CAM in ("drone", "side", "gunner", "shoulder", "clouds") else "gate"
+SIZE = "none" if SHOT["id"] == "border" else SHOT["size"]; ARMY = SHOT["force"] == "army"; WAR = SIZE == "war"; BACKLAND = CAM in ("shoulder", "clouds")
 from mathutils import Vector, Matrix, noise
 random.seed(7)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -277,8 +277,29 @@ def moto(name,P,seed,two):
     else:
         rifle((.2,-.38,1.05),(-.2,-.3,1.85)); ball((0,-.62,.98),(.16,.15,.11),SCARF[1],(0,0,.3),.3)
     return c
+AIM=dict(chest=(.02,.02,.47),elL=(.02,.3,.3),haL=(.24,.52,.47),elR=(.36,.04,.33),haR=(.2,.2,.44),knL=(-.27,.3,-.06),foL=(-.24,.1,-.42),knR=(.27,.3,-.06),foR=(.24,.1,-.42))
+def quad(name,P,seed,aim=True):
+    """a four-wheel bike: the first man drives, the second one shoots (Dec 29, Fik)"""
+    c=coll(name); random.seed(seed)
+    for x in (-.5,.5): wheel((x,.72,.32),.32,.24); wheel((x,-.66,.33),.33,.28)
+    for y in (.72,-.66): tube((-.42,y,.33),(.42,y,.33),.035,STEEL)
+    for s in (-1,1):
+        tube((s*.16,.8,.42),(s*.4,.72,.36),.02,BLK); tube((s*.2,.62,.75),(s*.38,.7,.4),.026,ORANGE); tube((s*.2,-.5,.75),(s*.38,-.62,.42),.026,ORANGE)
+        for y,z in ((.72,.74),(-.66,.77)): box(min(s*.3,s*.68),max(s*.3,s*.68),y-.4,y+.36,z-.05,z+.03,P,.03,top=(.03,.1,.1))
+        box(min(s*.24,s*.52),max(s*.24,s*.52),-.3,.34,.3,.35,BLK,.015)
+        ball((s*.2,1.04,.78),(.075,.03,.055),LAMP); path([(s*.02,.42,1.0),(s*.18,.4,1.08),(s*.38,.3,1.07)],.014,STEEL); tube((s*.29,.33,1.08),(s*.42,.28,1.06),.021,BLK)
+    box(-.22,.22,-.75,.85,.36,.62,BLK,.04); box(-.2,.2,.55,1.05,.6,.86,P,.06,top=(.04,.16,0)); ball((0,.2,.84),(.17,.3,.13),P); box(-.17,.17,-.78,.02,.78,.9,BLK,.04)
+    tube((0,.55,.8),(0,.42,1.02),.025,STEEL); tube((-.3,1.12,.5),(.3,1.12,.5),.022,BLK); path([(-.3,1.12,.5),(-.26,1.14,.78),(.26,1.14,.78),(.3,1.12,.5)],.022,BLK)
+    for y0,y1,z in ((.62,1.0,.92),(-1.05,-.62,.92)):
+        for k in range(4): y=y0+(y1-y0)*k/3; tube((-.42,y,z),(.42,y,z),.012,BLK,n=8)
+        for x in (-.42,.42): tube((x,y0,z),(x,y1,z),.014,BLK,n=8)
+    ball((0,-.86,1.03),(.3,.17,.12),SCARF[seed%4],(0,0,.1),.3)
+    person((0,-.12,.97),dict(RIDE,elL=(-.36,.2,.2),haL=(-.37,.43,.125),elR=(.36,.2,.2),haR=(.37,.43,.125)),seed)
+    person((0,-.52,1.17 if aim else 1.02),AIM if aim else BACK,seed+1); rifle(*(((.13,-.42,1.61),(.72,.73,1.63)) if aim else ((.16,-.34,1.15),(.42,-.08,2.0))))
+    return c
 T4=truck("t4",dusty("tan2",(.09,.11,.055) if ARMY else (.30,.205,.11)),10); T5=truck("t5",dusty("sand3",(.12,.125,.065) if ARMY else (.40,.31,.20)),13,False); M3=moto("m3",dusty("blue",(.05,.07,.10),amount=.4),5,True); T1=truck("t1",TAN,3); T2=truck("t2",WHITE,5,False); T3=truck("t3",GREENP,7,True,False)
 M1=moto("m1",REDM,1,True); M2=moto("m2",BLK,2,False)
+if WAR: Q1=quad("m4q",dusty("qtan",(.36,.25,.13)),3); Q2=quad("m5q",dusty("qgreen",(.11,.13,.06)),6); Q3=quad("m6q",dusty("qblack",(.03,.03,.03)),9,False)
 # ---------- ground
 W=coll("world"); S.collection.children.link(W)
 def roadx(y): return 1.4*math.sin(y*.028)+.019*max(0,min(y,170)-9)**1.6
@@ -286,12 +307,12 @@ def gz(x,y):
     d=abs(x-roadx(y)); e=min(1,max(0,(d-3.2)/5)); z=e*(.22+.5*noise.noise((x*.07,y*.07,1))+.12*noise.noise((x*.35,y*.35,2)))
     for r in (-.78,.78): z-=.045*math.exp(-((x-roadx(y)-r*1.0)/.2)**2)
     z+=.03*noise.noise((x*.9,y*.9,4))+.016*noise.noise((x*3.1,y*3.1,4)); 
-    if y>150: z+=max(0,(y-150)/60)**1.4*(1.2+1.6*noise.noise((x*.012,y*.008,8)))
+    if y>150: z+=max(0,((y if CAM!="clouds" else 150+230*(1-math.exp(-(y-150)/330)))-150)/60)**1.4*(1.2+1.6*noise.noise((x*(.012 if CAM!="clouds" else .0035),y*(.008 if CAM!="clouds" else .0025),8)))
     return z
-ys=([-11-3*1.12**i for i in range(48,0,-1)] if CAM=="shoulder" else [])+[-14+.11*i for i in range(640)]; y=ys[-1]; st=.11
-while y<700: st*=1.035; y+=st; ys.append(y)
+ys=([-11-3*1.12**i for i in range(48,0,-1)] if BACKLAND else [])+[-14+.11*i for i in range(640)]; y=ys[-1]; st=.11
+while y<(4200 if CAM=="clouds" else 700): st*=1.035; y+=st; ys.append(y)
 us=[]; u=0; st=.09
-while u<420: us.append(u); st*=1.0 if u<7 else 1.045; u+=st
+while u<(3000 if CAM=="clouds" else 420): us.append(u); st*=1.0 if u<7 else 1.045; u+=st
 xs=[-a for a in us[:0:-1]]+us; nx=len(xs)
 vv=[(x+roadx(y) if abs(x)<60 else x+roadx(y),y,0) for y in ys for x in xs]; vv=[(a,b,gz(a,b)) for a,b,_ in vv]
 ff=[(j*nx+i,j*nx+i+1,(j+1)*nx+i+1,(j+1)*nx+i) for j in range(len(ys)-1) for i in range(nx-1)]
@@ -327,6 +348,7 @@ while cnt<15000:
     y=-11+165*random.random()**1.6
     if CAM=="shoulder" and random.random()<.6: y=-11-70*random.random()**1.3
     x=roadx(y)+random.choice((-1,1))*(3.4+(12+(abs(y) if CAM=="shoulder" else y)*.75)*random.random()**1.25)
+    if WAR and abs(x-roadx(y))<62 and random.random()<(.93 if y<45 else .75): cnt+=1; continue  # (the army drives here: little grass is left)
     if noise.noise((x*.12,y*.12,5))+random.uniform(-.3,.35)<-.02: continue
     link(random.choice(CL),(x,y,gz(x,y)-.02),(0,0,random.uniform(0,6.28)),random.uniform(.7,1.5)); cnt+=1
 ROCK=plain("rock",(.24,.16,.10),.95)
@@ -344,13 +366,16 @@ def acacia(seed):
     add("leaves",pyd(v,f),LF,smooth=False); return c
 LANES=(-24,-18,-12.6,-7.6,7.6,12.6,18,24); GAPS=(-21,-15.3,-10.1,10.1,15.3,21)
 def free(x,y):
-    o=x-roadx(y); return x if abs(o)>27.5 or y>175 else roadx(y)+min(GAPS,key=lambda g:abs(g-o))
+    o=x-roadx(y)
+    if WAR and abs(o)<92: return roadx(y)+math.copysign(92+abs(o)*1.4,o)
+    return x if abs(o)>27.5 or y>175 else roadx(y)+min(GAPS,key=lambda g:abs(g-o))
 AC=[acacia(i) for i in (1,2,3)]; CUR[0]=W; random.seed(21)
-for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]+([random.uniform(-190,-18) for _ in range(45)] if CAM=="shoulder" else [])]: x=free(x,y); link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
+for x,y,s in [(-11.5,17,1.25),(17.5,27,1.35),(-20,36,1.3),(10.5,45,1.1),(24,40,1.4)]+[(roadx(y)+random.choice((-1,1))*random.uniform(9,20+y*.62),y,random.uniform(.8,1.5)) for y in [random.uniform(48,230) for _ in range(85)]+([random.uniform(-190,-18) for _ in range(45)] if BACKLAND else [])]: x=free(x,y); link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),s)
 def hut(x,y,s):
     z=gz(x,y); tube((x,y,z-.3),(x,y,z+1.7*s),1.7*s,MUDW,n=30); o=tube((x,y,z+1.5*s),(x,y,z+3.6*s),2.35*s,THATCH,r2=.05,n=40)
-for x,y,s in [(-17,72,1),(-22,77,1.1),(-13,84,.9),(-29,86,1.1),(24,92,1),(31,97,1.1),(18,104,1),(-20,100,1)]: hut(roadx(y)+x*1.35+(17 if x>0 else -17),y,s)
+for x,y,s in [(-17,72,1),(-22,77,1.1),(-13,84,.9),(-29,86,1.1),(24,92,1),(31,97,1.1),(18,104,1),(-20,100,1)]: hut(roadx(y)+x*1.35+(17 if x>0 else -17)*(4.6 if WAR else 1),y,s)
 # ---------- border gate (we stand on the Sudanese side)
+BEFORE=set(W.objects)
 RED=dusty("red",(.5,.02,.015),amount=.3); WHT=dusty("wht",(.62,.6,.55),amount=.3); GRN=plain("gr",(.0,.16,.05),.8); CONC=dusty("conc",(.36,.33,.29),rough=.9,amount=.45)
 gy=4.6; gx=roadx(gy)-1.6
 A=Vector((gx-3.3,gy,1.0)); B=Vector((gx-1.5,gy,5.2)); dd=(B-A)/12
@@ -377,13 +402,15 @@ for q,fn in zip(FK,(math.sin,lambda a:-math.cos(a))):
     for i,p in enumerate(q.data): u=(i%(nx2+1))/nx2; w=(i//(nx2+1))/ny2; p.co=(p.co[0],p.co[1]+.16*u**.6*fn(u*9+w*1.2),p.co[2])
 for i in range(7):
     b=ball((gx-4.9+(i%4)*.52+(.26 if i>3 else 0),gy+.5,.14+(.24 if i>3 else 0)),(.3,.2,.14),SCARF[2],(0,0,random.uniform(-.1,.1)),.15)
+if CAM=="clouds":  # (the road inside the country: no gate, no flag)
+    for o in set(W.objects)-BEFORE: o.hide_render=True
 # ---------- the column (front turned to us)
 FLEET=[]
 def put(c,off,y,extra=0,lift=0):
     o=put_(c,off,y,extra,lift); FLEET.append((o,off,y,extra,random.uniform(0,9),c.name[0]=='m')); return o
 def put_(c,off,y,extra=0,lift=0):
     x=roadx(y)+off; h=math.atan((roadx(y+1)-roadx(y-1))/2); return link(c,(x,y,gz(x,y)+.02+lift),(R(random.uniform(-1,1)),0,math.pi-h+extra),1)
-if SIZE!='none':
+if SIZE!='none' and not WAR:
     put(T1,.75,8.6,R(-10)); put(M1,-1.9,7.6,R(3)); put(M2,3.5,10.2,R(-14)); put(T2,-1.3,17.5,R(-4)); put(M2,-3.4,13.5,R(-3)); put(M1,2.9,18,R(-8)); put(T3,1.3,26.5,R(-6)); put(T1,-1.2,40,R(2)); put(M1,-3.5,34); put(M2,3.9,37); put(T2,1.0,52); put(T3,-1,66); put(T1,1,82); put(T2,0,100)
 if SIZE in ('many','army'):
     random.seed(31); kinds=(T1,T4,T2,T3,T5)
@@ -399,6 +426,18 @@ if SIZE in ('many','army'):
             put((M1,M2,M3)[(li+int(y))%3],g+random.choice((-1.55,1.55))*(abs(g)>5),y); y+=random.uniform(17,24)
     if SIZE=='army':
       for y,o in ((114,1),(127,-1),(141,1),(155,0)): put(kinds[y%5],o,y)
+if WAR:  # 300 pickups in ragged lanes, 500 two-man bikes between them; the first four-wheel bike drives in front of the camera
+    random.seed(44); kinds=(T1,T4,T2,T3,T5); bikes=(Q1,M1,Q2,M3,Q3); put(Q1,-3.1,8.8,R(2)); LN=18; late=[abs(i-8.2)**1.7*1.1+random.uniform(0,17) for i in range(LN)]; busy=[(-3.1,8.8,2.6,5)]
+    def clear(o,y,w,d): return not any(abs(o-a)<(w+e)/2 and abs(y-b)<(d+g)/2 for a,b,e,g in busy)
+    li=k=0; ny=[14+q for q in late]
+    while k<300:
+        i=li%LN; li+=1; o=(i-8.5)*6.4+random.uniform(-.9,.9); y=ny[i]; ny[i]+=random.uniform(10.5,17)*(1.7 if random.random()<.12 else 1)
+        if clear(o,y,2.9,7): put(kinds[(li*7+li//LN)%5],o,y); busy.append((o,y,2.9,7)); k+=1
+    far=max(ny); k=1
+    while k<500:
+        y=11+(far-14)*random.random()**1.08; o=random.uniform(-60,60)
+        if y>10+abs(o/6.4)**1.7*.9 and clear(o,y,1.9,4): put(bikes[k%5],o,y); busy.append((o,y,1.9,4)); k+=1
+    print("WAR",sum(not q[5] for q in FLEET),"pickups",sum(q[5] for q in FLEET),"bikes",round(far),"m long",flush=True)
 print("ARMY pickups",sum(not q[5] for q in FLEET),"motorcycles",sum(q[5] for q in FLEET),"fighters",sum((12 if q[0].instance_collection in (T3,) else 9) if not q[5] else (2 if q[0].instance_collection in (M1,M3) else 1) for q in FLEET),flush=True)
 # ---------- dust (soft cards that face the camera)
 def dustmat(i,dens):
@@ -450,24 +489,38 @@ def shotcam(t):
     if CAM=="drone": return Vector((roadx(L.y+6)-1.5+3*u,L.y-9+4*u,44-15*ease(u))),Vector((roadx(L.y+13),L.y+14,0)),32,16
     if CAM=="side": return L+Vector((-7.4+.9*u,3.2-7.5*ease(u),.75+.5*u)),L+Vector((-.5,-.2,1.2)),27,4
     if CAM=="gunner": return L+Vector((-5.2+1.4*u,-10.5+.8*u,2.15)),L+Vector((-.1,1.5,2.12)),78+16*ease(u),2.2
+    if CAM=="clouds":  # from the clouds over the whole army, down to the first four-wheel bike: the driver and the shooter
+        H=Vector(at(-3.1,8.8,t,0,0,True)[0]); k=ease(u/.82); q=k**.55; hi=Vector((roadx(60)-70,H.y-95,235)); lo=H+Vector((-4.3+.5*u,-3.1,1.75)); m=hi.lerp(lo,q); m.z=lo.z+(hi.z-lo.z)*(1-q)**1.55
+        return m,Vector((roadx(H.y+95)+6,H.y+105,0)).lerp(H+Vector((.5,.5,1.2)),k**.8),24+9*k,16-10*k
     return L+Vector((1.15-.35*u,5.0,3.25+.25*u)),L+Vector((-.75,-12,1.2)),26,5.6
 def campos(t):
     if CAM!="gate": return shotcam(t)[0]
     y=-4.6+VC*(T-t); s=max(0,min(1,(T-.6-t)/(T-.6))); s=s*s*(3-2*s); return Vector((roadx(y)-1.9,y,4.5+11.5*s))
 for vi,(o,off,y0,ex,ph,mo) in enumerate(FLEET):
-    off_=abs(off)>5; far=max(1,(y0-8)/22); step=(1.05 if mo else .62 if y0<60 else 1.0) if off_ else (.3 if mo else .17)*min(2.2,far**.6); life=(1.3 if mo else 3.2); s0=(.75 if mo else 1.6)*min(2.8,far**.6); t=-life
+    off_=abs(off)>5; far=max(1,(y0-8)/22); step=(2.4 if WAR else 1)*(1.05 if mo else .62 if y0<60 else 1.0) if off_ else (.3 if mo else .17)*min(2.2,far**.6); life=(1.3 if mo else 3.2); s0=(.75 if mo else 1.6)*min(2.8,far**.6); t=-life
     while t<T:
         t0=t+random.uniform(0,.05); (x,y,z),_=at(off,y0,t0,ex,ph,mo); y+=(.75 if mo else 2.3); x+=random.uniform(-.75,.75)*(0.1 if mo else 1); sx,sy=random.uniform(.85,1.25),random.uniform(.8,1.2); dr=random.uniform(.25,.7); sg=random.choice((-1,1))
         p=D.objects.new("puff",DME); W.objects.link(p); p.visible_shadow=False; f0=max(0,int(t0*FPS)); f1=min(N+1,int((t0+life)*FPS)+1)
         for f in range(f0,f1+1,3 if f1-f0>6 else 1):
             tt=f/FPS; a=min(1,max(0,(tt-t0)/life)); gr=.35+1.15*a**.55; cam=campos(tt); q=Vector((x+dr*(tt-t0),y,0)); 
             p.location=(q.x,q.y,z+.18+s0*(.22+.75*a)); p.scale=(sg*1.9*s0*gr*sx,.95*s0*gr*sy,1); dv=cam-Vector(p.location); p.rotation_euler=(R(90),0,math.atan2(dv.y,dv.x)+R(90))
-            if CAM=="drone": p.location.z=z+.9+a; p.rotation_euler=(0,0,sg*(ph+t0))  # (from above the dust lies flat)
+            if CAM=="drone" or (CAM=="clouds" and cam.z>30): p.location.z=z+.9+a; p.rotation_euler=(0,0,sg*(ph+t0))  # (from above the dust lies flat)
             al=(0 if a<=0 else (2.9 if not mo else 1.7)*(.62 if off_ else 1)*min(1,a*8)*(1-a)**.9); near=min(1,max(0,(dv.length-3)/5)); p.color=(1,1,1,al*near)
             for k in ("location","scale","rotation_euler","color"): key(p,k,f)
         linear(p); 
         for h,f in ((True,-1),(False,f0),(True,f1+1)): p.hide_render=h; key(p,"hide_render",f)
         t+=step
+if CAM=="clouds":
+    random.seed(77)
+    for i in range(420):
+        y=random.uniform(-160,900); o=random.choice((-1,1))*(95+520*random.random()**1.4); x=roadx(min(y,170))+o; link(random.choice(AC),(x,y,gz(x,y)),(0,0,random.uniform(0,6)),random.uniform(.8,1.9))
+    CM=dustmat(9); CM.name="cloud"; CME=pyd([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0)],[(0,1,2,3)]); CME.materials.append(CM)
+    for nd in CM.node_tree.nodes:
+        if nd.type in ("BSDF_DIFFUSE","BSDF_TRANSLUCENT"): nd.inputs[0].default_value=(.95,.94,.93,1)
+    c0,tg,_,_=shotcam(0)
+    for i in range(16):
+        d=random.uniform(55,120); v=(tg-c0).normalized(); sd=v.cross(Vector((0,0,1))).normalized(); up=sd.cross(v); a=random.uniform(0,6.28); q=c0+v*d+(sd*math.cos(a)*1.25+up*math.sin(a)*.72)*d*random.uniform(.5,.95)
+        o=D.objects.new("cloud",CME); W.objects.link(o); o.visible_shadow=False; o.location=q; o.scale=(random.uniform(26,48),random.uniform(17,30),1); o.rotation_euler=(-v).to_track_quat("Z","Y").to_euler(); o.color=(1,1,1,random.uniform(1.2,2.4))
 # ---------- light, camera
 wd=D.worlds.new("w"); S.world=wd; wd.use_nodes=True; n=wd.node_tree.nodes; sk=n.new("ShaderNodeTexSky"); print("sky",[e.identifier for e in sk.bl_rna.properties["sky_type"].enum_items])
 sk.sky_type="MULTIPLE_SCATTERING"; EL,AZ,PW,CO,SKY={'morning':(17,-28,5.2,(1,.82,.6),.13),'noon':(58,-50,6.4,(1,.96,.9),.115),'evening':(7,-14,4.6,(1,.62,.34),.17)}[SHOT['light']]; sk.sun_elevation=R(EL); sk.sun_rotation=R(90-AZ); sk.sun_disc=False
@@ -483,7 +536,7 @@ if CAM=="gate":
       key(co,"location",f); key(co,"rotation_euler",f); ca.dof.keyframe_insert("focus_distance",frame=f)
 else:
   for f in range(0,N+2):
-    t=f/FPS; c0,tg,ca.lens,ca.dof.aperture_fstop=shotcam(t); sh=0 if CAM=="drone" else .012; c0=c0+Vector((sh*math.sin(t*9.1),0,sh*math.sin(t*13.7+1)))
+    t=f/FPS; c0,tg,ca.lens,ca.dof.aperture_fstop=shotcam(t); sh=0 if CAM in ("drone","clouds") else .012; c0=c0+Vector((sh*math.sin(t*9.1),0,sh*math.sin(t*13.7+1)))
     co.location=c0; co.rotation_euler=(tg-c0).to_track_quat("-Z","Y").to_euler(); ca.dof.focus_distance=(tg-c0).length
     key(co,"location",f); key(co,"rotation_euler",f); ca.keyframe_insert("lens",frame=f); ca.dof.keyframe_insert("focus_distance",frame=f)
 linear(co)
