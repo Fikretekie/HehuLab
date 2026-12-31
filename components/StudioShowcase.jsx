@@ -79,10 +79,11 @@ function NewsPreview() {
 }
 
 function Placeholder({ m }) {
+  const [t] = useWords();
   return (
     <span className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-[#1d4f9e] via-[#16305a] to-[#0b1528]">
       <span className="text-3xl">{m.pic}</span>
-      <span className="text-xs font-bold text-white/70">example coming soon</span>
+      <span className="text-xs font-bold text-white/70">{t("h_soon")}</span>
     </span>
   );
 }
@@ -156,7 +157,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
       {home && (
         <section aria-label="Real examples" className="mb-10">
           <h2 className="text-3xl font-bold">{t("h_real")}</h2>
-          <p className="mb-4 mt-1 text-muted">{t("h_real_text")} <Link href="/studio/info/" className="font-bold text-brand hover:underline">How it works &amp; prices →</Link></p>
+          <p className="mb-4 mt-1 text-muted">{t("h_real_text")} <Link href="/studio/info/" className="font-bold text-brand hover:underline">{t("h_how")} →</Link></p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {row.map((m, i) => tile(m, i === 0 || row.length < 5))}
             {row.length < 2 && <div className="col-span-2"><NewsPreview /></div>}
@@ -186,7 +187,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
                 <span className="flex w-full flex-1 flex-col px-3.5 pb-3 pt-2.5">
                   <b className="font-display text-lg leading-tight">{nameOf(m)}</b>
                   <span className="mt-0.5 text-sm leading-snug text-muted">{getOf(m)}</span>
-                  {price && <span className="mt-auto pt-1.5 text-sm text-muted"><b className="font-display text-base text-ink">{money(price.perMin)}</b> about a min</span>}
+                  {price && <span className="mt-auto pt-1.5 text-sm text-muted"><b className="font-display text-base text-ink">{money(price.perMin)}</b> {home ? t("h_min") : "about a min"}</span>}
                   {owner && price && m.kind !== "series" && <span className="mt-1 text-xs font-bold text-muted">👑 our cost about {money(costPerMinute(m.kind))} a min</span>}
                 </span>
               </button>
@@ -201,7 +202,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
           );
         })}
         <Link href="/studio/create/" className={`flex flex-col items-start justify-center gap-1 rounded-2xl border border-dashed border-brand/60 bg-brand/10 p-4 transition hover:bg-brand/20 ${home ? "" : "hidden"}`}>
-          <b className="font-display text-lg">Not sure?</b><span className="text-sm text-muted">Tell our helper your idea. It asks you a few easy questions.</span><b className="mt-1 text-brand">Help me choose →</b>
+          <b className="font-display text-lg">{t("h_unsure")}</b><span className="text-sm text-muted">{t("h_unsure2")}</span><b className="mt-1 text-brand">{t("h_help")} →</b>
         </Link>
       </div>
 
