@@ -19,11 +19,11 @@ import PictureViewer from "../../../components/PictureViewer";
 import { PictureLoading } from "../../../components/PictureFix";
 import StudioShowcase, { PICKS } from "../../../components/StudioShowcase";
 import findLang from "../../../components/findLang";
-import { ClockBox, clockIn, FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, wantsWhole, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
+import { ClockBox, clockIn, FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWait, wantsWhole, MotionGuide, MotionHelp, ShotBox, ThreeIntro, firstMap, ShotPicker, bestScene, makeShot, shotFilms, shotPoster, shotWords } from "../../../components/Shots3D"; // 🛠️ Dec 28
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
-import { clockOf,
+import { shotKey, clockOf,
   editPaid, writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -686,9 +686,10 @@ export default function StudioCreate() {
   const [shotPick, setShotPick] = useState(FIRST_SHOT);
   const [shotAt, setShotAt] = useState(0);
   const [threeOn, setThreeOn] = useState(false), threeAsk = useRef(false); // 🛠️ Dec 29: opened from the 3D card → the chat asks for the 3D scene right after the voice
-  const startThree = () => { setThreeOn(true); threeAsk.current = true; };
+  const threeHow = useRef(false); // 🛠️ Dec 31: "the whole film in 3D or only the best scenes?" was answered
+  const startThree = () => { setThreeOn(true); threeAsk.current = true; threeHow.current = false; };
   const shotRef = useRef({}), shotWait = useRef([]);
-  const AI3D_EMPTY = { sig: "", status: "", offers: [], off: {}, error: "" };
+  const AI3D_EMPTY = { sig: "", status: "", offers: [], off: {}, error: "", every: false };
   const [ai3d, setAi3dState] = useState(AI3D_EMPTY); // 🤖🛠️ Dec 30: the scenes our AI picked for 3D, for THIS story (nothing is added before the customer says yes)
   const ai3dRef = useRef(AI3D_EMPTY);
   const setAi3d = (v) => { ai3dRef.current = typeof v === "function" ? v(ai3dRef.current) : v; setAi3dState(ai3dRef.current); };
@@ -1653,7 +1654,9 @@ export default function StudioCreate() {
     );
   }
   // 💰 Dec 25 (Fik): all pictures, or fewer — how many are drawn and what they cost, before anything is drawn
-  const toDraw = () => (planSame() ? scenes.filter((x) => (x.pic === null || x.pic === undefined) && !x.footage).length : planParts().own.some(Boolean) ? planParts().own.filter((x) => !x).length : planParts().parts.length); // (scenes with an own photo cost nothing)
+  const toDraw = () => (planSame() ? scenes.filter((x) => (x.pic === null || x.pic === undefined) && !x.footage).length : planParts().own.some(Boolean) ? planParts().own.filter((x) => !x).length : planParts().parts.filter((x) => !shotWait.current.some((w) => w.text === (x.text ?? x))).length);
+  const all3d = () => toDraw() === 0 && (scenes.some((x) => x.footage?.shot) || shotWait.current.length > 0); // 🛠️ Dec 31: nothing to draw, every scene is 3D (or has a clip / photo)
+  // // (scenes with an own photo cost nothing)
   function picCount(few, n = toDraw()) { return n - (few ? Math.floor(n / 3) : 0) + 3 + (hasBookends ? Number(Boolean(opening.on)) + Number(Boolean(closing.on)) : 0); } // (+ about 3 character / place cards, + opening and ending)
   const picPay = (few, n) => { const k = picCount(few, n); return owner ? `👑 our cost ${money(k * pictureCost())}, customers pay ${money(k * picturePrice(kind))}` : account?.free_left > 0 ? "free" : money(k * picturePrice(kind)); };
   function picAmount() {
@@ -2054,37 +2057,44 @@ export default function StudioCreate() {
     const f = ai3dRef.current;
     return f.sig !== ai3dSig() || f.status === "working" || (f.status === "done" && f.offers.length > 0);
   }
-  const ai3dRun = async (more = false) => {
+  // 🛠️ Dec 31 (Fik: "if a customer wants every scene to be a 3D model, we have to give that option"): every = one 3D scene for EVERY scene of the film
+  const ai3dRun = async (more = false, every = false) => {
     const sig = ai3dSig(), t = shotTexts(), mine = () => ai3dRef.current.sig === sig;
-    setAi3d({ ...AI3D_EMPTY, sig, status: "working" });
+    setAi3d({ ...AI3D_EMPTY, sig, every, status: "working" });
     try {
-      const l = await findShots(langRef.current || lang, kindRef.current || kind, t.map((x, i) => ({ text: x, skip: Boolean(scenes[i]?.footage || scenes[i]?.real) })), more, mine);
-      if (mine()) setAi3d({ ...AI3D_EMPTY, sig, status: "done", offers: l, texts: t });
-    } catch (e) { if (mine()) setAi3d({ ...AI3D_EMPTY, sig, status: "failed", error: e.message }); }
+      const l = await findShots(langRef.current || lang, kindRef.current || kind, t.map((x, i) => ({ text: x, skip: Boolean(scenes[i]?.footage || scenes[i]?.real) })), more, mine, every);
+      if (mine()) setAi3d({ ...AI3D_EMPTY, sig, every, status: "done", offers: l, texts: t });
+    } catch (e) { if (mine()) setAi3d({ ...AI3D_EMPTY, sig, every, status: "failed", error: e.message }); }
   };
   const ai3dOn = () => ai3dRef.current.offers.filter((x) => !ai3dRef.current.off[x.n]);
-  const ai3dAsk = (more = false) => {
-    if (ai3dRef.current.sig !== ai3dSig() || ai3dRef.current.status === "failed") setTimeout(() => ai3dRun(more), 0);
-    if (ai3dRef.current.sig !== ai3dSig() || ai3dRef.current.status !== "done") return { text: "🛠️ I am reading your story to find the scenes for 3D…", wait: "ai3d", chips: [{ label: "➡️ Go on without 3D", act: { do: "ai3d_no" } }] };
+  const ai3dHoles = () => { const f = ai3dRef.current; return (f.texts || []).filter((t, i) => String(t || "").trim() && !scenes[i]?.footage && !scenes[i]?.real && !f.offers.some((x) => x.n === i + 1 && !f.off[x.n])).length; }; // scenes that stay without 3D
+  const ai3dAsk = (more = false, every = false) => {
+    if (ai3dRef.current.sig !== ai3dSig() || ai3dRef.current.status === "failed") setTimeout(() => ai3dRun(more, every), 0);
+    if (ai3dRef.current.sig !== ai3dSig() || ai3dRef.current.status !== "done") return { text: every ? "🛠️ I am reading every scene of your story, to show the whole film in 3D…" : "🛠️ I am reading your story to find the scenes for 3D…", wait: "ai3d", chips: [{ label: "➡️ Go on without 3D", act: { do: "ai3d_no" } }] };
     const l = ai3dOn(), kd = kindRef.current || kind, top = [...l].sort((a, b) => b.best - a.best).slice(0, 1);
+    if (ai3dRef.current.every) {
+      const films = shotFilms(l).length, holes = ai3dHoles();
+      return { text: `🛠️ Your film in 3D: ${l.length} scene${l.length === 1 ? "" : "s"}, made from ${films} different 3D film${films === 1 ? "" : "s"}.${films < l.length ? " A 3D film can show another moment on a second scene: that costs nothing more." : ""} When the words are about talks, people or numbers, we show the real place on the map.${holes ? ` ${holes} scene${holes === 1 ? " names" : "s name"} no place we can show, so ${holes === 1 ? "it gets an AI picture" : "they get AI pictures"}.` : ""}\nLook at them: is every place right? You can change or remove each one.`, card: "ai3d",
+        chips: [{ label: holes ? "✅ Yes, add them" : "✅ Yes, the whole film in 3D", act: { do: "ai3d_yes" } }, { label: "⭐ Only the best scenes", act: { do: "ai3d_best" } }, { label: "🚫 No 3D", act: { do: "ai3d_no" } }] };
+    }
     return { text: `🛠️ I read your story and picked ${l.length} scene${l.length === 1 ? "" : "s"} for real 3D. Look at ${l.length === 1 ? "it" : "them"}: is every place and every vehicle right? You can change or remove ${l.length === 1 ? "it" : "each one"}.`, card: "ai3d",
       chips: [{ label: l.length === 1 ? "✅ Yes, add it" : "✅ Yes, add them", act: { do: "ai3d_yes" } }, ...(l.length > 1 ? [{ label: `⭐ Only the best one (scene ${top[0].n})`, act: { do: "ai3d_yes", only: top[0].n } }] : []),
-        { label: "✋ I pick one myself", act: { do: "shot_open" } }, { label: "🚫 No 3D", act: { do: "ai3d_no" } }] };
+        { label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }, { label: "✋ I pick one myself", act: { do: "shot_open" } }, { label: "🚫 No 3D", act: { do: "ai3d_no" } }] };
   };
   const ai3dAdd = async (list, say) => { // -> {done: [n], bad: [n], thumbs, error}
-    const t = ai3dRef.current.texts || shotTexts(), got = {}, done = [], bad = [], thumbs = [];
+    const t = ai3dRef.current.texts || shotTexts(), got = {}, done = [], bad = [], thumbs = [], L = langRef.current || lang, cache = new Map();
     let error = "";
     for (const x of list) {
       say?.(`Adding the 3D scenes: ${done.length + bad.length + 1} of ${list.length}`);
-      try { got[t[x.n - 1]] = await makeShot(x.shot, x.whole ?? wantsWhole(x.shot, t[x.n - 1], langRef.current || lang)); done.push(x.n); thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
+      try { got[t[x.n - 1]] = await makeShot(x.shot, x.whole ?? wantsWhole(x.shot, t[x.n - 1], L), { lang: L, text: t[x.n - 1], part: x.part, cache }); done.push(x.n); if (!thumbs.includes(got[t[x.n - 1]].url)) thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
     }
     if (scenes.length) setScenes((l) => l.map((y) => (got[y.text] && !y.footage ? withClip(y, got[y.text]) : y)));
     else shotWait.current = [...shotWait.current.filter((w) => !got[w.text]), ...Object.entries(got).map(([text_, t_]) => ({ text: text_, t: t_ }))];
     return { done, bad, thumbs, error };
   };
   const ai3dCard = () => <ShotOffers offers={ai3d.offers} off={ai3d.off} setOff={(f) => setAi3d((o) => ({ ...o, off: f(o.off) }))} onShot={(n, shot) => setAi3d((o) => ({ ...o, offers: o.offers.map((x) => (x.n === n ? { ...x, shot } : x)) }))} onWhole={(n, whole) => setAi3d((o) => ({ ...o, offers: o.offers.map((x) => (x.n === n ? { ...x, whole } : x)) }))}
-    texts={ai3d.texts || []} kind={kind || "docu"} owner={owner} lang={lang} />;
-  const ai3dTotal = () => { const l = ai3d.offers.filter((x) => !ai3d.off[x.n]); return l.length ? <p className="mt-3 text-base font-extrabold">{l.length} scene{l.length === 1 ? "" : "s"} in 3D: {shotsPay(l, kind || "docu", owner)} · {shotsWait(l)}</p> : null; };
+    texts={ai3d.texts || []} kind={kind || "docu"} owner={owner} lang={lang} easy={!editor} />;
+  const ai3dTotal = () => { const l = ai3d.offers.filter((x) => !ai3d.off[x.n]); const films = shotFilms(l).length; return l.length ? <p className="mt-3 text-base font-extrabold">{l.length} scene{l.length === 1 ? "" : "s"} in 3D{films < l.length ? ` (${films} different 3D films)` : ""}: {shotsPay(l, kind || "docu", owner)} · {shotsWait(l)}</p> : null; };
   const ai3dPanel = () => { // 🎛️ Editor + every edit: one button on top of the scenes
     if (isVoice || !SHOT_KINDS.includes(kind) || !scenes.length) return null;
     const on = ai3d.offers.filter((x) => !ai3d.off[x.n]), here = scenes.filter((x) => x.footage?.shot).length, fresh = ai3d.status === "done" && ai3d.sig === ai3dSig();
@@ -2092,11 +2102,13 @@ export default function StudioCreate() {
       <div className="card border-2 border-line p-5" data-ai3d>
         <p className="text-lg font-extrabold">🛠️ 3D scenes <span className="text-sm font-semibold text-muted">{here ? `${here} in your film` : "maps, attacks, vehicles, planes, ships"}</span></p>
         {ai3d.status === "working" ? <p className="mt-2 font-bold" role="status">⏳ Our AI is reading your {scenes.length} scenes… (up to 1 minute)</p>
-          : !fresh || !ai3d.offers.length ? <button type="button" className="btn-line mt-2 py-2" onClick={() => { if (!upGate()) ai3dRun(true); }}>🤖 Pick the scenes for me</button> : null}
+          : !fresh || !ai3d.offers.length ? <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-2" onClick={() => { if (!upGate()) ai3dRun(true); }}>🤖 Pick the scenes for me</button>
+            <button type="button" className="btn-line py-2" onClick={() => { if (!upGate()) ai3dRun(true, true); }}>🛠️ Every scene in 3D</button></div> : null}
         {ai3d.status === "failed" && <p role="alert" className="mt-2 font-bold text-accent">⚠️ {ai3d.error}</p>}
         {fresh && !ai3d.offers.length && <p className="mt-2 font-bold">No scene clearly fits our 3D scenes. You can still add one yourself: open a scene and tap “🛠️ Use a 3D scene”.</p>}
         {fresh && ai3d.offers.length > 0 && <>
           <p className="mt-1 font-bold">Is every place and every vehicle right? Nothing is added before you tap the button.{scenes.some((x) => x.pv?.key) ? " A 3D scene replaces the picture that is there now." : ""}</p>
+          {ai3d.every && <p className="mt-1 text-sm text-muted">The whole film: scenes about talks, people or numbers show the real place on the map.{ai3dHoles() ? ` ${ai3dHoles()} scene${ai3dHoles() === 1 ? " names" : "s name"} no place we can show and ${ai3dHoles() === 1 ? "keeps its" : "keep their"} picture.` : ""}</p>}
           {ai3dCard()}{ai3dTotal()}
           <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn-brand py-2" disabled={!on.length || Boolean(ai3d.adding)} onClick={async () => { setAi3d((o) => ({ ...o, adding: true })); const r = await ai3dAdd(on); setAi3d(r.bad.length ? (o) => ({ ...o, adding: false, offers: o.offers.filter((x) => r.bad.includes(x.n)), error: "", warn: r.error }) : AI3D_EMPTY); }}>{ai3d.adding ? "⏳ Adding…" : `✅ Add ${on.length === 1 ? "this 3D scene" : `these ${on.length} 3D scenes`}`}</button>
             <button type="button" className="btn-line py-2" onClick={() => setAi3d(AI3D_EMPTY)}>Not now</button></div>
@@ -2107,10 +2119,25 @@ export default function StudioCreate() {
   };
   const threeStart = () => { // the 3D question of the 3D card (once): 🤖 our AI picks first (Dec 30); nothing found = the map picker, as before
     const t = shotTexts(), f = ai3dRef.current;
+    if (!threeHow.current && !askedRef.current.ai3d && signedIn()) return { text: "🛠️ How much of your film should be in 3D? You see every scene and the price before anything is made.", chips: [{ label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }, { label: "⭐ Only the best scenes, the others get AI pictures", act: { do: "ai3d_best" } }, { label: "✋ I pick one myself", act: { do: "shot_open" } }] };
     if (!askedRef.current.ai3d && signedIn() && (f.sig !== ai3dSig() || f.status === "working" || (f.status === "done" && f.offers.length))) return ai3dAsk(true);
     setShotPick(firstMap(langRef.current || lang, t)); setShotAt(bestScene(t));
     return { ...shotAsk(), text: `${f.status === "done" && !f.offers.length ? "I read your story: no scene clearly fits our 3D scenes by itself. " : f.status === "failed" ? "I could not read your story for 3D right now. " : ""}🛠️ Now your 3D scene. The map is ready to fill in: write the places. Or pick another one: vehicles, a city street, a plane or a ship.` };
   };
+  // 🔤 Dec 31 (Fik: "every map in the film's language"): the film gets another language → the names on its 3D maps too (a language the customer picked for a map stays)
+  const mapTry = useRef("");
+  useEffect(() => {
+    const l = scenes.filter((x) => x.footage?.shot?.id === "map" && !x.footage.own_lang && (x.footage.shot.lang || "en") !== lang);
+    const sig = l.length ? `${lang}|${l.map((x) => x.footage.key).join("|")}` : "";
+    if (!sig || editBase || mapTry.current === sig || !signedIn()) return;
+    mapTry.current = sig; // (once: when it fails, the server writes the names at the order)
+    (async () => {
+      const cache = new Map(), got = {};
+      for (const x of l) { try { got[x.footage.key] = await makeShot(x.footage.shot, Boolean(x.footage.whole), { lang, text: x.text, part: x.footage.part, cache }); } catch { /* stays */ } }
+      if (langRef.current && langRef.current !== lang) return;
+      setScenes((cur) => cur.map((y) => (y.footage?.shot?.id === "map" && got[y.footage.key] ? { ...y, footage: got[y.footage.key].footage, pv: { key: got[y.footage.key].image, url: got[y.footage.key].url } } : y)));
+    })();
+  }, [lang, scenes, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
   const threeNext = () => { if (!threeAsk.current) return null; const to = threeAsk.current; threeAsk.current = false; return to === "draw" ? drawAsk() : logoAsk(); }; // after it the normal questions go on
   const motionAsk = () => {
     const n = planParts().parts.length;
@@ -2119,7 +2146,7 @@ export default function StudioCreate() {
     return { text: `${no3d}How many of your ${n} scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick ${n > 50 ? "5 to 10" : "3"}. More moving scenes = more waiting.`, typed: "motion_typed",
       chips: [{ label: "🚫 None · free", act: { do: "motion_choice", k: 0 } }, ...motionSteps(n).map((k) => ({ label: `🎥 ${k} · ${pay(k)} · ${motionWait(k)}`, act: { do: "motion_choice", k } })),
         { label: `🎬 All ${n} · ${pay(n)} · ${motionWait(n)}`, act: { do: "motion_choice", k: n } },
-        ...(SHOT_KINDS.includes(kindRef.current || kind) ? [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, { label: "❓ AI video or 3D?", act: { do: "motion_help" } }] : [])] };
+        ...(SHOT_KINDS.includes(kindRef.current || kind) ? [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, ...(signedIn() ? [{ label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }] : []), { label: "❓ AI video or 3D?", act: { do: "motion_help" } }] : [])] };
   };
   const musicAsk = () => ({ text: "Which background music?",
     chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
@@ -2138,6 +2165,7 @@ export default function StudioCreate() {
   };
   const drawAskNow = () => {
     if (isNews() && allMine()) return { text: "Your photos are on every scene, so there is nothing to draw.", chips: [{ label: "✅ Show me my video", act: { do: "news_ready" } }] };
+    if (all3d()) return { text: "🛠️ Every scene is in 3D, so there are no pictures to draw.", chips: [{ label: "✅ Show me my video", act: { do: "news_ready" } }] };
     const n = toDraw(), nPics = picCount(false, n); // the scenes + about 3 character / place cards
     const ff = footRef.current, noClips = FOOT_ASK_KINDS.includes(kindRef.current || kind) && ff.sig === footSig() && !scenes.some((x) => x.footage && !x.footage.shot) && !ff.offers.length ? (ff.status === "done" ? "🎞️ I looked for free real clips: nothing really shows your story.\n\n" : ff.status === "failed" ? "🎞️ I could not search for free real clips right now. You find “🎞️ Find a free real clip” under each scene.\n\n" : "") : "";
     const old = noClips + (pv ? "Your earlier pictures were for the earlier story, so this story gets new ones. " : "");
@@ -2149,7 +2177,7 @@ export default function StudioCreate() {
       chips: [one(false, "🎨 Yes, all pictures"), one(true, "💰 Fewer pictures"), { label: "✏️ Change something first", act: { do: "none" } }] };
   };
   async function guideStep() { // 📷 Dec 23 (Fik): real soldiers, places, leaders → sample pictures, before the drawing
-    if (isNews() && allMine()) return { ask: drawAsk() }; // (nothing is drawn: no samples needed)
+    if ((isNews() && allMine()) || all3d()) return { ask: drawAsk() }; // (nothing is drawn: no samples needed)
     if (!signedIn()) return { ask: drawAsk() };
     const items = await loadGuides(planParts().parts);
     if (items?.length && guidesRef.current.known) { // 📚 the library knew them all: say so, offer 👎 if one is wrong
@@ -2295,9 +2323,9 @@ export default function StudioCreate() {
   const chatAct = async (a) => { // the last question may have to wait a moment for the search
     const r = await actRef.current(a);
     if (r?.ask?.wait === "ai3d") { // 🛠️ Dec 30: the AI reads the story for 3D scenes
-      a.onProgress?.("🛠️ Reading your story to find the scenes for 3D… (up to 1 minute)");
+      a.onProgress?.(a.do === "ai3d_all" || a.all ? "🛠️ Reading every scene of your story for 3D… (1 to 3 minutes)" : "🛠️ Reading your story to find the scenes for 3D… (up to 1 minute)");
       await new Promise((ok) => setTimeout(ok, 80));
-      for (let k = 0; k < 150 && ai3dRef.current.status === "working" && !askedRef.current.ai3d; k++) await new Promise((ok) => setTimeout(ok, 600));
+      for (let k = 0; k < (ai3dRef.current.every ? 380 : 150) && ai3dRef.current.status === "working" && !askedRef.current.ai3d; k++) await new Promise((ok) => setTimeout(ok, 600));
       if (ai3dRef.current.status !== "done" && !threeAsk.current) askedRef.current.ai3d = true; // too slow or failed: go on, 3D can be added later
       const late = ai3dRef.current.status !== "done";
       if (late && ai3dRef.current.status === "working") setAi3d((o) => ({ ...o, status: "failed", error: "too slow" }));
@@ -2386,7 +2414,7 @@ export default function StudioCreate() {
       search={() => ({ kind, title, scenes: scenes.map((y) => y.text) })} onAdd={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))}
       onRemove={() => clipGone(x, i)}
       onStart={(from) => setScene(i, { footage: { ...x.footage, from } })} />}
-    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v }, seconds: v ? x.footage.seconds : 5 })} onSound={(v) => setScene(i, { footage: { ...x.footage, sound: v } })} onRemove={() => clipGone(x, i)} />}
+    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} easy={!editor} twins={x.footage?.shot ? scenes.map((y, k) => (k !== i && y.footage?.shot && shotKey(y.footage.shot) === shotKey(x.footage.shot) ? k + 1 : 0)).filter(Boolean) : []} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v, part: undefined }, seconds: v ? x.footage.seconds : 5 })} onSound={(v) => setScene(i, { footage: { ...x.footage, sound: v } })} onRemove={() => clipGone(x, i)} />}
   </>);
   const clockBox = (x, i) => <ClockBox scene={x} onClock={(c) => setScene(i, { clock: c })} />; // 🕔 Dec 30: every kind, new + edit
 
@@ -2645,23 +2673,29 @@ export default function StudioCreate() {
           return { ask: threeAsk.current && (kindRef.current || kind) === "docu" ? threeStart() : drawAsk() };
         }
         case "ai3d_no": { askedRef.current.ai3d = true; if (ai3dRef.current.status === "working") setAi3d(AI3D_EMPTY); const nx = await actRef.current({ do: "ai3d_go" }); return { note: "No 3D scenes", ask: nx?.ask }; }
+        case "ai3d_all": case "ai3d_best": // 🛠️ Dec 31: the whole film in 3D, or only the scenes that fit best
+          if (upGate()) return { note: "", ask: threeAsk.current ? threeStart() : motionAsk() };
+          threeHow.current = true; askedRef.current.ai3d = false; setAi3d(AI3D_EMPTY);
+          return { note: a.do === "ai3d_all" ? "Every scene in 3D" : "Only the best scenes in 3D", ask: ai3dAsk(true, a.do === "ai3d_all") };
         case "ai3d_yes": { // 🤖🛠️ the customer looked at them and said yes
           if (upGate()) return { note: "", ask: ai3dAsk() };
-          const want = ai3dOn().filter((x) => !a.only || x.n === a.only);
+          const want = ai3dOn().filter((x) => !a.only || x.n === a.only), every = ai3dRef.current.every;
           askedRef.current.ai3d = true;
           if (!want.length) { const nx = await actRef.current({ do: "ai3d_go" }); return { note: "No 3D scenes: you removed them all", ask: nx?.ask }; }
           const r = await ai3dAdd(want, a.onProgress);
+          if (every) { askedRef.current.motion = true; motionWant.current = 0; } // (the film moves already: no question about AI video)
           await new Promise((z) => setTimeout(z, 60)); // (the next question counts the pictures that are still needed)
           const nx = await actRef.current({ do: "ai3d_go" });
-          return { note: r.done.length ? `🛠️ 3D on scene ${r.done.join(", ")} · ${shotsPay(want.filter((x) => r.done.includes(x.n)), kindRef.current || kind, owner)}` : "", thumbs: r.thumbs, ...(r.bad.length ? { warn: `Scene ${r.bad.join(", ")}: ${r.error} It gets an AI picture.` } : {}), ask: nx?.ask };
+          return { note: r.done.length ? `${every && r.done.length > 6 ? `🛠️ ${r.done.length} scenes in 3D` : `🛠️ 3D on scene ${r.done.join(", ")}`} · ${shotsPay(want.filter((x) => r.done.includes(x.n)), kindRef.current || kind, owner)}` : "", thumbs: r.thumbs.slice(0, 6), ...(r.bad.length ? { warn: `Scene ${r.bad.join(", ")}: ${r.error} It gets an AI picture.` } : {}), ask: nx?.ask };
         }
         case "ai3d_go": return threeAsk.current ? { ask: threeNext() } : actRef.current({ do: "next_step" }); // (also right when the pictures are drawn already)
         case "pick_3d": { // the customer typed "add 3D", "make the attack in 3D"…
           if (!SHOT_KINDS.includes(kindRef.current || kind)) return "3D scenes are for documentaries, news, short movies and series";
           if (!shotTexts().some((x) => String(x || "").trim())) return "First I need your story. Then I pick the 3D scenes for you";
-          if (editBase || !chatOn) { ai3dRun(true); setTimeout(() => document.querySelector("[data-ai3d]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); return "🛠️ I am reading your scenes for 3D. Look at the box “3D scenes” in a moment: you say yes there"; }
+          if (editBase || !chatOn) { ai3dRun(true, a.all === true); setTimeout(() => document.querySelector("[data-ai3d]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120); return "🛠️ I am reading your scenes for 3D. Look at the box “3D scenes” in a moment: you say yes there"; }
           askedRef.current.ai3d = false; setAi3d(AI3D_EMPTY); ai3dRef.current = AI3D_EMPTY;
-          return { note: "", ask: ai3dAsk(true) };
+          threeHow.current = true;
+          return { note: "", ask: ai3dAsk(true, a.all === true) };
         }
         case "motion_help": return { note: "", ask: { text: "AI video or 3D? This is the difference:", card: "motionHelp", chips: [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, { label: "← Back", act: { do: "shot_back" } }] } };
         case "shot_open": askedRef.current.ai3d = true; setShotAt(bestScene(shotTexts())); setTimeout(() => document.getElementById("shot-picker")?.scrollIntoView({ behavior: "smooth", block: "start" }), 500); return { note: "", ask: shotAsk() };
@@ -2670,7 +2704,7 @@ export default function StudioCreate() {
           const x = shotRef.current, texts = shotTexts(), i = Math.min(x.at, texts.length - 1);
           if (upGate()) return { note: "", ask: shotAsk() };
           let t;
-          try { t = await makeShot(x.shot, wantsWhole(x.shot, texts[i], langRef.current || lang)); } catch (e) { return { warn: `The 3D scene could not be added: ${e.message}`, ask: shotAsk() }; }
+          try { t = await makeShot(x.shot, wantsWhole(x.shot, texts[i], langRef.current || lang), { lang: langRef.current || lang, text: texts[i] }); } catch (e) { return { warn: `The 3D scene could not be added: ${e.message}`, ask: shotAsk() }; }
           if (scenes.length) setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)));
           else shotWait.current = [...shotWait.current.filter((w) => w.text !== texts[i]), { text: texts[i], t }]; // (the scenes are made in the next step)
           await new Promise((z) => setTimeout(z, 60));
@@ -2938,7 +2972,7 @@ export default function StudioCreate() {
       <ul className="mt-2 grid max-h-72 gap-2 overflow-y-auto">{gfxList.map((x) => (
         <li key={x.i} className="flex items-start gap-2 text-sm"><b className="shrink-0">Scene {x.i + 1}</b><span className="min-w-0 flex-1 break-words font-geez">{GFX_KINDS.find((g) => g.id === x.gfx.type)?.icon} {gfxSummary(x.gfx)}{x.ask && <b className="block text-accent">❓ {x.ask} (✏️ in the Editor)</b>}
           {["line", "ring", "count", "bar"].includes(x.gfx.type) && <span className="mt-1 flex gap-1 font-body">{[["auto", "Auto"], ["middle", "Middle"], ["corner", "Corner"]].map(([id, nm]) => (
-            <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}{["steps", "map"].includes(x.gfx.type) && <details className="mt-1 font-body"><summary className="cursor-pointer font-bold text-brand">✏️ Change · ▶ see it</summary><MapSteps g={x.gfx} lang={lang} color={gfxLook.colors?.[0]} onChange={(v) => setScene(x.i, { gfx: { ...x.gfx, ...v } })} /></details>}</span>
+            <button key={id} type="button" title="Where it shows on the picture" className={`rounded-full border px-2 text-xs font-bold ${(x.gfx.spot || "auto") === id ? "border-brand text-brand" : "border-line text-muted"}`} onClick={() => gfxSpot(x.i, id)}>{nm}</button>))}</span>}{["steps", "map"].includes(x.gfx.type) && <details className="mt-1 font-body"><summary className="cursor-pointer font-bold text-brand">✏️ Change · ▶ see it</summary><MapSteps g={x.gfx} lang={lang} easy={!editor} color={gfxLook.colors?.[0]} onChange={(v) => setScene(x.i, { gfx: { ...x.gfx, ...v } })} /></details>}</span>
           <button type="button" aria-label={`Remove the graphic of scene ${x.i + 1}`} className="shrink-0 rounded-full border-2 border-line px-2 font-extrabold hover:border-accent hover:text-accent" onClick={() => gfxRemove(x.i)}>✕</button></li>))}</ul>
       {gfxAddBox()}
       {gfxRun?.unread > 0 && !gfxRun.busy && <p className="mt-2 text-sm font-bold text-accent">⚠️ {gfxRun.unread} scenes could not be read.</p>}
@@ -3042,7 +3076,7 @@ export default function StudioCreate() {
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !plainReal(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
             ...(clockOf(s) ? { clock: clockOf(s) } : {}), // 🕔
             people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
-            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : {}), ...(s.footage.sound ? { sound: true } : {}) } : {}) } } : {}), // 🎞️
+            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : s.footage.part ? { part: s.footage.part } : {}), ...(s.footage.own_lang ? { own_lang: true } : {}), ...(s.footage.sound ? { sound: true } : {}) } : {}) } } : {}), // 🎞️
             ...((s.gfx && !noNumber(s.gfx, s.gfxAsk)) || capCard(s) ? { gfx: noNumber(s.gfx, s.gfxAsk) ? capCard(s) : s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
@@ -3822,7 +3856,7 @@ export default function StudioCreate() {
                                   <button key={id} type="button" className={`chip px-2 py-0.5 text-xs ${(x.gfx.spot || "auto") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => gfxSpot(i, id)}>{nm}</button>))}
                                 <span className="font-semibold text-muted">{(x.gfx.spot || "auto") === "auto" ? "nobody in the picture → middle, people → corner" : ""}</span></span>
                             )}
-                            {["steps", "map"].includes(x.gfx.type) && <MapSteps g={x.gfx} lang={lang} color={gfxLook.colors?.[0]} onChange={(v) => setScene(i, { gfx: { ...x.gfx, ...v } })} />}
+                            {["steps", "map"].includes(x.gfx.type) && <MapSteps g={x.gfx} lang={lang} easy={!editor} color={gfxLook.colors?.[0]} onChange={(v) => setScene(i, { gfx: { ...x.gfx, ...v } })} />}
                             {x.gfx.type === "ring" && (
                               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">{x.gfxAsk ? `❓ ${x.gfxAsk}` : "Percent:"}
                                 <input className="input w-24 py-1 text-sm" type="number" min="0" max="100" value={x.gfx.percent} onChange={(e) => setScene(i, { gfx: { ...x.gfx, percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }, gfxAsk: "" })} /> %
@@ -4544,7 +4578,7 @@ export default function StudioCreate() {
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(q.aiVideoUsd / q.aiVideoScenes)} = {money(q.aiVideoUsd)}</li>}
-                {!isVoice && q.shots3d > 0 && <li>🛠️ 3D motion, {q.shots3d} scene{q.shots3d > 1 ? "s" : ""} = {money(q.shots3dUsd)}</li>}
+                {!isVoice && q.shots3d > 0 && <li>🛠️ 3D motion, {q.shots3d} scene{q.shots3d > 1 ? "s" : ""}{q.films3d < q.shots3d ? ` (${q.films3d} different 3D films, each paid once)` : ""} = {money(q.shots3dUsd)}</li>}
                 {q.making > 0 && (isVoice || q.pictures > 0 || q.aiVideoScenes > 0 || q.shots3d > 0) && !q.minimumApplied && <li>🎙️ {isVoice ? "Reading the voice" : <>Voice, music and making the film{quality === "4k" ? " in 4K" : ""}{delivery === "fast" ? " (with 🚀 Fast)" : ""}</>} = {money(q.making)}</li>}
                 {q.minimumApplied && <li>📦 The smallest order is {money(q.edit ? 1 : MINIMUM)}</li>}
               </ul>

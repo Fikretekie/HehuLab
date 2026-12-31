@@ -462,6 +462,8 @@ for key, track in LEAD.items():
     if key == "attack" and track: q = seen(S, co, track[max(track)][0]); put.append((q.x, q.y + 2.5 * tilt * unit * asp, w * unit, h * unit * asp))
 NAMES = {"ti": dict(ER="ኤርትራ", ET="ኢትዮጵያ", SD="ሱዳን", SS="ደቡብ ሱዳን", DJ="ጅቡቲ", SO="ሶማልያ", KE="ኬንያ", UG="ኡጋንዳ", EG="ግብጺ", LY="ሊብያ", TD="ቻድ", SA="ስዑዲ ዓረብ", YE="የመን", CF="ማእከላይ ኣፍሪቃ"),
          "am": dict(ER="ኤርትራ", ET="ኢትዮጵያ", SD="ሱዳን", SS="ደቡብ ሱዳን", DJ="ጂቡቲ", SO="ሶማሊያ", KE="ኬንያ", UG="ኡጋንዳ", EG="ግብፅ", LY="ሊቢያ", TD="ቻድ", SA="ሳዑዲ አረቢያ", YE="የመን", CF="ማዕከላዊ አፍሪካ"),
+         "so": dict(ER="Eritrea", ET="Itoobiya", SD="Suudaan", SS="Koonfur Suudaan", DJ="Jabuuti", SO="Soomaaliya", KE="Kenya", UG="Ugaandha", EG="Masar", LY="Liibiya", TD="Jaad", SA="Sacuudi Carabiya", YE="Yaman", CF="Bartamaha Afrika"),
+         "sw": dict(ER="Eritrea", ET="Ethiopia", SD="Sudan", SS="Sudan Kusini", DJ="Jibuti", SO="Somalia", KE="Kenya", UG="Uganda", EG="Misri", LY="Libya", TD="Chadi", SA="Saudia", YE="Yemeni", CF="Afrika ya Kati", TZ="Tanzania", RW="Rwanda", BI="Burundi"),
          "": dict(ER="Eritrea", ET="Ethiopia", SD="Sudan", SS="South Sudan", DJ="Djibouti", SO="Somalia", KE="Kenya", UG="Uganda", EG="Egypt", LY="Libya", TD="Chad", SA="Saudi Arabia", YE="Yemen", CF="Central African Rep.", TZ="Tanzania", CD="DR Congo", RW="Rwanda", BI="Burundi", FR="France", GB="United Kingdom", DE="Germany", IT="Italy", ES="Spain", US="United States", RU="Russia", UA="Ukraine", IL="Israel", PS="Palestine", JO="Jordan", SY="Syria", IQ="Iraq", IR="Iran", TR="Turkey", LB="Lebanon")}
 NM = NAMES.get(LANG) or NAMES[""]
 def inside(lo, la, r):

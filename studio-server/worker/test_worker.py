@@ -929,7 +929,7 @@ def test_3d_scenes_in_a_film(env, monkeypatch):
         assert st["status"] == "done", st
     assert [x["id"] for x in made] == ["convoy", "border", "border"]  # the convoy was drawn once for both films
     assert s3.head_object(Bucket="bkt", Key="studio/shots3d/convoy-army-sd-morning-wrap-v1.mp4")
-    assert "3D reconstruction" in seen[0] and "Video: 3D" not in seen[0]
+    assert worker.SHOT_MARKS["ti"] in seen[0] and "Video: 3D" not in seen[0]  # 🔤 Dec 31: in the film's language
     p = jobs.get(f"studio/jobs/{jid}/segs/index.json")["pieces"]
     assert [bool(x.get("nomo")) for x in p] == [False, False, True]
     f = tmp / "seg.mp4"
@@ -1063,7 +1063,7 @@ def test_the_whole_3d_film_on_a_short_scene(env, monkeypatch):
     monkeypatch.setattr(worker, "shot3d", lambda *a: film)
     starts = []
     real = worker.segment_from_footage
-    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out: starts.append((round(start, 1), round(sec, 1))) or real(src, start, n, sec, out))
+    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out, *near: starts.append((round(start, 1), round(sec, 1))) or real(src, start, n, sec, out, *near))
     shot = {"key": "3d/map-x", "from": 0, "seconds": 14.0, "credit": "3D", "shot": {"id": "map", "places": []}}
     sc = {"text": "ጋላባት።", "image": "studio/uploads/p.jpg", "motion": False, "prompt": "", "seconds": 5}
     add_job(s3, "1230-200000-aaaaaa", {"kind": "video", "style": "docu", "voice": "hana", "title": "T", "lang": "ti", "scenes": [{**sc, "seconds": 14, "footage": {**shot, "whole": True}}, {**sc, "seconds": 3, "footage": shot}]})
@@ -1099,3 +1099,38 @@ def test_battle_sounds_and_the_clock(env, monkeypatch):
     job = {"voice": "hana"}
     assert worker.scene_print(scenes[0], job) != worker.scene_print({**scenes[0], "clock": {"time": "06:00"}}, job)
     assert worker.scene_print(sc, job) == worker.scene_print({**sc, "clock": None}, job)
+
+
+def test_one_3d_film_on_three_scenes(env, monkeypatch):
+    """🎞️🔤 Dec 31: drawn once, three different moments, the mark in the film's language; a film without helpers works the same."""
+    worker, s3, tmp = env
+    import scene3d_job
+    made, seen = [], []
+
+    def film(job, work, sh, log, say, scene=""):
+        made.append(job["shot"])
+        out = work / "shot.mp4"  # red 0-4 s, green 4-10 s, blue 10-14 s
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *sum((["-f", "lavfi", "-i", f"color={c}:s=640x360:r=24:d={d}"] for c, d in (("red", 4), ("lime", 6), ("blue", 4))), []), "-filter_complex", "concat=n=3", "-pix_fmt", "yuv420p", str(out)], check=True)
+        return out, {"drawing_s": 9, "frame_s": 0.1}
+    monkeypatch.setattr(scene3d_job, "film", film)
+    monkeypatch.setattr("importlib.reload", lambda m: m)
+    old = worker.assemble
+    monkeypatch.setattr(worker, "assemble", lambda *a, **k: (seen.append(k["credits"]), old(*a, **k))[1])
+    shot = {"id": "map", "lang": "ti", "places": [{"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "name"}]}
+    foot = lambda **k: {"key": "3d/map-x", "from": 0, "seconds": 14, "credit": "3D reconstruction · made with AI", "shot": shot, **k}
+    job = {"kind": "video", "voice": "hana", "style": "docu", "lang": "ti", "subtitles": False, "scenes": [
+        {"text": t, "image": "studio/uploads/p.jpg", "motion": False, "seconds": 3, "footage": f} for t, f in (("ሰላም።", foot(part="start")), ("ዶብ።", foot(part="mid")), ("ከተማ።", foot()), ("ሰላም ዶብ።", foot(part="close")))]}
+    jobs, jid = worker.Jobs("bkt", "studio/"), "1231-150000-cccccc"
+    add_job(s3, jid, job)
+    worker.process(jobs, jobs.claim(), tmp / "w")
+    st = jobs.get(f"studio/jobs/{jid}/status.json")
+    assert st["status"] == "done", st
+    assert len(made) == 1 and {w for _, _, w in seen[0]} == {worker.SHOT_MARKS["ti"]}
+    p, colors = jobs.get(f"studio/jobs/{jid}/segs/index.json")["pieces"], []
+    assert len({x["fp"] for x in p}) == 4 and not any(x.get("nomo") for x in p)
+    for x in p:
+        f = tmp / "seg.mp4"
+        s3.download_file("bkt", x["key"], str(f))
+        px = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "0.3", "-i", str(f), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        colors.append("rgb"[max(range(3), key=lambda k: px[k])])
+    assert colors == ["r", "g", "b", "g"], colors

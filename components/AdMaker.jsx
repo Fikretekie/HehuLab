@@ -456,7 +456,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
                   {edit && p.say && <button type="button" className={`chip justify-self-start ${p.take !== (edit.job.pro_ad.parts.find((x) => x.say === p.say)?.take || 0) ? "border-brand bg-soft text-brand" : ""}`} onClick={() => setPart(i, { take: (p.take || 0) + 1 })}>🔁 Read this line again</button>}
                 </div>}
                 {all && p.type === "steps" && <div className="mt-2"><MarkPicker value={p} onChange={(v) => setPart(i, v)} /></div>}
-                {all && p.type === "map" && <div className="mt-2"><PlacesPicker value={p} onChange={(v) => setPart(i, v)} /></div>}
+                {all && p.type === "map" && <div className="mt-2"><PlacesPicker value={p} lang={L} easy={easy} onChange={(v) => setPart(i, v)} /></div>}
                 {all && HAS.rows.includes(p.type) && <div className="mt-2 grid gap-2"><p className="text-sm font-bold text-muted">{p.type === "count" && ad.motif === "truck" ? "Road signs" : "Lines"}</p>{(p.rows || []).map((r, k) => (
                   <div key={k} className="flex gap-2"><input className="input min-w-0 flex-1" aria-label="Name" placeholder="Fuel" maxLength={44} value={r.name} onChange={(e) => setPart(i, { rows: p.rows.map((x, z) => (z === k ? { ...x, name: e.target.value } : x)) })} />
                     {!["checks", "steps"].includes(p.type) && <input className="input w-28" aria-label="Number" placeholder="$1,120" maxLength={16} value={r.value} onChange={(e) => setPart(i, { rows: p.rows.map((x, z) => (z === k ? { ...x, value: e.target.value } : x)) })} />}

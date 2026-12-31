@@ -157,3 +157,42 @@ def test_fair_split(two):
     share.Film(share.Machines(s3, "bkt", "studio/", "x"), "ghost", 1).open("voice")  # a film whose machine is gone gets no help
     M("h1", helps="film1"); M("h3", helps="film2")
     assert share.choose(b)[0].jid in ("film1", "film2")
+
+
+def test_3d_films_are_shared_and_drawn_once(two, monkeypatch):
+    """🛠️👥 Dec 31: every scene in 3D: a film that stands on several scenes is drawn once, helpers draw too, a machine that fails loses nothing."""
+    worker, share, s3, a, b, tmp = two
+    made = []
+
+    def shot3d(jobs, jid, shot, work, i, say=None):
+        key, f = f"studio/shots3d/{worker.shot_file(shot)}", Path(work) / f"shot_{i}.mp4"
+        try:
+            s3.download_file("bkt", key, str(f))
+            return f
+        except Exception:
+            pass
+        me = threading.current_thread().name
+        if shot["flag"] == "sd" and me == "H":
+            raise RuntimeError("the card is full")
+        time.sleep(0.25)
+        made.append((me, worker.shot_file(shot)))
+        f.write_text("film")
+        s3.upload_file(str(f), "bkt", key)
+        return f
+    monkeypatch.setattr(worker, "shot3d", shot3d)
+    flags = ["sd", "er", "et", "so", "dj", "eg", "ke"]
+    scenes = [{"footage": {"shot": {"id": "convoy", "size": "few", "flag": flags[i % 7], "light": "noon", "force": "wrap"}}} for i in range(14)]
+    worker.NOW["film"], stop = share.Film(a, "film1", 9), threading.Event()
+    t = threading.Thread(target=helper_loop, args=(worker, b, tmp / "h9", stop), name="H")
+    t.start()
+    jobs = worker.Jobs("bkt", "studio/")
+    monkeypatch.setattr(jobs, "status", lambda *a, **k: None)
+    try:
+        got, bad = worker.shots3d(jobs, "film1", scenes, list(range(14)), tmp)
+    finally:
+        worker.NOW["film"] = None
+        stop.set()
+        t.join()
+    assert not bad and sorted(got) == list(range(14)) and got[0] == got[7] and len({str(x) for x in got.values()}) == 7
+    names = [n for _, n in made]
+    assert len(names) == len(set(names)) == 7 and {w for w, _ in made} == {"H", "MainThread"}

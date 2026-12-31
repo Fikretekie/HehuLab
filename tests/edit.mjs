@@ -34,7 +34,7 @@ async function open(w, h, url, me = {}) {
     else if (u === "/studio/titles") a = { titles: ["A", "B"] };
     else if (u === "/studio/footage") a = { id: "abcdefabcdef", status: "done", offers: CLIPS, libs: ["Wikimedia"] };
     else if (/^\/studio\/jobs\/[^/]+\/edit$/.test(u)) a = EDIT;
-    else if (u === "/studio/places") a = PLACES;
+    else if (u === "/studio/places") { const d = JSON.parse(q.postData()); a = d.names ? { names: d.names.map((n) => (n && d.lang === "so" ? `So ${d.names.indexOf(n) + 1}` : n)), left: [] } : PLACES; }
     else if (u === "/studio/picture/check") { checked.push(JSON.parse(q.postData()).items); a = { id: "cccccccccccc", total: 1, checked: 1, done: true, problems: [{ n: 2, why: "The narrator talks about ships" }] }; }
     else if (u === "/studio/music") a = { tracks: [] };
     else if (u === "/studio/shots") { shots.asked.push(JSON.parse(q.postData())); a = { id: "aaaaaaaaaaaa", status: "working" }; }
@@ -97,6 +97,10 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
 {
   console.log("\nEditor edit"); const { p, ctx } = await open(1280, 900, "/studio/create/?edit=1229-030930-0ad54b"); await p.getByRole("button", { name: /Editor/ }).first().click(); await p.waitForTimeout(500);
   ok(await p.locator("[data-done]").count() === 4, "every scene has ✓ Done"); await p.locator("[data-done='3']").click(); await p.waitForTimeout(300); ok(await p.locator("[data-done]").count() === 3 && /✅ done/.test(await last(p)), "Done folds it"); await p.locator("#scene-3").click(); await p.waitForTimeout(300); ok(await p.locator("[data-done]").count() === 4, "a tap opens it again");
+  await p.getByRole("button", { name: /Use a 3D scene/ }).first().click(); await p.getByRole("button", { name: /3D map/ }).last().click(); await p.waitForTimeout(300); // 🔤 Dec 31: the Editor chooses the language of a map
+  await p.getByLabel(/Starts at/).fill("ጎንደር"); await p.getByRole("button", { name: /Make my map/ }).click(); await p.waitForTimeout(600); const langs = p.getByLabel(/Language of the names on the map/); ok(await langs.inputValue() === "ti", "a map starts in the film's language");
+  await langs.selectOption("so"); await p.waitForTimeout(600); ok(await p.getByLabel("Name of place 1").inputValue() === "So 1" && await p.getByLabel("Name of place 2").inputValue() === "So 2", "Somali picked → the names are Somali"); if (SHOTS) await p.screenshot({ path: `${SHOTS}/map_lang.png` });
+  ok(await p.getByRole("button", { name: /Every scene in 3D/ }).count() === 1, "the Editor has “Every scene in 3D”");
   ok(await p.locator("[data-free-clips]").count() === 1 && await p.locator("[data-edit-chat]").count() === 1, "chat + free clips are in the Editor too"); if (SHOTS) await p.screenshot({ path: `${SHOTS}/edit_editor.png` }); await ctx.close();
 }
 await b.close(); srv.close();

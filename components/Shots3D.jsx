@@ -4,7 +4,7 @@
 // SHOTS = our library of 3D scenes · ShotPicker = the choices of one scene (Easy chat + Editor) · ShotBox = a 3D scene that stands on a scene ·
 // MotionHelp = the guide "AI video or 3D?". The film itself is made by Blender on our machine (worker/scene3d_scene.py), never by AI guessing.
 import { useEffect, useRef, useState } from "react";
-import { clipPrice, findPlace, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
+import { clipPrice, findPlace, MAP_LANGS, nameFits, placeNames, shotKey, shotsOnce, shotsWork, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
 
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
@@ -65,7 +65,7 @@ export function ThreeIntro() { // at the top of Create when it was opened from t
     <div className="mb-4 grid gap-4 rounded-2xl border-2 border-brand p-4 sm:grid-cols-[220px_1fr]">
       <video src="/images/3d/preview.mp4" poster="/images/3d/map.jpg" muted loop autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
       <div className="min-w-0"><p className="mb-1 text-lg font-extrabold">🛠️ Your film with 3D scenes</p>
-        <p className="mb-3 text-sm text-muted">First give us your story and pick a voice. Then our AI reads it and picks the scenes for 3D: a map that flies to your places, an attack, vehicles, a city street, a plane or a ship. You look at them and say yes. The other scenes get AI pictures.</p><ThreeList small /></div>
+        <p className="mb-3 text-sm text-muted">First give us your story and pick a voice. Then our AI reads it and picks the scenes for 3D: a map that flies to your places, an attack, vehicles, a city street, a plane or a ship. You choose: every scene in 3D, or only the best ones and AI pictures for the others. You look at them and say yes.</p><ThreeList small /></div>
     </div>
   );
 }
@@ -81,16 +81,34 @@ export const bestScene = (texts) => Math.max(0, texts.findIndex((t) => FITS.test
 export const shotSecs = (x) => (x.id === "map" || x.cam === "clouds" ? 14 : 8); // seconds of the whole 3D film
 export const speakSecs = (t, lang) => (t || "").length / (lang === "ti" || lang === "am" ? 7.8 : 15); // seconds the narrator needs, about
 export const wantsWhole = (shot, text, lang) => shotSecs(shot) === 14 && speakSecs(text, lang) < 14; // 🗺️ Dec 30: a map on a short scene showed only its end → the scene gets as long as the film
-export async function makeShot(x, whole = false) { // -> {footage, image, url}: the same shape as a free clip, so everything that works with clips works here
+// 🔤 Dec 31 (Fik: "the narration is Tigrinya, so the map should be Tigrinya only"): every name on the map in this language
+export const langName = (id) => MAP_LANGS.find(([k]) => k === id)?.[1] || "this language";
+export const mapFits = (x, lang) => (x.lang || "en") === lang && (x.places || []).every((p) => !p.name.trim() || nameFits(p.name, lang)) && (!whoOf(x) || nameFits(whoOf(x), lang));
+export async function mapInLang(x, lang, text = "") {
+  if (x.id !== "map" || !(x.places || []).length) return { ...x, lang };
+  if (mapFits(x, lang)) return x;
+  const r = await placeNames([...x.places.map((p) => p.name), whoOf(x)], lang, text, (x.lang || "en") !== lang);
+  return { ...x, lang, places: x.places.map((p, i) => ({ ...p, name: r.names[i] || p.name })), who: r.names[x.places.length] || "" };
+}
+export async function makeShot(x0, whole = false, more = {}) { // -> {footage, image, url}: the same shape as a free clip, so everything that works with clips works here. more = {lang (the film's), text, part, cache}
+  let x = x0;
+  if (x.id === "map" && more.lang) {
+    const to = x.own ? x.lang : more.lang;
+    if (!mapFits(x, to)) x = await mapInLang(x, to, more.text);
+    const left = (x.places || []).find((p) => p.name.trim() && !nameFits(p.name, to));
+    if (left) throw new Error(`Write “${left.name}” in ${langName(to)} on the map, then press this again.`);
+  }
   const shot = cleanShot(x);
   if (shot.id === "map") {
     if (!shot.places.length) throw new Error("Your map has no place yet. Add the first place, then press this again.");
     if (shot.places.some((p) => !p.name.trim())) throw new Error("One place has no name. Write its name first.");
     if (shot.places.some((p) => p.role === "attack") && shot.places.every((p) => p.role === "attack")) throw new Error("The red arrow needs a start. Add the place the attack came from and choose “On the road”.");
   }
-  const url = shot.id === "map" ? await mapPicture(shot) : shotPoster(shot);
-  const image = await uploadPicture(url, "scene3d");
-  return { image, url: url instanceof Blob ? URL.createObjectURL(url) : url, footage: { key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.name}${p.lat},${p.lon}`).join("_")}${shot.force || ""}${shot.who || ""}${shot.view || ""}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shotSecs(shot), ...(whole ? { whole: true } : {}), ...(SOUND_ACTS.includes(shot.act) && ["battle", "bridge"].includes(shot.id) && x.sound !== false ? { sound: true } : {}), credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
+  const had = more.cache?.get(shotKey(shot)); // (the same 3D film on several scenes: one picture)
+  const url = had?.url || (shot.id === "map" ? await mapPicture(shot) : shotPoster(shot));
+  const image = had?.image || await uploadPicture(url, "scene3d"), show = url instanceof Blob ? URL.createObjectURL(url) : url;
+  more.cache?.set(shotKey(shot), { url: show, image });
+  return { image, url: show, footage: { ...(more.part && !whole ? { part: more.part } : {}), ...(shot.id === "map" && x.own && x.lang !== more.lang ? { own_lang: true } : {}), key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.name}${p.lat},${p.lon}`).join("_")}${shot.force || ""}${shot.who || ""}${shot.view || ""}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shotSecs(shot), ...(whole ? { whole: true } : {}), ...(SOUND_ACTS.includes(shot.act) && ["battle", "bridge"].includes(shot.id) && x.sound !== false ? { sound: true } : {}), credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
 }
 
 // 🗺️ the 3D map: a flat picture of it here (same places, same borders), so a wrong place is seen BEFORE it is paid
@@ -134,7 +152,8 @@ const ATTACK = /መጥቃዕ|ኣጥቂ|ኣጥቅ|ጥቃት|ውግእ|ውጊያ|w
 function MapPlaces({ value, onChange, lang, text }) {
   const [q, setQ] = useState(""), [say, setSay] = useState(""), [wait, setWait] = useState("");
   const [ask, setAsk] = useState({ from: "", via: "", to: "", attack: "" }), [askOpen, setAskOpen] = useState(false);
-  const places = value.places || [], put = (l) => onChange({ places: l, lang });
+  const L = value.lang || lang, odd = (value.places || []).filter((p) => p.name.trim() && !nameFits(p.name, L));
+  const places = value.places || [], put = (l) => onChange({ places: l, lang: L });
   const add = async () => {
     const t = q.trim(), m = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/); // 12.97, 36.15 = a spot copied from Google Maps
     if (!t || wait) return;
@@ -142,8 +161,8 @@ function MapPlaces({ value, onChange, lang, text }) {
     if (m) { if (Math.abs(+m[1]) > 80 || Math.abs(+m[2]) > 180) return setSay("These numbers are not a place on the map. Copy them again from Google Maps."); put([...places, { name: "", lat: +m[1], lon: +m[2], role: "name" }]); setQ(""); return undefined; }
     setWait("add");
     try {
-      const r = await findPlace(t);
-      if (r.found) { put([...places, { name: t.split(",")[0].trim(), lat: r.lat, lon: r.lon, role: places.length ? "name" : "road" }]); setQ(""); }
+      const r = await findPlace(t, L);
+      if (r.found) { put([...places, { name: r.name || t.split(",")[0].trim(), lat: r.lat, lon: r.lon, role: places.length ? "name" : "road" }]); setQ(""); }
       else setSay(`We could not find “${t}”. Write it in English with the country, for example Gallabat, Sudan. A small village? Right-click it in Google Maps, copy the two numbers and paste them here.`);
     } catch (e) { setSay(e.message); }
     setWait("");
@@ -152,7 +171,7 @@ function MapPlaces({ value, onChange, lang, text }) {
   const read = async () => { // 🤖 the places in the words of this scene
     setWait("read"); setSay("");
     try {
-      const r = await startGraphics(lang, "docu", [{ text }], ["map"]);
+      const r = await startGraphics(L, "docu", [{ text }], ["map"]);
       let st = r;
       for (let k = 0; k < 40 && st.status === "working"; k++) { await new Promise((z) => setTimeout(z, 2000)); st = await getGraphics(r.id); }
       const l = (st.graphics || []).find((g) => g.gfx?.type === "map")?.gfx.places || [];
@@ -164,7 +183,7 @@ function MapPlaces({ value, onChange, lang, text }) {
   const way = async () => { // 🍰 Dec 30: "From where to where? Who attacks what?" → roles, order and names by themselves
     setWait("way"); setSay("");
     try {
-      const r = await placesWay(ask, lang);
+      const r = await placesWay(ask, L);
       if (!r.places.length) setSay(`We could not find ${r.lost.length ? r.lost.join(", ") : "these places"}. Add the country, for example “Metema, Ethiopia”.`);
       else { put(r.places); setAskOpen(false); setSay(r.lost.length ? `We could not find: ${r.lost.join(", ")}. Add ${r.lost.length > 1 ? "them" : "it"} below with the country.` : r.no_start ? "The red arrow needs a start: write where the attack came from in “Starts at”." : ""); }
     } catch (e) { setSay(e.message); }
@@ -190,6 +209,7 @@ function MapPlaces({ value, onChange, lang, text }) {
           <span className="flex gap-1">{k > 0 && <button type="button" className="chip px-2 py-0.5" aria-label={`Move place ${k + 1} up`} onClick={() => { const l = [...places]; [l[k - 1], l[k]] = [l[k], l[k - 1]]; put(l); }}>↑</button>}
             <button type="button" className="chip px-2 py-0.5" aria-label={`Remove place ${k + 1}`} onClick={() => put(places.filter((_, z) => z !== k))}>✕</button></span>
         </div>))}
+      {odd.length > 0 && <button type="button" className="chip justify-self-start border-sun font-bold" disabled={Boolean(wait)} onClick={async () => { setWait("lang"); setSay(""); try { const m = await mapInLang(value, L, text); onChange({ places: m.places, who: m.who, lang: L }); if (m.places.some((p) => p.name.trim() && !nameFits(p.name, L))) setSay(`We could not write every name in ${langName(L)}. Please write it yourself in the box above.`); } catch (e) { setSay(e.message); } setWait(""); }}>{wait === "lang" ? "⏳ One moment…" : `🔤 Write ${odd.length > 1 ? "these names" : `“${odd[0].name}”`} in ${langName(L)}`}</button>}
       {places.length < 8 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place in English: Gondar, Ethiopia" aria-label="Add a place" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={Boolean(wait)} onClick={add}>{wait === "add" ? "…" : "＋ Add"}</button></div>}
       {say && <p role="alert" className="font-bold text-accent">⚠️ {say}</p>}
       {places.length > 0 && <p className="text-muted">The road goes through its places in this order; the red arrows start at the end of the road. <b>Look at the map above: is every place in the right country?</b></p>}
@@ -203,13 +223,21 @@ const Pick = ({ label, list, value, onPick }) => (
 );
 
 const worldNight = (x) => ["convoy", "border", "battle", "bridge"].includes(x.id) || (Boolean(WORLD_OPTS[x.id]) && worldShot(x).place === "city"); // 🌙 Dec 30: night for all but planes and ships
-export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null, kind = "docu", owner = false, lang = "en", sceneText = "", children = null }) {
+export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null, kind = "docu", owner = false, lang = "en", sceneText = "", easy = false, children = null }) {
+  const [langWait, setLangWait] = useState(false), [langErr, setLangErr] = useState("");
+  const mapLang = async (id) => { // 🔤 the Editor may choose another language for one map
+    setLangWait(true); setLangErr("");
+    try { const m = await mapInLang(value, id, texts ? texts[at] || "" : sceneText); set({ lang: id, places: m.places || value.places, who: m.who ?? value.who, own: id !== lang }); } catch (e) { setLangErr(e.message); }
+    setLangWait(false);
+  };
   const isMap = value.id === "map";
   const set = (p) => onChange({ ...value, ...p });
   return (
     <div id={texts ? "shot-picker" : undefined} className="grid min-w-0 grid-cols-1 gap-3">
       {isMap ? <MapLook value={value} /> : <img src={shotPoster(value)} alt={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />}
-      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && ["plane", "ship"].includes(id) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
+      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang: value.own ? value.lang : lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && ["plane", "ship"].includes(id) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
+      {isMap && !easy && <label className="text-sm font-bold text-muted">🔤 Language of the names on the map<select className="input mt-1 block !w-auto py-2 text-base text-ink" disabled={langWait} value={value.lang || lang} onChange={(e) => mapLang(e.target.value)}>{MAP_LANGS.map(([id, name]) => <option key={id} value={id}>{name}{id === lang ? " (like the film)" : ""}</option>)}</select>{langWait && <span className="ml-2">⏳ Writing the names…</span>}</label>}
+      {langErr && <p role="alert" className="text-sm font-bold text-accent">⚠️ {langErr}</p>}
       {isMap && <MapPlaces value={value} onChange={set} lang={lang} text={texts ? texts[at] || "" : sceneText} />}
       {isMap && (value.places || []).some((p) => p.role === "attack") && <Pick label="Who drives along the road and the red arrows?" list={CARS} value={carsOf(value)} onPick={(cars) => set({ cars })} />}
       {isMap && (value.places || []).some((p) => p.role === "attack") && carsOf(value) !== "none" && <label className="text-sm font-bold text-muted">Whose name goes with the vehicles? (you can leave it empty)<input className="input mt-1 block max-w-xs py-1 font-geez text-base text-ink" maxLength={24} placeholder="RSF" value={value.who || ""} onChange={(e) => set({ who: e.target.value })} /></label>}
@@ -256,7 +284,7 @@ export function ClockBox({ scene, onClock }) {
     </div>);
 }
 
-export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, owner, gate, lang }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
+export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, owner, gate, lang, easy = false, twins = [] }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
   const now = scene.footage?.shot || null;
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -264,13 +292,13 @@ export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, own
   const use = async () => {
     if (gate?.()) return;
     setBusy(true); setErr("");
-    try { onChange(await makeShot(now && scene.footage.sound !== true && draft.act === now.act ? { ...draft, sound: false } : draft, wantsWhole(cleanShot(draft), scene.text, lang))); setDraft(null); } catch (e) { setErr(e.message); }
+    try { onChange(await makeShot(now && scene.footage.sound !== true && draft.act === now.act ? { ...draft, sound: false } : draft, wantsWhole(cleanShot(draft), scene.text, lang), { lang, text: scene.text || "" })); setDraft(null); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   if (draft) return (
     <div className="mt-3 rounded-2xl border-2 border-brand p-3">
       <p className="mb-2 text-sm font-extrabold">🛠️ A 3D scene <button type="button" aria-label="Close" className="float-right px-2 text-muted" onClick={() => setDraft(null)}>✕</button></p>
-      <ShotPicker value={draft} onChange={(v) => { setDraft(v); setErr(""); }} kind={kind} owner={owner} lang={lang} sceneText={scene.text || ""}>
+      <ShotPicker value={draft} onChange={(v) => { setDraft(v); setErr(""); }} kind={kind} owner={owner} lang={lang} easy={easy} sceneText={scene.text || ""}>
         <div className="flex flex-wrap items-center gap-3"><button type="button" className="btn-brand py-2" disabled={busy} onClick={use}>{busy ? "⏳ One moment…" : now ? "✅ Change it" : "✅ Use this 3D scene"}</button><MotionHelp kind={kind} /></div>
         {err && <p role="alert" className="text-sm font-bold text-accent">⚠️ {err}</p>}
       </ShotPicker>
@@ -282,8 +310,8 @@ export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, own
       {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
       {speakSecs(scene.text, lang) < shotSecs(now) && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
       {SOUND_ACTS.includes(now.act) && onSound && <SoundTick on={Boolean(scene.footage.sound)} set={onSound} />}
-      <p className="mt-1 text-xs font-bold text-muted">It moves in your finished film. This is a still picture of it.</p>
-      <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-1.5 text-sm" onClick={() => setDraft(now)}>✏️ Change</button><button type="button" className="btn-line py-1.5 text-sm" onClick={onRemove}>✕ Remove the 3D scene</button></div>
+      <p className="mt-1 text-xs font-bold text-muted">It moves in your finished film. This is a still picture of it.{twins.length > 0 ? ` The same 3D film shows another moment on scene ${twins.slice(0, 4).join(", ")}: paid once.` : ""}</p>
+      <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-1.5 text-sm" onClick={() => setDraft({ ...now, ...(scene.footage.own_lang ? { own: true } : {}) })}>✏️ Change</button><button type="button" className="btn-line py-1.5 text-sm" onClick={onRemove}>✕ Remove the 3D scene</button></div>
     </div>
   );
   return <button type="button" className="mt-2 block text-left text-sm font-extrabold text-brand" onClick={() => setDraft({ ...FIRST_SHOT })}>🛠️ Use a 3D scene</button>;
@@ -291,44 +319,51 @@ export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, own
 
 // 🤖🛠️ Dec 30 (Fik: "the chat box should select which one is attack, which one is places… automated"): our AI read the story and picked these scenes.
 // The customer sees each one, can remove or change it, and says yes once. The same card in the Easy chat, the Editor and an edit.
-export async function findShots(lang, kind, scenes, more = false, alive = () => true) { // -> [{n, tag, why, best, shot}] (10 to 60 seconds)
-  let r = await startShots(lang, kind, scenes, more), lost = 0;
+// every = the whole film in 3D: one offer for every scene, {part, first} say which moment of a 3D film it shows
+export async function findShots(lang, kind, scenes, more = false, alive = () => true, every = false) { // -> [{n, tag, why, best, shot}] (10 to 60 seconds)
+  let r = await startShots(lang, kind, scenes, more, every), lost = 0;
   const id = r.id;
-  for (let k = 0; k < 75 && r.status === "working" && alive(); k++) {
+  for (let k = 0; k < (every ? 110 : 75) && r.status === "working" && alive(); k++) {
     await new Promise((z) => setTimeout(z, 2000));
     try { r = await getShots(id); lost = 0; } catch (e) { if ((lost += 1) > 4) throw e; } // (a short lost connection is no failure)
   }
   if (r.status !== "done") throw new Error(r.error || "Our AI could not pick 3D scenes right now. Please try again.");
-  return r.shots || [];
+  let map = false; // (a whole film in 3D: only its first map plays from beginning to end, or the film gets long breaks)
+  return (r.shots || []).map((x) => { if (!every) return x; const go = x.shot.id === "map" && !map; map = map || go; return { ...x, every, whole: go && wantsWhole(x.shot, scenes[x.n - 1]?.text, lang) }; });
 }
-export const shotsPay = (list, kind, owner) => { const usd = list.reduce((n, x) => n + (owner ? shotCostUsd(cleanShot(x.shot)) : shotPrice(cleanShot(x.shot), kind)), 0); return `${owner ? "👑 " : "+ "}${money(usd)}`; };
-export const shotsWait = (list) => `~${Math.round(list.reduce((n, x) => n + shotMin(x.shot), 0))} min more`;
+export const shotFilms = (list) => shotsOnce(list.map((x) => cleanShot(x.shot))); // the different 3D films: only these are drawn and paid
+export const shotsPay = (list, kind, owner) => { const usd = shotFilms(list).reduce((n, x) => n + (owner ? shotCostUsd(x) : shotPrice(x, kind)), 0); return `${owner ? "👑 " : "+ "}${money(usd)}`; };
+export const shotsWait = (list) => { const m = shotFilms(list).reduce((n, x) => n + shotMin(x), 0), t = shotsWork(m) ? m / 4 + 8 : m; return t < 90 ? `~${Math.round(t)} min more` : `~${Math.round(t / 6) / 10} hours more`; }; // (much 3D: up to 4 machines draw together)
 function WholeTick({ on, set, says, full }) { // 🗺️ the scene is shorter than its 3D film
   return (
     <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={on} onChange={(e) => set(e.target.checked)} />
       <span>Show the whole 3D film ({full} s)<span className="block text-xs text-muted">{on ? `The narrator speaks about ${says} s, then the music plays until the film ends.` : `The narrator speaks about ${says} s, so only the last ${says} s of the film are shown.`}</span></span></label>
   );
 }
-export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, owner, lang }) {
-  const [open, setOpen] = useState(null);
+const PART_SAYS = { start: "its beginning", mid: "its middle", close: "closer" };
+export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, owner, lang, easy = false }) {
+  const [open, setOpen] = useState(null), [all, setAll] = useState(false);
+  const show = all || offers.length <= 8 ? offers : offers.slice(0, 6), twin = (x) => offers.find((y) => y.n < x.n && !off[y.n] && shotKey(cleanShot(y.shot)) === shotKey(cleanShot(x.shot)));
   return (
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
-      {offers.map((x) => { const gone = Boolean(off[x.n]), full = shotSecs(x.shot), says = Math.round(speakSecs(texts[x.n - 1], lang)), all = x.whole ?? wantsWhole(x.shot, texts[x.n - 1], lang); return (
+      {show.map((x) => { const gone = Boolean(off[x.n]), full = shotSecs(x.shot), says = Math.round(speakSecs(texts[x.n - 1], lang)), again = twin(x), whole = x.whole ?? wantsWhole(x.shot, texts[x.n - 1], lang); return (
         <div key={x.n} className={`min-w-0 rounded-2xl border-2 p-3 ${gone ? "border-line opacity-60" : "border-good"}`}>
           <p className="text-base font-extrabold">{gone ? "✕ Not in 3D" : "✅"} Scene {x.n} · {x.tag}</p>
           {open === x.n ? (
-            <div className="mt-2"><ShotPicker value={x.shot} onChange={(v) => onShot(x.n, v)} kind={kind} owner={owner} lang={lang} sceneText={texts[x.n - 1] || ""}><button type="button" className="btn-brand justify-self-start py-1.5" onClick={() => setOpen(null)}>✓ Done</button></ShotPicker></div>
+            <div className="mt-2"><ShotPicker value={x.shot} onChange={(v) => onShot(x.n, v)} kind={kind} owner={owner} lang={lang} easy={easy} sceneText={texts[x.n - 1] || ""}><button type="button" className="btn-brand justify-self-start py-1.5" onClick={() => setOpen(null)}>✓ Done</button></ShotPicker></div>
           ) : (
             <div className="mt-2 grid min-w-0 gap-3 sm:grid-cols-[250px_1fr]">
               {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
               <div className="min-w-0"><p className="font-geez text-sm font-bold">{shotWords(cleanShot(x.shot))}</p>
                 <p className="mt-1 line-clamp-2 font-geez text-sm text-muted">“{texts[x.n - 1] || ""}”</p>
-                {!gone && says > 0 && says < full && <WholeTick on={all} set={(v) => onWhole(x.n, v)} says={says} full={full} />}
-                <p className="mt-1 text-sm font-bold">{shotsPay([x], kind, owner)}</p>
+                {!gone && says > 0 && says < full && <WholeTick on={whole} set={(v) => onWhole(x.n, v)} says={says} full={full} />}
+                <p className="mt-1 text-sm font-bold">{again ? `Free: the same 3D film as scene ${again.n}${x.part ? `, ${PART_SAYS[x.part]}` : ""}` : shotsPay([x], kind, owner)}</p>
                 <p className="mt-1 flex flex-wrap gap-4"><button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOff((o) => ({ ...o, [x.n]: !o[x.n] }))}>{gone ? "↩ Bring it back" : "✕ Remove"}</button>
                   {!gone && <button type="button" className="text-sm font-extrabold text-brand underline" onClick={() => setOpen(x.n)}>✏️ Change</button>}</p></div>
             </div>)}
         </div>); })}
+      {show.length < offers.length && <button type="button" className="btn-line justify-self-start py-2" onClick={() => setAll(true)}>👁️ Show all {offers.length} scenes</button>}
+      {all && offers.length > 8 && <button type="button" className="btn-line justify-self-start py-2" onClick={() => setAll(false)}>Show fewer</button>}
     </div>
   );
 }

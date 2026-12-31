@@ -19,6 +19,7 @@ const EN = "The goat went to the market. It was happy and it ate all of the brea
 let bad = 0;
 const ok = (yes, what) => { if (!yes) bad++; console.log(yes ? "  ✅" : "  ❌", what); };
 
+const places = []; // 🔤 what the page asked about names of places
 const shots = { asked: [], list: [], fail: false }; // 🤖🛠️ Dec 30: what the pretend AI picks for 3D
 async function open(w, h, url, me = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: h } }), hehu = [], wrote = [];
@@ -36,6 +37,7 @@ async function open(w, h, url, me = {}) {
     else if (u === "/studio/music") a = { tracks: [] };
     else if (u === "/studio/shots") { shots.asked.push(JSON.parse(q.postData())); a = { id: "aaaaaaaaaaaa", status: "working" }; }
     else if (u.startsWith("/studio/shots/")) a = shots.fail ? { status: "failed", error: "x" } : { id: "aaaaaaaaaaaa", status: "done", shots: shots.list };
+    else if (u === "/studio/places") { const d = JSON.parse(q.postData()); places.push(d); a = d.q ? { found: true, lat: 12.96, lon: 36.16, name: d.lang === "ti" ? "መተማ" : "Metema" } : { names: (d.names || []).map((n) => (d.lang === "ti" ? (/[A-Z]/i.test(n) ? "መተማ" : n) : d.lang === "so" ? "Metemma" : n)), left: [] }; }
     else if (u === "/studio/graphics") a = { id: "bbbbbbbbbbbb", status: "working" };
     else if (u.startsWith("/studio/graphics/")) a = { status: "done", graphics: [] };
     else if (u === "/studio/uploads") a = { key: "studio/uploads/scene3d-1.jpg", url: "https://api.test/put", upload: "https://api.test/put" };
@@ -52,7 +54,7 @@ const last = async (p) => (await p.locator("main").innerText());
 const wantsKind = (t) => /What do you want to make\?|What kind of video/.test(t.slice(t.lastIndexOf("👉") - 700)); 
 const narr = (t) => /Who should narrate|Which voice should narrate/.test(t);
 
-const CHAT = [["news", "Daily news", /photos for your news/], ["docu", "Documentaries", /logo/i], ["docu3d", "3D films", /3D scene/], ["movie", "Short movies", /logo/i], ["cartoon", "Animation · cartoon story", /logo/i], ["lesson", "Animation · kids lesson", /logo/i]];
+const CHAT = [["news", "Daily news", /photos for your news/], ["docu", "Documentaries", /logo/i], ["docu3d", "3D films", /How much of your film should be in 3D/], ["movie", "Short movies", /logo/i], ["cartoon", "Animation · cartoon story", /logo/i], ["lesson", "Animation · kids lesson", /logo/i]];
 if (!process.env.QUICK) for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
   for (const [id, name, after] of CHAT) {
     console.log(`\n${size} · ${name}`);
@@ -111,6 +113,7 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
     let t = "";
     for (let k = 0; k < 14; k++) {
       t = await last(p);
+      if (/How much of your film should be in 3D/.test(t.slice(-900)) && await tap(/Only the best scenes/)) continue;
       if (/picked \d+ scene|Pick your 3D scene|Now your 3D scene|really MOVE/.test(t.slice(-3500))) break;
       if (/Reading your story|reading your story/i.test(t.slice(-900))) { await p.waitForTimeout(1500); continue; }
       if (!(await tap(/No logo/) || await tap(/No big graphic/) || await tap(/^A$|Keep/) || await tap(/No, thanks|Skip/))) await p.waitForTimeout(900);
@@ -128,6 +131,37 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
     } else ok(fail ? /really MOVE/.test(t) && /could not read your story for 3D/.test(t) : /no scene clearly fits/.test(t), fail ? "it says so and goes on" : "nothing found: it says so and shows the picker");
     await ctx.close();
   }
+}
+console.log("\nthe whole film in 3D");
+const MAP = (view, name = "ጋላባት") => ({ id: "map", lang: "ti", places: [{ name, lat: 12.97, lon: 36.15, role: "name" }], ...(view ? { view } : {}) });
+for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
+  shots.asked = []; shots.fail = false; places.length = 0;
+  shots.list = [{ n: 1, tag: "📍 Place", why: "", best: 3, first: true, shot: MAP("", "Gallabat") }, { n: 2, tag: "📍 Place", why: "", best: 3, first: true, shot: MAP("north") }, { n: 3, tag: "📍 Place", why: "", best: 3, first: false, part: "start", shot: MAP("", "Gallabat") }];
+  const { p, ctx } = await open(w, h, "/studio/create/?kind=docu&three=1");
+  await say(p, TI); await p.getByRole("button", { name: /Senait/ }).first().click(); await p.waitForTimeout(1200);
+  let t = await last(p); ok(/How much of your film should be in 3D/.test(t.slice(-900)), `${size}: it asks how much 3D`);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/all3d_${size}_ask.png` });
+  await p.getByRole("button", { name: /^🛠️ Every scene in 3D/ }).last().click(); await p.waitForTimeout(5000); t = await last(p);
+  ok(shots.asked[0]?.every === true, "the AI is asked for every scene"); ok(/3 scenes, made from 2 different 3D films/.test(t), "3 scenes from 2 films"); ok(/Free: the same 3D film as scene 1/.test(t), "the second moment costs nothing");
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");
+  if (SHOTS) { await p.getByText(/Scene 1 · 📍/).last().scrollIntoViewIfNeeded(); await p.screenshot({ path: `${SHOTS}/all3d_${size}_offer.png` }); }
+  await p.getByRole("button", { name: "✏️ Change" }).last().click(); await p.waitForTimeout(400); ok(!/Language of the names/.test(await last(p)), "Easy asks nothing about the map's language");
+  await p.getByPlaceholder(/Add a place in English/).last().fill("Metema"); await p.getByRole("button", { name: "＋ Add" }).last().click(); await p.waitForTimeout(500);
+  ok(places.at(-1)?.q === "Metema" && places.at(-1)?.lang === "ti" && (await p.getByLabel("Name of place 2").last().inputValue()) === "መተማ", "Metema typed in English → መተማ on the map");
+  await p.getByRole("button", { name: "Remove place 2" }).last().click(); await p.getByRole("button", { name: "✓ Done" }).last().click(); await p.waitForTimeout(200);
+  await p.getByRole("button", { name: /Yes, the whole film in 3D/ }).last().click(); await p.waitForTimeout(4000); t = await last(p);
+  ok(places.some((x) => x.names?.includes("Gallabat") && x.lang === "ti"), "an English name on a map is written in Tigrinya before it is added"); ok(/3D on scene 1, 2, 3/.test(t) && /logo/i.test(t.slice(-900)), "added → the next question");
+  const seen = []; let end = false;
+  for (let k = 0; k < 40 && !end; k++) {
+    t = await last(p); const tail = t.slice(-1500); seen.push(tail); end = /Every scene is in 3D, so there are no pictures to draw/.test(tail); if (end) break;
+    let hit = false;
+    for (const re of [/No logo/, /No big graphic/, /none/i, /^A$|Keep/, /Let AI pick/, /No music/, /No subtitles/, /🚫 No$/, /No opening, no ending/, /No thanks|Skip/]) { const x = p.getByRole("button", { name: re }).last(); if (await x.count() && await x.isVisible() && await x.isEnabled()) { await x.click(); hit = true; break; } }
+    await p.waitForTimeout(hit ? 800 : 1200);
+  }
+  ok(end, "at the end: nothing to draw"); ok(!seen.some((x) => /really MOVE \(AI video\)/.test(x)), "it never asks about AI video");
+  if (!end) console.log(t.slice(-700));
+  if (end) { await p.getByRole("button", { name: /Show me my video/ }).last().click(); await p.waitForTimeout(1500); t = await last(p); ok(/Make it/.test(t) && !/ha(s|ve) no picture/i.test(t), "ready to make, without a drawn picture"); if (SHOTS) await p.screenshot({ path: `${SHOTS}/all3d_${size}_end.png` }); }
+  await ctx.close();
 }
 await b.close(); srv.close();
 console.log(bad ? `\n❌ ${bad} problem(s): do NOT push` : "\n✅ The Easy chat remembers everything it was told"); process.exit(bad ? 1 : 0);

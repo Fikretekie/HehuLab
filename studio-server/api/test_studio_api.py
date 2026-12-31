@@ -3152,3 +3152,80 @@ def test_battle_bridge_night_clock(api, monkeypatch):
     got = api.shots_suggest([{"text": "x"}] * 20, "ti", "docu")
     assert [(x["n"], x["tag"], x["shot"]["id"], x["shot"]["light"]) for x in got] == [(2, "🔥 Battle", "battle", "night"), (6, "🌉 The bridge", "bridge", "morning")]
     assert "set_clock" in api.HEHU_ACTIONS
+
+
+def test_every_scene_in_3d(api, monkeypatch):
+    """🛠️ Dec 31 (Fik: "if a customer wants every scene to be a 3D model"): every scene gets one, few different films, nothing invented, paid once."""
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: 1 / 0)
+    places = lambda *n: [{"name": x, "en": f"{e}, x", "role": r} for x, e, r in n]
+    G, M = ("ጋላባት", "Gallabat", "road"), ("Metema", "Metema", "road")
+
+    def ai(path, body, timeout=0, **k):
+        nums = [int(x.split(".")[0]) for x in body["messages"][1]["content"].split("\n")[2:] if x[:1].isdigit()]
+        assert "EVERY SCENE IN 3D" in body["messages"][0]["content"]
+        out = []
+        for n in nums:
+            out.append({"n": n, "id": "map", "places": places(M, G)} if n == 3 else {"n": n, "id": "battle", "act": "strike"} if n in (5, 9) else {"n": n, "id": "convoy", "size": "many"} if n % 4 == 0 else {"n": n, "id": "same"})
+        return {"choices": [{"message": {"content": json.dumps({"shots": out})}}]}
+    monkeypatch.setattr(api, "_openai", ai)
+    scenes = [{"text": "ጽሑፍ"} for _ in range(60)]
+    scenes[30]["text"] = ""  # a scene with the customer's own photo
+    got = api.shots_suggest(scenes, "ti", "docu", True, True)
+    assert [x["n"] for x in got] == [n for n in range(1, 61) if n != 31]
+    films = {json.dumps(x["shot"], sort_keys=True) for x in got}
+    assert len(films) <= 28 and all(a["shot"] != b["shot"] for a, b in zip(got, got[1:]) if b["n"] == a["n"] + 1)  # never the same film twice in a row
+    by = {x["n"]: x for x in got}
+    assert by[1]["shot"]["id"] == "map" and [p["name"] for p in by[3]["shot"]["places"]] == ["መተማ", "ጋላባት"] and {p["role"] for p in by[1]["shot"]["places"]} == {"name"}  # Tigrinya only
+    assert by[5]["shot"]["act"] == "strike" and by[9]["shot"]["act"] == "burn"  # it is hit once
+    seen = set()
+    for x in got:  # the same film never shows the same moment twice before all three were used
+        k = json.dumps(x["shot"], sort_keys=True)
+        assert x["first"] == (k not in seen) and (x["first"] or "part" in x or sum(1 for y in got if y["shot"] == x["shot"]) > 3)
+        seen.add(k)
+    # price: each different film once; much 3D = helpers, never Oregon alone
+    pic = "studio/uploads/real-3d-1.jpg"
+    foots = [api.shot_clean({"shot": x["shot"], "part": x.get("part")}, pic, "docu") for x in got]
+    assert foots[-1].get("part") == got[-1].get("part")
+    job = {"kind": "video", "style": "docu", "scenes": [{"text": "x" * 40, "image": pic, "footage": f} for f in foots]}
+    q, one = api.quote(job, own_rate=1.0), api.quote({**job, "scenes": job["scenes"][:1]})
+    assert q["scenes_3d"] == 59 and q["films_3d"] == len(films) and abs(q["scenes_3d_usd"] - sum(api.shot_price(json.loads(x)) for x in films)) < 0.02 and "cost_own_usd" not in q and one["films_3d"] == 1
+    assert q["ready_in_minutes"] < q["shots_min"] and not api.too_long(q)
+    slow = api.quote({**job, "delivery": "nohurry"})
+    assert slow["ready_in_minutes"] > q["ready_in_minutes"] and (slow["ready_in_minutes"] <= 600 or "normal delivery" in api.too_long(slow))
+    monkeypatch.setitem(api.OREGON, "mode", "test")
+    assert api.for_oregon({"kind": "video", "quote": {"owner_video": True}}) and not api.for_oregon({"kind": "video", "quote": {"owner_video": True, "shots_min": 400}})
+    assert api.shots_everywhere({}, [{"text": "a"}] * 5) == []  # no place, nothing fits: no 3D is invented
+
+
+def test_maps_in_the_films_language(api, monkeypatch):
+    """🔤 Dec 31 (Fik: "the narration is Tigrinya, so the map should be Tigrinya only: Gallabat, Metema…")."""
+    asked = []
+
+    def ai(system, msgs, models, deadline=None, ok=None, **k):
+        names = json.loads(msgs[0]["content"].split("Names: ")[1].split("\n")[0])
+        asked.append(names)
+        raw = json.dumps({"names": [{"Kunaynah": "ኩናይና", "Muqdisho?": "x", "Lost": "Lost"}.get(n, "ስም") if "Tigrinya" in msgs[0]["content"] else "Magaalo" for n in names]})
+        assert ok(raw)
+        return raw
+    monkeypatch.setattr(api, "_gpt_text", ai)
+    assert api.local_names(["Gallabat, Sudan", "metema", "ጎንደር", "RSF"], "ti") == ["ጋላባት", "መተማ", "ጎንደር", "ኣር ኤስ ኤፍ"] and asked == []
+    assert api.local_names(["Kunaynah"], "ti") == ["ኩናይና"] and api.local_names(["Kunaynah"], "ti") == ["ኩናይና"] and len(asked) == 1  # kept: one spelling
+    assert api.local_names(["Lost"], "ti") == ["Lost"] and not api.name_fits("Lost", "ti") and api.name_fits("Gallabat", "so") and not api.name_fits("ጋላባት", "en")
+    r = json.loads(api.places_find({"q": "Gallabat, Sudan", "lang": "ti"})["body"])
+    assert r["found"] and r["name"] == "ጋላባት" and "name" not in json.loads(api.places_find({"q": "Gallabat, Sudan"})["body"])
+    assert json.loads(api.places_find({"q": "ጋላባት", "lang": "ti"})["body"])["lat"] == 12.97
+    r = json.loads(api.places_find({"names": ["ጋላባት", "Lost"], "lang": "ti"})["body"])
+    assert r == {"names": ["ጋላባት", "Lost"], "left": ["Lost"]}
+    # the last check before an order: 3D map + moving map; another language only when the customer picked it; the finished film's maps stay
+    pic = "studio/uploads/real-3d-1.jpg"
+    P1 = [{"name": "Metema", "lat": 12.96, "lon": 36.16, "role": "road"}, {"name": "Gallabat", "lat": 12.97, "lon": 36.15, "role": "attack"}]
+    foot = lambda lang, **k: api.shot_clean({"shot": {"id": "map", "lang": lang, "places": P1, "force": "wrap", "who": "RSF"}, **k}, pic, "docu")
+    job = lambda: {"lang": "ti", "scenes": [{"text": "a", "image": pic, "footage": foot("ti")}, {"text": "b", "image": pic, "footage": foot("en")}, {"text": "c", "image": pic, "footage": foot("en", own_lang=True)},
+                                            {"text": "d", "gfx": {"type": "map", "title": "", "say": "", "places": [{"name": "Gallabat", "lat": 1, "lon": 2}], "distance": None, "unit": "km"}}]}
+    j = api.maps_in_language(job())
+    s = [api.shot_of(x) for x in j["scenes"]]
+    assert [p["name"] for p in s[0]["places"]] == [p["name"] for p in s[1]["places"]] == ["መተማ", "ጋላባት"] and s[0]["who"] == "ኣር ኤስ ኤፍ" and s[1]["lang"] == "ti" and s[0] == s[1]
+    assert j["scenes"][0]["footage"]["key"] == api.shot_make(s[0])["key"] and s[2]["places"][0]["name"] == "Metema" and j["scenes"][2]["footage"]["own_lang"] and j["scenes"][3]["gfx"]["places"][0]["name"] == "ጋላባት"
+    old = job()
+    assert api.maps_in_language(job(), old) == old  # ✏️ nothing of a finished film is drawn and paid again
+    assert api.gfx_clean({"type": "map", "places": [{"name": "x", "lat": 1, "lon": 2}], "lang": "so"})["lang"] == "so"

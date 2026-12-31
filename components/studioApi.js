@@ -29,9 +29,14 @@ export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * time
 // 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
 export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18, battle: 24, bridge: 18 };
 export const shotMin = (shot) => (SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship", "battle", "bridge"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
+// 🛠️ Dec 31: a 3D film that stands on several scenes is drawn once, so it is paid once (shots_once on the server)
+const steady = (x) => (Array.isArray(x) ? x.map(steady) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, steady(x[k])])) : x);
+export const shotKey = (shot) => JSON.stringify(steady(shot));
+export const shotsOnce = (shots) => [...new Map(shots.filter(Boolean).map((x) => [shotKey(x), x])).values()];
+export const shotsWork = (min) => (min > 45 ? min : 0); // 👥 much 3D: other GPU machines draw too (SHOTS_ALONE_MIN on the server)
 export const shotCostUsd = (shot, rate = GPU_RATE) => (shotMin(shot) / 60) * rate * COST.fix;
 export const shotPrice = (shot, style, rate = GPU_RATE) => r4(shotCostUsd(shot, rate) * timesCost(style));
-const helpersFor = (minutes, clips) => { const w = minutes + 4 * clips; return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
+const helpersFor = (minutes, clips, shotsMin = 0) => { const w = minutes + 4 * clips + shotsWork(shotsMin); return w < 10 ? 0 : w < 18 ? 1 : w < 28 ? 2 : 3; };
 const uhdMinutes = (minutes, fast, copy) => 3 + Math.min(minutes * 6, fast ? 15 : 40) + (copy ? 8 : 0);
 export const uhdPrice = (style, minutes, fast = false, copy = false) => r2((uhdMinutes(minutes, fast, copy) / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 4K for this video
 export const ytUhdPrice = (style) => r2((8 / 60) * GPU_RATE * COST.fix * timesCost(style)); // 📺 its YouTube copy in 4K
@@ -122,10 +127,11 @@ export function quote(job, discountPct = 0, promo = null) {
   const used = new Set(aiScenes.map((s, i) => s.pv?.key || `draw-${i}`)).size + (Number(job.extraDraws) || 0);
   const draws = style === "voice" ? 0 : Math.max(used, Number(job.drawnTotal) || 0); // 🔄 Dec 18: redraws count too
   const aiClips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
-  const shots = style === "voice" ? [] : (job.scenes || []).map((s) => s.footage?.shot).filter(Boolean); // 🛠️ Dec 28: 3D scenes
+  const shotScenes = style === "voice" ? [] : (job.scenes || []).map((s) => s.footage?.shot).filter(Boolean); // 🛠️ Dec 28: 3D scenes
+  const shots = shotsOnce(shotScenes), shotsMin = shots.reduce((n, x) => n + shotMin(x), 0);
   // 💲 all our costs (the same rule as the server's quote)
   let baseMin = 10 + COST.idle_min + minutes * (2 + COST.voice_min);
-  const helpMin = style !== "voice" && !nohurry ? helpersFor(minutes, aiClips) * COST.helper_min : 0;
+  const helpers = style !== "voice" && !nohurry ? helpersFor(minutes, aiClips, shotsMin) : 0, helpMin = helpers * COST.helper_min;
   baseMin += helpMin;
   if (job.presenter) baseMin += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) baseMin += uhdMinutes(minutes, fast, job.youtubeCopy);
@@ -140,7 +146,7 @@ export function quote(job, discountPct = 0, promo = null) {
   const minimumApplied = price < minimum;
   price = Math.max(minimum, price);
   // 🏔️ Dec 26 (Fik: "is this price correct with Oregon?"): the owner's own film is made in Oregon (test) → what it costs US there; the customer price stays
-  const ownRate = style !== "voice" && !fast && !job.presenter && job.ownRate > 0 ? job.ownRate : 0;
+  const ownRate = style !== "voice" && !fast && !job.presenter && job.ownRate > 0 && (nohurry || !shotsWork(shotsMin)) ? job.ownRate : 0;
   let cost = ownRate ? (((baseMin - helpMin) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate) + shotsCost(ownRate)
     : baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate) + shotsCost(rate);
   // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
@@ -156,7 +162,7 @@ export function quote(job, discountPct = 0, promo = null) {
   if (price > 0 && price < 0.5) price = 0.5;
   const clips = style === "voice" ? 0 : (job.scenes || []).filter((s) => s.motion).length;
   // ⏱️ Dec 17 (Lost Goat): a moving clip really took ~5.5 GPU-minutes (not 4)
-  let work = 10 + clips * 5.5 + shots.reduce((n, x) => n + shotMin(x), 0) + minutes * 2;
+  let work = 10 + clips * 5.5 + (shotsWork(shotsMin) ? shotsMin / (1 + helpers) : shotsMin) + minutes * 2;
   if (job.presenter) work += 5 + (job.presenter.mode === "corner" ? minutes * 15 : 0);
   if (uhd) work += 3 + Math.min(minutes * 6, fast ? 15 : 40); // 📺 Dec 19: the AI 4K sharpening has a time limit
   if (nohurry) work += minutes * COST.voice_min; // nobody helps with the voice
@@ -167,7 +173,8 @@ export function quote(job, discountPct = 0, promo = null) {
     discountPct: discountPct || 0,
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     oregon: Boolean(ownRate),
-    shots3d: shots.length, // 🛠️
+    shots3d: shotScenes.length, // 🛠️
+    films3d: shots.length,
     shots3dUsd: shotsUsd,
     making: r2(listPrice - picturesUsd - aiVideoUsd - shotsUsd), // 🎙️ voice, music, joining, Stripe's fee: so the lines add up to the price
     cost: r2(cost), // 👑 everything a video costs us, before Stripe's fee
@@ -537,7 +544,7 @@ export function editChanges(scenes, baseScenes) {
     if (Array.isArray(v) && !v.length) return null;
     if (v === undefined || v === null || v === "") return TEXTY.includes(k) ? "" : null;
     if (k === "gentle" && v === false) return null;
-    if (k === "footage") return [v.key, v.from || 0, Boolean(v.whole), Boolean(v.sound)]; // 🎞️ (the play link is new every time)
+    if (k === "footage") return [v.key, v.from || 0, Boolean(v.whole), Boolean(v.sound), v.part || ""]; // 🎞️ (the play link is new every time)
     return v;
   };
   const sig = (sc) => JSON.stringify(SCENE_SAME.map((k) => norm(k, sc[k])));
@@ -553,7 +560,7 @@ const clipSig = (sc) => JSON.stringify([sc.image || null, (sc.draw || "").trim()
 export function editPaid(changed, now, full, base, sameLook = true) {
   const old = base.scenes || [], kept = new Set(sameLook ? base.clips_kept || [] : []);
   const clips = new Set(old.filter((sc, n) => kept.has(n) && sc.motion).map(clipSig)), pics = new Set(old.map((sc) => sc.image).filter(Boolean));
-  const shot = (sc) => (sc.footage?.shot ? JSON.stringify(Object.entries(sc.footage.shot).sort(([a], [b]) => (a < b ? -1 : 1))) : ""), shots = new Set(old.map(shot).filter(Boolean));
+  const shot = (sc) => (sc.footage?.shot ? shotKey(sc.footage.shot) : ""), shots = new Set(old.map(shot).filter(Boolean));
   return changed.map((i) => {
     const out = { ...full[i] };
     if (now[i].motion && clips.has(clipSig(now[i]))) { out.motion = false; out.clipKept = true; }
@@ -605,7 +612,11 @@ export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { meth
 // ---------- 📣 Dec 27: the ad maker (components/AdMaker.jsx) — the same rules as the server's ad_part_seconds / ad_quote ----------
 export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write" | "sounds", …}
 export const getAd = (id) => call(`/studio/ad/plan/${id}`);
-export const findPlace = (q) => call("/studio/places", { method: "POST", body: { q } }); // 🗺️ where a place really is
+export const findPlace = (q, lang) => call("/studio/places", { method: "POST", body: { q, ...(lang ? { lang } : {}) } }); // 🗺️ where a place really is
+export const placeNames = (names, lang, text = "", force = false) => call("/studio/places", { method: "POST", body: { names, lang, text, ...(force ? { force: true } : {}) } }); // 🔤 Dec 31: the names of a map in another language → {names, left}
+// 🔤 is a name written in the letters of this language? (Ge'ez or Latin; name_fits on the server)
+export const nameFits = (n, lang) => (["ti", "am", "tig", "byn"].includes(lang) ? /[\u1200-\u139f]/.test(n) && !/[A-Za-z]/.test(n) : !/[\u1200-\u139f]/.test(n));
+export const MAP_LANGS = [["ti", "Tigrinya"], ["am", "Amharic"], ["so", "Somali"], ["sw", "Swahili"], ["en", "English"]];
 export const placesWay = (way, lang) => call("/studio/places", { method: "POST", body: { way, lang } }); // 🍰 from where to where → a whole map
 export const adFaces = () => call("/studio/ad/faces");
 export const adPartSeconds = (p, speed = 1) => Math.max(2.4, (String(p.say || "").replace(/\s/g, "").length * 0.11 * STYLE_PACE.ad) / speed + 0.55) + (p.type === "close" ? 0.8 : 0);
@@ -642,5 +653,5 @@ const THUMB_WHAT = { map: "🗺️ Map", question: "❓ Question", big: "🎬 Bi
 export const thumbWhat = (name) => THUMB_WHAT[(String(name).match(/^thumb_\d_(\w+)\.jpg$/) || [])[1]] || "";
 export const thumbName = (name) => (/^thumb_\d(_\w+)?\.jpg$/.test(name) ? `Thumbnail ${name[6]}${thumbWhat(name) ? ` · ${thumbWhat(name)}` : ""}` : name);
 // 🤖🛠️ Dec 30: our AI reads the story and picks the scenes that are better in 3D (an attack, a place, vehicles, planes, ships)
-export const startShots = (lang, kind, scenes, more = false) => call("/studio/shots", { method: "POST", body: { lang, kind, scenes, ...(more ? { more: true } : {}) } });
+export const startShots = (lang, kind, scenes, more = false, every = false) => call("/studio/shots", { method: "POST", body: { lang, kind, scenes, ...(more ? { more: true } : {}), ...(every ? { every: true } : {}) } });
 export const getShots = (id) => call(`/studio/shots/${id}`);

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { findPlace } from "./studioApi";
+import { findPlace, MAP_LANGS, nameFits, placeNames } from "./studioApi";
 
 // 🥇🗺️ Dec 27 (Fik): steps with shiny markers (number, arrow, pin, dot · gold, silver, crystal) and the moving map with the kilometers.
 // The same choices in the ad maker and in the Screen graphics of every other video. MovingPage = the page the video machine films, live and free.
@@ -31,22 +31,29 @@ export function MarkPicker({ value, onChange }) {
     <span className="mx-1 text-muted">·</span>{METALS.map(([id, name]) => <button key={id} type="button" className={`chip px-2 py-0.5 text-sm ${(value.metal || "gold") === id ? "border-brand bg-soft text-brand" : ""}`} onClick={() => onChange({ metal: id })}>{name}</button>)}</div>);
 }
 
-export function PlacesPicker({ value, onChange }) { // value: {places, distance, unit}
+export function PlacesPicker({ value, onChange, lang = "en", easy = false }) { // value: {places, distance, unit, lang (only when it is not the film's)}
   const [q, setQ] = useState(""), [say, setSay] = useState(""), [wait, setWait] = useState(false);
-  const places = value.places || [];
+  const places = value.places || [], L = value.lang || lang, odd = places.filter((p) => p.name.trim() && !nameFits(p.name, L));
+  const write = async (id) => { // 🔤 Dec 31 (Fik: "every map in the film's language")
+    setWait(true); setSay("");
+    try { const r = places.length ? await placeNames(places.map((p) => p.name), id, "", id !== L) : { names: [], left: [] }; onChange({ lang: id === lang ? null : id, places: places.map((p, i) => ({ ...p, name: r.names[i] || p.name })) }); if (r.left.length) setSay(`Please write ${r.left.join(", ")} yourself.`); } catch (e) { setSay(e.message); }
+    setWait(false);
+  };
   const add = async () => {
     if (!q.trim() || wait) return;
     setWait(true); setSay("");
     try {
-      const r = await findPlace(q);
-      if (r.found) { onChange({ places: [...places, { name: q.split(",")[0].trim(), lat: r.lat, lon: r.lon }] }); setQ(""); }
+      const r = await findPlace(q, L);
+      if (r.found) { onChange({ places: [...places, { name: r.name || q.split(",")[0].trim(), lat: r.lat, lon: r.lon }] }); setQ(""); }
       else setSay(`We could not find “${q}”. Write it in English, with the country: for example Gallabat, Sudan.`);
     } catch (e) { setSay(e.message); }
     setWait(false);
   };
   return (
     <div className="grid gap-2 text-sm">
-      <p className="font-bold text-muted">The line goes from place to place, in this order. Change the name to your language; the position stays.</p>
+      <p className="font-bold text-muted">The line goes from place to place, in this order. You can change a name; the position stays.</p>
+      {!easy && <label className="font-bold text-muted">🔤 Language of the names <select className="input !w-auto py-1" disabled={wait} value={L} onChange={(e) => write(e.target.value)}>{MAP_LANGS.map(([id, name]) => <option key={id} value={id}>{name}{id === lang ? " (like the film)" : ""}</option>)}</select></label>}
+      {odd.length > 0 && <button type="button" className="chip justify-self-start border-sun font-bold" disabled={wait} onClick={() => write(L)}>{wait ? "⏳ One moment…" : `🔤 Write ${odd.map((p) => p.name).join(", ")} in ${MAP_LANGS.find(([k]) => k === L)?.[1] || "this language"}`}</button>}
       {places.map((p, k) => (<div key={k} className="flex gap-2"><span className="self-center font-bold">{k + 1}.</span><input className="input min-w-0 flex-1 py-1 font-geez" aria-label={`Place ${k + 1}`} maxLength={30} value={p.name} onChange={(e) => onChange({ places: places.map((x, z) => (z === k ? { ...x, name: e.target.value } : x)) })} />
         <button type="button" aria-label="Remove this place" onClick={() => onChange({ places: places.filter((_, z) => z !== k) })}>✕</button></div>))}
       {places.length < 5 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place in English: Khartoum" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={wait} onClick={add}>{wait ? "…" : "＋ Add"}</button></div>}
@@ -57,7 +64,7 @@ export function PlacesPicker({ value, onChange }) { // value: {places, distance,
 }
 
 // the box under one graphic in the list (Screen graphics)
-export default function MapSteps({ g, onChange, lang, color }) {
+export default function MapSteps({ g, onChange, lang, color, easy = false }) {
   const [see, setSee] = useState(false);
   const items = g.items || [];
   return (
@@ -66,7 +73,7 @@ export default function MapSteps({ g, onChange, lang, color }) {
         {items.map((x, k) => (<div key={k} className="flex gap-2"><span className="self-center font-bold">{k + 1}.</span><input className="input min-w-0 flex-1 py-1 font-geez text-sm" aria-label={`Step ${k + 1}`} maxLength={60} value={x.text} onChange={(e) => onChange({ items: items.map((y, z) => (z === k ? { ...y, text: e.target.value } : y)) })} />
           {items.length > 2 && <button type="button" aria-label="Remove this step" onClick={() => onChange({ items: items.filter((_, z) => z !== k) })}>✕</button>}</div>))}
         {items.length < 5 && <button type="button" className="chip justify-self-start" onClick={() => onChange({ items: [...items, { text: "", say: "" }] })}>＋ Add a step</button>}</>)
-        : <PlacesPicker value={g} onChange={onChange} />}
+        : <PlacesPicker value={g} onChange={onChange} lang={lang} easy={easy} />}
       <button type="button" className="justify-self-start text-sm font-bold text-brand underline" onClick={() => setSee(!see)}>{see ? "Close the preview" : "▶ See it moving"}</button>
       {see && <div className="max-w-xl"><MovingPage spec={graphicSpec(g, lang, color)} /></div>}
     </div>);

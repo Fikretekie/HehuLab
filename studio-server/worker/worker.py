@@ -609,14 +609,14 @@ def help_film(machines, root):
     work = root / f"help_{film.jid}"
     work.mkdir(parents=True, exist_ok=True)
     try:
-        if kind in ("voice", "clips"):
+        if kind in ("voice", "clips", "shots"):
             tasks = film.todo(kind)
             free = film.taken(kind)
             tasks = [t for t in reversed(tasks) if t["id"] not in free]  # from the end: the main machine works from the front
             if tasks:
-                log(f"👥 helping {film.jid}: {len(tasks)} {'voice parts' if kind == 'voice' else 'AI clips'} still free")
+                log(f"👥 helping {film.jid}: {len(tasks)} { {'voice': 'voice parts', 'clips': 'AI clips', 'shots': '3D films'}[kind]} still free")
                 fresh_helpers(Jobs(machines.b, machines.p))
-                (help_voice if kind == "voice" else help_clips)(film, tasks, work)
+                {"voice": help_voice, "clips": help_clips, "shots": help_shots}[kind](film, tasks, work)
                 worked = True
         if not worked and door.get("clips") and not (LTX / ".ready").exists():
             setup_ltx()  # ⏱️ while the voice is read: get the AI video program ready
@@ -1206,7 +1206,7 @@ def battle_sound_on(seg, shot, start, seconds, have, out):
     return out
 
 
-def segment_from_footage(src, start, narration, seconds, out):
+def segment_from_footage(src, start, narration, seconds, out, closer=False):
     """🎞️ Dec 27 (Fik): a free REAL clip as a scene, from the second the customer picked, without its own sound. A clip that is too short starts
     a little earlier, then plays a little slower (at most 1.6×); only then its last picture stays."""
     have = media_seconds(src)
@@ -1214,7 +1214,8 @@ def segment_from_footage(src, start, narration, seconds, out):
     rest = max(0.5, have - start)
     slow = min(1.6, max(1.0, seconds / max(0.5, rest - 0.1)))
     ain, af = audio_input(narration, seconds)
-    vf = (f"[0:v:0]setpts={slow:.4f}*(PTS-STARTPTS),{FIT},fps={FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration={seconds:.3f},"
+    near = "crop=iw/1.28:ih/1.28:(iw-ow)/2:(ih-oh)*0.62," if closer else ""  # 🎞️ Dec 31: the same 3D film a second time, from closer
+    vf = (f"[0:v:0]setpts={slow:.4f}*(PTS-STARTPTS),{near}{FIT},fps={FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration={seconds:.3f},"
           f"trim=0:{seconds:.3f},setpts=PTS-STARTPTS[v]")
     sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{min(rest, seconds + 1):.3f}", "-i", str(src), *ain, "-filter_complex", f"{vf};{af}",
         "-map", "[v]", "-map", "[a]", *ENC, "-t", f"{seconds:.3f}", str(out)])
@@ -1801,7 +1802,7 @@ def page_graphic(g, text, seconds, look, out):
         part = {"type": "steps", "title": g.get("title", ""), "mark": g.get("mark"), "metal": g.get("metal"), "rows": [{"name": it["text"], "value": "", "at": round(t - t0, 2)} for it, t in zip(items, at)]}
     else:
         t0 = min(say_time(text, g.get("say"), seconds, 0.5), max(0.1, seconds - 6.5))
-        part = {"type": "map", "title": g.get("title", ""), "places": g["places"], "distance": g.get("distance"), "unit": g.get("unit"), "metal": g.get("metal")}
+        part = {"type": "map", "title": g.get("title", ""), "places": g["places"], "distance": g.get("distance"), "unit": g.get("unit"), "metal": g.get("metal"), "lang": g.get("lang")}
     color = gfx_colors(look)[0]["main"]
     film = ad_film.scene_graphic(ad_film.setup_browser(sh, log), part, end - t0, {"color": color, "side": look.get("side") or "right", "glass": {"light": 0.25, "solid": 0.85}.get(look.get("glass"), 0.4)}, Path(str(out) + ".page"), look.get("_lang") or "ti")
     return film, [t0]
@@ -2467,11 +2468,23 @@ def assemble(segments, srt, logo, out, work, shift_subs=False, hide_logo=(), sub
         filters.append(f"[vm]drawtext=font='DejaVu Sans':text='AI illustration':fontsize={int(22 * S)}:fontcolor=white:box=1:boxcolor=black@0.55:"
                        f"boxborderw={int(9 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(62 * S)}:enable='{when}'[vi]")
         v = "[vi]"
-    for k, (a, b, words) in enumerate(credits):  # 🎞️ Dec 27: whose real clip this is, while it shows (the same place)
+    geez = [(x, y, w) for x, y, w in credits if re.search(r"[\u1200-\u139f]", w)]  # 🔤 Dec 31: Ge'ez letters + "3D" need two fonts: the subtitle program does that
+    if geez:
+        f = work / "marks.srt"
+        f.write_text("\n\n".join(f"{k + 1}\n{srt_time(max(0, x))} --> {srt_time(y)}\n{w}" for k, (x, y, w) in enumerate(geez)) + "\n", encoding="utf-8")
+        filters.append(f"{v}subtitles={f}:force_style='FontName={FONT},FontSize=9.5,PrimaryColour=&H10FFFFFF,OutlineColour=&H8C000000,BorderStyle=3,Outline=1.5,Shadow=0,Alignment=3,MarginR=8,MarginV=23'[vg]")
+        v = "[vg]"
+    byword = {}  # (one drawing per text: a film with 60 marks is not 60 filters)
+    for x, y, w in credits:
+        if (x, y, w) not in geez:
+            byword.setdefault(w, []).append((x, y))
+    for k, (words, when_) in enumerate(byword.items()):
+        shown = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in when_)
+        # 🎞️ Dec 27: whose real clip this is, while it shows (the same place)
         f = work / f"credit{k}.txt"
         f.write_text(words, encoding="utf-8")
         filters.append(f"{v}drawtext=font='DejaVu Sans':textfile='{f}':expansion=none:fontsize={int(18 * S)}:fontcolor=white@0.9:box=1:boxcolor=black@0.45:"
-                       f"boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(58 * S)}:enable='between(t,{a:.2f},{b:.2f})'[vc{k}]")
+                       f"boxborderw={int(8 * S)}:x=w-tw-{int(24 * S)}:y=h-th-{int(58 * S)}:enable='{shown}'[vc{k}]")
         v = f"[vc{k}]"
     box = None
     if sub:
@@ -3046,7 +3059,7 @@ def scene_print(sc, job):
     pres = job.get("presenter") or {}
     look = {k: sc.get(k) for k in SCENE_KEYS if k not in NEW_KEYS or sc.get(k)}  # (Dec 19: older pieces keep their print)
     if sc.get("footage"):  # 🎞️ (the name of the source is written over the whole film, not on the piece)
-        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from"), *(["whole"] if sc["footage"].get("whole") else []), *(["sound"] if sc["footage"].get("sound") else [])]
+        look["footage"] = [sc["footage"].get("key"), sc["footage"].get("from"), *(["whole"] if sc["footage"].get("whole") else []), *(["sound"] if sc["footage"].get("sound") else []), *([sc["footage"]["part"]] if sc["footage"].get("part") else [])]
     look.update({"voice": job.get("voice"), "style": job.get("style"), "speed": job.get("speed"), "lang": job.get("lang"),
                  "comma": job.get("comma"),
                  "presenter": [pres.get("id"), pres.get("photo"), pres.get("mode")] if (sc.get("card") == "logo" or pres.get("mode") == "corner") else None,
@@ -3387,12 +3400,7 @@ def do_video(jobs, jid, job, work):
     for i, sc in enumerate(scenes):
         if (sc.get("footage") or {}).get("key") and i not in reuse:
             f = work / f"real_{i}{Path(sc['footage']['key']).suffix}"
-            if sc["footage"].get("shot"):  # 🛠️ Dec 28: a 3D scene
-                try:
-                    real[i] = shot3d(jobs, jid, sc["footage"]["shot"], work, i)
-                except Exception as e:
-                    nomo.add(i)  # (🔁 Try again makes it again)
-                    log(f"⚠️ scene {i + 1}: the 3D scene could not be made ({str(e)[-400:]}) → its still picture")
+            if sc["footage"].get("shot"):  # 🛠️ Dec 28: a 3D scene (all of them together, below)
                 continue
             try:
                 s3.download_file(jobs.b, sc["footage"]["key"], str(f))
@@ -3401,6 +3409,24 @@ def do_video(jobs, jid, job, work):
                 real[i] = f
             except Exception as e:
                 log(f"⚠️ scene {i + 1}: the free clip could not be opened ({str(e)[-150:]}) → its still picture")
+    todo3d = [i for i, sc in enumerate(scenes) if (sc.get("footage") or {}).get("shot") and i not in reuse]
+    if todo3d:  # 🛠️ Dec 31: every different 3D film once, with the other machines
+        ready3d, bad3d = shots3d(jobs, jid, scenes, todo3d, work)
+        real.update(ready3d)
+        for i, why in bad3d.items():
+            nomo.add(i)  # (🔁 Try again makes it again)
+            log(f"⚠️ scene {i + 1}: the 3D scene could not be made ({why}) → its still picture")
+        for i in ready3d:  # 🖼️ thumbnails show the real 3D picture, not the sample
+            try:
+                still = work / f"still3d_{i}.jpg"
+                sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{shot_start(scenes[i]['footage'], media_seconds(ready3d[i]), dur[i]) + dur[i] * 0.6:.2f}", "-i", str(ready3d[i]), "-frames:v", "1", "-q:v", "2", str(still)])
+                if still.exists():
+                    full[i] = still
+                    for k, sc in enumerate(scenes):  # 🎬 (an opening / ending over this scene's picture gets it too)
+                        if sc.get("card") in ("title", "end") and sc.get("image") and sc["image"] == scenes[i].get("image"):
+                            full[k] = still
+            except Exception as e:
+                log(f"   (no still of 3D scene {i + 1}: {str(e)[-120:]})")
     # 4) scenes -> segments
     logo = None
     if job.get("logo"):
@@ -3427,11 +3453,9 @@ def do_video(jobs, jid, job, work):
 
     def real_piece(i, sc, seg):
         try:
-            start = max(0.0, media_seconds(real[i]) - dur[i] - 0.1) if sc["footage"].get("shot") else sc["footage"].get("from")  # (a 3D scene always ends at the gate)
             shot = sc["footage"].get("shot") or {}
-            if shot.get("act") in SHOT_HIT:  # 💥 a short scene must still show the explosion
-                start = min(start, SHOT_HIT[shot["act"]] - min(1.3, dur[i] * 0.35))
-            segment_from_footage(real[i], start, narr[i], dur[i], seg)
+            start = shot_start(sc["footage"], media_seconds(real[i]), dur[i]) if shot else sc["footage"].get("from")
+            segment_from_footage(real[i], start, narr[i], dur[i], seg, sc["footage"].get("part") == "close")
             if sc["footage"].get("sound"):
                 try:
                     loud = work / f"seg_{i:03d}_s.mp4"
@@ -3577,7 +3601,7 @@ def do_video(jobs, jid, job, work):
             t_ = at_ + say_time(sc.get("text", ""), sc["gfx"].get("say"), dur[i], 0.5)
             straps.append((t_, min(at_ + dur[i], t_ + 6.0)))
         if (sc.get("footage") or {}).get("credit"):  # 🎞️
-            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, ("" if sc["footage"].get("shot") else "Video: ") + sc["footage"]["credit"]))
+            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, SHOT_MARKS.get(job.get("lang"), sc["footage"]["credit"]) if sc["footage"].get("shot") else "Video: " + sc["footage"]["credit"]))
         at_ += dur[i]
     sign = stage_print(job, dur)
     stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
@@ -3861,6 +3885,8 @@ def do_avatartest(jobs, jid, job, work):
     return keys, f"{len(keys)} talking avatar(s) ready"
 
 
+# 🔤 Dec 31 (Fik: "the map should be Tigrinya only"): the words on a 3D scene in the film's language (Fik checks the Tigrinya)
+SHOT_MARKS = {"ti": "ብ3D ዳግም ዝተሰርሐ ምስሊ · ብAI", "am": "በ3D እንደገና የተሰራ ምስል · በAI", "so": "Dib-u-dhis 3D ah · AI ayaa sameeyay", "sw": "Imeundwa upya kwa 3D · kwa AI"}
 SHOT_HIT = {"strike": 3.1, "falls": 2.5}  # 💥 the second of the explosion (HIT_T in scene3d_battle.py, HIT in battle_sound.py)
 MAP_VERSION = 3  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 WORLD_VERSION = 1  # 🚗✈️🚢 (the same for scene3d_world.py)
@@ -3868,21 +3894,33 @@ BATTLE_VERSION = 1  # 🔥🌉 (the same for scene3d_battle.py)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
 
 
-def shot3d(jobs, jid, shot, work, i):
+def shot_start(foot, have, seconds):
+    """The second of the 3D film where this scene begins: its end (the gate, the attack), or the moment the plan chose (part)."""
+    rest, shot = max(0.0, have - seconds - 0.1), foot["shot"]
+    start = {"start": 0.0, "mid": rest / 2, "close": rest / 2}.get(foot.get("part"), rest)
+    if shot.get("act") in SHOT_HIT:  # 💥 a short scene must still show the explosion
+        start = min(start, SHOT_HIT[shot["act"]] - min(1.3, seconds * 0.35))
+    return max(0.0, start)
+
+
+def shot_file(shot):
+    """The name of this 3D film in shots3d/: the same choice = the same film."""
+    if shot.get("id") == "map":  # 🗺️ the same places = the same film
+        import hashlib
+        return "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
+    if shot.get("id") in ("cars", "plane", "ship"):
+        return "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
+    if shot.get("id") in ("battle", "bridge"):  # 🔥🌉 Dec 30
+        return "-".join(str(shot[k]) for k in ("id", "act", "cam", "force", "light") if shot.get(k)) + f"-v{BATTLE_VERSION}.mp4"
+    return "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
+
+
+def shot3d(jobs, jid, shot, work, i, say=None):
     """🛠️ Dec 28 (Fik: 3D motion in the Studio): 8 seconds of 3D film for one scene. The same choice is drawn once and kept for everybody: there is nothing of a customer in it."""
     import importlib
     import scene3d_job
     importlib.reload(scene3d_job)
-    if shot.get("id") == "map":  # 🗺️ the same places = the same film
-        import hashlib
-        name = "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
-    elif shot.get("id") in ("cars", "plane", "ship"):
-        name = "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
-    elif shot.get("id") in ("battle", "bridge"):  # 🔥🌉 Dec 30
-        name = "-".join(str(shot[k]) for k in ("id", "act", "cam", "force", "light") if shot.get(k)) + f"-v{BATTLE_VERSION}.mp4"
-    else:
-        name = "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
-    key, f = f"{jobs.p}shots3d/{name}", work / f"shot_{i}.mp4"
+    key, f = f"{jobs.p}shots3d/{shot_file(shot)}", work / f"shot_{i}.mp4"
     try:
         s3.download_file(jobs.b, key, str(f))
         if media_seconds(f) > 7:
@@ -3892,12 +3930,76 @@ def shot3d(jobs, jid, shot, work, i):
         pass
     part = work / f"shot_{i}"
     part.mkdir(exist_ok=True)
-    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" or shot.get("cam") == "clouds" else 192, "shot": shot, "plain": True, "limit_min": 75 if shot.get("size") == "war" else 40}, part, sh, log, lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}"))
+    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" or shot.get("cam") == "clouds" else 192, "shot": shot, "plain": True, "limit_min": 75 if shot.get("size") == "war" else 40}, part, sh, log, say or (lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}")))
     log(f"🛠️ scene {i + 1}: 3D scene drawn in {rep['drawing_s']} s ({rep['frame_s']} s a picture)")
     shutil.move(str(film), str(f))
     shutil.rmtree(part, ignore_errors=True)
     s3.upload_file(str(f), jobs.b, key, ExtraArgs={"ContentType": "video/mp4"})
     return f
+
+
+def shots3d(jobs, jid, scenes, todo, work):
+    """🛠️👥 Dec 31 (Fik: "every scene a 3D model"): all the 3D scenes of a film. todo = scene numbers. One 3D film that stands on several scenes is drawn once;
+    more than one film = the other GPU machines draw too. → ({scene: file}, {scene: why it failed})"""
+    first, twins = {}, {}
+    for i in todo:
+        name = shot_file(scenes[i]["footage"]["shot"])
+        twins.setdefault(name, []).append(i)
+        first.setdefault(name, i)
+    n, done, got, bad, film = len(first), [0], {}, {}, NOW["film"]
+    names = {f"s{i}": name for name, i in first.items()}  # (the part's id → the 3D film)
+
+    def one(name):
+        i = first[name]
+        say = lambda p, m: jobs.status(jid, message=f"3D film {min(n, done[0] + 1)} of {n}: {m}")
+        for try_ in (1, 2) if n > 5 else (1,):  # (a long 3D film: one bad moment of the graphics card must not cost a scene)
+            try:
+                got[name] = shot3d(jobs, jid, scenes[i]["footage"]["shot"], work, i, say)
+                bad.pop(name, None)
+                break
+            except Exception as e:
+                bad[name] = str(e)[-400:]
+        done[0] += 1
+    share_it = bool(film) and n > 1
+    if share_it:
+        film.post("shots", [{"id": k, "shot": scenes[first[name]]["footage"]["shot"]} for k, name in names.items()], clips=0)
+        mine = [k for k in names if film.take("shots", k) and (one(names[k]) or True)]
+        done[0] = max(done[0], len(film.finished("shots") - set(mine)) + len(mine))
+        left = set(names) - set(mine)
+        if left:
+            log(f"👥 {len(left)} of {n} 3D films are drawn by other GPU machines")
+            jobs.status(jid, message=f"3D films: {len(mine)} of {n} drawn here, the last ones come from the other machines")
+
+        def fetch(k, note):
+            one(names[k])  # (it lies in shots3d/ now: only a download)
+        for k in sorted(film.collect("shots", left, fetch, limit=85 * 60)):
+            one(names[k])
+    else:
+        for name in first:
+            one(name)
+    return ({i: got[name] for name, l in twins.items() if name in got for i in l}, {i: bad.get(name, "not made") for name, l in twins.items() if name not in got for i in l})
+
+
+def help_shots(film, tasks, work):
+    """👥 A helper draws 3D films; each one goes to shots3d/, where the main machine takes it."""
+    mine, told, jobs = set(), set(), Jobs(film.m.b, film.m.p)
+    take = helper_take(film, "shots", mine)
+    try:
+        for t in tasks:
+            a = take(t["id"])
+            if a == "stop":
+                break
+            if a != "yes":
+                continue
+            try:
+                shot3d(jobs, film.jid, t["shot"], work, int(t["id"][1:]), lambda p, m: None).unlink(missing_ok=True)
+                film.done("shots", t["id"], ok=True)
+            except Exception as e:
+                film.done("shots", t["id"], ok=False, why=str(e)[-200:])
+            told.add(t["id"])
+    finally:
+        for k in mine - told:  # never leave the main machine waiting
+            film.done("shots", k, ok=False, why="helper stopped")
 
 
 def do_scene3d(jobs, jid, job, work):
