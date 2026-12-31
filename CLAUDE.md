@@ -9,6 +9,9 @@ Amharic "from Ethiopia") and math taught **in the chosen language** (Tigrinya �
 The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
 
 ## Fik's rules (follow every time)
+00. 🛑 **NOTHING WITHOUT FIK'S APPROVAL (Fik, Dec 31):** "without my consent, without my approval, don't do anything." Write what you will do, with every rule, limit, price and extra cost, and wait for his yes. This stands above every rule below
+    (also "be proactive": propose, never decide). Something new while building = stop and ask. Before each go.sh: a list of everything that changes, also what Claude chose.
+00a. 🚫 **NO 3D videos, 3D pictures or design images unless Fik tells you to (Dec 31):** they use up his weekly Claude usage.
 0. 🍰 **Our motto: "A piece of cake."** (Fik, Dec 19) Every HehuLab screen and step must feel like a piece of cake for a
    first-time user. Check every new feature against it; if it adds a button or a question, say so and simplify.
 0a. 🏆 **Best professional level from the start** (Fik, Dec 29: "when I ask for a feature I need the best pro level, always, don't start with the simple one"). Never show him a simple first version: look at how the best do it, build that, judge the result
