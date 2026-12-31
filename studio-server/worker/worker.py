@@ -2221,6 +2221,38 @@ STYLE_TUNE = {
     "ad": {"cfg_add": 0.15, "temp_add": 0.0, "emo_add": 0.25, "gap": 0.35, "comma": 0.15, "speed": 1.12, "pad": 0.3},
     "anim": {"cfg_add": 0.05, "temp_add": 0.05, "emo_add": 0.25, "gap": 0.5, "comma": 0.22, "speed": 1.05, "pad": 0.6},
 }
+# 🌬️ Dec 30 (Fik compared two narrators; only the length of their stops was measured, no recording is used): run = longest part in letters read in
+# one breath (docu ~5 s, storytelling ~3.5 s), long = the wait after a question or "!". The lines above are the snapshot:
+# deploy/pauses.sh old brings them back without a deploy (config/pauses.json).
+NEW_PAUSES = {"docu": {"comma": 0.35, "gap": 0.6, "run": 40}, "movie": {"comma": 0.4, "gap": 0.65, "run": 27, "long": 1.2}}
+
+
+def pauses_switch():
+    try:
+        return "old" if (Jobs(BUCKET, "studio/").get("studio/config/pauses.json", {}) or {}).get("pauses") == "old" else "new"
+    except Exception as e:
+        log(f"⚠️ pauses switch: {str(e)[:120]}")
+        return "new"
+
+
+def style_tune(style):
+    """The pace and the stops of a kind of video, new or the snapshot."""
+    t = STYLE_TUNE.get(style, STYLE_TUNE["news"])
+    style = style or "docu"  # 🎙️ Voice only has no kind of video: it breathes like the documentary
+    return {**t, **NEW_PAUSES[style]} if style in NEW_PAUSES and pauses_switch() == "new" else t
+
+
+def other_pauses(it):
+    """The same voice part with the other stops (snapshot ↔ new): an edit keeps a voice that was read before the switch. None = this kind has only one way."""
+    t = it.get("tune") or {}
+    for style, new in NEW_PAUSES.items():
+        old = {k: STYLE_TUNE[style][k] for k in ("comma", "gap")}
+        for a, b in ((new, old), (old, new)):
+            if t.get("pad") == STYLE_TUNE[style]["pad"] and {k: t.get(k) for k in ("comma", "gap", "run", "long") if t.get(k) is not None} == a:
+                return {**it, "tune": {**{k: v for k, v in t.items() if k not in a}, **b}}
+    return None
+
+
 # 🎨 Animation (Dec 13): every scene's picture moves in a cartoon way
 ANIM_LOOK = ("2D cartoon animation, smooth playful character movement, bright friendly colors, "
              "children's animated film style")
@@ -2557,6 +2589,8 @@ class Keep:
         for it in items:
             names[str(it["out"])] = n = self.name("voice", {k: v for k, v in it.items() if k != "out"})
             got = self.get(n, it["out"])
+            if not got and other_pauses(it):  # 🌬️ (read before the new stops: kept, never read and paid again)
+                got = self.get(self.name("voice", {k: v for k, v in other_pauses(it).items() if k != "out"}), it["out"])
             try:
                 done[it["out"]] = float(got.rsplit(".", 1)[0].split("_")[2]) if got else None
             except (IndexError, ValueError):
@@ -2947,7 +2981,7 @@ def do_audiobook(jobs, jid, job, work):
     """📚 Dec 22 (Fik): a book → audio. One chapter at a time (a finished chapter is kept in S3, so Try again goes on
     from the next one) → chapter_01.mp3 … + book.mp3 (the whole book, with a short pause between chapters)."""
     texts, names = job["texts"], job.get("chapters") or []
-    tune = with_speed(STYLE_TUNE["docu"], job)  # calm storytelling pace + pauses
+    tune = with_speed(style_tune("docu"), job)  # calm storytelling pace + pauses
     keys, local = [], []
     for k, t in enumerate(texts):
         name = f"chapter_{k + 1:02d}.mp3"
@@ -2986,7 +3020,7 @@ def do_voice(jobs, jid, job, work):
     jobs.status(jid, status="running", progress=10, message="Making the voice")
     texts = job.get("texts") or [job["text"]]
     names = ["voice.mp3"] if "texts" not in job else [f"voice_{k + 1}.mp3" for k in range(len(texts))]
-    tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)  # same pace + pauses as videos
+    tune = with_speed(style_tune(job.get("style")), job)  # same pace + pauses as videos
     items = [{"text": t, "voice": job["voice"], "out": str(work / n), "tune": tune, "lang": job.get("lang", "ti")}
              for t, n in zip(texts, names)]
     done = run_voice(voice_items(job, items), work)
@@ -3085,7 +3119,7 @@ def do_video(jobs, jid, job, work):
                 with_stings.append({"text": "", "card": "sting", "seconds": STING_SECONDS, "motion": False, "image": None})
             with_stings.append(sc)
         scenes = with_stings
-    tune = with_speed(STYLE_TUNE.get(job.get("style", "news"), STYLE_TUNE["news"]), job)
+    tune = with_speed(style_tune(job.get("style", "news")), job)
     prints = [scene_print(sc, job) for sc in scenes]
     reuse = {}  # i -> old piece {"key", "dur"}: unchanged scenes of the video being edited
     base_parts = []

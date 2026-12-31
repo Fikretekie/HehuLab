@@ -370,19 +370,49 @@ def breaths(text):
     return re.sub(r"፡(?=\s|$)", "፣", t)
 
 
-def short_breaths(sentence, own):
+# 🌬️ Dec 30: where a narrator may breathe when the writer put no comma: only before / after joining words, never inside a name or a number
+CUT_BEFORE = {"ti": "ምኽንያቱ ምኽንያቱ፡ ስለዚ ብምኽንያት ከምኡውን ከምኡ ወይ ወይስ ሽዑ ካብኡ ግን ኮይኑ ዋላ", "am": "ምክንያቱም ስለዚህ ነገር እንዲሁም ወይም ወይስ ግን ከዚያ",
+              "en": "but because which while so when although where who and", "sw": "lakini kwa ambayo ambao wakati ingawa na", "so": "laakiin sababtoo markaa halka iyo"}
+CUT_AFTER = {"ti": "ድማ ግን እውን", "am": "ደግሞ ግን"}
+CUT_BEFORE, CUT_AFTER = ({k: set(v.split()) for k, v in d.items()} for d in (CUT_BEFORE, CUT_AFTER))
+
+
+def cut_long(part, run, lang="ti"):
+    """A part longer than `run` letters with no comma in it → two or more, cut at a joining word near the middle, at least 3 words on each side.
+    No such word = it stays whole: a stop in the wrong place sounds worse than a long breath."""
+    w = part.split()
+    if len(part) <= run or len(w) < 6:
+        return [part]
+    key = lambda x: re.sub(r"[^\w]", "", x).lower()
+    before, after = CUT_BEFORE.get(lang, set()), CUT_AFTER.get(lang, set())
+    ok = [k for k in range(3, len(w) - 2) if (key(w[k]) in before and key(w[k - 1]) not in before) or (key(w[k - 1]) in after)]
+    if not ok:
+        return [part]
+    k = min(ok, key=lambda k: abs(len(" ".join(w[:k])) - len(part) / 2))
+    left = " ".join(w[:k])
+    if re.search(r"\w$", left):
+        left += "፣" if lang in ("ti", "am") else ","  # (the comma tells the voice that the sentence goes on)
+    return cut_long(left, run, lang) + cut_long(" ".join(w[k:]), run, lang)
+
+
+def short_breaths(sentence, own, run=None, lang="ti"):
     """A long sentence is read in parts of at most ~5 seconds, cut only at its commas; short neighbours stay together (own = every comma is a cut,
-    for a writer who used real commas ፣)."""
+    for a writer who used real commas ፣). run = the style's longest part in letters (documentary, storytelling): also cut at joining words."""
+    if run:
+        return [q for p in short_breaths(sentence, own, None if own else -run) for q in cut_long(p, run, lang)] if run > 0 else _joined(sentence, -run)
     if own:
         return clauses(sentence)
+    return _joined(sentence, BREATH)
+
+
+def _joined(sentence, most):
     out = []
     for p in clauses(sentence):
-        if out and len(out[-1]) + len(p) <= BREATH:
+        if out and len(out[-1]) + len(p) <= most:
             out[-1] += " " + p
         else:
             out.append(p)
     return out
-
 
 
 def read_text(text, cond, ref, cfg, temp, tune, lang="ti"):
@@ -397,6 +427,8 @@ def read_text(text, cond, ref, cfg, temp, tune, lang="ti"):
     # pauses are made longer by the same factor, so after the speed-up they are exactly as set
     pause = np.zeros(int(float(tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)
     breath = np.zeros(int(float(tune.get("comma", 0)) * speed * S3GEN_SR), dtype=np.float32)
+    long = np.zeros(int(float(tune.get("long") or tune.get("gap", 0.35)) * speed * S3GEN_SR), dtype=np.float32)  # 🌬️ Dec 30: storytelling waits after a question or a strong sentence (!)
+    run = int(tune.get("run") or 0) or None
     pieces, scores = [], []
     mode = tune.get("comma_mode", "split")  # split: each comma piece read alone + a breath (default)
     # our listening AI checks Tigrinya only; numbers are written out in Tigrinya words only for Tigrinya
@@ -407,10 +439,10 @@ def read_text(text, cond, ref, cfg, temp, tune, lang="ti"):
     for s in sentences(breaths(said)):
         if mode == "hint":  # whole sentence, a doubled comma nudges the model to pause by itself
             s = re.sub(r"[፣,]\s*", "፣ ፣ ", s)
-        cl = short_breaths(s, own) if len(breath) and mode == "split" else [s]
+        cl = short_breaths(s, own, run, lang) if len(breath) and mode == "split" else [s]
         for k, c in enumerate(cl):
             w, _h, pct, _tries = say(c, cond, ref, cfg, temp, check, lang)
-            pieces += [w, breath if k < len(cl) - 1 else pause]
+            pieces += [w, breath if k < len(cl) - 1 else (long if re.search(r"[?!፧]$", s) else pause)]
             if pct is not None:
                 scores.append(pct)
     return (np.concatenate(pieces) if pieces else np.zeros(int(0.35 * S3GEN_SR), dtype=np.float32)), speed, scores

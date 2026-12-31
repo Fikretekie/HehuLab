@@ -594,6 +594,35 @@ def test_voice_breath_at_the_word_mark():
     assert v["short_breaths"]("ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ።", True) == v["clauses"]("ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ፣ ሓደ ክልተ ሰለስተ።")
 
 
+def test_new_stops_and_their_snapshot():
+    """🌬️ Dec 30: documentary and story breathe more often, cut only at commas and joining words; the snapshot and voices read before stay usable."""
+    import worker
+    v = voice_parts()
+    s = "ሰራዊት ሱዳን ኣብ ጋላባት ይዋጋእ ኣሎ ምኽንያቱ እታ ከተማ ኣብ ዶብ እያ ዘላ።"
+    parts = v["short_breaths"](s, False, 27)
+    assert len(parts) == 2 and parts[1].startswith("ምኽንያቱ") and parts[0].endswith("፣")
+    assert v["short_breaths"](s, False) == [s]  # the old way
+    whole = "ኣር ኤስ ኤፍ ካብ ዳማዚን ኣርብዓ ኪሎ ሜተር ጥራይ ኣብ ዝርሓቐት ዓዲ ኣጥቂዖም።"
+    assert v["short_breaths"](whole, False, 27) == [whole]  # no safe place = never a stop inside a name or a number
+    assert len(v["short_breaths"]("The army is waiting in the city because the road is closed today.", True, 27, "en")) == 2
+    keep = worker.pauses_switch
+    try:
+        for style in ("docu", "movie"):
+            worker.pauses_switch = lambda: "old"
+            old = worker.style_tune(style)
+            assert old == worker.STYLE_TUNE[style]
+            worker.pauses_switch = lambda: "new"
+            new = worker.style_tune(style)
+            assert new["run"] and new["comma"] > old["comma"]
+            job = {"voice": "m1", "style": style, "speed": 1}
+            a, b = (worker.voice_items(job, [{"text": "x", "voice": "m1", "out": "o", "tune": worker.with_speed(t, job)}])[0] for t in (new, old))
+            assert worker.other_pauses(a) == b and worker.other_pauses(b) == a
+        assert worker.style_tune(None)["run"] == 40 and worker.style_tune(None)["speed"] == worker.STYLE_TUNE["news"]["speed"]  # Voice only
+        assert worker.style_tune("news") == worker.STYLE_TUNE["news"] and worker.other_pauses({"tune": worker.style_tune("news")}) is None
+    finally:
+        worker.pauses_switch = keep
+
+
 def test_voice_sudden_stop_is_read_again():
     """✂️ A reading that is cut off (sound or last letter) is made again; a word that ends hard by nature is fine; nothing loops for ever."""
     import numpy as np
