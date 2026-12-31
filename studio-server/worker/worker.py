@@ -298,7 +298,8 @@ def voice_readers(n):
     return max(1, min(4, int(free // 10), (os.cpu_count() or 2) // 2, n // 4))
 
 
-NOW = {"film": None, "machines": None}  # 👥 the film whose parts other machines may take (set by do_video)
+MUCH_3D = 45  # minutes of 3D drawing in one film (SHOTS_ALONE_MIN on the server): from here on Virginia helps an Oregon film
+NOW = {"film": None, "machines": None, "early": None}  # 👥 the film whose parts other machines may take (set by do_video)
 
 
 def talk_to(cmd, prefix, answer, on_line, env=None, cwd=None, on_start=None):
@@ -385,24 +386,26 @@ def voice_env(lang=None):
     return env
 
 
-def shared_voice(film, py, items, work, env):
+def shared_voice(film, py, items, work, env, on_done=None):
     """🎙️👥 The voice parts of a film, read by this machine and its helpers."""
     by = {Path(it["out"]).stem: it for it in items}
     film.post("voice", [{**it, "id": k} for k, it in by.items()])
     out = read_together(py, items, work, env, voice_readers(len(items)), take=lambda k: "yes" if film.take("voice", k) else "no",
-                        others=lambda: len(film.finished("voice")))
+                        on_done=on_done, others=lambda: len(film.finished("voice")))
     lines = [ln for ln in out.splitlines()]
     seen = {Path(ln.split(" ", 2)[1]).stem for ln in lines}
 
     def fetch(k, note):
         film.get_file("voice", k, by[k]["out"])
         lines.append(f"ITEM_DONE {by[k]['out']} {note['sec']} {note['pct']}")
+        if on_done:
+            on_done(lines[-1])
     got = len(lines)
     left = film.collect("voice", set(by) - seen, fetch)
     if len(lines) > got:
         log(f"👥 {len(lines) - got} voice part(s) were read by other GPU machines")
     if left:
-        lines += read_together(py, [by[k] for k in sorted(left)], work, env, 1).splitlines()
+        lines += read_together(py, [by[k] for k in sorted(left)], work, env, 1, on_done=on_done).splitlines()
     return "\n".join(lines)
 
 
@@ -413,7 +416,7 @@ def run_voice(items, work, on_done=None):
     py = setup_tts()
     env = voice_env((items[0].get("lang") or "ti"))
     if NOW["film"] and len(items) > 3:
-        out = shared_voice(NOW["film"], py, items, work, env)
+        out = shared_voice(NOW["film"], py, items, work, env, on_done)
     else:
         out = read_together(py, items, work, env, voice_readers(len(items)), on_done=on_done)
     done = {}
@@ -514,7 +517,7 @@ def make_clips(clips, work, take=None, on_done=None, others=None, total=None):
     return {ln.split(" ", 2)[1] for ln in out.splitlines() if ln.startswith("CLIP_DONE ")}
 
 
-def shared_clips(film, clips, work, can):
+def shared_clips(film, clips, work, can, on_done=None):
     """🎥👥 The AI clips of a film, made by this machine and its helpers. can = this machine can make AI video itself."""
     by = {Path(c["out"]).stem: c for c in clips}
     tasks = []
@@ -532,7 +535,7 @@ def shared_clips(film, clips, work, can):
         return "yes" if ok else "no"
     if can:
         try:
-            made = make_clips(clips, work, take, others=lambda: len(film.finished("clips")))
+            made = make_clips(clips, work, take, on_done, others=lambda: len(film.finished("clips")))
         except RuntimeError as e:
             bad = e
     else:  # nobody waits for a clip that no machine took
@@ -544,6 +547,8 @@ def shared_clips(film, clips, work, can):
     def fetch(k, note):
         film.get_file("clips", k, by[k]["out"])
         made.add(by[k]["out"])
+        if on_done:
+            on_done(f"CLIP_DONE {by[k]['out']}")
     left = film.collect("clips", set(by) - tried, fetch)
     if len(made) > mine:
         log(f"👥 {len(made) - mine} AI clip(s) were made by other GPU machines")
@@ -556,7 +561,7 @@ def shared_clips(film, clips, work, can):
         else:
             log(f"   🔁 {len(left)} AI clip(s) made here again (their machine stopped)")
             try:
-                made |= make_clips([by[k] for k in sorted(left)], work)
+                made |= make_clips([by[k] for k in sorted(left)], work, on_done=on_done)
             except RuntimeError as e:
                 log("   ⚠️ " + str(e)[-300:])
     return made
@@ -586,7 +591,7 @@ def run_ltx(clips, work, on_done=None):
         LTX_ERROR[0] = str(e)[-300:]
         can = False
     if NOW["film"] and len(clips) > 1:
-        return shared_clips(NOW["film"], clips, work, can)
+        return shared_clips(NOW["film"], clips, work, can, on_done)
     if not can:
         return set()
     try:
@@ -605,20 +610,24 @@ def help_film(machines, root):
         return ""
     film, door = got
     machines.say(helps=film.jid)
-    began, kind, worked = time.time(), door.get("stage"), False
+    began, worked = time.time(), False
+    guest = bool(door.get("west")) and not machines.west  # 🏔️ a Virginia machine helps an Oregon film with its 3D only (Oregon is cheaper for the rest)
+    kinds = list(dict.fromkeys((["shots"] if door.get("shots") else []) + ([] if guest else [door.get("stage")])))  # 🛠️ the longest parts first: the 3D films
     work = root / f"help_{film.jid}"
     work.mkdir(parents=True, exist_ok=True)
     try:
-        if kind in ("voice", "clips", "shots"):
+        for kind in kinds:
+            if kind not in ("voice", "clips", "shots") or worked:
+                continue
             tasks = film.todo(kind)
             free = film.taken(kind)
-            tasks = [t for t in reversed(tasks) if t["id"] not in free]  # from the end: the main machine works from the front
+            tasks = [t for t in (tasks if kind == "shots" else reversed(tasks)) if t["id"] not in free]  # from the end: the main machine works from the front (3D: the scenes of the Short first)
             if tasks:
                 log(f"👥 helping {film.jid}: {len(tasks)} { {'voice': 'voice parts', 'clips': 'AI clips', 'shots': '3D films'}[kind]} still free")
                 fresh_helpers(Jobs(machines.b, machines.p))
                 {"voice": help_voice, "clips": help_clips, "shots": help_shots}[kind](film, tasks, work)
                 worked = True
-        if not worked and door.get("clips") and not (LTX / ".ready").exists():
+        if not worked and not guest and door.get("clips") and not (LTX / ".ready").exists():
             setup_ltx()  # ⏱️ while the voice is read: get the AI video program ready
             worked = True
     except Exception as e:
@@ -628,7 +637,7 @@ def help_film(machines, root):
         shutil.rmtree(work, ignore_errors=True)
         if worked:
             film.cost(time.time() - began)
-    return "worked" if worked else "wait"
+    return "worked" if worked else "" if guest else "wait"
 
 
 def helper_take(film, kind, mine):
@@ -2622,13 +2631,15 @@ class Keep:
             done.update(run_voice(left, work, **({"on_done": on_done} if self.save else {})))
         return done
 
-    def clips(self, clips, work):
+    def clips(self, clips, work, ready=None):
         made, left, names = set(), [], {}
         for c in clips:
             names[c["out"]] = c["keep"]
             if self.get(c["keep"], c["out"]) or self.get(c.get("raw"), c["out"]):
                 made.add(c["out"])
                 self.old.add(c["out"])
+                if ready:
+                    ready(c["out"])
             else:
                 left.append(c)
         if made:
@@ -2638,8 +2649,10 @@ class Keep:
             if ln.startswith("CLIP_DONE "):
                 f = ln.split(" ", 2)[1]
                 self.put(names[f], f)
+                if ready:
+                    ready(f)
         if left:
-            made |= run_ltx(left, work, **({"on_done": on_done} if self.save else {}))
+            made |= run_ltx(left, work, **({"on_done": on_done} if self.save or ready else {}))
         return made
 
     def pictures(self, items, what, make):
@@ -2892,7 +2905,7 @@ def make_thumbs(video, scenes, dur, title, logo, work, subs_in=False):
     return outs
 
 
-def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video, logo, mix, work):
+def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video, logo, mix, work, real=None, said=None):
     """📱🖼️ Dec 25 (Fik: "a 30 sec video to share with our audience" + "the thumbnail looks very ordinary"): promo.py makes
     4 designed thumbnails and one upright 30-second Short. → (thumbnails, short or None, note). Never stops a video."""
     try:
@@ -2933,12 +2946,160 @@ def share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, video,
     try:
         jobs.status(jid, progress=98, message="Making your 30-second Short")
         clips = {i: work / f"clip_{i}.mp4" for i in range(len(scenes)) if str(work / f"clip_{i}.mp4") in made}
+        films = {i: (f, shot_start(scenes[i]["footage"], media_seconds(f), dur[i])) for i, f in (real or {}).items() if scenes[i]["footage"].get("shot")}  # 🛠️ Dec 31 (Fik: "the 3D, the AI motion, all those on the short video")
         songs = [(p["start"], mix[1][p["key"]]) for p in mix[0]] if mix else []  # (in the order they play)
-        short = promo.make_short(me, scenes, dur, segs, {i: n for i, n in enumerate(narr) if n}, picture, clips, job, logo, songs, work)
+        short = promo.make_short(me, scenes, dur, segs, {i: n for i, n in enumerate(narr) if n}, picture, {**clips, **films}, job, logo, songs, work, said=said)
     except Exception as e:
         log(f"⚠️ Short: {str(e)[-300:]}")
         note = "The 30-second Short could not be made this time (your video is complete)."
     return thumbs, short, note
+
+
+class Early:
+    """📣 Dec 31 (Fik: "thumbnail and the short video first, so that we can start advertising while the real video is building"): the AI picks the
+    strongest sentences before anything is made; their voice, AI clip and 3D film are made before all others. The thumbnails come at once, the Short
+    as soon as its scenes are there; it ends with "Coming soon". At the end the same Short is made again with "Watch the full video".
+    Everything runs beside the film in its own thread and never stops it. Not for a film under 90 seconds: it is ready about as soon as its Short."""
+
+    def __init__(self, jobs, jid, job, scenes, reuse, work):
+        self.jobs, self.jid, self.job, self.sc, self.reuse, self.work = jobs, jid, job, scenes, reuse, work / "early"
+        self.scenes, self.said, self.on = set(), None, False
+        self.stop, self.last, self.voice = threading.Event(), threading.Event(), threading.Event()
+        self.narr, self.dur, self.done, self.waits_for, self.t = {}, [], set(), None, None
+        NOW["early"] = self
+        try:
+            import promo
+            body = [i for i, sc in enumerate(scenes) if sc.get("text") and not sc.get("card")]
+            if sum(max(float(scenes[i].get("seconds") or 0), len(scenes[i]["text"]) / 14) for i in body) < 90 or len(reuse) > len(scenes) / 2:  # (a small edit is quick)
+                return
+            self.work.mkdir(parents=True, exist_ok=True)
+            self.had = (jobs.get(f"{jobs.p}jobs/{jid}/status.json", {}) or {}).get("early") or {}  # (made before AWS took a machine back)
+            self.said = self.had.get("said") or promo.pick_early(sys.modules[__name__], scenes, job)
+            self.scenes, self.on = {x["scene"] for x in self.said}, bool(self.said)
+            if self.on:
+                jobs.status(jid, early={**self.had, "said": self.said})
+                self.t = threading.Thread(target=self.run, daemon=True)
+                self.t.start()
+        except Exception as e:
+            self.scenes, self.said = set(), None
+            log(f"⚠️ the Short first: {str(e)[-200:]}")
+
+    # ---- what the film tells
+    def voices(self, narr, dur):
+        self.narr, self.dur = dict(narr), list(dur)
+        self.voice.set()
+
+    def clip_ready(self, out):
+        self.done.add(out) if out else self.done.update(self.waits_for or ())
+
+    def all_ready(self):
+        self.last.set()
+
+    def finish(self):
+        """The film is ready: → the sentences of the Short (None = choose now)"""
+        self.last.set()
+        if self.t:
+            self.t.join(300)
+        self.stop.set()
+        return self.said
+
+    # ---- beside the film
+    def run(self):
+        try:
+            import promo
+            me, now = sys.modules[__name__], dict(self.had)
+            job = {**self.job, "gfx_look": dict(self.job.get("gfx_look") or {})}
+            logo = None
+            if job.get("logo"):
+                logo = self.work / f"logo{Path(job['logo']).suffix}"
+                s3.download_file(self.jobs.b, job["logo"], str(logo))
+            job["gfx_look"].update(_main=gfx_motion.logo_color(logo) or gfx_motion.RED, _logo=gfx_motion.logo_color(logo, real=True), _lang=job.get("lang", "ti"))
+            rows, stills = {}, {}
+
+            def picture(i):
+                if i not in rows:
+                    f = stills.get(i)
+                    if not f:
+                        f = self.work / f"pic_{i}{Path(self.sc[i]['image']).suffix}"
+                        s3.download_file(self.jobs.b, self.sc[i]["image"], str(f))
+                        f = usable_picture(f)
+                    rows[i] = {"path": f, "scene": i, "frame": False, "strong": bool(self.sc[i].get("motion") or self.sc[i].get("moment"))}
+                return rows[i]
+
+            def keep(name, f, kind):
+                k = f"{self.jobs.p}jobs/{self.jid}/early/{name}"
+                s3.upload_file(str(f), self.jobs.b, k, ExtraArgs={"ContentType": kind})
+                return k
+            with_pic = [i for i, sc in enumerate(self.sc) if sc.get("image") and not sc.get("card")]
+            once = [i for i in with_pic if next(k for k in with_pic if self.sc[k]["image"] == self.sc[i]["image"]) == i]
+            if not now.get("thumbs"):
+                flat = [i for i in once if not (self.sc[i].get("footage") or {}).get("shot")] or once  # (a 3D scene has only a sample picture now; the thumbnails at the end show it)
+                th = promo.make_thumbs(me, picture, flat, job, self.sc, logo, self.work) if flat else []
+                now["thumbs"] = [keep(t.name, t, "image/jpeg") for t in th]
+                self.jobs.status(self.jid, early={**now, "said": self.said})
+                log(f"📣 {len(th)} thumbnails are ready, you can use them now")
+            if now.get("short"):
+                return
+            while not self.voice.wait(3):
+                if self.stop.is_set() or self.last.is_set():
+                    return
+            shots = {i: f"{self.jobs.p}shots3d/{shot_file(self.sc[i]['footage']['shot'])}" for i in self.scenes if (self.sc[i].get("footage") or {}).get("shot")}
+            clips = {i: str(self.work.parent / f"clip_{i}.mp4") for i in self.scenes if self.sc[i].get("motion") and i not in self.reuse}
+            got = {}
+            while not self.last.is_set():  # wait for the scenes of the Short
+                if self.stop.is_set():
+                    return
+                for i, k in shots.items():
+                    if i not in got and self.there(k):
+                        got[i] = k
+                if len(got) == len(shots) and all(c in self.done for c in clips.values()):
+                    break
+                self.last.wait(10)
+            films = {i: c for i, c in clips.items() if Path(c).exists() and (c in self.done or self.last.is_set())}
+            for i, k in shots.items():
+                if self.there(k):
+                    f = self.work / f"shot_{i}.mp4"
+                    s3.download_file(self.jobs.b, k, str(f))
+                    at = shot_start(self.sc[i]["footage"], media_seconds(f), self.dur[i])
+                    films[i], stills[i] = (f, at), self.work / f"still_{i}.jpg"
+                    sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{at + min(self.dur[i], 6) * 0.6:.2f}", "-i", str(f), "-frames:v", "1", "-q:v", "2", str(stills[i])])
+                    rows.pop(i, None)
+            segs = {}
+            for i in self.scenes:
+                if i not in self.narr and i in self.reuse:  # ✏️ an edit: a scene that stays has its voice in its old piece
+                    segs[i] = self.work / f"seg_{i}.mp4"
+                    s3.download_file(self.jobs.b, self.reuse[i]["key"], str(segs[i]))
+            can = {i for i in self.scenes if (i in self.narr or i in segs) and (self.sc[i].get("image") or i in stills)}
+            only = [{**sc, "card": sc.get("card") or ("" if i in can else "-")} for i, sc in enumerate(self.sc)]
+            short = promo.make_short(me, only, self.dur, segs, self.narr, picture, films, job, logo, self.song(), self.work, said=self.said, soon=True)
+            if short and not self.stop.is_set():
+                now["short"] = keep("short.mp4", short, "video/mp4")
+                self.jobs.status(self.jid, early={**now, "said": self.said, "at": int(time.time())})
+                log("📣 Your Short is ready: you can start advertising while the film is being made")
+        except Exception as e:
+            if not self.stop.is_set():
+                log(f"⚠️ the Short first: {str(e)[-250:]} (it comes with the film)")
+
+    def there(self, key):
+        try:
+            s3.head_object(Bucket=self.jobs.b, Key=key)
+            return True
+        except Exception:
+            return False
+
+    def song(self):
+        """The film's own song under the first sentence (a new AI song is made later: then the Short has none yet)."""
+        m = self.job.get("music") or {}
+        first = min((self.sc[i].get("_k", 0) for i in self.scenes), default=0)
+        part = next((x for x in reversed(m.get("sections") or []) if x.get("from", 0) <= first), None) or m
+        if m.get("ai") or not part.get("key") or part["key"].startswith("@"):
+            return []
+        try:
+            f = self.work / f"song{Path(part['key']).suffix}"
+            s3.download_file(self.jobs.b, part["key"], str(f))
+            return [(0.0, f)]
+        except Exception:
+            return []
 
 
 def music_files(jobs, parts, work, made=None):
@@ -3166,10 +3327,15 @@ def do_video(jobs, jid, job, work):
         jobs.status(jid, status="running", progress=4, message=f"♻️ {kept} of {len(scenes)} scenes already made — continuing from there")
     jobs.status(jid, status="running", progress=5, message="Making the voice for each scene")
     n_clips = sum(1 for i, sc in enumerate(scenes) if sc.get("motion") and i not in reuse)
-    if share.ON and NOW["machines"] and job.get("delivery") != "nohurry" and not OREGON:  # 🐢 No hurry = this machine alone (cheapest) · 👥 from here on, free GPU machines may help this film
+    todo3d = [i for i, sc in enumerate(scenes) if (sc.get("footage") or {}).get("shot") and i not in reuse]
+    early = Early(jobs, jid, job, scenes, reuse, work)  # 📣 Dec 31: the thumbnails and the Short come first
+    if share.ON and NOW["machines"] and job.get("delivery") != "nohurry":  # 🐢 No hurry = this machine alone (cheapest) · 👥 from here on, free GPU machines may help this film
         NOW["film"] = share.Film(NOW["machines"], jid, time.time_ns())
         try:
-            NOW["film"].open("soon", clips=n_clips, fast=job.get("delivery") == "fast")
+            NOW["film"].open("soon", clips=n_clips, fast=job.get("delivery") == "fast",
+                             **({"west": True, "virginia": float((job.get("quote") or {}).get("shots_min") or 0) > MUCH_3D} if OREGON else {}))
+            if todo3d:
+                post_shots(NOW["film"], scenes, todo3d, early.scenes)
         except Exception as e:
             log(f"⚠️ sharing the GPUs: {str(e)[:150]}")
             NOW["film"] = None
@@ -3183,7 +3349,7 @@ def do_video(jobs, jid, job, work):
     voice_of = {}  # i -> the name its voice is kept under
     for i, it in zip([i for i, sc in enumerate(scenes) if sc.get("text") and i not in reuse], voice_items(job, items)):
         voice_of[i] = Keep.name("voice", {k: v for k, v in it.items() if k != "out"})
-    voiced = keep.voices(voice_items(job, items), work)
+    voiced = keep.voices(sorted(voice_items(job, items), key=lambda it: int(Path(it["out"]).stem.split("_")[1]) not in early.scenes), work)  # (the Short's sentences first)
     owned = {}  # 📼 i -> (file, its real length)
     for i, sc in enumerate(scenes):
         if sc.get("card") == "own" and i not in reuse:
@@ -3226,6 +3392,7 @@ def do_video(jobs, jid, job, work):
             dur.append(round(max(sc["seconds"], min(read, 25.0), 2.0), 3))
         if (sc.get("footage") or {}).get("whole"):  # 🗺️ Dec 30: "show the whole 3D film": the scene is as long as the film, the music plays after the voice
             dur[-1] = max(dur[-1], float(sc["footage"].get("seconds") or 8.0))
+    early.voices({i: n for i, n in enumerate(narr) if n}, dur)
     # 1a) 🎵 Dec 24 (Fik: "music after the title, and music in between like movies and documentaries do"): a music
     # BREATH — the voice pauses, the music comes up (the ducking lets go): 4 s after the title line, 2.5 s every 4 scenes
     global PADS
@@ -3366,17 +3533,13 @@ def do_video(jobs, jid, job, work):
                           "seconds": min(MAX_CLIP_SECONDS, dur[i]), "out": str(work / f"clip_{i}.mp4"),
                           "keep": Keep.name("clip", [i, prompt, round(dur[i], 1), sc.get("image"), sc.get("draw"), sync]),
                           "raw": Keep.name("clip", ["raw", prompt, sc.get("image"), sc.get("draw"), sync])})  # (without the length: new words, same clip)
+    clips.sort(key=lambda c: int(Path(c["out"]).stem.split("_")[1]) not in early.scenes)  # (the Short's clip first)
+    early.waits_for = {c["out"] for c in clips}
     raw_of = {c["out"]: c["raw"] for c in clips}
     if clips:
         jobs.status(jid, progress=25, message=f"Making {len(clips)} AI video clip(s)")
-    made = keep.clips(clips, work)
-    if NOW["film"]:  # 👥 the helpers are free now (their GPU time counts in our cost)
-        film, NOW["film"] = NOW["film"], None
-        film.close()
-        hs, hn = film.clean()
-        if hs:
-            jobs.status(jid, helper_seconds=hs, helpers=hn)
-            log(f"👥 {hn} other GPU machine(s) helped for {hs / 60:.0f} minutes together")
+    made = keep.clips(clips, work, early.clip_ready if early.on else None)
+    early.clip_ready(None)  # (all clips are there, or they did not work)
     # 🎥 Dec 24 (Fik: "I picked 3 AI videos, only 2 moved"): a clip that came out almost STILL is made once more with a
     # stronger "move" prompt; the one that moves more is kept (no extra cost to the customer)
     if keep.old and job.get("base"):
@@ -3409,9 +3572,8 @@ def do_video(jobs, jid, job, work):
                 real[i] = f
             except Exception as e:
                 log(f"⚠️ scene {i + 1}: the free clip could not be opened ({str(e)[-150:]}) → its still picture")
-    todo3d = [i for i, sc in enumerate(scenes) if (sc.get("footage") or {}).get("shot") and i not in reuse]
     if todo3d:  # 🛠️ Dec 31: every different 3D film once, with the other machines
-        ready3d, bad3d = shots3d(jobs, jid, scenes, todo3d, work)
+        ready3d, bad3d = shots3d(jobs, jid, scenes, todo3d, work, early.scenes)
         real.update(ready3d)
         for i, why in bad3d.items():
             nomo.add(i)  # (🔁 Try again makes it again)
@@ -3427,6 +3589,14 @@ def do_video(jobs, jid, job, work):
                             full[k] = still
             except Exception as e:
                 log(f"   (no still of 3D scene {i + 1}: {str(e)[-120:]})")
+    if NOW["film"]:  # 👥 the helpers are free now (their GPU time counts in our cost). 🐞 Dec 31: they were sent away BEFORE the 3D films, so one machine drew them all
+        film, NOW["film"] = NOW["film"], None
+        film.close()
+        hs, hn = film.clean()
+        if hs:
+            jobs.status(jid, helper_seconds=hs, helpers=hn, helper_usd=round(film.usd, 3))
+            log(f"👥 {hn} other GPU machine(s) helped for {hs / 60:.0f} minutes together")
+    early.all_ready()
     # 4) scenes -> segments
     logo = None
     if job.get("logo"):
@@ -3736,7 +3906,7 @@ def do_video(jobs, jid, job, work):
             status_extra["upright_note"] = "The TikTok / Facebook copy could not be made this time (your video is complete). Make it again from the video's page, free."
     # 🖼️ 4 thumbnail choices + 📱 a 30-second Short, for every video kind (news, story, ad, docu, animation, series)
     jobs.status(jid, progress=97, message="Designing your thumbnails")
-    thumbs, short, short_note = share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, thumb_src, logo, mix, work)
+    thumbs, short, short_note = share_kit(jobs, jid, job, scenes, dur, segs, narr, full, made, reuse, thumb_src, logo, mix, work, real, early.finish())
     if not thumbs:  # the designs could not be made: the simple ones
         thumbs = make_thumbs(thumb_src, scenes, dur, job.get("title", ""), logo, work, subs_in=not clean and bool(job.get("subtitles", True)))
     if short:
@@ -3941,14 +4111,27 @@ def shot3d(jobs, jid, shot, work, i, say=None):
     return f
 
 
-def shots3d(jobs, jid, scenes, todo, work):
-    """🛠️👥 Dec 31 (Fik: "every scene a 3D model"): all the 3D scenes of a film. todo = scene numbers. One 3D film that stands on several scenes is drawn once;
-    more than one film = the other GPU machines draw too. → ({scene: file}, {scene: why it failed})"""
+def shots_plan(scenes, todo, early=()):
+    """→ {3D film: its first scene} (the scenes of the Short first), {3D film: all its scenes}"""
     first, twins = {}, {}
     for i in todo:
         name = shot_file(scenes[i]["footage"]["shot"])
         twins.setdefault(name, []).append(i)
         first.setdefault(name, i)
+    return dict(sorted(first.items(), key=lambda x: (not set(twins[x[0]]) & set(early), x[1]))), twins
+
+
+def post_shots(film, scenes, todo, early=()):
+    """🛠️👥 Dec 31 (Fik: "can the 3D run on a different GPU while the AI motion video runs?"): the helpers get the 3D films right at the start; this machine
+    reads the voice and makes the AI clips meanwhile."""
+    first, _ = shots_plan(scenes, todo, early)
+    film.post("shots", [{"id": f"s{i}", "shot": scenes[i]["footage"]["shot"]} for i in first.values()], shots=True)
+
+
+def shots3d(jobs, jid, scenes, todo, work, early=()):
+    """🛠️👥 Dec 31 (Fik: "every scene a 3D model"): all the 3D scenes of a film. todo = scene numbers. One 3D film that stands on several scenes is drawn once;
+    more than one film = the other GPU machines draw too. → ({scene: file}, {scene: why it failed})"""
+    first, twins = shots_plan(scenes, todo, early)
     n, done, got, bad, film = len(first), [0], {}, {}, NOW["film"]
     names = {f"s{i}": name for name, i in first.items()}  # (the part's id → the 3D film)
 
@@ -3963,9 +4146,11 @@ def shots3d(jobs, jid, scenes, todo, work):
             except Exception as e:
                 bad[name] = str(e)[-400:]
         done[0] += 1
-    share_it = bool(film) and n > 1
-    if share_it:
-        film.post("shots", [{"id": k, "shot": scenes[first[name]]["footage"]["shot"]} for k, name in names.items()], clips=0)
+    if film:
+        if not film.about.get("shots"):
+            post_shots(film, scenes, todo, early)
+        film.open("shots", clips=0)
+        done[0] = len(film.finished("shots"))
         mine = [k for k in names if film.take("shots", k) and (one(names[k]) or True)]
         done[0] = max(done[0], len(film.finished("shots") - set(mine)) + len(mine))
         left = set(names) - set(mine)
@@ -3994,8 +4179,16 @@ def help_shots(film, tasks, work):
                 break
             if a != "yes":
                 continue
+            asked = [time.time()]
+
+            def say(p, m):
+                """Another customer waits: a 3D film that is not half ready is left to the main machine (else he waits up to 25 minutes)."""
+                if p < 50 and time.time() - asked[0] > 45:
+                    asked[0] = time.time()
+                    if share.should_leave(film.m, film.jid):
+                        raise RuntimeError("this machine goes to another customer")
             try:
-                shot3d(jobs, film.jid, t["shot"], work, int(t["id"][1:]), lambda p, m: None).unlink(missing_ok=True)
+                shot3d(jobs, film.jid, t["shot"], work, int(t["id"][1:]), say).unlink(missing_ok=True)
                 film.done("shots", t["id"], ok=True)
             except Exception as e:
                 film.done("shots", t["id"], ok=False, why=str(e)[-200:])
@@ -4498,20 +4691,38 @@ def process(jobs, jid, root):
         if NOW["film"]:  # (the video stopped half-way: nobody helps it any more)
             NOW["film"].clean()
             NOW["film"] = None
+        if NOW.get("early"):
+            NOW["early"].stop.set()
         shutil.rmtree(work, ignore_errors=True)
 
 
 # ---------- 🏔️ Oregon: AWS takes the machine back ----------
-def hand_back(jobs, jid, since, why):
-    """This film goes back in line; a normal machine in Virginia goes on where it stopped (finished scenes, voice parts, clips are in S3)."""
+def home_line(jobs, jid):
+    """Where a film waits when Oregon can't make it: Virginia's own lines (the same rule as virginia_line on the server)."""
+    how = (jobs.get(f"{jobs.p}jobs/{jid}/job.json", {}) or {}).get("delivery")
+    return "queue_fast/" if how == "fast" else "queue_slow/" if how == "nohurry" else "queue/"
+
+
+def other_oregon():
+    """Is the other Oregon machine still there?"""
+    try:
+        return any(x.get("place") == "oregon" and w != WORKER_ID for w, x in NOW["machines"].others().items()) if NOW["machines"] else False
+    except Exception:
+        return False
+
+
+def hand_back(jobs, jid, since, why, stay=False):
+    """This film goes back in line (stay = the other Oregon machine takes it); a normal machine in Virginia goes on where it stopped (finished scenes, voice parts, clips are in S3)."""
     st = jobs.get(f"{jobs.p}jobs/{jid}/status.json", {}) or {}
     if st.get("status") not in ("queued", "running"):
         return False  # (it was finished in this very moment)
     spent = max(0.0, time.time() - since) / 3600 * RATE
     jobs._status(jid, status="queued", message="♻️ Moving to another machine. Nothing is lost, your video goes on from there.",
                  oregon_usd=round(float(st.get("oregon_usd") or 0) + spent, 3), oregon_left=str(why)[-200:], oregon_left_at=time.time())
-    s3.put_object(Bucket=jobs.b, Key=f"{jobs.p}queue_slow/{jid}", Body=b"")
-    log(f"🏔️ {jid} goes back in line for Virginia: {str(why)[:150]}")
+    if NOW["film"]:
+        NOW["film"].close()  # (nobody helps this run any more; the next machine opens a new one)
+    s3.put_object(Bucket=jobs.b, Key=f"{jobs.p}{'queue_oregon/' if stay else home_line(jobs, jid)}{jid}", Body=b"")
+    log(f"🏔️ {jid} goes back in line for {'the other Oregon machine' if stay else 'Virginia'}: {str(why)[:150]}")
     return True
 
 
@@ -4531,8 +4742,14 @@ def taken_back(jobs, machines, leave=os._exit):
     """The 2-minute warning came: hand the film back at once and stop, so nothing here writes over it any more."""
     HOLD.acquire()  # (never given back: the main program can't change the status any more)
     try:
+        stay = other_oregon()
         if NOW.get("jid"):
-            hand_back(jobs, NOW["jid"], NOW["since"], "AWS took the cheap machine back")
+            hand_back(jobs, NOW["jid"], NOW["since"], "AWS took the cheap machine back", stay)
+        if not stay:  # 🏔️ Dec 31 (Fik: "if two of the spot GPU go down, make sure everything goes back to Virginia"): also the films that still wait here
+            for o in s3.list_objects_v2(Bucket=jobs.b, Prefix=f"{jobs.p}queue_oregon/").get("Contents", []):
+                w = o["Key"].rsplit("/", 1)[-1]
+                s3.put_object(Bucket=jobs.b, Key=f"{jobs.p}{home_line(jobs, w)}{w}", Body=b"")
+                s3.delete_object(Bucket=jobs.b, Key=o["Key"])
     except Exception as e:
         print("hand back:", str(e)[:200], flush=True)
     else:
@@ -4551,8 +4768,9 @@ def watch_for_warning(jobs, machines):
 
 
 def oregon_main(jobs, machines, root):
-    """🏔️ Only the films of its own line, one after another. No helping, no warm-up waiting: off after 3 idle minutes."""
+    """🏔️ The films of its own line; 👥 with nothing in line it helps the other Oregon machine (Dec 31, Fik: both on one film). Off after 3 idle minutes."""
     NOW.update(jid=None, since=0)
+    machines.west, machines.rate, machines.lines = True, RATE, ("queue_oregon/",)
     machines.say(place="oregon", iid=aws_says("meta-data/instance-id"), rate=RATE)
     watch_for_warning(jobs, machines)
     log(f"🏔️ Oregon machine, ${RATE:.2f} an hour")
@@ -4562,6 +4780,19 @@ def oregon_main(jobs, machines, root):
             jid = jobs.claim(("queue_oregon/",))
             if jid:
                 NOW.update(jid=jid, since=time.time())
+        if not jid and share.ON:
+            try:
+                state = help_film(machines, root)
+            except Exception as e:
+                state = ""
+                log(f"⚠️ helping: {str(e)[:200]}")
+            if state:
+                if state == "worked":
+                    safety_off(240)
+                else:
+                    time.sleep(8)
+                idle_since = time.time()
+                continue
         if not jid:
             if time.time() - idle_since > IDLE_MINUTES * 60:
                 log("💤 no jobs, switching off")

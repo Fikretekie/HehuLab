@@ -148,8 +148,11 @@ export function quote(job, discountPct = 0, promo = null) {
   const minimumApplied = price < minimum;
   price = Math.max(minimum, price);
   // 🏔️ Dec 26 (Fik: "is this price correct with Oregon?"): the owner's own film is made in Oregon (test) → what it costs US there; the customer price stays
-  const ownRate = style !== "voice" && !fast && !job.presenter && job.ownRate > 0 && (nohurry || !shotsWork(shotsMin)) ? job.ownRate : 0;
-  let cost = ownRate ? (((baseMin - helpMin) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate) + shotsCost(ownRate)
+  // Dec 31 (Fik's rule: Oregon first, both machines on one film; much 3D = Virginia helps, about half of the work). The same as in the server's quote
+  const helped = !nohurry && shotsWork(shotsMin) > 0;
+  const ownRate = style !== "voice" && job.ownRate > 0 ? (helped ? (job.ownRate + GPU_RATE) / 2 : job.ownRate) : 0;
+  const ownHelp = helped ? helpMin : Math.min(helpers, 1) * COST.helper_min;
+  let cost = ownRate ? (((baseMin - helpMin + ownHelp) / 60) * ownRate + COST.text_base) * COST.fix + draws * pictureCost() + aiClips * clipCostUsd(ownRate) + shotsCost(ownRate)
     : baseCost + draws * pictureCost() + aiClips * clipCostUsd(rate) + shotsCost(rate);
   // 📺 Dec 19: an edit in 4K sharpens the whole video again — the kept scenes' 4K work is paid too (same as the server)
   if (uhd && job.uhdKeptSeconds) {

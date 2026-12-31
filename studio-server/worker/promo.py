@@ -25,6 +25,7 @@ PART = {"en": "PART", "ti": "ክፋል", "am": "ክፍል", "so": "QAYBTA", "sw"
 FULL = {"en": "Watch the full video", "ti": "ምሉእ ቪድዮ ርኣዩ", "am": "ሙሉውን ቪዲዮ ይመልከቱ", "so": "Daawo muuqaalka oo dhan",
         "sw": "Tazama video kamili"}
 # (strong color, letters on it, dark color) per kind — the customer's own brand colors win
+SOON = {"en": "Coming soon", "ti": "ኣብ ቀረባ ግዜ", "am": "በቅርቡ", "so": "Dhowaan", "sw": "Inakuja hivi karibuni"}  # 📣 Dec 31: the Short that comes before the film
 LOOKS = {"docu": ("#FFC61A", "#111111", "#0B0F18"), "news": ("#E3202E", "#FFFFFF", "#0A0E1A"), "ad": ("#FF7A1A", "#111111", "#1A0F2E"),
          "anim": ("#FFD21F", "#1B1B3A", "#3A1D6E"), "movie": ("#F4B942", "#14110B", "#0E1420")}
 
@@ -1021,6 +1022,62 @@ def choose(w, lines, job):
     return [lines[i] for i in sorted(got)]
 
 
+def moving(scenes, i, kind):
+    f = scenes[i].get("footage") or {}
+    return bool(f.get("shot")) if kind == "3d" else bool(scenes[i].get("motion")) and not f
+
+
+def pick_early(w, scenes, job):
+    """📣 Dec 31: the Short's sentences BEFORE the voice is read (their length is a guess), with at least one 3D scene and one AI video when the film has
+    them. → [{"scene", "text"}] in the film's order"""
+    lines = []
+    for i, sc in enumerate(scenes):
+        if sc.get("card") or not sc.get("text") or not (sc.get("image") or sc.get("draw")):
+            continue
+        at = 0.0
+        for text in sentences(sc["text"]):
+            long = max(1.0, len(text) / 13.0)
+            lines.append({"scene": i, "text": text, "a": at, "b": at + long, "strong": bool(sc.get("motion") or sc.get("moment") or (sc.get("footage") or {}).get("shot"))})
+            at += long + 0.3
+    if not lines:
+        return []
+    return [{"scene": l["scene"], "text": l["text"]} for l in with_moving(scenes, choose(w, lines, job), lines)]
+
+
+def with_moving(scenes, picked, lines):
+    """A 3D scene and an AI video belong in the Short: one takes the place of a still scene (never of the first sentence)."""
+    long = lambda l: l["b"] - l["a"] + 0.22
+    picked = list(picked)
+    for kind in ("3d", "ai"):
+        if not picked or any(moving(scenes, l["scene"], kind) for l in picked):
+            continue
+        new = sorted((l for l in lines if moving(scenes, l["scene"], kind) and 1.2 <= long(l) <= 11 and l not in picked),
+                     key=lambda l: (((scenes[l["scene"]].get("footage") or {}).get("shot") or {}).get("id") == "map", l["a"], lines.index(l)))
+        still = [l for l in picked[1:] if not moving(scenes, l["scene"], "3d") and not moving(scenes, l["scene"], "ai")]
+        room = SPEECH - sum(map(long, picked))
+        for l in new:
+            out = None if long(l) <= room else min((x for x in still if long(x) + room >= long(l)), key=long, default=0)
+            if out == 0:
+                continue
+            if out:
+                picked.remove(out)
+            picked.append(l)
+            break
+    return sorted(picked, key=lambda l: (l["scene"], l["a"]))
+
+
+def same_lines(lines, said):
+    """The sentences that were chosen before, found again in the finished voice (a long one can be in two parts there)."""
+    plain = lambda t: re.sub(r"\W+", "", str(t))
+    got, room = [], SPEECH + 5
+    for l in lines:
+        t = plain(l["text"])
+        if t and any(l["scene"] == x["scene"] and (t in plain(x["text"]) or plain(x["text"]) in t) for x in said) and l["b"] - l["a"] + 0.22 <= room:
+            got.append(l)
+            room -= l["b"] - l["a"] + 0.22
+    return got
+
+
 class Shot:
     """One picture (or AI clip) for a few seconds, with a slow camera move, upright."""
 
@@ -1152,8 +1209,9 @@ def captions(w, picked, main):
     return ev
 
 
-def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music, work):
-    """pieces = every scene's finished piece (its sound), voices = the narrator's own files where we have them,
+def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music, work, said=None, soon=False):
+    """said = the sentences chosen before the film was made; soon = the film is not ready: the last card says "Coming soon".
+    clips may be (file, the second where its scene begins) for a 3D film. pieces = every scene's finished piece (its sound), voices = the narrator's own files where we have them,
     picture(i) = the scene's picture row, clips = {scene: AI clip}, music = [(from, song file)] of the video.
     → short.mp4, or None when the video has nothing to make one from."""
     lines = []
@@ -1164,7 +1222,9 @@ def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music,
             lines.append({"scene": i, "text": text, "a": a, "b": b, "strong": i in clips or bool(sc.get("moment"))})
     if not lines:
         return None
-    picked = choose(w, lines, job)
+    picked = same_lines(lines, said) if said else []
+    if sum(l["b"] - l["a"] for l in picked) < 6:
+        picked = with_moving(scenes, choose(w, lines, job), lines)
     if not picked:
         return None
     main, on, dark = look_of(job)
@@ -1189,8 +1249,8 @@ def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music,
         parts = max(1, round(room / 3.0))  # a new view about every 3 seconds
         for k in range(parts):
             how = moves[len(shots) % 4] if k % 2 == 0 else "close"
-            c = clips.get(i)
-            shots.append((begin + room * k / parts, room / parts, i, how, c, l["a"] + room * k / parts))
+            c, c0 = clips[i] if isinstance(clips.get(i), tuple) else (clips.get(i), 0.0)
+            shots.append((begin + room * k / parts, room / parts, i, how, c, c0 + l["a"] + room * k / parts))
     speech_end, total = t, t + END
     pics = {i: open_picture(w, picture(i)) for i in sorted({x["scene"] for x in picked})}
     stage = [Shot(pics[i], d + 0.5, how, c, cf) for _, d, i, how, c, cf in shots]
@@ -1239,8 +1299,12 @@ def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music,
     for k, r in enumerate(rows):
         ev += say(w, r, SW / 2, y + k * size * 1.04, size, "#FFFFFF", an=8, t0=e0 + 0.08 * k, t1=total, shadow=8, extra="\\fad(260,0)")
     y += len(rows) * size * 1.04 + 70
-    size, rows = fit(FULL.get(lang, FULL["en"]), 68, SW * 0.74, 1)
-    ev += say(w, "▶  " + rows[0], SW / 2, y, size, on, an=8, t0=e0 + 0.35, t1=total, box=main, pad=24, extra="\\fad(260,0)")
+    for at, d, i, *_ in shots:  # 🛠️ a 3D scene always says what it is
+        f = scenes[i].get("footage") or {}
+        if f.get("shot"):
+            ev += say(w, (w.MAYBE_MARKS if f.get("maybe") else w.SHOT_MARKS).get(lang) or "3D reconstruction · made with AI", 60, 200, 30, "#FFFFFF", t0=at, t1=at + d, shadow=3, layer=6)
+    size, rows = fit((SOON if soon else FULL).get(lang, (SOON if soon else FULL)["en"]), 68, SW * 0.74, 1)
+    ev += say(w, ("" if soon else "▶  ") + rows[0], SW / 2, y, size, on, an=8, t0=e0 + 0.35, t1=total, box=main, pad=24, extra="\\fad(260,0)")
     name = clean((job.get("yt_sub") or {}).get("channel") or (job.get("intro") or {}).get("name")
                  or str((job.get("opening") or {}).get("channel") or "").split("·")[0])
     if name:

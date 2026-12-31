@@ -1134,3 +1134,104 @@ def test_one_3d_film_on_three_scenes(env, monkeypatch):
         px = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "0.3", "-i", str(f), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
         colors.append("rgb"[max(range(3), key=lambda k: px[k])])
     assert colors == ["r", "g", "b", "g"], colors
+
+
+def test_3d_is_shared_from_the_start_and_the_short_comes_first(env, monkeypatch):
+    """🛠️📣 Dec 31 (Fik: "run the 3D on a different GPU while the AI motion video runs" + "the thumbnail and the short video first"): one whole film with a
+    helping machine. The 3D begins before the AI clips are done, no 3D film is drawn twice, the Short is there before the film."""
+    import threading
+    import time
+    worker, s3, tmp = env
+    import promo
+    import scene3d_job
+    log, lock = [], threading.Lock()
+
+    def note(*x):
+        with lock:
+            log.append((*x, threading.current_thread().name))
+
+    def film3d(job, work, sh, log_, say, scene=""):
+        note("3d", job["shot"]["cam"])
+        time.sleep(1.0)
+        out = work / "shot.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=24:d=8", "-pix_fmt", "yuv420p", str(out)], check=True)
+        return out, {"drawing_s": 9, "frame_s": 0.1}
+    monkeypatch.setattr(scene3d_job, "film", film3d)
+    monkeypatch.setattr("importlib.reload", lambda m: m)
+    monkeypatch.setattr(worker, "fresh_helpers", lambda j: None)
+    monkeypatch.setattr(worker, "clip_motion", lambda p: 9)
+    monkeypatch.setattr(promo, "ask_ai", lambda w, lines, job: [0, 1])
+    old = worker.run_ltx
+
+    def ltx(clips, work, on_done=None):
+        time.sleep(3)
+        out = old(clips, work)
+        for c in clips:
+            on_done and on_done(f"CLIP_DONE {c['out']}")
+        note("clips ready")
+        return out
+    monkeypatch.setattr(worker, "run_ltx", ltx)
+    shorts = []
+    real_short = promo.make_short
+
+    def short(w, scenes, dur, *a, **k):
+        shorts.append((k.get("soon", False), {i: isinstance(c, tuple) for i, c in a[3].items()}, k["said"]))
+        note("short", bool(k.get("soon")))
+        return real_short(w, scenes, dur, *a, **k)
+    monkeypatch.setattr(promo, "make_short", short)
+    real_assemble = worker.assemble
+
+    def assemble(*a, **k):
+        for _ in range(100):  # (a real film takes long here: the first Short is ready before it)
+            if (jobs.get(f"studio/jobs/{jid}/status.json").get("early") or {}).get("short"):
+                break
+            time.sleep(0.3)
+        note("film")
+        return real_assemble(*a, **k)
+    monkeypatch.setattr(worker, "assemble", assemble)
+    foot = lambda cam: {"key": "3d/x", "from": 0, "seconds": 8, "credit": "3D reconstruction · made with AI", "shot": {"id": "convoy", "size": "few", "flag": "sd", "light": "morning", "force": "wrap", "cam": cam}}
+    pic = "studio/uploads/p.jpg"
+    text = lambda n: f"እዚ ታሪኽ ቁጽሪ {n} እዩ።"
+    scenes = [{"text": text(i), "image": pic, "motion": i == 5, "prompt": "x", "seconds": 20, **({"footage": foot(["drone", "side", "gunner"][i - 6])} if i > 5 else {})} for i in range(9)]
+    jid, jobs = "1231-200000-aaaaaa", worker.Jobs("bkt", "studio/")
+    add_job(s3, jid, {"kind": "video", "style": "docu", "voice": "hana", "title": "ኣል ፋሽቃ", "lang": "ti", "subtitles": False, "scenes": scenes})
+    assert jobs.claim() == jid
+    main, helper = (worker.share.Machines(s3, "bkt", "studio/", n) for n in (worker.WORKER_ID, "helper"))
+    main.say(job=jid)
+    helper.say()
+    stop = threading.Event()
+
+    def helping():
+        while not stop.is_set():
+            worker.help_film(helper, tmp / "h")
+            time.sleep(0.05)
+    t = threading.Thread(target=helping, name="H")
+    monkeypatch.setitem(worker.NOW, "machines", main)
+    t.start()
+    try:
+        worker.process(jobs, jid, tmp / "w")
+    finally:
+        stop.set()
+        t.join()
+    st = jobs.get(f"studio/jobs/{jid}/status.json")
+    assert st["status"] == "done", st
+    what = [x[0] for x in log]
+    assert sorted(x[1] for x in log if x[0] == "3d") == ["drone", "gunner", "side"]  # each once
+    assert log[0][0] == "3d" and log[0][-1] == "H" and what.index("clips ready") > 1 and st["helper_seconds"] >= 0 and st["helpers"] == 1
+    assert what.index("short") < what.index("film")
+    assert [s[0] for s in shorts] == [True, False] and shorts[0][2] == shorts[1][2]  # the same Short: first "Coming soon", then "Watch the full video"
+    assert any(shorts[0][1].values()) and any(shorts[1][1].values()) and False in shorts[0][1].values()  # a 3D scene and an AI video are in it
+    assert st["early"]["short"].endswith("/early/short.mp4") and len(st["early"]["thumbs"]) >= 4
+    assert any(k.endswith("/out/short.mp4") for k in st["outputs"]) and not s3.list_objects_v2(Bucket="bkt", Prefix="studio/parts").get("Contents")
+    s3.download_file("bkt", st["early"]["short"], str(tmp / "early.mp4"))
+    assert 5 < worker.media_seconds(tmp / "early.mp4") <= 40
+
+
+def test_the_short_takes_a_3d_scene_and_an_ai_video():
+    import promo
+    sc = [{"text": "Aaaaa bbbbb ccccc ddddd."} for _ in range(8)]
+    sc[5]["motion"], sc[6]["footage"], sc[7]["footage"] = True, {"shot": {"id": "map"}}, {"shot": {"id": "battle"}}
+    lines = [{"scene": i, "text": x["text"], "a": 0, "b": 5.0} for i, x in enumerate(sc)]
+    got = [l["scene"] for l in promo.with_moving(sc, lines[:4], lines)]
+    assert got[0] == 0 and 7 in got and 5 in got and sum(5.22 for _ in got) <= promo.SPEECH + 0.01  # the battle before the map; the first sentence stays
+    assert promo.with_moving(sc[:3], lines[:3], lines[:3]) == lines[:3]

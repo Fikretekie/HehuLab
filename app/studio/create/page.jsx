@@ -2083,7 +2083,7 @@ export default function StudioCreate() {
     setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
     setLogoSaid(true); setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
-  const clipCost = account?.own_rate && delivery !== "fast" ? clipCostUsd(account.own_rate) : clipCostUsd(); // 🏔️ the owner's films are made in Oregon while it is tested
+  const clipCost = account?.own_rate ? clipCostUsd(account.own_rate) : clipCostUsd(); // 🏔️ the owner's films are made in Oregon while it is tested
   // 🎥 Dec 25 (Fik: "what if there are 1000 pictures? 10, 50, 100… it should adjust"): the buttons grow with the film; any number can be typed
   const motionSteps = (n) => (n <= 10 ? [1, 3, 5] : n <= 50 ? [3, 5, 10, 20] : n <= 150 ? [5, 10, 25, 50] : [10, 25, 50, 100]).filter((k) => k < n);
   const motionWait = (k) => { // about 4 minutes a clip; other GPU machines help a film with much work (like helpers_worth on the server)

@@ -1,8 +1,8 @@
 #!/bin/bash
-# 🏔️ HehuLab Studio — cheap Spot GPUs in Oregon for 🐢 No hurry films.
+# 🏔️ HehuLab Studio — cheap Spot GPUs in Oregon. Oregon is first; Virginia is the back-up (and helps when a film has much 3D).
 #   bash ~/oregon.sh          -> only looks: limit, price, machines, what is switched on (changes nothing)
 #   bash ~/oregon.sh test     -> only the OWNER's own videos are made in Oregon (customers and prices: no change)
-#   bash ~/oregon.sh on       -> every No hurry film is made in Oregon, with the cheaper price
+#   bash ~/oregon.sh on       -> EVERY film, also of customers, is made in Oregon first (🐢 No hurry films get the cheaper price)
 #   bash ~/oregon.sh off      -> everything in Virginia again (a film that is being made in Oregon is finished there)
 #   bash ~/oregon.sh log      -> the last lines of the Oregon machine
 # Your account does not move: the website, the files and the keys stay in Virginia. Only the GPU is rented in Oregon.
@@ -40,7 +40,7 @@ fi
 echo "4. Now"
 get config/oregon.json | python3 -c "
 import json,sys; m=json.load(sys.stdin).get('mode','off')
-print('   switch:', {'off':'OFF — everything is made in Virginia','test':'TEST — only your own (owner) videos are made in Oregon','on':'ON — every No hurry film is made in Oregon'}.get(m,m))"
+print('   switch:', {'off':'OFF — everything is made in Virginia','test':'TEST — only your own (owner) videos are made in Oregon','on':'ON — every film is made in Oregon first'}.get(m,m))"
 get worker/oregon.json | python3 -c "
 import json,sys; x=json.load(sys.stdin)
 if x.get('error'): print('   last problem:', x['error'][:200])"

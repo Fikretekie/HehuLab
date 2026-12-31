@@ -2489,6 +2489,9 @@ def west_off(api):
     yield
     api._put("studio/config/oregon.json", {"mode": "off"})
     api._put("studio/worker/oregon.json", {})
+    for q in ("queue/", "queue_fast/", "queue_slow/", "queue_oregon/", "worker/on/", "parts_open/", "worker/started", "worker/warm"):
+        for o in api.s3.list_objects_v2(Bucket=api.BUCKET, Prefix="studio/" + q).get("Contents", []):
+            api.s3.delete_object(Bucket=api.BUCKET, Key=o["Key"])
     api.load_prices(force=True)
 
 
@@ -2510,7 +2513,7 @@ def test_oregon_makes_the_no_hurry_films(api, monkeypatch, west_off):
     normal["scenes"] = [{**x, "motion": False} for x in normal["scenes"]]
     api._put("studio/jobs/1226-090009-dddddd/job.json", {**normal, "quote": api.quote(normal)})
     api.start_job("1226-090009-dddddd", {})
-    assert len(east) == 1 and _line(api, "queue") == ["1226-090009-dddddd"]  # a normal customer: Virginia, as always
+    assert len(east) == 1 and _line(api, "queue") == ["1226-090009-dddddd"]  # both Oregon machines have work: Virginia is the back-up
 
 
 def test_oregon_has_no_machine_then_virginia(api, monkeypatch, west_off):
@@ -2537,7 +2540,7 @@ def test_oregon_price_and_true_cost(api, monkeypatch, west_off):
     _oregon(api, monkeypatch, "on")
     q, std = api.quote(_film(delivery="nohurry")), api.quote(_film())
     assert q["gpu_rate"] == 1.46 and q["cost_usd"] < before["cost_usd"] and q["price_usd"] < before["price_usd"] and std["gpu_rate"] == api.GPU_RATE
-    assert api.quote(_film(delivery="nohurry", presenter={"mode": "ends"}))["gpu_rate"] == api.GPU_RATE and not api.for_oregon(_film(delivery="nohurry", presenter={"id": "x"}))
+    assert api.quote(_film(delivery="nohurry", presenter={"mode": "ends"}))["gpu_rate"] == api.GPU_RATE
     st = {"status": "done", "took_seconds": 3600 - 180}
     job = {"kind": "video"}
     assert api.real_cost(job, st) == 2.24 and api.real_cost(job, {**st, "gpu_rate": 1.17, "oregon_usd": 0.5}) == 1.67
@@ -2549,7 +2552,7 @@ def test_owner_sees_the_oregon_cost(api, monkeypatch, west_off):
     a, b = api.quote(_film()), api.quote(_film(), own_rate=1.44)
     assert b["price_usd"] == a["price_usd"] and b["cost_usd"] == a["cost_usd"] and "cost_own_usd" not in a and b["cost_own_usd"] < a["cost_usd"]
     slow, same = api.quote(_film(delivery="nohurry"), own_rate=1.44), api.quote(_film(delivery="nohurry"), own_rate=api.GPU_RATE)
-    assert same["cost_own_usd"] == same["cost_usd"] and slow["cost_own_usd"] == b["cost_own_usd"]  # no helpers in Oregon, Standard or No hurry
+    assert same["cost_own_usd"] == same["cost_usd"] and slow["cost_own_usd"] <= b["cost_own_usd"]  # (Standard: the 2nd Oregon machine helps)
     film = _film(delivery="nohurry")
     q = api.quote(film)
     secs = 3600
@@ -2577,6 +2580,77 @@ def test_oregon_machine_disappears(api, monkeypatch, west_off):
     st = api._get(f"studio/jobs/{a}/status.json")
     assert st["status"] == "queued" and st["oregon_usd"] == pytest.approx(1.2, abs=0.01) and _line(api, "queue_slow") == [a]
     assert not api.oregon_beats()
+
+
+def _order(api, n, **more):
+    jid = f"1231-09000{n}-eeee0{n}"
+    job = {**_film(owner="fik", email="fik@test.com", title="ኣል ፋሽቃ"), **more}
+    job["quote"] = {**api.quote(job), "owner_video": True, **more.get("quote", {})}
+    api._put(f"studio/jobs/{jid}/job.json", job)
+    api.start_job(jid, job["quote"])
+    return jid
+
+
+def test_oregon_first_for_every_film(api, monkeypatch, west_off):
+    """🏔️ Dec 31 (Fik: "start with Oregon because it's cheap, as a backup use Virginia" + "2 spot GPU, use those first")."""
+    west, east = _oregon(api, monkeypatch, "test")
+    monkeypatch.setattr(api, "helpers_worth", lambda jid, every_shot=False: 2)
+    a = _order(api, 1)
+    assert _line(api, "queue_oregon") == [a] and len(west.on) == 2 and not east  # one film: both cheap machines, nothing in Virginia
+    for more in ({"presenter": {"id": "x"}}, {"delivery": "fast"}, {"pro_ad": {"parts": []}}, {"kind": "voice"}):
+        assert api.for_oregon({"kind": "video", "quote": {"owner_video": True}, **more}), more
+    b = _order(api, 2)
+    assert _line(api, "queue_oregon") == [a, b] and api.line_position(b)["starts_in_min"] == 10
+    c = _order(api, 3)
+    assert _line(api, "queue") == [c] and east  # both have a film: Virginia is the back-up
+    f = _order(api, 4, delivery="fast")
+    assert _line(api, "queue_fast") == [f]
+    # both machines are gone and AWS has no other: every film goes to Virginia, each in its own line
+    west.on, west.fail = [], "InsufficientInstanceCapacity"
+    api.oregon_note(started_at=0)
+    api.ensure_worker()
+    assert not _line(api, "queue_oregon") and sorted(_line(api, "queue")) == [a, b, c]
+
+
+def test_virginia_helps_with_much_3d(api, monkeypatch, west_off):
+    """🛠️ Dec 31 (Fik: "if there is 3D, Virginia, so that the customer does not wait 3 hours")."""
+    west, east = _oregon(api, monkeypatch, "test")
+    a = _order(api, 1, quote={"shots_min": 150})
+    assert _line(api, "queue_oregon") == [a] and len(west.on) == 2 and len(east) == 2 and api._get("studio/worker/warm.json")["until"] > time.time() + 600
+    api.s3.delete_object(Bucket=api.BUCKET, Key=f"studio/queue_oregon/{a}")
+    api._put("studio/worker/on/oregon-1.json", {"job": a, "place": "oregon", "at": time.time()})
+    api._put(f"studio/parts_open/{a}", {"run": "1", "shots": True})
+    api._put(f"studio/parts/{a}/1/todo/shots.json", {"tasks": [{"id": f"s{i}"} for i in range(5)]})
+    api._put(f"studio/parts/{a}/1/claim/shots/s0", {})
+    assert api.shots_free(a) == 4 and api.virginia_helps() == 2
+    for i in range(1, 5):
+        api._put(f"studio/parts/{a}/1/claim/shots/s{i}", {})
+    assert api.virginia_helps() == 0 and api.ensure_worker() == "running" and len(east) == 2  # nothing left to draw: nobody is started again
+    api.oregon_note(started_at=0)
+    west.on.clear()
+    small = _order(api, 2, quote={"shots_min": 20})
+    assert small in _line(api, "queue_oregon") and len(east) == 2  # a little 3D: Oregon alone
+    # the helpers' real price is in the true cost
+    st = {"status": "done", "took_seconds": 3600 - 180, "gpu_rate": 1.44, "helper_seconds": 7200}
+    assert api.real_cost({"kind": "video"}, {**st, "helper_usd": 3.0}) == 4.44 and api.real_cost({"kind": "video"}, st) == 5.92
+
+
+def test_the_short_is_there_before_the_film(api, monkeypatch, west_off):
+    """📣 Dec 31: links on the page while the film is made, one email, never again."""
+    sent = []
+    monkeypatch.setattr(api, "send_email", lambda to, subject, *a, **k: sent.append(subject) or True)
+    _oregon(api, monkeypatch, "off")
+    a = _order(api, 5, created=datetime.now(timezone.utc).isoformat())
+    early = {"thumbs": [f"studio/jobs/{a}/early/thumb_1_map.jpg"], "short": f"studio/jobs/{a}/early/short.mp4", "said": [{"scene": 1, "text": "x"}]}
+    api._put(f"studio/jobs/{a}/status.json", {"id": a, "status": "running", "progress": 40, "early": early})
+    r = json.loads(api.get_job(a, {"sub": "fik", "admin": False})["body"])
+    assert r["early_ready"] and [d["name"] for d in r["downloads"]] == ["thumb_1_map.jpg", "short.mp4"] and "early" not in r
+    assert "early:" + a in api.ready_emails() and any("Start advertising" in s for s in sent)
+    n = len(sent)
+    assert "early:" + a not in api.ready_emails() and len(sent) == n
+    api._put(f"studio/jobs/{a}/status.json", {"id": a, "status": "done", "early": early, "outputs": [f"studio/jobs/{a}/out/video.mp4"]})
+    r = json.loads(api.get_job(a, {"sub": "fik", "admin": False})["body"])
+    assert "early_ready" not in r and [d["name"] for d in r["downloads"]] == ["video.mp4"]
 
 
 def test_hundreds_is_a_word_never_a_zero(api):
@@ -3191,12 +3265,12 @@ def test_every_scene_in_3d(api, monkeypatch):
     assert foots[-1].get("part") == got[-1].get("part")
     job = {"kind": "video", "style": "docu", "scenes": [{"text": "x" * 40, "image": pic, "footage": f} for f in foots]}
     q, one = api.quote(job, own_rate=1.0), api.quote({**job, "scenes": job["scenes"][:1]})
-    assert q["scenes_3d"] == 59 and q["films_3d"] == len(films) and abs(q["scenes_3d_usd"] - sum(api.shot_price(json.loads(x)) for x in films)) < 0.02 and "cost_own_usd" not in q and one["films_3d"] == 1
+    assert q["scenes_3d"] == 59 and q["films_3d"] == len(films) and abs(q["scenes_3d_usd"] - sum(api.shot_price(json.loads(x)) for x in films)) < 0.02 and 0 < q["cost_own_usd"] < q["cost_usd"] and one["films_3d"] == 1
     assert q["ready_in_minutes"] < q["shots_min"] and not api.too_long(q)
     slow = api.quote({**job, "delivery": "nohurry"})
     assert slow["ready_in_minutes"] > q["ready_in_minutes"] and (slow["ready_in_minutes"] <= 600 or "normal delivery" in api.too_long(slow))
     monkeypatch.setitem(api.OREGON, "mode", "test")
-    assert api.for_oregon({"kind": "video", "quote": {"owner_video": True}}) and not api.for_oregon({"kind": "video", "quote": {"owner_video": True, "shots_min": 400}})
+    assert api.for_oregon({"kind": "video", "quote": {"owner_video": True}}) and api.for_oregon({"kind": "video", "quote": {"owner_video": True, "shots_min": 400}}) and not api.for_oregon({"kind": "video", "quote": {}})
     assert api.shots_everywhere({}, [{"text": "a"}] * 5) == []  # no place, nothing fits: no 3D is invented
 
 

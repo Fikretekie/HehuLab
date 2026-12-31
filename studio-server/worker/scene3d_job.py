@@ -108,7 +108,11 @@ def film(job, work, sh, log, say, scene="scene3d_scene.py"):
                 samples, left = int(m[4]), int(m[3])
                 each = sorted(times[-8:])[len(times[-8:]) // 2]
                 if len(times) % 5 == 1:
-                    say(12 + round(80 * (n - left) / n), f"Picture {n - left} of {n} · {each:.0f} s each · about {max(1, round(each * left / 60))} min left")
+                    try:
+                        say(12 + round(80 * (n - left) / n), f"Picture {n - left} of {n} · {each:.0f} s each · about {max(1, round(each * left / 60))} min left")
+                    except Exception:  # (this machine is needed elsewhere: Blender must not go on alone)
+                        p.kill()
+                        raise
             elif line.startswith("CLEANER"):
                 notes.append(line)
                 log("🛠️ " + line)

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import EarlyShort from "./EarlyShort";
 
 // ⏳ While the video is made: clear steps with ✓, the time so far, and a plain message if something goes wrong.
 const MAKING_STEPS = [
@@ -48,7 +49,8 @@ export default function MakingCard({ job, onRetry }) {
       </div>
     );
   }
-  return (
+  return (<>
+    <EarlyShort job={job} />
     <div className="card p-6">
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <p className="text-xl font-extrabold">⏳ Making your video</p>
@@ -93,6 +95,6 @@ export default function MakingCard({ job, onRetry }) {
           : "This page updates by itself. You can close it — we keep making it and email you when it's ready. Find it again in My videos."}
       </p>
     </div>
-  );
+  </>);
 }
 

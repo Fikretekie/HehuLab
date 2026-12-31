@@ -141,6 +141,27 @@ def test_a_dead_helper_loses_nothing(two, monkeypatch):
         worker.NOW["film"] = None
 
 
+def test_oregon_films_get_virginia_only_for_much_3d(two, monkeypatch):
+    """🏔️ Dec 31 (Fik): Oregon first; a Virginia machine helps an Oregon film only when there is much 3D, and only with the 3D."""
+    worker, share, s3, a, b, tmp = two
+    west = share.Machines(s3, "bkt", "studio/", "oregon-2")
+    west.west, west.rate, west.lines = True, 1.2, ("queue_oregon/",)
+    did = []
+    monkeypatch.setattr(worker, "shot3d", lambda jobs, jid, shot, work, i, say=None: (did.append(("shots", i)), work / "x")[1])
+    monkeypatch.setattr(worker, "help_clips", lambda film, tasks, work: did.append(("clips", len(tasks))))
+    film = share.Film(a, "film1", 1)
+    film.post("clips", [{"id": "clip_1"}], west=True, virginia=False)
+    assert share.choose(b) is None and share.choose(west)[0].jid == "film1"
+    film.post("shots", [{"id": "s4", "shot": {}}, {"id": "s2", "shot": {}}], shots=True, virginia=True)
+    film.open("clips")
+    assert worker.help_film(b, tmp) == "worked" and did == [("shots", 4), ("shots", 2)]  # in the given order: the Short's scene first
+    assert worker.help_film(b, tmp) == "" and worker.help_film(west, tmp) == "worked" and did[-1] == ("clips", 1)
+    s3.put_object(Bucket="bkt", Key="studio/queue_oregon/film2", Body=b"")
+    assert west.waiting() and not b.waiting()  # each looks at its own line
+    sec, n = film.clean()
+    assert n == 2 and film.usd >= 0 and not a.keys("studio/parts/")
+
+
 def test_fair_split(two):
     worker, share, s3, a, b, tmp = two
     M = lambda n, **kw: share.Machines(s3, "bkt", "studio/", n).say(**kw)

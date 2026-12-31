@@ -136,3 +136,23 @@ def test_drawn_pictures_are_paid_once(west):
     items = [{"prompt": f"p{i}", "seed": i, "out": str(tmp / f"d{i}.jpg")} for i in range(45)]
     assert len(worker.Keep(jobs, JID, True).pictures(items, lambda it: it["prompt"], make)) == 45 and asked == [20, 20, 5]
     assert len(worker.Keep(jobs, JID, False).pictures(items, lambda it: it["prompt"], make)) == 45 and asked == [20, 20, 5]
+
+
+def test_the_other_oregon_machine_goes_on_and_both_gone_means_virginia(west, monkeypatch):
+    """🏔️ Dec 31 (Fik: "if two of the spot GPU go down, make sure everything goes back to Virginia")."""
+    worker, s3, tmp, jobs, voices, clips = west
+    one, two = (worker.share.Machines(s3, "bkt", "studio/", n) for n in ("oregon-1", "oregon-2"))
+    one.say(place="oregon", job=JID)
+    two.say(place="oregon", helps=JID)
+    monkeypatch.setattr(worker, "WORKER_ID", "oregon-1")
+    monkeypatch.setattr(worker, "HOLD", __import__("threading").RLock())
+    monkeypatch.setitem(worker.NOW, "machines", one)
+    worker.NOW.update(jid=jobs.claim(("queue_oregon/",)), since=worker.time.time() - 60)
+    worker.taken_back(jobs, one, leave=lambda c: None)
+    assert keys(s3, "studio/queue_oregon/") == [f"studio/queue_oregon/{JID}"] and not keys(s3, "studio/queue/")
+    monkeypatch.setattr(worker, "WORKER_ID", "oregon-2")
+    monkeypatch.setitem(worker.NOW, "machines", two)
+    worker.NOW.update(jid=None, since=0)
+    worker.taken_back(jobs, two, leave=lambda c: None)  # it had not even begun: the film must not wait there
+    assert not keys(s3, "studio/queue_oregon/") and keys(s3, "studio/queue/") + keys(s3, "studio/queue_slow/")
+    worker.NOW.update(jid=None, since=0)

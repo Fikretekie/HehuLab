@@ -441,8 +441,11 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
     nohurry = kind != "voice" and job.get("delivery") == "nohurry"  # 🐢 Dec 26 (long movies, seasons): one machine, no helpers = cheapest
     helpers = helpers_for(minutes, ai_clips, shots_min) if SHARE_GPUS and kind != "voice" and not nohurry else 0
     help_min = helpers * COST["helper_min"]
-    if shots_work(shots_min) and not nohurry:  # 🏔️ much 3D = several machines together, and that is Virginia only
-        own_rate = None
+    own_help = help_min  # 🏔️ Dec 31 (Fik's rule: Oregon first, both machines on one film; much 3D = Virginia helps): what his own film costs us there
+    if own_rate and shots_work(shots_min) and not nohurry:
+        own_rate = (own_rate + GPU_RATE) / 2  # (about half of the work is done by the helpers in Virginia)
+    elif own_rate:
+        own_help = min(helpers, OREGON_MAX - 1) * COST["helper_min"]
     base_min += help_min
     if kind != "voice" and job.get("presenter"):  # 🎤 lip sync
         base_min += 5 + (minutes * 15 if corner else 0)
@@ -493,7 +496,7 @@ def quote(job, discount_pct=0, promo=None, minimum=None, own_rate=None):
             "quality": "4k" if uhd else "hd",
             "ai_clips": clips, "ready_in_minutes": max(10, ready_min), "card_fee_usd": card_fee(price),
             "pictures": ai_pics, "pictures_usd": pictures_usd,
-            **({"cost_own_usd": round(cost - (base_min * rate - (base_min - help_min) * own_rate + (ai_clips * CLIP_GPU_MIN + shots_min) * (rate - own_rate)) / 60 * fix, 2)} if own_rate else {}),
+            **({"cost_own_usd": round(cost - (base_min * rate - (base_min - help_min + own_help) * own_rate + (ai_clips * CLIP_GPU_MIN + shots_min) * (rate - own_rate)) / 60 * fix, 2)} if own_rate else {}),
             "cost_usd": round(cost, 2), "cost_fix": fix, "gpu_rate": rate}  # 👑 all our costs before Stripe's fee
 
 
@@ -2121,10 +2124,15 @@ def videos_waiting():
     return n
 
 
-def put_in_line(jid):
+def virginia_line(job):
     """🚀 Fast videos wait in their own line, which every machine checks first."""
+    return "queue_fast/" if FAST_READY and job.get("delivery") == "fast" else "queue_slow/" if job.get("delivery") == "nohurry" else "queue/"
+
+
+def put_in_line(jid):
+    """🏔️ Oregon first; Virginia is the back-up."""
     job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
-    line = "queue_oregon/" if for_oregon(job) else "queue_fast/" if FAST_READY and job.get("delivery") == "fast" else "queue_slow/" if job.get("delivery") == "nohurry" else "queue/"
+    line = "queue_oregon/" if for_oregon(job) else virginia_line(job)
     s3.put_object(Bucket=BUCKET, Key=f"{P}{line}{jid}", Body=b"")
 
 
@@ -2167,7 +2175,7 @@ WARM_MINUTES = 10  # how long a warmed-up GPU waits after the creator's last sig
 def warm(user, delivery=None):
     """🔥 The creator is on the Pictures step: start the GPU now, so it is ready when they press Make
     (it takes 5-10 minutes to start). The worker stays on until `until`, then switches off if nothing came."""
-    if (OREGON["mode"] == "test" and user.get("admin")) or (OREGON["mode"] == "on" and delivery == "nohurry"):
+    if (OREGON["mode"] == "test" and user.get("admin")) or OREGON["mode"] == "on":
         return _json(200, {"worker": "oregon", "ready_minutes": 10})  # 🏔️ this film is made in Oregon: no Virginia machine for nothing
     until = time.time() + WARM_MINUTES * 60
     old = _get(P + "worker/warm.json", {}) or {}
@@ -2201,14 +2209,49 @@ def ec2_oregon():
 
 
 def for_oregon(job):
-    """May this film be made on a cheap Oregon machine?"""
-    if OREGON["mode"] == "off" or job.get("kind") != "video" or job.get("presenter") or job.get("pro_ad") or job.get("delivery") == "fast":
+    """🏔️ Dec 31 (Fik: "start with Oregon because it's cheap, Virginia is the backup"): every film goes to Oregon first, also with a presenter, an ad,
+    🚀 Fast, voice only and much 3D. Virginia: Oregon is switched off, both machines have a film already, or AWS had none a moment ago.
+    test = only the owner's own films · on = everybody's."""
+    if OREGON["mode"] == "off" or job.get("kind") not in ("video", "voice"):
         return False
-    if job.get("delivery") != "nohurry" and shots_work(float((job.get("quote") or {}).get("shots_min") or 0)):  # 🛠️ Dec 31: much 3D needs several machines together (Virginia)
+    if OREGON["mode"] == "test" and not (job.get("quote") or {}).get("owner_video"):
         return False
     if time.time() < float((_get(P + "worker/oregon.json", {}) or {}).get("rest_until", 0)):  # (no cheap machine was free a moment ago)
         return False
-    return job.get("delivery") == "nohurry" if OREGON["mode"] == "on" else bool((job.get("quote") or {}).get("owner_video"))
+    return job.get("delivery") == "nohurry" or len(oregon_films()) < OREGON_MAX  # (🐢 No hurry films may wait for their turn)
+
+
+def oregon_films():
+    """The films that wait for Oregon or are being made there."""
+    busy = [x["job"] for x in oregon_beats().values() if x.get("job") and time.time() - float(x.get("at", 0)) < 150]
+    return list(dict.fromkeys(busy + [o["Key"].rsplit("/", 1)[-1] for o in oregon_waiting()]))
+
+
+def shots_free(jid):
+    """🛠️ How many 3D films of this film (being made now) no machine has taken yet."""
+    door = _get(f"{P}parts_open/{jid}") or {}
+    if not door.get("shots"):
+        return 0
+    root = f"{P}parts/{jid}/{door.get('run')}/"
+    return max(0, len((_get(root + "todo/shots.json") or {}).get("tasks") or []) - s3.list_objects_v2(Bucket=BUCKET, Prefix=root + "claim/shots/").get("KeyCount", 0))
+
+
+def much_3d(job):
+    q = job.get("quote") or {}
+    return shots_work(float(q.get("shots_min") or 0) if q else sum(map(shot_min, shots_once(job.get("scenes")))))  # (an edit: only the changed scenes)
+
+
+def virginia_helps():
+    """🛠️🏔️ Dec 31 (Fik: "if there is 3D, Virginia, so the customer does not wait 3 hours"): how many Virginia machines should help films that are
+    made in Oregon. Only for films with much 3D (over SHOTS_ALONE_MIN minutes of drawing), two for each film; they draw 3D and nothing else."""
+    if not SHARE_GPUS or OREGON["mode"] == "off":
+        return 0
+    n, waits = 0, {o["Key"].rsplit("/", 1)[-1] for o in oregon_waiting()}
+    for jid in oregon_films():
+        job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
+        if job.get("kind") == "video" and job.get("delivery") != "nohurry" and much_3d(job):
+            n += 2 if jid in waits else min(2, shots_free(jid) // 2)  # (nobody is started for the very last 3D film)
+    return n
 
 
 def oregon_note(**kw):
@@ -2237,7 +2280,7 @@ def to_virginia(why, rest_min=0):
     n = 0
     for o in oregon_waiting():
         jid = o["Key"].rsplit("/", 1)[-1]
-        s3.put_object(Bucket=BUCKET, Key=f"{P}queue_slow/{jid}", Body=b"")
+        s3.put_object(Bucket=BUCKET, Key=f"{P}{virginia_line(_get(f'{P}jobs/{jid}/job.json', {}) or {})}{jid}", Body=b"")
         s3.delete_object(Bucket=BUCKET, Key=o["Key"])
         n += 1
     oregon_note(error=str(why)[:300], error_at=_now().isoformat(), **({"rest_until": time.time() + rest_min * 60} if rest_min else {}))
@@ -2271,25 +2314,36 @@ def oregon_places():
 
 
 def ensure_oregon():
-    """Start a Spot machine for the films that wait for Oregon. → "" (nothing waits there now) | "starting" | "running" | "started".
-    One machine makes them one after another (cheapest); a 2nd one starts when 3 or more are there. No machine to get → Virginia makes them."""
-    line = oregon_waiting()
-    if not line:
+    """Start the Spot machines for the films of Oregon. → "" (nothing to do there now) | "starting" | "running" | "started".
+    👥 Dec 31 (Fik): both machines work on one film; two films = one each. 🐢 No hurry films share ONE machine, one after another (a 2nd one from 3 films
+    on). No machine to get → Virginia makes them."""
+    line, films = oregon_waiting(), oregon_films()
+    if not films:
         return ""
     try:
         on = oregon_machines()
         beats = [x for x in oregon_beats().values() if time.time() - float(x.get("at", 0)) < 150]
-        waited = (_now() - min(o["LastModified"] for o in line)).total_seconds() / 60
+        waited = (_now() - min(o["LastModified"] for o in line)).total_seconds() / 60 if line else 0
         if waited > 25 and not beats:
             to_virginia("the Oregon machine did not start its work in 25 minutes", rest_min=60)
             return ""
-        want = min(OREGON_MAX, 1 if len(line) + sum(1 for x in beats if x.get("job")) < 3 else 2)
+        jobs_ = {j: _get(f"{P}jobs/{j}/job.json", {}) or {} for j in films}
+        slow = [j for j in films if jobs_[j].get("delivery") == "nohurry"]
+        fresh = {o["Key"].rsplit("/", 1)[-1] for o in line}
+        want = len(films) - len(slow) + (0 if not slow else 1 if len(slow) < 3 else 2)
+        if SHARE_GPUS:
+            want += sum(1 for j in films if j not in slow and (helpers_worth(j, True) if j in fresh else shots_free(j) > 1))
+        want = min(OREGON_MAX, want)
         note = _get(P + "worker/oregon.json", {}) or {}
         ago = time.time() - float(note.get("started_at", 0))
         if len(on) >= want or ago < 30 or (ago < 180 and not on):
             return "running" if beats else "starting"
-        ami, last, places = oregon_image(), None, oregon_places()
-        for t, subnet, price in places:
+        ami, last, places, got = oregon_image(), None, oregon_places(), 0
+        for t, subnet, price in [x for x in places for _ in range(want)]:  # (the same zone again for the 2nd machine)
+            if len(on) + got >= want:
+                break
+            if last and (t, subnet) == last[0]:
+                continue  # this zone just said no
             try:
                 ec2_oregon().run_instances(
                     ImageId=ami, InstanceType=t, MinCount=1, MaxCount=1, IamInstanceProfile={"Name": WORKER_PROFILE},
@@ -2303,16 +2357,18 @@ def ensure_oregon():
                                                                           f"HEHU_PLACE=oregon HEHU_RATE={price} WORKER_ID=oregon-$(hostname)\n", 1),
                     TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": WORKER_NAME}]}], SubnetId=subnet)
                 oregon_note(started_at=time.time(), rate=price, size=t, error=None)
-                return "started"
+                got += 1
             except Exception as e:  # no cheap machine free in this zone → the next zone; over the limit → no zone helps
-                last = e
+                last = ((t, subnet), e)
                 if "MaxSpotInstanceCountExceeded" in str(e) or "UnauthorizedOperation" in str(e):
                     break
-        last = last or RuntimeError(f"no zone under ${OREGON_TOP} an hour")
+        if got:
+            return "started"
+        last = last[1] if last else RuntimeError(f"no zone under ${OREGON_TOP} an hour")
     except Exception as e:
         on, last = [], e
-    if on:  # the machine that is on makes them all
-        return "running"
+    if on or not line:  # the machine that is on makes them all
+        return "running" if on else ""
     to_virginia(last, rest_min=30)
     return ""
 
@@ -2334,23 +2390,26 @@ def oregon_lost():
             st.update(status="queued", message="♻️ Moving to another machine. Nothing is lost, your video goes on from there.",
                       oregon_usd=round(float(st.get("oregon_usd") or 0) + spent, 3))
             _put(f"{P}jobs/{jid}/status.json", st)
-            s3.put_object(Bucket=BUCKET, Key=f"{P}queue_slow/{jid}", Body=b"")
+            other = any(y.get("place") == "oregon" and time.time() - float(y.get("at", 0)) < 150 for y in beats.values())  # one Oregon machine is still there: it goes on
+            s3.put_object(Bucket=BUCKET, Key=f"{P}{'queue_oregon/' if other else virginia_line(_get(f'{P}jobs/{jid}/job.json', {}) or {})}{jid}", Body=b"")
             out.append(jid)
         s3.delete_object(Bucket=BUCKET, Key=k)
     return out
 
 
-def helpers_worth(jid):
+def helpers_worth(jid, every_shot=False):
     """👥 How many extra machines are worth starting for one video: a machine needs a few minutes to get ready, so a short video
-    is quicker alone. Work = its voice (about 1 minute per minute of speech) + its AI clips (about 4 minutes each)."""
+    is quicker alone. Work = its voice (about 1 minute per minute of speech) + its AI clips (about 4 minutes each) + its 3D.
+    every_shot (Oregon): also a little 3D counts; much 3D counts always."""
     job = _get(f"{P}jobs/{jid}/job.json", {}) or {}
     if job.get("kind") != "video" or job.get("delivery") == "nohurry":
         return 0
     clips = sum(1 for x in job.get("scenes") or [] if x.get("motion"))
     minutes = float((job.get("quote") or {}).get("seconds") or 0) / 60 + 4 * clips
-    shots = shots_work(sum(map(shot_min, shots_once(job.get("scenes")))))  # 🛠️ Dec 31: a film with many 3D scenes
+    count = (lambda m: m) if every_shot else shots_work
+    shots = count(sum(map(shot_min, shots_once(job.get("scenes")))))  # 🛠️ Dec 31: a film with many 3D scenes
     if job.get("base"):  # an edit makes only the changed scenes
-        minutes, shots = minutes / 3, shots_work(float((job.get("quote") or {}).get("shots_min") or 0))
+        minutes, shots = minutes / 3, count(float((job.get("quote") or {}).get("shots_min") or 0))
     minutes += shots
     return 0 if minutes < 10 else 1 if minutes < 18 else 2 if minutes < 28 else 3
 
@@ -2365,10 +2424,10 @@ def machines_wanted():
     now_slow = [j for j in films if (_get(f"{P}jobs/{j}/job.json", {}) or {}).get("delivery") == "nohurry"]
     # 🐢 all No hurry videos together get ONE machine, one after another (every extra machine costs ~13 minutes of starting and waiting)
     films = [j for j in films if j not in now_slow]
-    want = max(1, len(films) + (1 if slow or now_slow else 0))
+    want = len(films) + (1 if slow or now_slow else 0)
     if SHARE_GPUS and want < MAX_WORKERS:
-        want += sum(helpers_worth(j) for j in films)
-    return min(MAX_WORKERS, want)
+        want += sum(helpers_worth(j) for j in films) + virginia_helps()
+    return min(MAX_WORKERS, max(1, want))
 
 
 def ensure_worker(warming=False):
@@ -2377,7 +2436,8 @@ def ensure_worker(warming=False):
     A 3-minute note of what was just started stops two requests from starting the same machines.
     🏔️ The films that wait for Oregon get their own cheap machine first; Virginia then starts only for its own line."""
     west = ensure_oregon()
-    if west and not warming and not videos_waiting():
+    helps = virginia_helps()  # (0 when Oregon had no machine: the film stands in Virginia's own line then)
+    if west and not warming and not videos_waiting() and not helps:
         return west
     on = workers_on()
     want = machines_wanted()
@@ -2387,6 +2447,9 @@ def ensure_worker(warming=False):
     need = want - max(on, recent)
     if need <= 0:
         return "running" if on else "starting"
+    if helps:  # (a helper may be ready before the Oregon machine opens its film: it waits a little)
+        warm_ = _get(P + "worker/warm.json", {}) or {}
+        _put(P + "worker/warm.json", {**warm_, "until": max(float(warm_.get("until", 0)), time.time() + 20 * 60)})
     _put(P + "worker/started.json", {"at": time.time(), "n": on + need})
     ami = latest_ami()
     last, started = None, 0
@@ -2426,6 +2489,8 @@ def ensure_worker(warming=False):
         _put(P + "worker/started.json", {"at": time.time(), "n": on + started})
         return "started"
     _put(P + "worker/started.json", {"at": 0, "error": str(last)[:300]})
+    if west and not videos_waiting():  # 🏔️ only the helpers are missing: Oregon makes the film alone
+        return west
     if on:  # the machines already on will take the waiting videos one after another
         return "running"
     raise RuntimeError(f"GPU worker could not start: {last}")
@@ -2435,9 +2500,11 @@ def line_position(jid):
     """👥 For the progress card: how many videos are before this one, and about when it starts."""
     keys = []
     west = [o["Key"].rsplit("/", 1)[-1] for o in oregon_waiting()]
-    if jid in west:  # 🏔️ one after another in Oregon
+    if jid in west:  # 🏔️ two at the same time in Oregon, 🐢 No hurry films one after another
         busy = sum(1 for x in oregon_beats().values() if x.get("job") and time.time() - float(x.get("at", 0)) < 150)
-        return {"before": west.index(jid) + busy, "starts_in_min": 10 if not busy and not west.index(jid) else 40 * (west.index(jid) + busy)}
+        n = west.index(jid) + busy
+        free = 1 if (_get(f"{P}jobs/{jid}/job.json", {}) or {}).get("delivery") == "nohurry" else OREGON_MAX
+        return {"before": n, "starts_in_min": 10 if n < free else 40 * (n - free + 1)}
     slow = _exists(f"{P}queue_slow/{jid}")
     for q in ("queue_fast/", "queue/", "queue_slow/") if slow else ("queue_fast/", "queue/"):
         r = s3.list_objects_v2(Bucket=BUCKET, Prefix=P + q)
@@ -3892,7 +3959,7 @@ def create_job(data, user, site=SITES[0]):
     paid_set, paid = (None, None) if user["admin"] else prepaid_for(job, prof)
     if paid:
         job["pics_min"] = paid.get("pics") or 0
-    here = OREGON["rate"] if user["admin"] and OREGON["mode"] == "test" and job.get("kind") == "video" and not job.get("presenter") and job.get("delivery") != "fast" and not job.get("pro_ad") else None  # 🏔️
+    here = OREGON["rate"] if user["admin"] and OREGON["mode"] == "test" and job.get("kind") == "video" and not job.get("pro_ad") else None  # 🏔️
     if job.get("base") and job.get("pro_ad"):  # ✏️ an ad: a presenter's words that did not change are not paid again
         try:
             old = ad_base(job, user)
@@ -4302,7 +4369,7 @@ def cost_split(job, st):
         # 🏔️ gpu_rate = the machine that finished it (Oregon says its own price)
         out["gpu"] += secs / 3600 * float(st.get("gpu_rate") or GPU_RATE)
     # 👥 + the helping machines · oregon_usd = what earlier machines spent on it before AWS took them back
-    out["gpu"] += float(st.get("helper_seconds") or 0) / 3600 * GPU_RATE + float(st.get("oregon_usd") or 0)
+    out["gpu"] += (float(st["helper_usd"]) if st.get("helper_usd") is not None else float(st.get("helper_seconds") or 0) / 3600 * GPU_RATE) + float(st.get("oregon_usd") or 0)
     if job.get("tries") and job.get("id"):  # 🔁 the tries that failed before
         for k, v in (_get(f"{P}jobs/{job['id']}/lost.json", {}) or {}).items():
             if k in out:
@@ -4414,6 +4481,10 @@ def get_job(jid, user):
             pass
     if st.get("status") == "done" and job.get("kind") == "video":
         st["scene_list"] = scene_list(jid, job)  # 🎞️ Dec 18 (Fik): which scene is playing, and jump / fix a scene
+    early = st.pop("early", None) or {}
+    if st.get("status") in ("queued", "running") and early:  # 📣 Dec 31: what can be shared while the film is being made
+        st["outputs"] = [*(early.get("thumbs") or []), *([early["short"]] if early.get("short") else [])]
+        st["early_ready"] = True
     links = []
     for key in st.get("outputs", []):
         name = key.rsplit("/", 1)[-1]
@@ -5674,6 +5745,19 @@ def health_checks():
     return checks
 
 
+def early_email(jid):
+    """📣 Dec 31 (Fik: "so that we can start advertising while the real video is building"): the thumbnails and the Short are ready before the film. Once."""
+    mark = f"{P}jobs/{jid}/early_mail.json"  # (its own file: the machine writes status.json all the time)
+    job = _get(f"{P}jobs/{jid}/job.json") or {}
+    if not job.get("email") or _exists(mark):
+        return False
+    _put(mark, {"at": _now().isoformat()})
+    return send_email(job["email"], f"📣 Start advertising: {(job.get('title') or 'your video')[:60]}",
+                      ["📣 Your Short and your thumbnails are ready", f"“{job.get('title') or 'Your video'}” is still being made. You can share the Short now: it ends with “Coming soon”.",
+                       "When the film is ready you get another email, with a new Short that says “Watch the full video”."],
+                      ("Open my Short", f"{SITES[0]}/studio/video/?id={jid}"))
+
+
 def ready_emails(days=3):
     """Finished orders of the last few days that have not had their email yet: send it, then mark them."""
     since = (_now() - timedelta(days=days)).isoformat()
@@ -5681,8 +5765,12 @@ def ready_emails(days=3):
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}jobs/", Delimiter="/"):
         ids += [cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for cp in page.get("CommonPrefixes", [])]
     out = []
-    for jid in sorted(ids, reverse=True)[:60]:
+    for jid in newest_first(ids)[:60]:  # 🐞 Dec 31: from January 1 on, December's orders stood before the new ones
         st = _get(f"{P}jobs/{jid}/status.json") or {}
+        if st.get("status") == "running" and (st.get("early") or {}).get("short"):
+            if early_email(jid):
+                out.append("early:" + jid)
+            continue
         if st.get("status") not in ("done", "failed") or st.get("emailed"):
             continue
         job = _get(f"{P}jobs/{jid}/job.json") or {}
@@ -5788,7 +5876,7 @@ def watch(send=True):
         lost = oregon_lost()
         if lost:
             print("watch: Oregon machine gone, back in line:", lost)
-        if oregon_waiting():
+        if oregon_films():  # (also a film that is being made: a helper that AWS took back is started again)
             print("watch: Oregon", ensure_worker())
     except Exception as e:
         print("ERROR watch oregon", str(e)[:200])

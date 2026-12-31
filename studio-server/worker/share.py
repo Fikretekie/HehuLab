@@ -20,6 +20,7 @@ class Machines:
     def __init__(self, s3, bucket, prefix, me):
         self.s3, self.b, self.p, self.me = s3, bucket, prefix, me
         self.now = {"job": None, "helps": None}
+        self.west, self.rate, self.lines = False, 0.0, ("queue_fast/", "queue/")  # 🏔️ (an Oregon machine says so: its price, its own line)
         self.stop = threading.Event()
 
     def _put(self, key, obj):
@@ -74,14 +75,14 @@ class Machines:
 
     def waiting(self):
         """Does a customer's video wait in line?"""
-        return any(self.s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}{q}", MaxKeys=1).get("KeyCount") for q in ("queue_fast/", "queue/"))
+        return any(self.s3.list_objects_v2(Bucket=self.b, Prefix=f"{self.p}{q}", MaxKeys=1).get("KeyCount") for q in self.lines)
 
 
 class Film:
     """The parts of one film (one run of it: 🔁 Try again starts a new run)."""
 
     def __init__(self, machines, jid, run):
-        self.m, self.jid, self.run, self.about = machines, jid, str(run), {}
+        self.m, self.jid, self.run, self.about, self.usd = machines, jid, str(run), {}, 0.0
         self.root = f"{machines.p}parts/{jid}/{run}/"
         self.door = f"{machines.p}parts_open/{jid}"
 
@@ -118,15 +119,19 @@ class Film:
             pass
 
     def clean(self):
-        """At the end: helpers' seconds (for our cost), then the parts are deleted. → (seconds, machines)"""
+        """At the end: helpers' seconds (for our cost; .usd = what they cost, each at its own price), then the parts are deleted. → (seconds, machines)
+        The parts of earlier runs too (AWS took the main machine back)."""
         self.close()
-        sec, who = 0, set()
+        sec, who, all_ = 0, set(), self.m.keys(f"{self.m.p}parts/{self.jid}/")
         try:
-            for k in self.m.keys(f"{self.root}cost/"):
-                name = k.rsplit("/", 1)[-1]
+            for k in all_:
+                if "/cost/" not in k:
+                    continue
+                name, _, rate = k.rsplit("/", 1)[-1].partition("@")
                 sec += int(name.split("_")[0])
+                self.usd += int(name.split("_")[0]) / 3600 * float(rate or 2.24)
                 who.add(name.split("_", 2)[2])
-            for k in self.m.keys(self.root):
+            for k in all_:
                 self.m.s3.delete_object(Bucket=self.m.b, Key=k)
         except Exception:
             pass
@@ -175,7 +180,7 @@ class Film:
 
     def cost(self, seconds):
         try:
-            self.m.s3.put_object(Bucket=self.m.b, Key=f"{self.root}cost/{int(seconds)}_{int(time.time())}_{self.m.me}", Body=b"")
+            self.m.s3.put_object(Bucket=self.m.b, Key=f"{self.root}cost/{int(seconds)}_{int(time.time())}_{self.m.me}@{self.m.rate or 2.24}", Body=b"")
         except Exception:
             pass
 
@@ -191,7 +196,7 @@ def choose(machines):
     for k in machines.keys(f"{machines.p}parts_open/"):
         d = machines.get(k)
         jid = k.rsplit("/", 1)[-1]
-        if not d:
+        if not d or (d.get("west") and not machines.west and not d.get("virginia")):  # 🏔️ a film of Oregon: Virginia only helps when there is much 3D
             continue
         if not any(x.get("job") == jid for x in on.values()):  # its main machine is gone
             if time.time() - float(d.get("at", 0)) > 1800:

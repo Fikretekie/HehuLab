@@ -12,7 +12,7 @@ http.createServer((q, r) => {
 }).listen(4101);
 const exe = ["/opt/pw-browsers/chromium-1243/chrome-linux64/chrome", "/opt/pw-browsers/chromium-1243/chrome-linux/chrome", "/opt/pw-browsers/chromium/chrome-linux/chrome"].find((e) => fs.existsSync(e));
 const b = await chromium.launch(exe ? { executablePath: exe } : {});
-let bad = 0; const ok = (y, what) => { if (!y) bad++; console.log(y ? "  ✅" : "  ❌", what); };
+let polls = 0; let bad = 0; const ok = (y, what) => { if (!y) bad++; console.log(y ? "  ✅" : "  ❌", what); };
 const pic = fs.readdirSync(path.join(root, "images/3d")).filter((f) => f.endsWith(".jpg"));
 const files = (names) => names.map((n, i) => { const u = n.endsWith(".jpg") ? `/images/3d/${pic[i % pic.length]}` : n.endsWith(".mp4") ? "/images/3d/preview.mp4" : `/x/${n}`; return { name: n, url: `${u}?dl=1`, play: u }; });
 const film = ["video.mp4", "short.mp4", "thumb_1_map.jpg", "thumb_2_question.jpg", "thumb_3_big.jpg", "thumb_4.jpg", "music.mp3"];
@@ -30,6 +30,7 @@ for (const [w, h, size] of [[1440, 1000, "computer"], [390, 844, "phone"]]) {
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
   await ctx.route("https://api.test/**", (r) => {
     const u = r.request().url().replace("https://api.test", "");
+    if (u.startsWith("/studio/jobs/1231-101010-dddddd")) { polls++; return r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ ...J("1231-101010-dddddd", "docu", "Early film", "2026-12-31T10:10:10Z", 9, "running", { progress: 40, message: "Making 5 AI video clip(s)", early_ready: true }), downloads: files(film.slice(1, 6)).map((d) => ({ ...d, play: `${d.play}?poll=${polls}` })) }) }); }
     const a = u.startsWith("/studio/my/jobs") ? { jobs: JOBS } : u === "/studio/me" ? { name: "Fikre", email: "f@x", admin: true, areas: ["overview"], status: "approved", can_order: true } : u.startsWith("/studio/music") ? { tracks: [{ id: "t1", title: "Calm", url: "/x.mp3", folders: ["calm"] }] } : {};
     return r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(a) });
   });
@@ -38,6 +39,12 @@ for (const [w, h, size] of [[1440, 1000, "computer"], [390, 844, "phone"]]) {
   const go = async (q = "") => { await p.goto(`http://localhost:4101/studio/my/${q}`); await p.waitForSelector("[data-job]"); await p.waitForTimeout(800); };
   const shot = (n, full = true) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}_${size}.png`, fullPage: full });
   const rows = () => p.locator("[data-job]").count();
+  // 📣 Dec 31: the Short and the thumbnails before the film
+  await ctx.addInitScript(() => { window.__studioPollMs = 400; });
+  await p.goto("http://localhost:4101/studio/video/?id=1231-101010-dddddd"); await p.waitForSelector("[data-early]"); const src0 = await p.locator("[data-early] video").getAttribute("src"); await p.waitForTimeout(1500);
+  ok(await p.getByText("Start advertising now").count() === 1 && await p.locator("[data-early] img").count() === 4 && await p.getByText("Making your video").count() === 1, "the Short + 4 thumbnails stand above the progress");
+  ok(polls > 2 && await p.locator("[data-early] video").getAttribute("src") === src0, "the Short keeps playing while the page asks for news");
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "early Short: nothing is wider than the screen"); await shot("early", false);
   await go(); await shot("list");
   ok(await rows() === 5 && await p.getByText("Showing 1–5 of 8").count() === 1, "5 projects on a page, newest first");
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");
