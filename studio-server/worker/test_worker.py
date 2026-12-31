@@ -1086,7 +1086,7 @@ def test_battle_sounds_and_the_clock(env, monkeypatch):
     monkeypatch.setattr(worker, "shot3d", lambda *a: film)
     starts, sounds, clocks = [], [], []
     real, loud, clock = worker.segment_from_footage, worker.battle_sound_on, worker.add_clock
-    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out: starts.append(round(start, 1)) or real(src, start, n, sec, out))
+    monkeypatch.setattr(worker, "segment_from_footage", lambda src, start, n, sec, out, *near: starts.append(round(start, 1)) or real(src, start, n, sec, out, *near))
     monkeypatch.setattr(worker, "battle_sound_on", lambda seg, shot, *a: (lambda r: sounds.append((shot["act"], worker.media_seconds(r) > 2.5)) or r)(loud(seg, shot, *a)))
     monkeypatch.setattr(worker, "add_clock", lambda *a: (lambda r: clocks.append(worker.media_seconds(r) > 2.5) or r)(clock(*a)))
     foot = lambda act, **k: {"key": "3d/" + act, "from": 0, "seconds": 8.0, "credit": "3D", "shot": {"id": "battle", "act": act}, **k}
