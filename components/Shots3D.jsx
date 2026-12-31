@@ -15,6 +15,11 @@ export const SHOTS = [
   { id: "ship", icon: "🚢", name: "Ship", note: "A container ship or a warship at sea" },
   { id: "battle", icon: "🔥", name: "Battle", note: "Gunfire, burning vehicles, a drone strike or a retreat" },
   { id: "bridge", icon: "🌉", name: "The bridge", note: "It stands, it is blown up, or it is broken" },
+  { id: "train", icon: "🚂", name: "Train", note: "A passenger train or a freight train" }, // 🚂 Dec 31 (Fik: "every 3D drawing should be included now")
+  { id: "village", icon: "🛖", name: "Village", note: "Round houses, people and goats" },
+  { id: "heli", icon: "🚁", name: "Helicopter", note: "Army green, or white and red for rescue" },
+  { id: "tank", icon: "🪖", name: "Tanks", note: "A column of tanks on a dusty road" },
+  { id: "march", icon: "🚶", name: "Soldiers on foot", note: "Two long lines of soldiers walk" },
 ];
 // 🚗✈️🚢 Dec 29: the choices of the new scenes, the same as WORLD_OPTS on the server; the first one is the usual one
 const WORLD_OPTS = {
@@ -24,6 +29,11 @@ const WORLD_OPTS = {
   // 🔥🌉 Dec 30 (Fik: "night, gunfire, smoke and fire, drone, the bridge"): worker/scene3d_battle.py. No blood, no bodies, nobody is hit
   battle: { act: ["What happens?", [["fire", "🔥 Gunfire"], ["burn", "💨 Burning vehicles"], ["strike", "🛩️ Drone strike"], ["retreat", "↩️ They pull back"]]], cam: ["Where is the camera?", [["ground", "🎥 On the ground"], ["drone", "🚁 From above"]]], force: ["What do they wear?", [["wrap", "Head cloth, sand color"], ["army", "Helmets, green"]]] },
   bridge: { act: ["What happens to the bridge?", [["whole", "🌉 It stands"], ["falls", "💥 It is blown up"], ["broken", "🧱 It is broken"]]], cam: ["Where is the camera?", [["ground", "🎥 From the river bed"], ["drone", "🚁 From above"]]] },
+  train: { kind: ["Which train?", [["passenger", "🚆 Passenger train"], ["freight", "🚛 Freight train"]]], cam: ["Where is the camera?", [["side", "🎥 Beside the train"], ["front", "🛤️ Beside the rails"], ["drone", "🚁 From above"]]] },
+  village: { cam: ["Where is the camera?", [["drone", "🚁 From above"], ["street", "🚶 Between the houses"]]] },
+  heli: { kind: ["Which helicopter?", [["transport", "🟢 Army green"], ["rescue", "⚪ Rescue, white and red"]]], cam: ["Where is the camera?", [["side", "🎥 Beside it"], ["front", "🔭 From the ground"], ["drone", "🚁 Behind and above"]]] },
+  tank: { cam: ["Where is the camera?", [["side", "🎥 Beside the tank"], ["front", "🛣️ At the road"], ["drone", "🚁 From above"]]] },
+  march: { cam: ["Where is the camera?", [["side", "🎥 Beside the soldiers"], ["front", "🛣️ In front of them"], ["drone", "🚁 From above"]]], force: ["What do they wear?", [["wrap", "Head cloth, sand color"], ["army", "Helmets, green"]]] },
 };
 export const SOUND_ACTS = ["fire", "burn", "strike", "retreat", "falls", "broken"]; // 🔊 scenes with a sound of their own (worker/battle_sound.py)
 const EMPTY_ACTS = ["burn", "strike"]; // (nobody is in these pictures, so no question about clothes)
@@ -49,14 +59,12 @@ const rsfName = (lang) => (lang === "ti" ? "ኣር ኤስ ኤፍ" : lang === "am
 export const cleanShot = (x) => (WORLD_OPTS[x.id] ? worldShot(x) : x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, role: p.role || "name" })), ...(["north", "east", "west"].includes(x.view) ? { view: x.view } : {}), ...((x.places || []).some((p) => p.role === "attack") ? { force: carsOf(x), ...(carsOf(x) !== "none" && whoOf(x) ? { who: whoOf(x) } : {}) } : {}) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force === "army" ? "army" : "wrap", ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
 // 🗺️ Dec 29 (Fik: "put it clearly: it has a map, military, and soon others"): the 3D card's own film (the picker starts on the map)
 export const firstMap = (lang, texts = []) => ({ id: "map", lang, places: [], fresh: true, who: texts.some((t) => RSF.test(t || "")) ? rsfName(lang) : "" });
-export const THREE_NOW = ["🗺️ 3D map of any place", "🚙 Military column", "🚗 Cars", "🏙️ City streets", "✈️ Planes", "🚢 Ships", "🚧 Border gate", "🔥 Gunfire", "💨 Burning vehicles", "🛩️ Drone strike", "🌉 Bridge", "🌙 Night"];
-export const THREE_SOON = ["🚆 Trains", "🏠 Villages", "🚁 Helicopters"];
+export const THREE_NOW = ["🗺️ 3D map of any place", "🚙 Military column", "🚗 Cars", "🏙️ City streets", "✈️ Planes", "🚢 Ships", "🚧 Border gate", "🔥 Gunfire", "💨 Burning vehicles", "🛩️ Drone strike", "🌉 Bridge", "🌙 Night", "🚂 Trains", "🛖 Villages", "🚁 Helicopters", "🪖 Tanks", "🚶 Soldiers on foot"];
 export function ThreeList({ small = false }) {
   const chip = `rounded-full border-2 px-3 py-1 font-bold ${small ? "text-xs" : "text-sm"}`;
   return (
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-2"><b className="text-sm text-good">✅ Ready now</b>{THREE_NOW.map((x) => <span key={x} className={`${chip} border-good`}>{x}</span>)}</p>
-      <p className="flex flex-wrap items-center gap-2"><b className="text-sm text-muted">⏳ Coming soon</b>{THREE_SOON.map((x) => <span key={x} className={`${chip} border-dashed border-line text-muted`}>{x}</span>)}</p>
     </div>
   );
 }
@@ -69,7 +77,7 @@ export function ThreeIntro() { // at the top of Create when it was opened from t
     </div>
   );
 }
-const worldPoster = (x) => { const s = worldShot(x); if (["battle", "bridge"].includes(s.id)) return `/images/3d/${s.id}-${s.act}-${["falls", "broken"].includes(s.act) ? "ground" : s.cam}${s.light === "night" && s.act === "fire" && s.cam === "ground" ? "-night" : ""}.jpg`; return `/images/3d/${[s.id, s.place, s.kind, s.act, s.cam].filter(Boolean).join("-")}${s.light === "night" && s.cam === "follow" ? "-night" : ""}.jpg`; };
+const worldPoster = (x) => { const s = worldShot(x); if (["battle", "bridge"].includes(s.id)) return `/images/3d/${s.id}-${s.act}-${["falls", "broken"].includes(s.act) ? "ground" : s.cam}${s.light === "night" && s.act === "fire" && s.cam === "ground" ? "-night" : ""}.jpg`; return `/images/3d/${[s.id, s.place, s.kind, s.act, s.cam, s.id === "march" ? s.force : ""].filter(Boolean).join("-")}${s.light === "night" && s.cam === "follow" ? "-night" : ""}.jpg`; };
 export const shotPoster = (x) => WORLD_OPTS[x.id] ? worldPoster(x) : x.light === "night" ? shotPoster({ ...x, light: "evening" }) : x.id === "convoy" && x.size === "war" && x.cam !== "clouds" ? "/images/3d/war.jpg" : x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
 export const shotName = (x) => SHOTS.find((s) => s.id === x.id)?.name || "3D scene";
 export const shotWords = (x) => WORLD_OPTS[x.id] ? [shotName(x), ...Object.entries(WORLD_OPTS[x.id]).map(([k, [, l]]) => l.find(([v]) => v === x[k])?.[1].replace(/^\S+ /, "").toLowerCase()), x.light].filter(Boolean).join(" · ") : x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");
@@ -235,7 +243,7 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
   return (
     <div id={texts ? "shot-picker" : undefined} className="grid min-w-0 grid-cols-1 gap-3">
       {isMap ? <MapLook value={value} /> : <img src={shotPoster(value)} alt={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />}
-      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang: value.own ? value.lang : lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && ["plane", "ship"].includes(id) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
+      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang: value.own ? value.lang : lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && (WORLD_OPTS[id] && !["cars", "battle", "bridge"].includes(id)) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
       {isMap && !easy && <label className="text-sm font-bold text-muted">🔤 Language of the names on the map<select className="input mt-1 block !w-auto py-2 text-base text-ink" disabled={langWait} value={value.lang || lang} onChange={(e) => mapLang(e.target.value)}>{MAP_LANGS.map(([id, name]) => <option key={id} value={id}>{name}{id === lang ? " (like the film)" : ""}</option>)}</select>{langWait && <span className="ml-2">⏳ Writing the names…</span>}</label>}
       {langErr && <p role="alert" className="text-sm font-bold text-accent">⚠️ {langErr}</p>}
       {isMap && <MapPlaces value={value} onChange={set} lang={lang} text={texts ? texts[at] || "" : sceneText} />}

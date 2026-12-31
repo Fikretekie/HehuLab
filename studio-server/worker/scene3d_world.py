@@ -176,6 +176,7 @@ def flat(x, y): return 0.0
 def drive(o, fn):
     for f in range(0, N + 2): o.location, o.rotation_euler = fn(f / FPS); key(o, "location", f); key(o, "rotation_euler", f)
     linear(o)
+LAND = SHOT["id"] in ("train", "village", "heli", "tank", "march")
 SKYSET = {"morning": (27, 118, 5.4, (1, .86, .70), .19), "noon": (58, 60, 5.8, (1, .96, .9), .15), "evening": (9, 76, 5.2, (1, .62, .36), .23), "night": (-6, 0, .10, (.55, .68, 1), .02)}
 FOG = None  # (from, to, strength): far things fade into the air
 def cars_colors(): return [paint("car%d" % i, q) for i, q in enumerate([(.62, .63, .64), (.018, .019, .022), (.30, .022, .018), (.025, .07, .22), (.20, .21, .225), (.72, .71, .68), (.05, .13, .10), (.36, .30, .20)])]
@@ -473,7 +474,8 @@ def ship_scene():
     elif cam == "bow": CAMF = lambda t: (Vector((-(30 - 6 * ease(t / T)) * k, L / 2 + (52 - 30 * ease(t / T)) * k, 5.5 + 2.5 * ease(t / T))), Vector((0, L / 2 - 26 * k, 12 * k)), 27, 0, None)
     else: CAMF = lambda t: (Vector((-(95 - 40 * ease(t / T)) * k, -L / 2 - (70 - 55 * ease(t / T)) * k, (92 - 14 * ease(t / T)) * k)), Vector((4, (8 + 10 * ease(t / T)) * k, 4)), 31, 0, None)
 CAMF = None
-{"cars": cars_scene, "plane": plane_scene, "ship": ship_scene}[SHOT["id"]]()
+if SHOT["id"] in ("train", "village", "heli", "tank", "march"): exec(compile(open(os.path.join(HERE, "scene3d_land.py"), encoding="utf-8").read(), "scene3d_land.py", "exec"))  # 🚂🛖🚁 Dec 31
+{"cars": cars_scene, "plane": plane_scene, "ship": ship_scene, **{k: globals().get(k + "_scene") for k in ("train", "village", "heli", "tank", "march")}}[SHOT["id"]]()
 for o, ax_, hz in FANS:
     for f in (0, N + 1): o.rotation_euler = (0, 2 * math.pi * hz * f / FPS, 0); key(o, "rotation_euler", f)
     linear(o)
@@ -481,7 +483,7 @@ for e, rad, a0 in SPIN:
     for f in (0, N + 1): e.rotation_euler = (a0 - SPEED * f / FPS / rad, 0, 0); key(e, "rotation_euler", f)
     linear(e)
 # ---------- light and camera
-wd = D.worlds.new("w"); S.world = wd; wd.use_nodes = True; n = wd.node_tree.nodes; sk = n.new("ShaderNodeTexSky"); sk.sky_type = "MULTIPLE_SCATTERING"; EL, AZ, PW, CO, SKY = SKYSET[LIGHT]; sk.sun_elevation = R(max(EL, -4)); sk.sun_rotation = R(90 - AZ); sk.sun_disc = False
+wd = D.worlds.new("w"); S.world = wd; wd.use_nodes = True; n = wd.node_tree.nodes; sk = n.new("ShaderNodeTexSky"); sk.sky_type = "MULTIPLE_SCATTERING"; EL, AZ, PW, CO, SKY = (16, 128, 6.4, (1, .64, .38), .30) if LAND and LIGHT == "evening" else SKYSET[LIGHT]; sk.sun_elevation = R(max(EL, -4)); sk.sun_rotation = R(90 - AZ); sk.sun_disc = False
 for a, v in (("aerosol_density", 1.4), ("dust_density", 1.4), ("air_density", 1.0)):
     if hasattr(sk, a): setattr(sk, a, v)
 bg = n.get("Background") or n.new("ShaderNodeBackground"); ou = n.get("World Output") or n.new("ShaderNodeOutputWorld"); wd.node_tree.links.new(sk.outputs[0], bg.inputs[0]); wd.node_tree.links.new(bg.outputs[0], ou.inputs[0]); bg.inputs[1].default_value = SKY
@@ -500,7 +502,8 @@ linear(co)
 if SHOT["id"] == "cars": bg.inputs[1].default_value *= 1.25 if SHOT.get("place") != "highway" else .62
 if SHOT["id"] == "plane": bg.inputs[1].default_value *= .62; su.energy *= .8
 if SHOT["id"] == "ship": bg.inputs[1].default_value *= .7
-BRIGHT = {"cars": {"morning": .55, "noon": -.35, "evening": 1.25, "night": .6} if SHOT.get("place") != "highway" else {"morning": .1, "noon": -.2, "evening": .7}}.get(SHOT["id"], {"evening": .25}).get(LIGHT, 0) + (.35 if SHOT.get("cam") == "side" and SHOT["id"] == "cars" else 0)
+if SHOT["id"] in ("train", "village", "heli", "tank", "march"): bg.inputs[1].default_value *= .62
+BRIGHT = (.75 if LIGHT == "evening" else .15) if LAND else {"cars": {"morning": .55, "noon": -.35, "evening": 1.25, "night": .6} if SHOT.get("place") != "highway" else {"morning": .1, "noon": -.2, "evening": .7}}.get(SHOT["id"], {"evening": .25}).get(LIGHT, 0) + (.35 if SHOT.get("cam") == "side" and SHOT["id"] == "cars" else 0)
 OBJ = len(D.objects); print("SCENE", SHOT["id"], "objects", OBJ, flush=True)
 draw_ = SRC[SRC.index("# ---------- draw (scene3d_map.py"):].replace("motion_blur_shutter=.5", "motion_blur_shutter=.35")
 S.view_settings.exposure = BRIGHT

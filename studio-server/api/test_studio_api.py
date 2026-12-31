@@ -40,9 +40,9 @@ def api(monkeypatch):
         yield studio_api
 
 
-def call(api, method, path, body=None, key="beta-123"):
+def call(api, method, path, body=None, key="beta-123", query=None):
     ev = {"rawPath": path, "requestContext": {"http": {"method": method}}, "headers": {"x-studio-key": key} if key else {},
-          "body": json.dumps(body) if body is not None else None}
+          "body": json.dumps(body) if body is not None else None, **({"queryStringParameters": query} if query else {})}
     r = api.handler(ev)
     return r["statusCode"], json.loads(r["body"])
 
@@ -946,7 +946,7 @@ def test_owner_examples_upload_and_remove(api):
     """⭐ Dec 17: the owner uploads / changes / removes the example video of any card (incl. animation and series)."""
     code, r = call(api, "POST", "/studio/admin/samples", {"action": "upload", "kind": "anim"})
     assert code == 200 and "upload_url" in r and r["content_type"] == "video/mp4"
-    api.s3.put_object(Bucket=api.BUCKET, Key="studio/samples/anim.mp4", Body=b"mp4")
+    api.s3.put_object(Bucket=api.BUCKET, Key="studio/samples/anim.en.mp4", Body=b"mp4")  # (English when no language is said)
     code, r = call(api, "POST", "/studio/admin/samples", {"action": "uploaded", "kind": "anim", "title": "The Rabbit"})
     assert code == 200 and r["samples"]["anim"]["title"] == "The Rabbit"
     code, r = call(api, "GET", "/studio/samples", key=None)
@@ -1459,8 +1459,8 @@ def test_real_places_and_one_picture(api, monkeypatch):
     assert "coral-stone" in sent["p"] and "never a collage" in sent["p"]
 
 
-def test_free_account_draws_12_pictures(api, monkeypatch):
-    """🆓 Dec 21 (Fik): an account that never paid may draw 12 AI pictures, then the rest wait for a video or a plan."""
+def test_free_account_draws_3_pictures(api, monkeypatch):
+    """🆓 Dec 21 (Fik): an account that never paid may draw 3 AI pictures (12 before Dec 31), then the rest wait for a video or a plan."""
     started = []
 
     class SlowLambda:
@@ -1473,7 +1473,7 @@ def test_free_account_draws_12_pictures(api, monkeypatch):
     pid = b["id"]
     st = api._get(api._pv(pid, "state.json"))
     assert st["trial"] is True
-    api._put(f"{api.P}users/{st['owner']}/free_pics.json", {"n": 10})  # 2 free pictures left
+    api._put(f"{api.P}users/{st['owner']}/free_pics.json", {"n": 1})  # 2 free pictures left
     api._put(api._pv(pid, "state.json"), {**st, "stage": "drawing", "plan": {"characters": [], "opening": "", "closing": "",
              "lesson": "", "moment": None, "scenes": [{"draw": f"scene {i}", "who": []} for i in range(4)]}})
     code, v = call(api, "GET", f"/studio/preview/{pid}")
@@ -3064,7 +3064,7 @@ def test_ai_picks_the_3d_scenes(api, monkeypatch):
         {"n": 9, "id": "convoy", "size": "army", "force": "wrap", "cam": "drone", "flag": "sd", "light": "evening", "best": 4},  # the same film again
         {"n": 11, "id": "map", "best": 5, "places": [P("ሓደ", "Nowhere, Sudan", 13, 36), P("ጋላባት", "Gallabat, Sudan", 13, 36, "attack")]},  # half of the way is missing
         {"n": 13, "id": "map", "best": 5, "places": [P("ላጎስ", "Lagos, Nigeria", 37.1, -8.6)]},  # another Lagos
-        {"n": 15, "id": "tank", "best": 5}, {"n": 99, "id": "border", "best": 5}, {"n": 17, "id": "ship", "best": 1}, "x"]
+        {"n": 15, "id": "horse", "best": 5}, {"n": 99, "id": "border", "best": 5}, {"n": 17, "id": "ship", "best": 1}, "x"]
     asked = []
 
     def ai(path, payload=None, **k):
@@ -3160,7 +3160,7 @@ def test_battle_bridge_night_clock(api, monkeypatch):
 def test_every_scene_in_3d(api, monkeypatch):
     """🛠️ Dec 31 (Fik: "if a customer wants every scene to be a 3D model"): every scene gets one, few different films, nothing invented, paid once."""
     monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: 1 / 0)
-    places = lambda *n: [{"name": x, "en": f"{e}, x", "role": r} for x, e, r in n]
+    places = lambda *n: [{"name": x, "en": f"{e}, " + ("Ethiopia" if e == "Metema" else "Sudan"), "role": r} for x, e, r in n]
     G, M = ("ጋላባት", "Gallabat", "road"), ("Metema", "Metema", "road")
 
     def ai(path, body, timeout=0, **k):
@@ -3252,3 +3252,158 @@ def test_maps_of_the_whole_world(api, monkeypatch):
     assert api.find_place("Alexandria, Virginia") == (38.8, -77.05) and api.find_place("Alexandria")[0] == 31.2  # two towns, one name
     p = api.shot_places([{"name": "Addis Ababa", "en": "Addis Ababa, Ethiopia", "lat": 9, "lon": 38.7, "role": "name"}, {"name": "Asmara", "en": "Asmara, Eritrea", "lat": 15.3, "lon": 38.9, "role": "name"}], "ti")
     assert [x["name"] for x in p] == ["ኣዲስ ኣበባ", "ኣስመራ"]
+
+
+def _paint_set(api, monkeypatch):
+    """A pretend painter: every picture that is started is ready at once. → the list of started pictures"""
+    started = []
+
+    class SlowLambda:
+        def invoke(self, FunctionName, InvocationType, Payload):
+            t = json.loads(Payload).get("hehu_preview")
+            if t and t["item"] != "describe":
+                started.append(t["item"])
+                api._put(api._pv(t["pid"], f"items/{t['item']}.json"), {"status": "done", "key": f"{api.P}uploads/prev-{t['pid']}-{t['item']}-{t.get('try', 0)}.png", "try": t.get("try", 0)})
+    real = api.boto3.client
+    monkeypatch.setattr(api.boto3, "client", lambda svc, **kw: SlowLambda() if svc == "lambda" else real(svc, **kw))
+    return started
+
+
+def test_pay_first_then_all_pictures(api, monkeypatch):
+    """💳 Dec 31 (Fik): 3 free pictures → the price → pay → all pictures, 10 changes included → Make costs nothing more; or he stops and gets the rest back as credit."""
+    started = _paint_set(api, monkeypatch)
+    monkeypatch.setattr(api, "PAYMENTS", "live")
+    pages = []
+    monkeypatch.setattr(api, "pay_page", lambda f: pages.append(f) or {"id": "cs_%d" % len(pages), "url": "https://pay"})
+    monkeypatch.setattr(api, "close_page", lambda x: True)
+    monkeypatch.setattr(api, "start_job", lambda jid, q: "ok")
+    user = {"sub": "0" * 8 + "-1111-1111-1111-" + "1" * 12, "email": "a@x.org", "name": "A", "admin": False}
+    prof = lambda u=user: api._get(f"{api.P}users/{u['sub']}/profile.json")
+    monkeypatch.setattr(api, "who", lambda e: dict(user))
+    api.profile(user)
+    api._put(f"{api.P}users/{user['sub']}/profile.json", {**prof(), "status": "approved"})
+    n, texts = 12, [f"This is sentence number {i} of the story about the market." for i in range(12)]
+
+    def new_set(title="x", **k):
+        code, b = call(api, "POST", "/studio/preview", {"title": title, "lang": "en", "kind": "docu", "scenes": texts, "quick": True, "device": "abc", **k})
+        assert code == 200, b
+        st = api._get(api._pv(b["id"], "state.json"))
+        api._plan_done_or_next(b["id"], st, {"characters": [{"id": "c1", "name": "Sara", "look": "a woman"}], "opening": "", "closing": "", "lesson": "", "moment": None,
+                                             "scenes": [{"draw": f"scene {i}", "who": ["c1"], "value": i % 5} for i in range(n)]})
+        return b["id"]
+    pid = new_set()
+    assert not started  # (no character card before the payment)
+    v = call(api, "GET", f"/studio/preview/{pid}")[1]
+    v = call(api, "GET", f"/studio/preview/{pid}")[1]
+    assert len(started) == 3 and all(x.startswith("pic_") for x in started) and len(v["firsts"]) == 3 and v["whole"] == 13 and v["free_left"] == 0
+    assert call(api, "POST", f"/studio/preview/{pid}/approve", {})[0] == 402  # first the payment
+    order = {"kind": "video", "style": "docu", "voice": "studio_same", "lang": "en", "title": "Market", "scenes": [{"text": t, "image": None, "draw": "a market", "motion": False, "seconds": 5} for t in texts]}
+    code, b = call(api, "POST", "/studio/prepay", {"pid": pid, "order": order})
+    assert code == 200 and not b["paid"] and b["checkout_url"] and pages[0]["metadata[prepay]"] == pid
+    price = b["price_usd"]
+    assert price == api.quote({**api.validate(order), "pics_min": 13})["price_usd"]
+    assert prof()["prepaid"][pid]["status"] == "waiting" and not api._get(api._pv(pid, "state.json"))["approved"]
+    api.prepay_paid(pid, user["sub"], {"payment_intent": "pi", "total_details": {"amount_tax": 100}})
+    api.prepay_paid(pid, user["sub"], {"payment_intent": "pi"})  # Stripe may tell us twice
+    st = api._get(api._pv(pid, "state.json"))
+    assert st["approved"] and st["prepaid"] and "char_0" in started
+    for _ in range(6):
+        v = call(api, "GET", f"/studio/preview/{pid}")[1]
+    assert v["pictures"] == 13 and v["prepaid"]
+    assert [x["set"] for x in call(api, "GET", "/studio/me")[1]["prepaid"]] == [pid]
+    for k in range(3):  # 3 changes are included
+        assert call(api, "POST", f"/studio/preview/{pid}/redraw", {"item": f"pic_{k}"})[0] == 200
+    assert api.drawn_to_pay(pid) == 13 and api.preview_drawn(pid) == 16
+    v = call(api, "GET", f"/studio/preview/{pid}")[1]
+    assert v["changes"] == 3 and v["drawn"] == 13
+    done = {**order, "pv_ids": [pid], "scenes": [{**sc, "draw": "", "image": v["scenes"][i]["key"]} for i, sc in enumerate(order["scenes"])]}
+    code, b = call(api, "POST", "/studio/jobs", done)
+    assert code == 200 and b["status"] == "queued" and b["quote"]["price_usd"] == price and b["credit_left"] == 0, b
+    job = api._get(f"{api.P}jobs/{b['id']}/job.json")
+    assert job["payment"]["amount_usd"] == round(price + 1, 2) and job["payment"]["tax_usd"] == 1 and prof()["prepaid"][pid]["status"] == "used"
+    # the second film: paid, then stopped before Make → only the drawn pictures are paid
+    pid2 = new_set("y")
+    for _ in range(3):
+        call(api, "GET", f"/studio/preview/{pid2}")
+    p2 = prof()
+    p2["credit_usd"] = 3.0
+    api._put(f"{api.P}users/{user['sub']}/profile.json", p2)
+    code, b = call(api, "POST", "/studio/prepay", {"pid": pid2, "order": order})
+    assert b["credit_used"] == 3.0 and prof()["credit_usd"] == 0
+    code, b = call(api, "POST", "/studio/prepay", {"pid": pid2, "order": order})  # he closed the page and comes back
+    assert b["credit_used"] == 3.0 and prof()["credit_usd"] == 0 and len(prof()["prepaid"]) == 2
+    api.prepay_paid(pid2, user["sub"], {"payment_intent": "pi2"})
+    call(api, "GET", f"/studio/preview/{pid2}")
+    cost = round(api.preview_drawn(pid2) * api.picture_price("docu"), 2)
+    code, b = call(api, "POST", "/studio/prepay/stop", {"pid": pid2})
+    assert code == 200 and b["pictures_usd"] == cost and b["back_usd"] == round(price - cost, 2) and prof()["credit_usd"] == b["back_usd"]
+    assert call(api, "POST", "/studio/prepay/stop", {"pid": pid2})[0] == 404
+    # a payment that was never finished: the credit comes back
+    p3 = prof()
+    p3["prepaid"]["1231-000000-abcdef"] = {"usd": 9, "credit": 2, "status": "waiting", "at": 0}
+    api._put(f"{api.P}users/{user['sub']}/profile.json", p3)
+    before = p3["credit_usd"]
+    call(api, "GET", "/studio/me")
+    assert prof()["credit_usd"] == round(before + 2, 2) and "1231-000000-abcdef" not in prof()["prepaid"]
+
+
+def test_free_pictures_once_for_a_person(api, monkeypatch):
+    """🆓 Dec 31: a new email on the same computer, or with the same story, gets no second free set; one limit a day for everybody together."""
+    _paint_set(api, monkeypatch)
+    U = lambda k: {"sub": f"{k}" * 8 + "-1111-1111-1111-" + f"{k}" * 12, "email": f"{k}@x.org", "name": "A", "admin": False, "ip": "9.9.9.9"}
+    assert api.free_stop(U(1), "story one", "pc1") is None
+    api.free_note(U(1), "story one", "pc1")
+    assert api.free_stop(U(2), "another", "pc1") == "used" and api.free_stop(U(2), "story one", "pc2") == "used" and api.free_stop(U(2), "another", "pc2") is None
+    for k in (2, 3, 4):
+        api.free_note(U(k), f"s{k}", f"pc{k}")
+    assert api.free_stop(U(5), "s5", "pc5") == "used" and api.free_stop({**U(5), "ip": "8.8.8.8"}, "s5", "pc5") is None
+    api._put(api.P + "config/free.json", {"day_usd": 0.05})
+    api.free_day(4)
+    assert api.free_stop({**U(5), "ip": "8.8.8.8"}, "s5", "pc5") == "today"
+
+
+def test_examples_in_every_language_and_rotating_pictures(api, monkeypatch):
+    """🌍🔁 Dec 31 (Fik): English first, every language its own example; two friends who tap the same idea get different pictures."""
+    put = lambda k, v=b"x": api.s3.put_object(Bucket=api.BUCKET, Key=k, Body=v)
+    put(f"{api.P}samples/docu.mp4")  # from before the languages: Tigrinya
+    api._put(f"{api.P}samples/docu.json", {"title": "old"})
+    get = lambda l: call(api, "GET", "/studio/samples", None, query={"lang": l})[1]["samples"]
+    assert get("so")["docu"]["lang"] == "ti"
+    put(f"{api.P}samples/docu.en.mp4")
+    put(f"{api.P}samples/docu.so.mp4")
+    assert get("so")["docu"]["lang"] == "so" and get("sw")["docu"]["lang"] == "en" and get("ti")["docu"]["title"] == "old"
+    api.samples_set({"action": "remove", "kind": "docu", "lang": "ti"})
+    assert set(api.samples_have()["docu"]) == {"en", "so"}
+    pic = lambda k: f"{api.P}uploads/prev-1231-000000-aaaaaa-pic_{k}-0.png"
+    monkeypatch.setattr(api, "to_language", lambda lines, a, b: [f"{b}:{x}" for x in lines])
+    b = json.loads(api.ideas_save({"write": True, "ideas": [{"text": {"en": "Fighters at the border"}, "pics": [pic(0), pic(1), pic(2), f"{api.P}uploads/real-x.jpg", "bad"]}]})["body"])["ideas"][0]
+    assert b["text"]["so"] == "so:Fighters at the border" and len(b["pics"]) == 3  # no real photo of a person
+    tap = lambda seen="": call(api, "GET", f"/studio/ideas/{b['id']}", None, query={"seen": seen})[1]["k"]
+    assert [tap(), tap(), tap(), tap()] == [0, 1, 2, 0]
+    assert tap("1") == 2 and call(api, "GET", "/studio/ideas")[1]["ideas"][0]["n"] == 3
+
+
+def test_a_missing_place_is_never_silent(api, monkeypatch):
+    """🗺️ Dec 31 (his film: al-Fashaga and ጌሳን were missing)."""
+    monkeypatch.setattr(api, "_osm_place", lambda *a: None)
+    monkeypatch.setattr(api, "_wiki_place", lambda *a: None)
+    assert api.find_place("Kassala, Sudan") and api.find_place("ከረን") == api.find_place("Keren, Eritrea") and api.find_place("Minneapolis, USA")[0] == 44.98
+    assert api.find_place("Atbara river", (14.1, 36.1))[0] < 15 < api.find_place("Atbara, Sudan")[0]  # the river near the story, not the town far in the north
+    monkeypatch.setattr(api, "in_english", lambda names, *a: ["Geissan, Sudan"])
+    monkeypatch.setattr(api, "local_names", lambda names, *a, **k: names)
+    r = call(api, "POST", "/studio/places", {"q": "ጌሳን sudan", "lang": "ti"})[1]
+    assert r == {"found": True, "lat": 10.78, "lon": 34.8, "name": "ጌሳን"}
+    lost = []
+    got = api.shot_places([{"name": "Gallabat", "en": "Gallabat, Sudan", "role": "name"}, {"name": "Xyzzy", "en": "Xyzzy, Sudan", "role": "name"}], None, lost)
+    assert [p["name"] for p in got] == ["Gallabat"] and lost == ["Xyzzy"]
+    assert api.lost_places([{"n": 5, "name": "A"}, {"n": 2, "name": "A"}]) == [{"n": 2, "name": "A"}]
+    m = lambda n, *at: {"n": n, "gfx": {"type": "map", "places": [{"name": "x", "lat": a, "lon": 1} for a in at]}}
+    assert [x["n"] for x in api.fewer_maps([m(1, 1), m(2, 2), m(5, 1), m(9, 3), m(12, 4), m(15, 5)], [0] * 24)] == [1, 9, 12]
+
+
+def test_new_3d_scenes(api):
+    """🚂🛖🚁 Dec 31 (Fik: "every 3D drawing should be included now")."""
+    for shot, key in (({"id": "train"}, "3d/train-passenger-side-morning"), ({"id": "village", "cam": "street", "light": "night"}, "3d/village-street-morning"), ({"id": "heli", "kind": "rescue", "cam": "drone", "light": "evening"}, "3d/heli-rescue-drone-evening"),
+                      ({"id": "tank", "cam": "front"}, "3d/tank-front-morning"), ({"id": "march", "force": "army"}, "3d/march-side-army-morning")):
+        f = api.shot_make(shot)
+        assert f["key"] == key and f["seconds"] == 8 and api.shot_min(f["shot"]) == api.SHOT_GPU_MIN[shot["id"]]

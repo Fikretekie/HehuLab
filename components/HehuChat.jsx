@@ -113,7 +113,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
   const clipRef = useRef(null); // 📼 Dec 24: my own intro / outro video
   const clipPart = useRef("intro");
   useEffect(() => { listRef.current?.scrollTo({ top: messages.length ? 1e9 : 0, behavior: "smooth" }); }, [messages, busy, pictures.filter((p) => p.changing).length, summary.plan_failed, summary.drawing, Boolean(extraCard)]);
-  const asMsg = (a) => ({ role: "assistant", content: a.text, q: a.text, left: a.left || 0, typed: a.typed || "", card: a.card || "", clip: a.clip || null, thumbs: a.thumbs || null, preview: a.preview || null, chips: a.chips.map((c) => c.label), acts: Object.fromEntries(a.chips.map((c) => [c.label, c.act])) });
+  const asMsg = (a) => ({ role: "assistant", content: a.text, q: a.text, left: a.left || 0, soon: a.next || [], typed: a.typed || "", card: a.card || "", clip: a.clip || null, thumbs: a.thumbs || null, preview: a.preview || null, chips: a.chips.map((c) => c.label), acts: Object.fromEntries(a.chips.map((c) => [c.label, c.act])) });
   const shown = messages.length ? messages : start ? [asMsg(start)] : []; // 💬 Dec 29: the page knows what is chosen already (a card was opened) and asks only the next thing
   // ✕ Dec 26 (Fik: "there is no remove button"): it stays on the graphics after the question is answered (only for the story of now)
   const storyAt = shown.map((m) => m.role === "user" && String(m.content || "").length > 280).lastIndexOf(true);
@@ -301,9 +301,9 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
         if (nx?.ask) { ask2 = nx.ask; extra = { preview: nx.preview || null, side: nx.side, pick: nx.pick || null }; }
       }
       setMessages([...list, ask2
-        ? { role: "assistant", content: [pasteAsk && /\?/.test(r.say || "") ? "" : r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra, preview: extra.preview || ask2.preview || null }
+        ? { role: "assistant", content: [pasteAsk && /\?/.test(r.say || "") ? "" : r.say, story, ask2.text].filter(Boolean).join("\n\n"), chips: ask2.chips.map((c) => c.label), acts: Object.fromEntries(ask2.chips.map((c) => [c.label, c.act])), q: ask2.text, left: ask2.left || 0, soon: ask2.next || [], typed: ask2.typed || "", card: ask2.card || "", clip: ask2.clip || null, thumbs: ask2.thumbs || null, notes, guides, ...extra, preview: extra.preview || ask2.preview || null }
         : openQ && !moved // the open question comes back with its buttons (or its song list / sample card)
-          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, typed: openQ.typed, card: openQ.card, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
+          ? { role: "assistant", content: [r.say, `👉 ${openQ.q || "Please tap one:"}`].filter(Boolean).join("\n\n"), chips: openQ.chips, acts: openQ.acts, q: openQ.q, left: openQ.left, soon: openQ.soon || [], typed: openQ.typed, card: openQ.card, clip: openQ.clip, thumbs: openQ.thumbs, pick: openQ.pick, guides: openQ.guides, preview: openQ.preview, side: openQ.side, notes }
           : { role: "assistant", content: r.say, chips: r.chips || [], notes }]);
     } catch (e) {
       setErr(e.message);
@@ -388,7 +388,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
                   {m.role === "assistant" && k === shown.length - 1 && !busy && (m.chips || []).length > 0 && ( // 👉 Dec 25 (Fik: "nothing happens, we are stuck"): it must look like YOUR turn
                     <div className={`mt-3 ${m.acts ? "rounded-2xl border-2 border-sun bg-sun/10 p-4" : ""}`}>
                       {m.acts && <p className="mb-3 flex flex-wrap items-center gap-x-2 text-base font-extrabold"><span className="animate-bounce">👉</span> {["title_is", "motion_typed", "big_scene"].includes(m.typed) && (m.chips || []).length > 1 ? (m.typed === "title_is" ? "Your turn — tap one, or type your own below:" : "Your turn — tap one, or type any number below:") : m.typed === "script_is" ? "Your turn — paste or type your script in the box below:" : m.typed === "idea_is" ? "Your turn — type your idea below, or tap one:" : m.typed ? "Your turn — type it below:" : "Your turn — tap one:"}
-                        {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}</span>}</p>}
+                        {m.left > 0 && <span className="text-sm font-semibold text-muted">{m.left === 1 ? "last question" : `${m.left} short questions left`}{m.soon?.length > 0 ? `. Still to come: ${m.soon.join(", ")}` : ""}</span>}</p>}
                       {m.card === "kinds" ? ( // 💬 Dec 29 (Fik: "all the features should be in there"): every Studio card
                         <div className="grid gap-2 sm:grid-cols-2">
                           {m.chips.map((c) => { const p = PICKS.find((x) => `${x.pic} ${x.title}` === c); return (

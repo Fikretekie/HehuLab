@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🛠️ HehuLab — 8 seconds of 3D film by Blender on our video machine (Dec 28, Fik: "that's the look I want"). Nothing changes for customers.
 #   bash ~/scene3d_test.sh start          -> makes the Gallabat film, shows live progress, prints a page to watch it
-#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship | war (300 pickups + 500 bikes) -> a new scene (Dec 29) · start fire | fire-night | burn | strike | strike-air | retreat | bridge | falls -> battle and bridge (Dec 30) · start drone | side | gunner | shoulder -> a new camera
+#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship | train | village | heli | tank | march | war (300 pickups + 500 bikes) -> a new scene (Dec 29) · start fire | fire-night | burn | strike | strike-air | retreat | bridge | falls -> battle and bridge (Dec 30) · start drone | side | gunner | shoulder -> a new camera
 #   bash ~/scene3d_test.sh card <order>   -> this film plays on the "3D films" card of the Studio page
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
@@ -18,7 +18,7 @@ if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
   [ "$ON" = "0" ] || { echo "🟡 STOP: the video machine is on now. Wait about 5 minutes after your last film and run this again. Nothing was started."; exit 1; }
   echo "1. Putting the 3D test on our server (11 files)..."
-  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py scene3d_world.py scene3d_battle.py world_map.py map_water.py scene3d_job.py worker.py"
+  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py scene3d_world.py scene3d_battle.py scene3d_land.py world_map.py map_water.py scene3d_job.py worker.py"
   for F in $FILES; do curl -fsSL $RAW/worker/$F -o $D/$F || { echo "   STOP: GitHub did not answer. Nothing was started."; exit 1; }; done
   grep -q 'def do_scene3d' $D/worker.py && grep -q 'CLEANER' $D/scene3d_job.py && grep -q 'ALL_DONE' $D/scene3d_scene.py || { echo "   STOP: GitHub gave an old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
   for F in $FILES; do aws s3 cp $D/$F s3://$B/${P}worker/$F --only-show-errors || { echo "   STOP: a file could not be saved. Nothing was started."; exit 1; }; done; echo "   ✓ done"
@@ -39,7 +39,8 @@ if what == "map":
 if what == "map-en":  # the film for the "3D films" card: English names, and the cars start at the border town (Fik, Dec 29: Ethiopia denies they came from its side)
     shot = {"id": "map", "lang": "en", "force": "wrap", "who": "RSF", "places": [{"name": n, "lat": a, "lon": o, "role": r} for n, a, o, r in (("Gallabat", 12.97, 36.12, "road"), ("Doka", 13.52, 35.77, "attack"), ("El Gedaref", 14.04, 35.38, "name"))]}
 world = {"city": ("cars", {"place": "city", "cam": "follow"}), "night": ("cars", {"place": "city", "cam": "follow", "light": "night"}), "highway": ("cars", {"place": "highway", "cam": "follow"}), "plane": ("plane", {"kind": "airliner", "act": "fly"}), "takeoff": ("plane", {"kind": "airliner", "act": "takeoff"}),
-         "jet": ("plane", {"kind": "fighter", "act": "fly"}), "ship": ("ship", {"kind": "cargo", "cam": "side"}), "warship": ("ship", {"kind": "warship", "cam": "side"})}
+         "jet": ("plane", {"kind": "fighter", "act": "fly"}), "ship": ("ship", {"kind": "cargo", "cam": "side"}), "warship": ("ship", {"kind": "warship", "cam": "side"}),
+         "train": ("train", {"kind": "passenger", "cam": "side"}), "village": ("village", {"cam": "drone"}), "heli": ("heli", {"kind": "transport", "cam": "side"}), "tank": ("tank", {"cam": "side"}), "march": ("march", {"cam": "side", "force": "wrap"})}
 battle = {"fire": ("battle", "fire", "ground", "morning"), "fire-night": ("battle", "fire", "ground", "night"), "burn": ("battle", "burn", "ground", "noon"), "strike": ("battle", "strike", "ground", "morning"), "strike-air": ("battle", "strike", "drone", "morning"),
           "retreat": ("battle", "retreat", "ground", "evening"), "bridge": ("bridge", "whole", "ground", "morning"), "falls": ("bridge", "falls", "ground", "morning")}
 if what in battle:  # Dec 30

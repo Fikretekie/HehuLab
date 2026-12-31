@@ -3,7 +3,7 @@
 import ChangeWords, { changeWord } from "../../../components/ChangeWords";
 import EditChat from "../../../components/EditChat"; // 💬 Dec 30: the chatbot inside an edit
 import { cutSentences, matchSentences } from "../../../components/sentences";
-import { readBig, bigScenes, sayIn, noNumber, withWord } from "../../../components/bigGraphic";
+import { readBig, bigScenes, sayIn, noNumber, withWord, numberScenes, scenesWithNumbers } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
@@ -1494,6 +1494,7 @@ export default function StudioCreate() {
   const oldPicture = () => scenes.map((x, i) => ({ x, i })).filter(({ x }) => {
     const id = picId(x);
     if (!id || realPic(x) || x.footage || talkSeen[`${id}|${x.text}`]) return false;
+    if (!editBase && (pv?.texts || []).includes(x.text)) return false; // 🐞 Dec 31: these words are the ones the pictures were drawn for (a picture shared by two scenes knew only the first one's)
     const was = editBase ? (editBase.job.scenes || []).filter((y) => y.image === id).map((y) => y.text) : x.pic === null && pv?.stage === "drawing" && x.pv?.key && pvTextOf.current[id] ? [pvTextOf.current[id]] : [];
     return was.length > 0 && was.every((t) => newTalk(x.text, t));
   }).map(({ i }) => i);
@@ -1990,8 +1991,11 @@ export default function StudioCreate() {
   };
   const bigNumbersAsk = (type) => ({ typed: "big_numbers", text: type === "ring" ? "⭕ What percent, and what is it? Type it like this:\n67 ሰራዊት ሱዳን" : type === "count" ? "🔢 Which number, and what is it? Type it like this:\n250 ተሽከርከርቲ\nNo exact number? Type the word: ኣማኢት በረራታት" : type === "bar" ? "📊 Type 2 to 6 names with their numbers, then what it is. Type it like this:\nሱዳን = 40, ግብጺ = 25, ኢትዮጵያ = 12, ነፈርቲ"
     : "📈 Type 2 to 6 years with their numbers, then what it is. Type it like this:\n2023 = 10, 2024 = 25, 2025 = 45, ስደተኛታት", chips: [{ label: "← Back", act: { do: "big_back" } }] });
-  const bigSceneAsk = (g) => ({ typed: "big_scene", text: `On which scene should it show? Tap one, or type a scene number (1–${scenes.length}).`, preview: [{ demo: true, mine: true, gfx: g }],
-    chips: [...bigScenes(g, scenes).map((x) => ({ label: `Scene ${x.i + 1} · ${x.text.split(" ").slice(0, 7).join(" ")}…`, act: { do: "big_scene", text: String(x.i + 1), k: x.i + 1 } })), { label: "← Back", act: { do: "big_back" } }] });
+  const bigSceneAsk = (g) => { // (nobody has to know a scene number: whole sentences to tap)
+    const what = g.type === "count" ? g.word || g.to : g.type === "ring" ? `${g.percent}%` : "", said = what ? scenesWithNumbers(scenes).slice(0, 6) : [], l = said.length ? said : bigScenes(g, scenes);
+    return { typed: "big_scene", text: `${what ? `Your voice never says ${what}. ${said.length ? "These sentences of your story have a number." : ""}` : ""} Tap the sentence where it should show.`.trim(), preview: [{ demo: true, mine: true, gfx: g }],
+      chips: [...l.map((x) => ({ label: `“${x.text}”`, act: { do: "big_scene", text: String(x.i + 1), k: x.i + 1 } })), { label: "🚫 Leave it out", act: { do: "big_back" } }] };
+  };
   const bigNew = useRef(null); // the graphic the customer is typing right now
   // 🎞️ Dec 27 (Fik: "can the AI find and ask the customer: I found free footage, do you want to add or decline?"): nothing found = no question
   function footOpen() { const f = footRef.current; return FOOT_ASK_KINDS.includes(kindRef.current || kind) && f.sig === footSig() && (f.status === "working" || (f.status === "done" && f.offers.length > 0)); }
@@ -2004,10 +2008,11 @@ export default function StudioCreate() {
   };
   const ASKS = [...(POINT_KINDS.includes(kindRef.current || kind) && !gfxLook.none ? [["big", () => bigAsk()]] : []), ["title", () => titleAsk()], ...(ai3dOpen() ? [["ai3d", () => ai3dAsk()]] : []), ["motion", () => motionAsk()], ["music", () => musicAsk()], ["subs", () => subsAsk()], ["bell", () => bellAsk()], ["openClose", () => openCloseAsk()],
     ...(footOpen() ? [["footage", () => footAsk()]] : [])];
+  const ASK_NAMES = { big: "big graphic", title: "title", ai3d: "3D scenes", motion: "moving scenes", music: "music", subs: "subtitles", bell: "Subscribe", openClose: "opening and ending", footage: "free clips" }; // 🍰 Dec 31: he thought the title was forgotten
   const drawAsk = () => { // the next question that is still open + how many are left (Dec 25)
     if (threeAsk.current && (kindRef.current || kind) === "docu") { threeAsk.current = "draw"; return threeStart(); } // (the logo question was skipped: "my usual settings")
     const open = ASKS.filter(([k]) => !askedRef.current[k]);
-    return open.length ? { ...open[0][1](), left: open.length } : drawAskNow();
+    return open.length ? { ...open[0][1](), left: open.length, next: open.slice(1).map(([k]) => ASK_NAMES[k]).filter(Boolean) } : drawAskNow();
   };
   const subsAsk = () => { // 🔤 Dec 24 (Fik: "it never asked about subtitles")
     const sp = LANGS.find((x) => x.id === (langRef.current || lang))?.name || "the spoken language";
@@ -2143,10 +2148,11 @@ export default function StudioCreate() {
     const n = planParts().parts.length;
     const pay = (k) => (owner ? `👑 ${money(k * clipCost)}` : money(k * clipPrice(kind)));
     const no3d = !askedRef.current.ai3d && ai3dRef.current.status === "done" && !ai3dRef.current.offers.length && ai3dRef.current.sig === ai3dSig() ? "🛠️ I read your story: no scene clearly fits our 3D scenes, so there is no 3D.\n\n" : "";
-    return { text: `${no3d}How many of your ${n} scenes should really MOVE (AI video)? The other scenes get a free slow camera move. Most people pick ${n > 50 ? "5 to 10" : "3"}. More moving scenes = more waiting.`, typed: "motion_typed",
-      chips: [{ label: "🚫 None · free", act: { do: "motion_choice", k: 0 } }, ...motionSteps(n).map((k) => ({ label: `🎥 ${k} · ${pay(k)} · ${motionWait(k)}`, act: { do: "motion_choice", k } })),
-        { label: `🎬 All ${n} · ${pay(n)} · ${motionWait(n)}`, act: { do: "motion_choice", k: n } },
-        ...(SHOT_KINDS.includes(kindRef.current || kind) ? [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, ...(signedIn() ? [{ label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }] : []), { label: "❓ AI video or 3D?", act: { do: "motion_help" } }] : [])] };
+    const in3d = scenes.filter((x) => x.footage?.shot).length || shotWait.current.length, rest = n - in3d, pickK = motionSteps(n).find((k) => k >= (n > 50 ? 10 : n > 20 ? 5 : 3)) || motionSteps(n)[0];
+    return { text: `${no3d}${in3d ? `✅ Your ${in3d} scene${in3d === 1 ? "" : "s"} in 3D ${in3d === 1 ? "is" : "are"} saved. Now the other ${rest} picture${rest === 1 ? "" : "s"}: how many should MOVE (AI video)?` : `How many of your ${n} scenes should really MOVE (AI video)?`} The other scenes get a free slow camera move. Most people pick ${n > 50 ? "5 to 10" : "3"}. More moving scenes = more waiting.`, typed: "motion_typed",
+      chips: [{ label: "🚫 None · free", act: { do: "motion_choice", k: 0 } }, ...motionSteps(n).map((k) => ({ label: `${k === pickK ? "⭐ " : "🎥 "}${k} · ${pay(k)} · ${motionWait(k)}${k === pickK ? " · our pick" : ""}`, act: { do: "motion_choice", k } })),
+        { label: `🎬 All ${rest} · ${pay(rest)} · ${motionWait(rest)}`, act: { do: "motion_choice", k: rest } },
+        ...(SHOT_KINDS.includes(kindRef.current || kind) ? [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, ...(signedIn() && !askedRef.current.ai3d && !in3d ? [{ label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }] : []), { label: "❓ AI video or 3D?", act: { do: "motion_help" } }] : [])] };
   };
   const musicAsk = () => ({ text: "Which background music?",
     chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
@@ -2650,6 +2656,12 @@ export default function StudioCreate() {
           const type = bigNew.current?.type || "count", g = readBig(type, a.text);
           if (!g) return { warn: `I could not read this: “${String(a.text || "").slice(0, 60)}”. Please type it like the example.`, ask: bigNumbersAsk(type) };
           bigNew.current = g;
+          const at = numberScenes(g, scenes), hit = at.find((x) => !scenes[x.i].gfx) || at[0]; // 📈 Dec 31: the voice says this number → it goes there by itself, at that moment
+          if (hit) {
+            const put = (l) => l.map((x, k) => (k !== hit.i ? x : { ...x, gfx: { ...g, say: hit.say }, gfxAsk: "", ...(x.gfx ? { gfxOff: { gfx: x.gfx, ask: x.gfxAsk || "" } } : {}) }));
+            setScenes(put); bigNew.current = null;
+            return { note: `${BIG[type][0]} ${gfxSummary(g)}: it comes on scene ${hit.i + 1}, exactly when the voice says “${hit.say}”.${scenes[hit.i].gfx ? " (The graphic that was there is in “Removed graphics”.)" : ""}`, ask: bigAsk(put(scenes)) };
+          }
           return { note: `${BIG[type][0]} ${gfxSummary(g)}`, ask: bigSceneAsk(g) };
         }
         case "big_scene": {
@@ -2948,9 +2960,12 @@ export default function StudioCreate() {
   })();
   const capCard = (s) => capCards[scenes.indexOf(s)] || null;
   // ✕ ↩ Dec 25 (Fik): take one graphic off the video — it waits in "Removed graphics" and can come back
-  const gfxRemove = (i) => setScenes((l) => l.map((x, k) => { const g = x.gfx || capCards[k]; return k === i && g ? { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: g, ask: x.gfxAsk || "" } } : x; }));
+  const gfxRemove = (i) => setScenes((l) => l.map((x, k) => { const g = x.gfx || capCards[k]; return k === i && g ? { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: g, ask: x.gfxAsk || "" } } : !x.gfx && !capCards[k] && !x.noCap ? { ...x, noCap: true } : x; })); // (Dec 31: taking one off brought small place cards on other scenes)
+  // 🔴 Dec 31 (his 49-scene film): a moving map fills the whole screen, so on a 3D scene, a real clip or an AI video it would hide a film that is paid → it waits in "Removed graphics"
+  const mapHides = (x) => x.gfx?.type === "map" && (Boolean(x.footage) || Boolean(x.motion)) && !(editBase?.job.scenes || []).some((y) => y.text === x.text && y.gfx?.type === "map" && Boolean(y.motion) === Boolean(x.motion) && (y.footage?.key || "") === (x.footage?.key || ""));
+  useEffect(() => { if (scenes.some(mapHides)) setScenes((l) => l.map((x) => (mapHides(x) ? { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: x.gfx, ask: x.gfxAsk || "" }, noCap: true } : x.gfx || capCards[l.indexOf(x)] || x.noCap ? x : { ...x, noCap: true }))); }, [scenes]); // eslint-disable-line react-hooks/exhaustive-deps
   const gfxSpot = (i, spot) => setScenes((l) => l.map((x, k) => (k === i && x.gfx ? { ...x, gfx: { ...x.gfx, spot } } : x)));
-  const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
+  const gfxBack = (i) => setScenes((l) => l.map((x, k) => (k === i && x.gfxOff && !mapHides({ ...x, gfx: x.gfxOff.gfx }) ? { ...x, gfx: x.gfxOff.gfx, gfxAsk: x.gfxOff.ask, gfxOff: null } : x)));
   const gfxList = scenes.map((x, i) => ({ i, gfx: x.gfx || capCards[i] || null, own: Boolean(x.gfx), ask: x.gfxAsk || "" })).filter((x) => x.gfx);
   const gfxGone = scenes.map((x, i) => ({ i, gfx: x.gfxOff?.gfx, ask: noNumber(x.gfxOff?.gfx, x.gfxOff?.ask) ? x.gfxOff.ask || "The number is missing" : "" })).filter((x) => x.gfx);
   const [gfxAt, setGfxAt] = useState(1); // ➕ Dec 27: steps or a map, added by hand to one scene

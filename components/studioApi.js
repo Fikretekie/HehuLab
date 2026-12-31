@@ -27,8 +27,8 @@ export const clipCostUsd = (rate = GPU_RATE) => (COST.clip_min / 60) * rate * CO
 export const picturePrice = (style) => r4(pictureCost() * timesCost(style));
 export const clipPrice = (style, rate = GPU_RATE) => r4(clipCostUsd(rate) * timesCost(style));
 // 🛠️ Dec 28: a 3D scene (8 seconds, Blender on our GPU). The same minutes as SHOT_GPU_MIN on the server.
-export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18, battle: 24, bridge: 18 };
-export const shotMin = (shot) => (SHOT_GPU_MIN[["border", "map", "cars", "plane", "ship", "battle", "bridge"].includes(shot.id) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
+export const SHOT_GPU_MIN = { border: 9, few: 11, many: 15, army: 22, war: 32, map: 24, cars: 16, plane: 18, ship: 18, battle: 24, bridge: 18, train: 18, village: 20, heli: 16, tank: 18, march: 20 };
+export const shotMin = (shot) => (SHOT_GPU_MIN[(shot.id !== "convoy" && SHOT_GPU_MIN[shot.id]) ? shot.id : shot.size] || SHOT_GPU_MIN.army) * (shot.cam === "clouds" ? 1.7 : 1);
 // 🛠️ Dec 31: a 3D film that stands on several scenes is drawn once, so it is paid once (shots_once on the server)
 const steady = (x) => (Array.isArray(x) ? x.map(steady) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, steady(x[k])])) : x);
 export const shotKey = (shot) => JSON.stringify(steady(shot));

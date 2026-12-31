@@ -3601,7 +3601,7 @@ def do_video(jobs, jid, job, work):
             t_ = at_ + say_time(sc.get("text", ""), sc["gfx"].get("say"), dur[i], 0.5)
             straps.append((t_, min(at_ + dur[i], t_ + 6.0)))
         if (sc.get("footage") or {}).get("credit"):  # 🎞️
-            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, SHOT_MARKS.get(job.get("lang"), sc["footage"]["credit"]) if sc["footage"].get("shot") else "Video: " + sc["footage"]["credit"]))
+            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, (MAYBE_MARKS.get(job.get("lang"), MAYBE_MARKS["en"]) if sc["footage"].get("maybe") else SHOT_MARKS.get(job.get("lang"), sc["footage"]["credit"])) if sc["footage"].get("shot") else "Video: " + sc["footage"]["credit"]))
         at_ += dur[i]
     sign = stage_print(job, dur)
     stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
@@ -3887,6 +3887,8 @@ def do_avatartest(jobs, jid, job, work):
 
 # 🔤 Dec 31 (Fik: "the map should be Tigrinya only"): the words on a 3D scene in the film's language (Fik checks the Tigrinya)
 SHOT_MARKS = {"ti": "ብ3D ዳግም ዝተሰርሐ ምስሊ · ብAI", "am": "በ3D እንደገና የተሰራ ምስል · በAI", "so": "Dib-u-dhis 3D ah · AI ayaa sameeyay", "sw": "Imeundwa upya kwa 3D · kwa AI"}
+# ❓ Dec 31: a scene about something that did NOT happen (a plan, a fear, a question) must not say "reconstruction"
+MAYBE_MARKS = {"en": "Scenario · 3D made with AI", "ti": "ተኽእሎ · ብ3D · ብAI", "am": "ሊሆን የሚችል · በ3D · በAI", "so": "Wax dhici kara · 3D · AI", "sw": "Hali inayowezekana · 3D · AI"}
 SHOT_HIT = {"strike": 3.1, "falls": 2.5}  # 💥 the second of the explosion (HIT_T in scene3d_battle.py, HIT in battle_sound.py)
 MAP_VERSION = 3  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 WORLD_VERSION = 1  # 🚗✈️🚢 (the same for scene3d_world.py)
@@ -3908,8 +3910,8 @@ def shot_file(shot):
     if shot.get("id") == "map":  # 🗺️ the same places = the same film
         import hashlib
         return "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
-    if shot.get("id") in ("cars", "plane", "ship"):
-        return "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
+    if shot.get("id") in ("cars", "plane", "ship", "train", "village", "heli", "tank", "march"):
+        return "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "force", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
     if shot.get("id") in ("battle", "bridge"):  # 🔥🌉 Dec 30
         return "-".join(str(shot[k]) for k in ("id", "act", "cam", "force", "light") if shot.get(k)) + f"-v{BATTLE_VERSION}.mp4"
     return "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
