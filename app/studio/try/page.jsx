@@ -17,7 +17,7 @@ export default function FreeTry() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="mx-auto max-w-6xl px-6 pb-20 pt-8"><p className="text-xl font-bold">Opening the Studio…</p></main>
+      <main className="mx-auto max-w-7xl px-6 pb-20 pt-8"><p className="text-xl font-bold">Opening the Studio…</p></main>
     </>
   );
 }

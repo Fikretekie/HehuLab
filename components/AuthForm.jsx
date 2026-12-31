@@ -137,7 +137,7 @@ export default function AuthForm({ mode, area = "edu" }) {
     <>
       <SiteHeader area={area} />
       <main className="bg-soft">
-        <div className="wrap grid items-center gap-10 py-14 md:grid-cols-[1fr_0.9fr]">
+        <div className="wrap-studio grid items-center gap-10 py-14 md:grid-cols-[1fr_0.9fr]">
           <section className="card mx-auto w-full max-w-lg p-8">
             <p className="eyebrow text-brand">
               {studio ? (signup ? "🎬 HehuLab Studio · for creators" : "🎬 HehuLab Studio") : signup ? "For parents and grown-up learners" : "Welcome back"}
@@ -234,7 +234,7 @@ export default function AuthForm({ mode, area = "edu" }) {
               )}
               {note && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-bold text-accent">{note}</p>}
               {(studio || real) && signup && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <label className="grid gap-1.5 font-extrabold">
                     Country
                     <select value={country} onChange={(e) => setCountry(e.target.value)}

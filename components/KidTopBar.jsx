@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Logo from "./Logo";
 import { usePathname } from "next/navigation";
 import { langOf, useKid } from "./KidState";
 import { Star } from "./Icons";
@@ -29,8 +30,7 @@ export default function KidTopBar() {
     <header className="sticky top-0 z-10 border-b-2 border-line bg-white">
       <div className="wrap flex flex-wrap items-center justify-between gap-4 py-3">
         <Link href="/education/" className="flex items-center gap-2.5">
-          <span className="rounded-xl bg-brand px-2.5 py-0.5 font-geez text-lg font-bold text-white">ሀሁ</span>
-          <span className="font-display text-2xl font-bold">HehuLab</span>
+          <Logo />
         </Link>
         <nav aria-label="App" className="flex flex-wrap gap-1 text-[15px] font-extrabold">
           {MENU.map(([href, name]) => (

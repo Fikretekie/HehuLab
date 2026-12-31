@@ -1,3 +1,4 @@
+import Logo from "../../components/Logo";
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
 import { Goat, Sheep, Camel } from "../../components/Avatars";
@@ -118,7 +119,7 @@ export default function Home() {
       <footer className="border-t border-line bg-panel/60">
         <div className="wrap flex flex-wrap items-center justify-between gap-4 py-7 text-sm text-muted">
           <span className="flex items-center gap-2 font-bold text-ink">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand font-geez text-[rgb(var(--c-on-brand))]">ሀ</span> HehuLab
+            <Logo word="text-lg" />
           </span>
           <span>Heritage languages for the next generation. Our AI voices are made from real family voices.</span>
           <span>Mesob International · <a href="/privacy/" className="hover:text-ink">Privacy</a> · <a href="/terms/" className="hover:text-ink">Terms</a></span>

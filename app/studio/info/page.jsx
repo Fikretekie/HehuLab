@@ -1,5 +1,6 @@
 import Link from "next/link";
 import SiteHeader from "../../../components/SiteHeader";
+import StudioFooter from "../../../components/StudioFooter";
 import StudioPrices from "../../../components/StudioPrices";
 
 // 🎬 HehuLab Studio — "How it works & prices" (Dec 14: moved here from the Studio home, which Fik wanted simple:
@@ -31,9 +32,9 @@ export default function StudioInfo() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="pb-24">
+      <main className="pb-12">
         {/* 2b. Free try */}
-        <section className="wrap py-6">
+        <section className="wrap-studio py-6">
           <div className="flex flex-wrap items-center justify-between gap-6 rounded-xl3 border-2 border-good/50 bg-good/10 p-8">
             <div>
               <p className="mb-1 text-3xl font-bold">🎁 Try it free first</p>
@@ -48,11 +49,11 @@ export default function StudioInfo() {
         </section>
 
         {/* 3. How daily news works */}
-        <section id="how" className="wrap scroll-mt-6 py-14">
-          <div className="card p-8 lg:p-12">
+        <section id="how" className="wrap-studio scroll-mt-6 py-8">
+          <div className="card p-8">
             <p className="chip mb-4">📰 Daily news</p>
             <h2 className="mb-2 text-4xl font-bold">How it works: 4 easy steps</h2>
-            <p className="mb-10 text-lg text-muted">Your first news video takes about 10 minutes. After that, even less.</p>
+            <p className="mb-7 text-lg text-muted">Your first news video takes about 10 minutes. After that, even less.</p>
             <ol className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
               {STEPS.map((s) => (
                 <li key={s.n} className="relative">
@@ -65,7 +66,7 @@ export default function StudioInfo() {
                 </li>
               ))}
             </ol>
-            <div className="mt-10 flex flex-wrap items-center gap-4">
+            <div className="mt-7 flex flex-wrap items-center gap-4">
               <Link href="/studio/create/?kind=news" className="btn-brand px-7 text-lg">Try it now →</Link>
               <span className="text-muted">Add intro, outro and short breaks between stories too.</span>
             </div>
@@ -73,7 +74,7 @@ export default function StudioInfo() {
         </section>
 
         {/* 4. Who it is for */}
-        <section className="wrap py-10">
+        <section className="wrap-studio py-6">
           <h2 className="mb-8 text-4xl font-bold">Made for our community</h2>
           <div className="grid gap-4 md:grid-cols-3">
             {FOR.map((f) => (
@@ -87,12 +88,12 @@ export default function StudioInfo() {
         </section>
 
         {/* 6. Prices, simply */}
-        <section id="prices" className="wrap scroll-mt-6 py-10">
+        <section id="prices" className="wrap-studio scroll-mt-6 py-6">
           <StudioPrices />
         </section>
 
         {/* 7. Questions */}
-        <section className="wrap py-10">
+        <section className="wrap-studio py-6">
           <h2 className="mb-6 text-4xl font-bold">Questions</h2>
           <div className="grid gap-3 lg:grid-cols-2">
             {FAQ.map(([q, a]) => (
@@ -107,13 +108,13 @@ export default function StudioInfo() {
         </section>
 
         {/* 8. Last call */}
-        <section className="wrap pt-10">
-          <div className="rounded-xl3 bg-brand p-10 text-center text-white lg:p-14">
+        <section className="wrap-studio pt-6">
+          <div className="rounded-xl3 border border-brand/50 bg-gradient-to-br from-[#12305c] to-[#0c1a30] p-10 text-center">
             <h2 className="mb-3 text-4xl font-bold">Ready to make your first news?</h2>
-            <p className="mb-8 text-lg text-white/85">Write it, add your pictures, and watch it come to life.</p>
+            <p className="mb-8 text-lg text-muted">Write it, add your pictures, and watch it come to life.</p>
             <div className="flex flex-wrap justify-center gap-3">
-              <Link href="/studio/try/" className="btn-sun px-8 text-lg">🎁 Try it free</Link>
-              <Link href="/studio/create/?kind=news" className="btn-line border-white/40 bg-transparent px-8 text-lg text-white">📰 Make my daily news</Link>
+              <Link href="/studio/try/" className="btn-brand px-8 text-lg">🎁 Try it free</Link>
+              <Link href="/studio/create/?kind=news" className="btn-line bg-transparent px-8 text-lg">📰 Make my daily news</Link>
             </div>
           </div>
           <p className="mt-8 text-center">
@@ -121,13 +122,7 @@ export default function StudioInfo() {
           </p>
         </section>
       </main>
-      <footer className="bg-ink text-white">
-        <div className="wrap flex flex-wrap justify-between gap-4 py-8 text-sm">
-          <span className="font-display text-xl font-bold">HehuLab Studio</span>
-          <span>Our presenters and voices are made by AI. Every video is marked “Made with AI”.</span>
-          <span>Mesob International · <Link href="/privacy/" className="underline">Privacy</Link> · <Link href="/terms/" className="underline">Terms</Link></span>
-        </div>
-      </footer>
+      <StudioFooter />
     </>
   );
 }

@@ -31,7 +31,7 @@ export default function StudioUser({ menu = false }) { // menu = "My plan" + the
     return (
       <>
         <a href="/studio/login/" className="hover:text-brand">Log in</a>
-        <a href="/studio/try/" className="btn-brand px-5 py-2.5">Try it free</a>
+        <a href="/studio/try/" className={menu ? "rounded-xl border border-line px-4 py-2 text-sm font-bold hover:border-brand hover:text-brand" : "btn-brand px-5 py-2.5"}>Try it free</a>
       </>
     );
   }
@@ -40,7 +40,7 @@ export default function StudioUser({ menu = false }) { // menu = "My plan" + the
     const item = "block w-full rounded-lg px-3 py-2 text-left hover:bg-soft hover:text-brand";
     return (
       <span className="flex items-center gap-4">
-        <a href="/account/" className="hover:text-brand" title="My plan and Studio credit">My plan</a>
+        <a href="/account/" className="hidden whitespace-nowrap hover:text-brand sm:inline" title="My plan and Studio credit">My plan</a>
         <span className="relative" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
           <button type="button" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2 hover:border-brand">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M5 21v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1" /></svg>

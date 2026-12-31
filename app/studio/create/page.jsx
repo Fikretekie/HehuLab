@@ -865,7 +865,7 @@ export default function StudioCreate() {
     try {
       setOldKey(Boolean(getKey()) || new URLSearchParams(window.location.search).get("owner") === "1");
       const w = JSON.parse(localStorage.getItem(WORDS_KEY) || "null");
-      if (signedIn() && w?.text && Date.now() - w.at < 24 * 3600 * 1000) setFirstWords(w.text);
+      if ((signedIn() || w?.home) && w?.text && Date.now() - w.at < 24 * 3600 * 1000) setFirstWords(w.text);
     } catch (e) { /* fine */ }
   }, []);
   const chatGate = (words) => { // true = stop, the window is open
@@ -3120,7 +3120,7 @@ export default function StudioCreate() {
     <>
       <SiteHeader area="studio" />
       {gateWindow}
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6">
         <AdMaker key={editBase?.id || "new"} easy={uiMode === "easy"} modeSwitch={editBase ? null : (
     <div className="flex rounded-full border-2 border-line p-1">
       {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
@@ -3143,7 +3143,7 @@ export default function StudioCreate() {
         fixFirst={fixAt} fix={pictureFix} />
           {gateWindow}
 
-      <main className={`mx-auto max-w-6xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
+      <main className={`mx-auto max-w-7xl px-6 ${chatOn ? "pb-4 pt-4" : "pb-40 pt-8"}`}>
         {draftNote && step !== 6 && !job && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
             <p className="font-bold">📝 Welcome back! We kept your unfinished video{draftNote.saved ? ` (saved ${new Date(draftNote.saved).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}. Carry on where you stopped.</p>
@@ -3573,7 +3573,7 @@ export default function StudioCreate() {
               <div>
                 {pvWorking && ( // ⏳ stays at the top of the window while the pictures are being drawn
                   <div className="fixed inset-x-0 top-0 z-40 border-b-2 border-brand bg-[#0b1a33] px-6 py-3 shadow-xl">
-                    <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4">
+                    <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4">
                       <span className="inline-block animate-spin text-xl">⏳</span>
                       <p className="font-extrabold text-white">{pv.stage === "describing" ? "🧠 Our AI is reading your story and planning the pictures…" + (pv.planned ? ` ${pv.planned} of ${pv.plan_total} scenes` : "")
                         : `🎨 Drawing your pictures… ${pvNowReady} of ${pvNowTotal} ready`}

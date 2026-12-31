@@ -1,4 +1,4 @@
-/** Gold night (dark, Dec 11 2026; was Ocean Blue): the colors and fonts the whole site uses. The color values live in app/globals.css. */
+/** Electric blue (dark, Dec 31 2026; before: Gold night, Ocean Blue): the colors and fonts the whole site uses. The color values live in app/globals.css. */
 module.exports = {
   content: ["./app/**/*.{js,jsx}", "./components/**/*.{js,jsx}"],
   theme: {
@@ -12,14 +12,14 @@ module.exports = {
         ink: "rgb(var(--c-ink) / <alpha-value>)",
         muted: "rgb(var(--c-muted) / <alpha-value>)",
         line: "rgb(var(--c-line) / <alpha-value>)",
-        sun: "#FFC93C",
+        sun: "rgb(var(--c-sun) / <alpha-value>)",
         good: { DEFAULT: "rgb(var(--c-good) / <alpha-value>)", soft: "rgb(var(--c-good-soft) / <alpha-value>)" },
         panel: "rgb(var(--c-panel) / <alpha-value>)",
       },
       fontFamily: {
-        display: ["Fraunces", "Georgia", "'Times New Roman'", "serif"],
+        display: ["'Space Grotesk'", "'Noto Sans Ethiopic'", "Inter", "system-ui", "sans-serif"],
         body: ["Inter", "Nunito", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-        library: ["'Playfair Display'", "Fraunces", "Georgia", "serif"], // My videos (Fik's design, Dec 29)
+        library: ["'Space Grotesk'", "'Noto Sans Ethiopic'", "Inter", "system-ui", "sans-serif"], // My videos (Fik's design, Dec 29)
         geez: ["'Noto Sans Ethiopic'", "Nyala", "'Abyssinica SIL'", "sans-serif"],
       },
       borderRadius: { xl2: "1.25rem", xl3: "1.75rem" },

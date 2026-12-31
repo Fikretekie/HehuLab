@@ -135,7 +135,7 @@ export default function Studio() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="wrap pb-24">
+      <main className="wrap-studio pb-24">
         <section className="py-10">
           <p className="eyebrow text-brand">HehuLab Studio</p>
           <div className="flex flex-wrap items-end justify-between gap-4">

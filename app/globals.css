@@ -2,36 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---------- Gold night theme (Fik, 2026-12-11, from his Figma design) ----------
-   Education and Studio share the Studio colors: deep night background, warm cream text, gold buttons.
+/* ---------- Electric blue theme (Fik, 2026-12-31, from his Figma design "A · Electric blue"; before: Gold night, git 6539501) ----------
+   Education and Studio share the colors: deep blue night, white-blue text, electric blue buttons, cyan for "your turn".
    Every site color is a variable here (tailwind.config.js reads them), so the whole site switches together.
    Values are "R G B" so Tailwind can add see-through (bg-brand/50). Printing uses the light colors below. */
 :root {
   color-scheme: dark;
-  --c-brand: 242 186 82;      /* gold: buttons, links */
-  --c-brand-dark: 224 160 50;
-  --c-on-brand: 26 22 14;     /* text on gold */
-  --c-accent: 232 138 92;     /* warm terracotta */
-  --c-accent-soft: 58 36 30;
-  --c-soft: 17 19 27;         /* page background */
-  --c-ink: 244 238 228;       /* main text (warm cream) */
-  --c-muted: 160 158 170;     /* grey text */
-  --c-line: 44 47 62;         /* borders */
-  --c-good: 98 196 132;       /* green */
-  --c-good-soft: 24 48 36;
-  --c-panel: 28 31 42;        /* cards */
+  --c-brand: 77 163 255;      /* electric blue: buttons, links */
+  --c-brand-dark: 124 190 255; /* the button under the mouse */
+  --c-on-brand: 5 14 28;      /* text on blue and cyan */
+  --c-sun: 53 224 230;        /* cyan: "your turn", play buttons, new (was yellow) */
+  --c-accent: 255 125 125;    /* problems */
+  --c-accent-soft: 58 26 36;
+  --c-soft: 10 13 20;         /* page background */
+  --c-ink: 236 243 252;       /* main text */
+  --c-muted: 154 170 194;     /* grey text */
+  --c-line: 38 53 78;         /* borders */
+  --c-good: 74 214 154;       /* green */
+  --c-good-soft: 14 48 42;
+  --c-panel: 17 25 40;        /* cards */
 }
 @media print {
   :root {
     color-scheme: light;
     --c-brand: 23 96 207; --c-brand-dark: 15 74 163; --c-accent: 184 68 28; --c-accent-soft: 255 237 229;
     --c-soft: 238 245 255; --c-ink: 16 37 66; --c-muted: 77 94 120; --c-line: 220 231 247;
-    --c-good: 31 138 76; --c-good-soft: 227 245 234; --c-panel: 255 255 255;
+    --c-sun: 18 128 150; --c-good: 31 138 76; --c-good-soft: 227 245 234; --c-panel: 255 255 255;
   }
 }
 
 @layer base {
   h1, h2, h3 { font-family: theme("fontFamily.display"); text-wrap: balance; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea { background-color: rgb(var(--c-soft)); }
   :focus-visible { outline: 3px solid theme("colors.accent.DEFAULT"); outline-offset: 2px; }
 }
 
@@ -41,7 +43,8 @@
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-extrabold transition; }
   .btn-brand { @apply btn bg-brand hover:bg-brand-dark; color: rgb(var(--c-on-brand)); }
   .btn-line { @apply btn border-2 border-line bg-white text-ink hover:border-brand; }
-  .btn-sun { @apply btn bg-sun text-ink hover:brightness-95; }
+  .btn-sun { @apply btn bg-sun hover:brightness-110; color: rgb(var(--c-on-brand)); }
+  .wrap-studio { @apply mx-auto max-w-7xl; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .chip { @apply inline-flex items-center gap-1.5 rounded-full bg-soft px-3 py-1.5 text-sm font-extrabold; }
   .card { @apply rounded-xl3 border-2 border-line bg-white; }
   .eyebrow { @apply text-xs font-extrabold uppercase tracking-[0.08em]; }
@@ -97,11 +100,12 @@
 
 /* ---------- Dark theme: pieces that set their own light colors ---------- */
 @media screen {
+  html { background: #0a0d14; }
   body {
     background:
-      radial-gradient(ellipse at 12% 0%, #2a2416 0, transparent 34%),
-      radial-gradient(ellipse at 90% 10%, #1f1d2c 0, transparent 30%),
-      linear-gradient(145deg, #0f1016, #12141b 55%, #14161e);
+      radial-gradient(ellipse at 50% -10%, rgb(45 110 210 / 0.38) 0, transparent 46%),
+      radial-gradient(ellipse at 95% 12%, rgb(30 170 190 / 0.16) 0, transparent 34%),
+      linear-gradient(180deg, #0a0f1a, #0a0d14 60%);
     background-attachment: fixed;
   }
   /* white cards → dark cards */
@@ -113,9 +117,9 @@
   .bg-ink\/60 { background-color: rgb(3 8 18 / 0.7); }
   .hover\:bg-black:hover { background-color: #000; }
   /* pale colored boxes → dark tints of the same color */
-  .bg-\[\#FFF4D6\], .bg-\[\#FFF1C2\], .bg-\[\#FFF6E9\] { background-color: #3a2f14; }
+  .bg-\[\#FFF4D6\], .bg-\[\#FFF1C2\], .bg-\[\#FFF6E9\] { background-color: #102f42; }
   .bg-\[\#FFE3D8\] { background-color: #3d241e; }
-  .bg-\[\#F3E2BF\] { background-color: #3b3020; }
+  .bg-\[\#F3E2BF\] { background-color: #14293f; }
   .bg-\[\#F1F8EC\], .bg-\[\#E6F4DC\], .bg-\[\#DDF6EA\] { background-color: #143428; }
   .bg-\[\#E7E9FF\] { background-color: #1f2452; }
   .bg-\[\#DCEBFF\] { background-color: #16305a; }
@@ -123,17 +127,19 @@
   .bg-\[\#E0F2EF\] { background-color: #123a38; }
   .from-\[\#CFE3FF\] { --tw-gradient-from: #16305a var(--tw-gradient-from-position); --tw-gradient-to: rgb(22 48 90 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
   .to-\[\#EEF5FF\] { --tw-gradient-to: #0b1528 var(--tw-gradient-to-position); }
-  .text-\[\#B07D00\] { color: #ffc93c; }
+  .text-\[\#B07D00\] { color: rgb(var(--c-sun)); }
   .border-\[\#B9C8E8\] { border-color: rgb(var(--c-line)); }
   input, textarea, select { color-scheme: dark; }
 }
 
-/* Gold buttons and chips need dark text (old pages still say text-white on bg-brand) */
-.bg-brand.text-white, .bg-brand .text-white { color: rgb(var(--c-on-brand)); }
-/* Serif titles look best light, like the Figma design (Dec 11) */
-h1.font-bold, h2.font-bold, h1, h2 { font-weight: 500; letter-spacing: -0.01em; }
+/* Blue buttons and chips need dark text (old pages still say text-white on bg-brand) */
+.bg-brand.text-white, .bg-brand .text-white, .bg-sun.text-ink, .bg-sun.text-white, .bg-good.text-white { color: rgb(var(--c-on-brand)); }
+h1.font-bold, h2.font-bold, h1, h2 { font-weight: 700; letter-spacing: -0.02em; }
+/* glass cards with a thin blue edge */
+@media screen { .card { background: linear-gradient(180deg, rgb(var(--c-panel) / 0.92), rgb(13 19 31 / 0.92)); }
+  .btn-brand { box-shadow: 0 0 24px rgb(var(--c-brand) / 0.28); } .btn-brand:disabled { box-shadow: none; } }
 
 /* 🎞️ My videos (Fik's design, Dec 29): a deeper night and Manrope letters, only on this page */
-.library { --c-soft: 12 14 16; --c-panel: 23 24 31; --c-line: 43 45 56; font-family: Manrope, Inter, system-ui, sans-serif; }
-.library-hero { background: linear-gradient(100deg, #201b1b 0%, #1f1a1a 48%, #3b2717 100%); }
+.library { font-family: Manrope, Inter, system-ui, sans-serif; }
+.library-hero { background: linear-gradient(100deg, #101a2c 0%, #0f1b30 48%, #123a63 100%); }
 .library h1.font-bold, .library h2.font-bold { font-weight: 700; }

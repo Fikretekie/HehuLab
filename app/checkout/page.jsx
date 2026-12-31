@@ -31,7 +31,7 @@ export default function Checkout() {
     <>
       <SiteHeader />
       <main className="bg-soft">
-        <div className="wrap grid gap-8 py-14 md:grid-cols-[1.1fr_0.9fr]">
+        <div className="wrap-studio grid gap-8 py-14 md:grid-cols-[1.1fr_0.9fr]">
           <section className="card p-8">
             <p className="eyebrow text-brand">Step 2 of 3 · Choose your plan</p>
             <h1 className="mt-1 text-4xl font-bold">

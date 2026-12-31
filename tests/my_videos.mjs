@@ -43,7 +43,7 @@ for (const [w, h, size] of [[1440, 1000, "computer"], [390, 844, "phone"]]) {
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");
   ok(await p.locator("[data-job] button, [data-job] a").evaluateAll((l) => l.every((x) => x.getBoundingClientRect().right <= x.closest("[data-job]").getBoundingClientRect().right)), "every button is inside the table");
   await p.getByRole("button", { name: "Fikre" }).click(); await shot("name", false);
-  ok(await p.getByRole("button", { name: "Log out" }).isVisible() && await p.getByRole("link", { name: /Owner page/ }).isVisible() && await p.getByRole("link", { name: "My plan", exact: true }).isVisible(), "name menu: Owner page, Log out; My plan beside it"); await p.keyboard.press("Escape");
+  ok(await p.getByRole("button", { name: "Log out" }).isVisible() && await p.getByRole("link", { name: /Owner page/ }).isVisible() && await p.getByRole("link", { name: size === "phone" ? "⭐ My plan" : "My plan", exact: true }).isVisible(), "name menu: Owner page, Log out; My plan beside it (phone: in the menu)"); await p.keyboard.press("Escape");
   ok(await p.getByRole("button", { name: /Look at thumb_/ }).count() === 4, "every thumbnail has its own 👁️");
   await p.getByRole("button", { name: "Look at thumb_2_question.jpg" }).click(); await p.waitForTimeout(400);
   ok(await p.getByText(/Thumbnail 2 · ❓ Question · 2 of 4/).count() === 1 && await p.getByText("Download this picture").isVisible(), "👁️ opens thumbnail 2 big, with download"); await shot("eye", false);

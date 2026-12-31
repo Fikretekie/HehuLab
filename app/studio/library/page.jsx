@@ -85,7 +85,7 @@ export default function PictureLibrary() {
   return (
     <main className="min-h-screen bg-soft">
       <SiteHeader area="studio" />
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="wrap-studio py-10">
         <div className="mb-6 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-4xl font-bold">📸 Picture library</h1>

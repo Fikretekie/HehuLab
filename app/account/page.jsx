@@ -41,7 +41,7 @@ function Account() {
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="wrap pb-24 pt-6">
+      <main className="wrap-studio pb-24 pt-6">
         <h1 className="text-4xl font-bold">My HehuLab</h1>
         {params.get("ok") && <p className="mt-4 rounded-2xl bg-good-soft p-4 font-bold text-good">🎉 Thank you! Your plan is on. It can take a minute to show here.</p>}
         {params.get("cancelled") && <p className="mt-4 rounded-2xl bg-soft p-4 font-bold">No problem — nothing was paid. You can pick a plan any time.</p>}

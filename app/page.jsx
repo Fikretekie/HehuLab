@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Logo from "../components/Logo";
 
 // 🚪 HehuLab front door (Dec 15, 2026 — Fik: "two pages, hehulab/education and hehulab/studio").
 // Two big doors, nothing else: 📚 Education (kids learn our languages with Rodas) · 🎬 Studio (make videos).
@@ -29,8 +30,7 @@ export default function FrontDoor() {
   return (
     <main className="min-h-screen">
       <header className="wrap flex items-center gap-2.5 py-6">
-        <span className="rounded-xl bg-brand px-2.5 py-0.5 font-geez text-lg font-bold text-white">ሀሁ</span>
-        <span className="font-display text-2xl font-bold text-ink">HehuLab</span>
+        <Logo />
       </header>
       <section className="wrap pb-16 pt-4">
         <h1 className="mb-2 text-center text-5xl font-bold">Welcome to HehuLab</h1>

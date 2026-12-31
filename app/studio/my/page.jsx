@@ -181,7 +181,7 @@ export default function MyVideos() {
     <div className="library min-h-screen bg-soft">
       <SiteHeader area="studio" quiet="/studio/my/" />
       <main>
-        <div className="wrap py-6">
+        <div className="wrap-studio py-6">
           <section className="library-hero relative mb-7 flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-2xl border border-line px-6 py-7 sm:px-8">
             <div className="relative">
               <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-brand"><Icon name="film" /> Studio / Library</p>

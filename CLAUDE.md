@@ -66,6 +66,10 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
    cost mismatch · small Studio cards design (mockup https://claude.ai/artifact/KDdriZEsAear47Xw7ktPFj, waiting for
    Fik's go / ChatGPT compare) · $5 vs $3 minimum (Fik to decide) · ready-made machine (ami_build.sh).
 
+- 🔷🎨 **ELECTRIC BLUE, ALL PAGES — BUILT Dec 31 (Fik 22:51 "futuristic, no yellow", 22:53 "the landing page is very long, make the boxes smaller", 23:59 "use the electric and redesign all"; from his Figma file design A + logo 02 Facet, soft corners; robots home, my_videos, easy_chat, edit on computer + phone; NOT deployed, waits for his OK):**
+  colors = variables in app/globals.css (cyan `sun` = your turn, play, new), titles Space Grotesk, components/Logo.jsx = the ONE logo (ሀሁ outlines of Noto Sans Ethiopic; app/icon.svg = ሀ), SiteHeader = one header on one line for every page (phone: the menu slides), `.wrap-studio` = wide. Home: HeroBox (the words wait in the Easy chat, nothing sent),
+  real examples, small cards (a click opens everything that stood on them), Help me choose. Finished video: film left, buttons right. Education has the same colors + logo, its own redesign comes later. Robot: tests/home.mjs (fails on yellow or a page wider than the screen). Back = git revert of this commit. Not changed: videos themselves, sample logos in films, Stripe / Google login logos.
+  NOT built: the Storyboard layout he drew in Figma ("From Dawn to Cup").
 - 🌬️🎙️ **NEW STOPS FOR THE VOICES — BUILT Dec 30 night (Fik 20:28: storytelling like clip 1, documentary like the Eri-TV clip; 20:30 "no test, straight"; 20:31 "add a snapshot"; worker tests; NOT heard on the GPU):** NEW_PAUSES in worker.py (docu + Voice only: comma 0.35, run 40 letters · movie / series:
   comma 0.4, ። 0.65, ? ! 1.2 s, run 27) + cut_long() in voice_job.py (cut only at commas and joining words, never elsewhere). All 10 voices. SNAPSHOT = `bash ~/pauses.sh old` (config/pauses.json, no deploy). News, ads, animation unchanged; waiting for his 2-min news clip.
   🚫 His two clips were only MEASURED (length of stops), copies deleted: never train on Eri-TV or other people's recordings without their written yes (told him why, he wanted to; the journalist's 2–3 hours are the real training).
@@ -94,7 +98,7 @@ The owner is Fik (GitHub: Fikretekie). He is learning, so explain simply.
 - Next.js 14 (App Router), React 18, Tailwind 3. Static export (`output: "export"`, `trailingSlash: true`) so it can
   be hosted on **S3 + CloudFront** (not set up yet; CI/CD with GitHub Actions later).
 - `next.config.mjs`: `PREVIEW=1` only changes the asset folder for Claude's cloud preview. Ignore it locally.
-- **Ocean Blue, dark** theme (2026-11-24): the color values are CSS variables in `app/globals.css` (`:root`), read by
+- **Electric blue, dark** theme (2026-12-31; before: Gold night, Ocean Blue): the color values are CSS variables in `app/globals.css` (`:root`), read by
   `tailwind.config.js`; printing uses the old light values (brand #1760CF, accent #B8441C, soft #EEF5FF, ink #102542,
   muted #4D5E78, line #DCE7F7, sun #FFC93C, good #1F8A4C). Fonts: Quicksand (headings), Nunito, Noto Sans Ethiopic.
 - Curriculum: `components/courses.js` (learners kid/adult, tracks native/english, levels → units → lessons).

@@ -89,7 +89,7 @@ export default function VideoPage() {
     <>
       <SiteHeader area="studio" />
       <main className="min-h-screen bg-soft">
-        <div className="mx-auto max-w-4xl px-6 py-10">
+        <div className="wrap-studio py-8">
           <Link href="/studio/my/" className="font-bold text-brand">← My videos</Link>
           {!logged && (
             <div className="card mt-6 p-10 text-center text-lg">
@@ -127,8 +127,8 @@ export default function VideoPage() {
           )}
 
           {job?.status === "done" && (
-            <div className="card p-6">
-              <p className="mb-4 text-xl font-extrabold text-good">🎉 It's ready!</p>
+            <div className="grid items-start gap-6 lg:grid-cols-[1.65fr_1fr] lg:grid-rows-[auto_1fr]"> {/* 🔷 Dec 31 (Fik's design): the film big on the left, everything you can do with it on the right */}
+              <div className="card p-5">
               {media && (!/\.mp4$/.test(media.name)
                 ? <audio controls src={media.play || media.url} className="w-full" />
                 : <video ref={player} controls src={media.play || media.url} className="w-full rounded-2xl bg-black" onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} />)}
@@ -168,20 +168,30 @@ export default function VideoPage() {
                   “AI-generated / altered or synthetic content” label — they ask for it when voices or people are made by AI.
                 </p>
               )}
-              {photos.length > 0 && (
-                <div className="mt-6 grid grid-cols-2 gap-3">
-                  {photos.map((d) => (
-                    <div key={d.name} className="overflow-hidden rounded-xl border-2 border-line">
-                      <button type="button" className="block w-full" onClick={() => setBig({ list: photos, at: d.name })}><img src={d.play || d.url} alt={d.name} className="w-full" /></button>
-                      <a href={d.url} download className="block p-2 text-center text-sm font-bold hover:text-brand">⬇️ {d.name}</a>
-                    </div>
-                  ))}
+              </div>
+              <div className="card p-5 lg:row-span-2">
+                <p className="text-xl font-extrabold text-good">🎉 It's ready!</p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d) && ![short, upright, ...others].includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {names[d.name] || d.name}</a>)}
+                {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-line">✏️ Edit my video</Link>}
+                {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
+                <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
+              </div>
+              {job.can_edit && ( // ✏️ Dec 18 (Fik: "if the video is not good it should allow us to edit it"): easy to find, before downloading
+                <div className="mt-5 rounded-2xl border-2 border-sun p-4">
+                  <p className="text-lg font-extrabold">{job.pro_ad ? "Want to change something? Do it before you download." : "Not happy with a scene? Fix it before you download."}</p>
+                  <p className="text-sm text-muted">{job.pro_ad ? "✏️ Edit my video: change the words, the numbers, the pictures, the presenter or the look. Presenter shots that stay the same are not paid again." : <>✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
+                    Only the scenes you change are made again — and paid.</>}</p>
+                  <Link href={`/studio/create/?edit=${id}`} className="btn-line mr-3 mt-3 inline-block">✏️ Edit my video</Link>
+                  {job.quote?.quality !== "4k" && ( // 🎞️ Dec 19 (Fik): quick HD draft first — when it's right, make the final 4K
+                    <Link href={`/studio/create/?edit=${id}&uhd=1`} className="btn-line mt-3 inline-block">📺 Happy with it? Make the final 4K</Link>
+                  )}
                 </div>
               )}
               {short && ( // 📱 Dec 25 (Fik): share it on YouTube Shorts, TikTok, Facebook
-                <div className="mt-6 flex flex-wrap items-center gap-5 rounded-2xl border-2 border-sun p-4">
-                  <video controls playsInline preload="metadata" src={(short.play || short.url) + "#t=1.5"} className="w-44 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />
-                  <div className="min-w-[14rem] flex-1">
+                <div className="mt-5 flex items-start gap-4 rounded-2xl border-2 border-sun p-4">
+                  <video controls playsInline preload="metadata" src={(short.play || short.url) + "#t=1.5"} className="w-28 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />
+                  <div className="min-w-0 flex-1">
                     <p className="text-lg font-extrabold">📱 Your 30-second Short — ready to share</p>
                     <p className="mt-1 text-sm text-muted">The strongest moments of your video, upright, for YouTube Shorts, TikTok, Facebook and WhatsApp. It ends with your logo and “watch the full video”.</p>
                     <a href={short.url} download className="btn-brand mt-3 inline-block">⬇️ Download the Short</a>
@@ -190,9 +200,9 @@ export default function VideoPage() {
                 </div>
               )}
               {(upright || job.can_upright) && ( // 📱 Dec 25 (Fik): the whole film upright
-                <div className="mt-6 flex flex-wrap items-center gap-5 rounded-2xl border-2 border-line p-4">
-                  {upright && <video controls playsInline preload="metadata" src={(upright.play || upright.url) + "#t=1.5"} className="w-44 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />}
-                  <div className="min-w-[14rem] flex-1">
+                <div className="mt-5 flex items-start gap-4 rounded-2xl border-2 border-line p-4">
+                  {upright && <video controls playsInline preload="metadata" src={(upright.play || upright.url) + "#t=1.5"} className="w-28 shrink-0 rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />}
+                  <div className="min-w-0 flex-1">
                     <p className="text-lg font-extrabold">📱 TikTok / Facebook copy {upright ? "— ready" : ""}</p>
                     <p className="mt-1 text-sm text-muted">{job.pro_ad ? "Your ad, made for the upright screen." : "Your whole video in an upright frame — nothing is cut off."}</p>
                     {upright ? <a href={upright.url} download className="btn-brand mt-3 inline-block">⬇️ Download the copy</a>
@@ -200,6 +210,20 @@ export default function VideoPage() {
                         : <button type="button" className="btn-brand mt-3" onClick={startCopy}>📱 Make my copy — free</button>}
                     {copy?.error && <p role="alert" className="mt-3 rounded-xl border-2 border-accent p-3 text-sm font-bold text-accent">⚠️ {copy.error}</p>}
                   </div>
+                </div>
+              )}
+              {job.message && job.message !== "Ready" && <p className="mt-4 text-sm text-muted">ℹ️ {job.message}</p>}
+              <p className="mt-4 text-sm text-muted">Download links work for 2 hours — open this page again for fresh ones. Every video is marked “Made with AI”.</p>
+              </div>
+              {(photos.length > 0 || others.length > 0 || thumbs.length > 0) && <div className="card p-5 [&>*:first-child]:mt-0">
+              {photos.length > 0 && (
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  {photos.map((d) => (
+                    <div key={d.name} className="overflow-hidden rounded-xl border-2 border-line">
+                      <button type="button" className="block w-full" onClick={() => setBig({ list: photos, at: d.name })}><img src={d.play || d.url} alt={d.name} className="w-full" /></button>
+                      <a href={d.url} download className="block p-2 text-center text-sm font-bold hover:text-brand">⬇️ {d.name}</a>
+                    </div>
+                  ))}
                 </div>
               )}
               {others.map((d) => ( // 📺 every video plays here first
@@ -227,25 +251,7 @@ export default function VideoPage() {
                   </div>
                 </div>
               )}
-              {job.can_edit && ( // ✏️ Dec 18 (Fik: "if the video is not good it should allow us to edit it"): easy to find, before downloading
-                <div className="mt-5 rounded-2xl border-2 border-sun p-4">
-                  <p className="text-lg font-extrabold">{job.pro_ad ? "Want to change something? Do it before you download." : "Not happy with a scene? Fix it before you download."}</p>
-                  <p className="text-sm text-muted">{job.pro_ad ? "✏️ Edit my video: change the words, the numbers, the pictures, the presenter or the look. Presenter shots that stay the same are not paid again." : <>✏️ Edit my video: change a picture (or upload your own), add 🎥 AI video or a camera move (🔍 🔭 ⬅️ ➡️ 🦅), change the words or the music.
-                    Only the scenes you change are made again — and paid.</>}</p>
-                  <Link href={`/studio/create/?edit=${id}`} className="btn-brand mt-3 inline-block">✏️ Edit my video</Link>
-                  {job.quote?.quality !== "4k" && ( // 🎞️ Dec 19 (Fik): quick HD draft first — when it's right, make the final 4K
-                    <Link href={`/studio/create/?edit=${id}&uhd=1`} className="btn-line ml-3 mt-3 inline-block">📺 Happy with it? Make the final 4K</Link>
-                  )}
-                </div>
-              )}
-              <div className="mt-5 flex flex-wrap gap-3">
-                {job.downloads.filter((d) => !thumbs.includes(d) && !photos.includes(d) && ![short, upright, ...others].includes(d)).map((d) => <a key={d.name} href={d.url} download className="btn-brand">⬇️ Download {names[d.name] || d.name}</a>)}
-                {job.can_edit && <Link href={`/studio/create/?edit=${id}`} className="btn-brand">✏️ Edit my video</Link>}
-                {job.can_change_music && <Link href={`/studio/my/?music=${id}`} className="btn-line">🎵 Change music</Link>}
-                <Link href="/studio/create/" className="btn-line">✨ Make another</Link>
-              </div>
-              {job.message && job.message !== "Ready" && <p className="mt-4 text-sm text-muted">ℹ️ {job.message}</p>}
-              <p className="mt-4 text-sm text-muted">Download links work for 2 hours — open this page again for fresh ones. Every video is marked “Made with AI”.</p>
+              </div>}
             </div>
           )}
         </div>

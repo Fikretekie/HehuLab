@@ -359,10 +359,10 @@ export function MotionGuide({ kind = "docu" }) {
     </div>
   );
 }
-export function MotionHelp({ kind, className = "text-sm font-extrabold text-brand underline" }) {
+export function MotionHelp({ kind, className = "text-sm font-extrabold text-brand underline", label = "❓ AI video or 3D? Which one for what" }) {
   const [open, setOpen] = useState(false);
   return (<>
-    <button type="button" className={className} onClick={() => setOpen(true)}>❓ AI video or 3D? Which one for what</button>
+    <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
     {open && <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/75 p-4 sm:items-center" onClick={() => setOpen(false)}>
       <div role="dialog" aria-label="AI video or 3D?" className="card w-full max-w-xl p-5 text-left" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-xl font-bold">AI video or 3D?</h3><button type="button" className="rounded-xl border-2 border-line px-3 py-1 font-extrabold" onClick={() => setOpen(false)}>✕ Close</button></div>
