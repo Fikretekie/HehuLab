@@ -3229,3 +3229,23 @@ def test_maps_in_the_films_language(api, monkeypatch):
     old = job()
     assert api.maps_in_language(job(), old) == old  # ✏️ nothing of a finished film is drawn and paid again
     assert api.gfx_clean({"type": "map", "places": [{"name": "x", "lat": 1, "lon": 2}], "lang": "so"})["lang"] == "so"
+
+
+def test_maps_of_the_whole_world(api, monkeypatch):
+    """🌍 Dec 31 (Fik: "Addis Ababa, Asmara or the United States: every map should be in Tigrinya, right?")."""
+    sys_path = __import__("pathlib").Path(api.__file__).parents[1] / "worker/map_names.py"
+    ns = {}
+    exec(sys_path.read_text(), ns)
+    for lang in ("ti", "am"):
+        assert len(ns["NAMES"][lang]) > 230 and all(api.name_fits(n, lang) for n in ns["NAMES"][lang].values())
+    import io
+    asked = []
+
+    def wiki(req, timeout=0):
+        asked.append(req.full_url)
+        return io.BytesIO(json.dumps({"query": {"pages": {"1": {"index": 1, "title": "Alexandria, Virginia", "coordinates": [{"lat": 38.8, "lon": -77.05}]}}}}).encode())
+    monkeypatch.setattr(api.urllib.request, "urlopen", wiki)
+    assert api.find_place("Alexandria, Egypt")[0] == 31.2 and not asked
+    assert api.find_place("Alexandria, Virginia") == (38.8, -77.05) and api.find_place("Alexandria")[0] == 31.2  # two towns, one name
+    p = api.shot_places([{"name": "Addis Ababa", "en": "Addis Ababa, Ethiopia", "lat": 9, "lon": 38.7, "role": "name"}, {"name": "Asmara", "en": "Asmara, Eritrea", "lat": 15.3, "lon": 38.9, "role": "name"}], "ti")
+    assert [x["name"] for x in p] == ["ኣዲስ ኣበባ", "ኣስመራ"]
