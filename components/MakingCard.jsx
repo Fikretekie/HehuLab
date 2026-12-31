@@ -10,12 +10,14 @@ const MAKING_STEPS = [
   ["🎥", "Making the AI motion", "about 5 minutes per moving scene"],
   ["🎬", "Putting it together", "logo, subtitles, music"],
 ];
+const STEP_3D = ["🛠️", "Drawing the 3D films", ""]; // 🛠️ Dec 31: often the longest part, and nobody could see it
 function makingStage(job) {
   if (job.status === "uploading" || job.status === "paying") return 0;
   if (job.status === "queued" || !job.status) return 1;
-  if (job.status === "done") return 5;
-  const p = job.progress || 0;
-  return p < 25 ? 2 : p < 60 ? 3 : 4;
+  if (job.status === "done") return 9;
+  const p = job.progress || 0, three = job.films_3d > 0;
+  if (three && (/^3D film/.test(job.message || "") || (p >= 45 && p < 60))) return 4;
+  return p < 25 ? 2 : p < 60 ? 3 : three ? 5 : 4;
 }
 function liveAgo(t) {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
@@ -25,11 +27,12 @@ export default function MakingCard({ job, onRetry }) {
   const [, tick] = useState(0);
   const [again, setAgain] = useState(false); // ⏳ Dec 19: the Try again button shows that it started
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
-  const failed = job.status === "failed";
+  const failed = job.status === "failed", steps = job.films_3d > 0 ? [...MAKING_STEPS.slice(0, 4), [...STEP_3D.slice(0, 2), `${job.films_3d} 3D film${job.films_3d > 1 ? "s" : ""}, about ${Math.max(1, Math.round((job.shots_min || 20) / (job.shots_min > 45 ? 4 : 1)))} min`], MAKING_STEPS[4]] : MAKING_STEPS;
   const stage = makingStage(job);
   const from = job.started || (job.created ? Date.parse(job.created) : 0);
   const secs = from ? Math.max(0, Math.floor((Date.now() - from) / 1000)) : 0;
   const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const left = job.ready_in_minutes > 0 && secs > 0 && ["queued", "running"].includes(job.status) ? Math.round(job.ready_in_minutes + (job.line?.starts_in_min || 0) * (job.status === "queued" ? 1 : 0) - secs / 60) : null; // ⏱️ our estimate, said as an estimate
   if (failed) {
     return (
       <div className="card border-2 border-accent p-6">
@@ -49,10 +52,10 @@ export default function MakingCard({ job, onRetry }) {
     <div className="card p-6">
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <p className="text-xl font-extrabold">⏳ Making your video</p>
-        <p className="font-display text-2xl font-bold tabular-nums">{elapsed}</p>
+        <p className="text-right"><span className="font-display text-2xl font-bold tabular-nums">{elapsed}</span>{left !== null && <span data-time-left className="block text-sm font-bold text-muted">{left > 1 ? `about ${left < 90 ? `${left} min` : `${Math.round(left / 6) / 10} hours`} left` : "almost ready, a little longer than we thought"}</span>}</p>
       </div>
       <ol className="grid gap-2">
-        {MAKING_STEPS.map(([icon, name, note], i) => (
+        {steps.map(([icon, name, note], i) => (
           <li key={name} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === stage ? "bg-soft" : ""} ${i > stage ? "opacity-50" : ""}`}>
             <span className="w-6 text-center text-lg">{i < stage ? "✅" : i === stage ? <span className="inline-block animate-spin">⏳</span> : icon}</span>
             <span className="flex-1 font-bold">{name}</span>
@@ -84,6 +87,7 @@ export default function MakingCard({ job, onRetry }) {
       <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-soft">
         <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, stage === 1 ? 8 : job.progress || 0)}%` }} />
       </div>
+      {stage > 1 && <p className="mt-1 text-right text-sm font-bold tabular-nums">{Math.round(job.progress || 0)}%</p>}
       <p className="mt-3 text-sm text-muted">
         {stage === 0 ? "Please keep this page open until the pictures are uploaded."
           : "This page updates by itself. You can close it — we keep making it and email you when it's ready. Find it again in My videos."}

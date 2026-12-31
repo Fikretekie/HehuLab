@@ -7,10 +7,10 @@ import StudioPrices from "../../../components/StudioPrices";
 // only the services, each with its info, sign up and a small video). Nothing removed — the menu links here.
 
 const STEPS = [
-  { n: 1, pic: "✍️", title: "Write your news", text: "Type or paste each news story. One box for each story." },
-  { n: 2, pic: "🖼️", title: "Add pictures and your logo", text: "We tell you how many pictures fit each story. Your logo sits in the corner." },
-  { n: 3, pic: "🎙️", title: "Pick a voice", text: "Choose an AI voice, or use your own recording." },
-  { n: 4, pic: "▶️", title: "Watch, fix, download", text: "Watch it first. Change anything you like, then download and upload to YouTube." },
+  { n: 1, pic: "✍️", title: "Paste your story", text: "Or type your idea in a few words. One box, any language." },
+  { n: 2, pic: "🖼️", title: "See 3 pictures and the price", text: "Three pictures of your own story, free. We choose the narrator, 3D, music and subtitles; you can change it all." },
+  { n: 3, pic: "💳", title: "Pay, then look at every picture", text: "We draw all pictures. Tap one that is wrong and say what should change. 10 changes are in the price." },
+  { n: 4, pic: "▶️", title: "Get your film", text: "We make it and email you. Watch it, download it and put it on YouTube, Facebook or TikTok." },
 ];
 
 const FOR = [
@@ -20,11 +20,11 @@ const FOR = [
 ];
 
 const FAQ = [
-  ["Is there a free try?", "Yes. Make a short news, documentary or movie (up to 3 parts) with your logo and pictures, for free, before you buy anything."],
+  ["Is there a free try?", "Yes. You get 3 pictures of your own story for free, once for each person, without a card. You also see your scenes and the exact price before you pay."],
   ["Do I need a camera or editing skills?", "No. You bring the words and pictures; the Studio puts them together into a video."],
-  ["Can I use my own voice?", "Yes. In the News Builder you can add your own recording for each story instead of the AI voice."],
+  ["What if I change my mind after I paid?", "As long as we did not start making the film, you can stop. You pay only the pictures that are drawn already. The rest stays on your account as credit for another film."],
   ["Will I know the price before anything is made?", "Always. Every order shows its price first. If a video cannot be made, you are not charged."],
-  ["Can I change something after I see it?", "Yes. Go back to any step, add or remove pictures, fix the text, and make it again."],
+  ["Can I change something after I see it?", "Yes. You can change every picture before we make the film. After it is ready you can edit it, and you pay only for the parts you change."],
   ["Is it labeled as AI?", "Yes. Every video says “Made with AI”. Our presenters and voices are made by AI — never a real person's face or voice without their written OK."],
 ];
 
@@ -38,7 +38,7 @@ export default function StudioInfo() {
           <div className="flex flex-wrap items-center justify-between gap-6 rounded-xl3 border-2 border-good/50 bg-good/10 p-8">
             <div>
               <p className="mb-1 text-3xl font-bold">🎁 Try it free first</p>
-              <p className="text-lg text-muted">Make a short news, documentary or movie with your own logo and pictures. No account, no card.</p>
+              <p className="text-lg text-muted">3 pictures of your own story, free. You need a free account, no card.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href="/studio/try/#news" className="btn-brand">📰 News</Link>

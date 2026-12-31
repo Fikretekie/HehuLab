@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { findPlace, MAP_LANGS, nameFits, placeNames } from "./studioApi";
+import { LostPlaces } from "./PlaceMap";
+import { findPlace, teachPlace, MAP_LANGS, nameFits, placeNames } from "./studioApi";
 
 // 🥇🗺️ Dec 27 (Fik): steps with shiny markers (number, arrow, pin, dot · gold, silver, crystal) and the moving map with the kilometers.
 // The same choices in the ad maker and in the Screen graphics of every other video. MovingPage = the page the video machine films, live and free.
@@ -39,13 +40,14 @@ export function PlacesPicker({ value, onChange, lang = "en", easy = false }) { /
     try { const r = places.length ? await placeNames(places.map((p) => p.name), id, "", id !== L) : { names: [], left: [] }; onChange({ lang: id === lang ? null : id, places: places.map((p, i) => ({ ...p, name: r.names[i] || p.name })) }); if (r.left.length) setSay(`Please write ${r.left.join(", ")} yourself.`); } catch (e) { setSay(e.message); }
     setWait(false);
   };
+  const [lost, setLost] = useState([]); // 🗺️ Dec 31: not found = tap the map
   const add = async () => {
     if (!q.trim() || wait) return;
     setWait(true); setSay("");
     try {
       const r = await findPlace(q, L);
       if (r.found) { onChange({ places: [...places, { name: r.name || q.split(",")[0].trim(), lat: r.lat, lon: r.lon }] }); setQ(""); }
-      else setSay(`We could not find “${q}”. Write it in English, with the country: for example Gallabat, Sudan.`);
+      else { setLost([{ n: 0, name: q.split(",")[0].trim().slice(0, 30) }]); setQ(""); }
     } catch (e) { setSay(e.message); }
     setWait(false);
   };
@@ -56,7 +58,8 @@ export function PlacesPicker({ value, onChange, lang = "en", easy = false }) { /
       {odd.length > 0 && <button type="button" className="chip justify-self-start border-sun font-bold" disabled={wait} onClick={() => write(L)}>{wait ? "⏳ One moment…" : `🔤 Write ${odd.map((p) => p.name).join(", ")} in ${MAP_LANGS.find(([k]) => k === L)?.[1] || "this language"}`}</button>}
       {places.map((p, k) => (<div key={k} className="flex gap-2"><span className="self-center font-bold">{k + 1}.</span><input className="input min-w-0 flex-1 py-1 font-geez" aria-label={`Place ${k + 1}`} maxLength={30} value={p.name} onChange={(e) => onChange({ places: places.map((x, z) => (z === k ? { ...x, name: e.target.value } : x)) })} />
         <button type="button" aria-label="Remove this place" onClick={() => onChange({ places: places.filter((_, z) => z !== k) })}>✕</button></div>))}
-      {places.length < 5 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place in English: Khartoum" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={wait} onClick={add}>{wait ? "…" : "＋ Add"}</button></div>}
+      {places.length < 5 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place, any language: ካርቱም, Sudan" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={wait} onClick={add}>{wait ? "…" : "＋ Add"}</button></div>}
+      <LostPlaces lost={lost} near={places.filter((p) => p.name)} found={places.length} lang={L} onSkip={() => setLost([])} onFix={(x, p) => { onChange({ places: [...places, p].slice(0, 5) }); setLost([]); teachPlace(p); }} />
       {say && <p className="font-bold text-accent">⚠️ {say}</p>}
       {places.length > 1 && <label className="flex flex-wrap items-center gap-2 font-bold">Distance<input className="input w-28 py-1" type="number" min="0" placeholder="auto" value={value.distance || ""} onChange={(e) => onChange({ distance: Number(e.target.value) || null })} />
         <select className="input !w-auto py-1" aria-label="Unit" value={value.unit || "km"} onChange={(e) => onChange({ unit: e.target.value })}><option value="km">km</option><option value="miles">miles</option></select><span className="font-semibold text-muted">empty = we calculate the straight line (≈)</span></label>}

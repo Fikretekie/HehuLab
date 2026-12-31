@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ThreeList, MotionHelp } from "./Shots3D";
+import { say, UI_LANGS, useWords } from "./words";
 import { PRICES, loadPrices, money, signedIn, studioConfig, costPerMinute, shotCostUsd, shotPrice } from "./studioApi";
 
 // 🎬 "What would you like to make?" — every service with a small example video (Fik, Dec 9).
@@ -88,13 +89,18 @@ function Placeholder({ m }) {
 
 const WAVE = [3, 6, 9, 5, 8, 4, 7, 10, 6, 3, 5, 8, 4, 7, 9, 5];
 const filmOf = (samples, m) => samples[m.sample || m.kind] || (m.demo ? { url: m.demo, title: "" } : null);
-let samplesP = null; // the example films: asked once for the whole page
-export function useSamples() {
+const samplesP = {}; // the example films: asked once for each language
+export function useSamples() { // 🌍 Dec 31: in the language of the visitor; not made yet = the English one
+  const [, lang] = useWords();
   const [samples, setSamples] = useState({});
   useEffect(() => {
-    samplesP = samplesP || studioConfig().then(({ api }) => (api ? fetch(api + "/studio/samples").then((r) => r.json()).then((d) => d.samples || {}) : {})).catch(() => { samplesP = null; return {}; });
-    samplesP.then(setSamples);
-  }, []);
+    let live = true;
+    const t = setTimeout(() => { // (the page starts in English for a moment)
+      samplesP[lang] = samplesP[lang] || studioConfig().then(({ api }) => (api ? fetch(`${api}/studio/samples?lang=${lang}`).then((r) => r.json()).then((d) => d.samples || {}) : {})).catch(() => { delete samplesP[lang]; return {}; });
+      samplesP[lang].then((x) => live && setSamples(x));
+    }, lang === "en" ? 60 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [lang]);
   return samples;
 }
 const playOnHover = { onMouseEnter: (e) => e.currentTarget.querySelector("video")?.play().catch(() => {}), onMouseLeave: (e) => e.currentTarget.querySelector("video")?.pause() };
@@ -104,8 +110,10 @@ const playOnHover = { onMouseEnter: (e) => e.currentTarget.querySelector("video"
 // and the customer price, and `withLesson` adds the kids-lesson cartoon card.
 // 🔷 Dec 31 (Fik: "the landing page is very long, make the boxes smaller", his Figma design A): small cards, all the same height. A click opens the
 // card with everything that stood on it before (long text, minutes, what you give and get, the 3D list, our cost, Sign up, Free try). home = also the row of real examples and "Help me choose".
-export default function StudioShowcase({ onPick = null, owner = false, withLesson = false, home = false }) {
-  const samples = useSamples();
+export default function StudioShowcase({ onPick = null, owner = false, withLesson = false, home = false, between = null }) {
+  const samples = useSamples(), [t, lang] = useWords();
+  const nameOf = (m) => (home ? say(`c_${m.sample || m.kind}`, lang) : m.title), getOf = (m) => (home ? say(`g_${m.sample || m.kind}`, lang) : m.get); // (inside Create: English, as before)
+  const other = (s) => s?.lang && s.lang !== lang && <span className="mt-1 block text-sm font-bold text-muted">{t("h_in", { lang: UI_LANGS.find(([id]) => id === s.lang)?.[1] || s.lang })}</span>;
   const [open, setOpen] = useState(null);
   const [member, setMember] = useState(false);
   const [, redraw] = useState(0);
@@ -134,11 +142,11 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
   const real = ["ad", "docu", "news", "movie", "anim", "3d"].map((k) => MAKES.find((m) => (m.sample || m.kind) === k)).filter((m) => filmOf(samples, m)).slice(0, 5);
   const row = real.length === 5 ? real : real.slice(0, 2); // one big + four small, or two big ones
   const tile = (m, big) => (
-    <button key={m.sample || m.kind} type="button" onClick={() => setOpen(m.sample || m.kind)} aria-label={`Watch the ${m.title} example`}
+    <button key={m.sample || m.kind} type="button" onClick={() => setOpen(m.sample || m.kind)} aria-label={`Watch the ${m.title} example`} data-tile={m.sample || m.kind}
       className={`group relative block overflow-hidden rounded-2xl border border-line bg-black text-left transition hover:border-brand ${big ? `col-span-2 aspect-video ${row.length === 5 ? "md:row-span-2 md:aspect-auto" : ""}` : "aspect-video"}`}>
       <video src={filmOf(samples, m).url} muted loop autoPlay playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
       <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2.5 pt-8 text-white">
-        <b className={big ? "text-lg" : "text-sm"}>{m.title}</b><Play big={big} />
+        <b className={`font-geez ${big ? "text-lg" : "text-sm"}`}>{nameOf(m)}</b><Play big={big} />
       </span>
     </button>
   );
@@ -147,15 +155,16 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
     <>
       {home && (
         <section aria-label="Real examples" className="mb-10">
-          <h2 className="text-3xl font-bold">Real examples</h2>
-          <p className="mb-4 mt-1 text-muted">Each one plays a real example. Click it to watch with sound. <Link href="/studio/info/" className="font-bold text-brand hover:underline">How it works &amp; prices →</Link></p>
+          <h2 className="text-3xl font-bold">{t("h_real")}</h2>
+          <p className="mb-4 mt-1 text-muted">{t("h_real_text")} <Link href="/studio/info/" className="font-bold text-brand hover:underline">How it works &amp; prices →</Link></p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {row.map((m, i) => tile(m, i === 0 || row.length < 5))}
             {row.length < 2 && <div className="col-span-2"><NewsPreview /></div>}
           </div>
         </section>
       )}
-      {home && <h2 className="mb-4 text-3xl font-bold">What would you like to make?</h2>}
+      {home && between}
+      {home && <h2 className="mb-4 text-3xl font-bold">{t("h_make")}</h2>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
         {cards.map((m) => {
           const s = filmOf(samples, m);
@@ -175,8 +184,8 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
                   {m.tag && <span className="absolute left-2 top-2 rounded-full bg-good px-2 py-0.5 text-xs font-extrabold text-white">{m.tag}</span>}
                 </span>
                 <span className="flex w-full flex-1 flex-col px-3.5 pb-3 pt-2.5">
-                  <b className="font-display text-lg leading-tight">{m.title}</b>
-                  <span className="mt-0.5 text-sm leading-snug text-muted">{m.get}</span>
+                  <b className="font-display text-lg leading-tight">{nameOf(m)}</b>
+                  <span className="mt-0.5 text-sm leading-snug text-muted">{getOf(m)}</span>
                   {price && <span className="mt-auto pt-1.5 text-sm text-muted"><b className="font-display text-base text-ink">{money(price.perMin)}</b> about a min</span>}
                   {owner && price && m.kind !== "series" && <span className="mt-1 text-xs font-bold text-muted">👑 our cost about {money(costPerMinute(m.kind))} a min</span>}
                 </span>
@@ -212,6 +221,7 @@ export default function StudioShowcase({ onPick = null, owner = false, withLesso
                 ) : (
                   <div className="aspect-video w-full overflow-hidden rounded-2xl"><Placeholder m={sel} /></div>
                 )}
+                {home && other(selFilm)}
                 <p className="mt-2 text-sm text-muted">Made with HehuLab Studio · AI voice and AI video · marked “Made with AI”.</p>
               </div>
               <div className="flex flex-col gap-3">

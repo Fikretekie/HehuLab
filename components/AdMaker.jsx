@@ -95,7 +95,9 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
     }
     try {
       const s = JSON.parse(localStorage.getItem(SAVE) || "null");
-      if (s && s.parts) { // (an ad begun before Dec 27 evening: its language was not kept, its answers all stay)
+      if (s && s.parts && startAbout.trim() && (s.tell || "").trim() !== startAbout.trim() && (s.parts.length || s.tell)) { // 🍰 Dec 31: new words from the Easy screen = a new ad; the earlier one is kept, one tap brings it back
+        localStorage.setItem(`${SAVE}-old`, JSON.stringify(s));
+      } else if (s && s.parts) { // (an ad begun before Dec 27 evening: its language was not kept, its answers all stay)
         const asked = { ...(s.asked || {}) };
         if (asked.know || asked.voice) { asked.words = 1; if (asked.voice) asked.lang = 1; }
         return { ...EMPTY, ...s, tell: s.tell || s.link || "", langId: s.langId || (/[\u1200-\u137f]/.test(s.parts.map((p) => p.say).join("")) ? "ti" : ""), form: { ...EMPTY.form, ...s.form }, asked,
@@ -106,6 +108,8 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [ad, setAd] = useState(first);
   const [faces, setFaces] = useState(null);
+  const [oldAd, setOldAd] = useState(false);
+  useEffect(() => { try { setOldAd(Boolean(localStorage.getItem(`${SAVE}-old`))); } catch (e) { /* fine */ } }, []);
   const [busy, setBusy] = useState(""); // site | write | make | upload
   const [err, setErr] = useState("");
   const [shape, setShape] = useState("tall");
@@ -417,7 +421,7 @@ export default function AdMaker({ easy, modeSwitch, account, owner, discountPct,
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-3xl font-bold">{edit ? `✏️ Change “${edit.job.title || "your ad"}”` : "📣 Your professional ad"}</h1>
           <p className="text-muted">{edit ? "Change the words, numbers or pictures. Presenter shots that stay the same are not paid again." : <>Moving graphics, your pictures, a presenter. You see it moving <b>before</b> you pay.{" "}<button type="button" className="font-bold text-brand underline" onClick={onKind}>Make something else</button></>}</p></div>
-        <div className="flex flex-wrap items-center gap-3">{!edit && <button type="button" className="text-sm font-bold text-brand underline" onClick={onOld}>🎨 Ad with AI pictures instead</button>}{modeSwitch}</div>
+        <div className="flex flex-wrap items-center gap-3">{!edit && oldAd && <button type="button" className="text-sm font-bold text-brand underline" onClick={() => { try { const o = localStorage.getItem(`${SAVE}-old`); localStorage.setItem(`${SAVE}-old`, JSON.stringify(ad)); localStorage.setItem(SAVE, o); } catch (e) { /* fine */ } window.location.href = "/studio/create/?kind=ad"; }}>↩ Bring back my earlier ad</button>}{!edit && <button type="button" className="text-sm font-bold text-brand underline" onClick={onOld}>🎨 Ad with AI pictures instead</button>}{modeSwitch}</div>
       </div>
       {err && <div role="alert" className="sticky top-2 z-30 flex items-start justify-between gap-3 rounded-2xl border-2 border-accent bg-soft p-4 font-bold shadow-xl"><span>⚠️ {err}</span><button type="button" aria-label="Close" onClick={() => setErr("")}>✕</button></div>}
       {shown.map((s, i) => { const isOpen = !easy || edit ? (edit ? open === s.k : true) : i === next || open === s.k; return isOpen

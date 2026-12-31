@@ -3298,7 +3298,10 @@ def test_pay_first_then_all_pictures(api, monkeypatch):
     assert len(started) == 3 and all(x.startswith("pic_") for x in started) and len(v["firsts"]) == 3 and v["whole"] == 13 and v["free_left"] == 0
     assert call(api, "POST", f"/studio/preview/{pid}/approve", {})[0] == 402  # first the payment
     order = {"kind": "video", "style": "docu", "voice": "studio_same", "lang": "en", "title": "Market", "scenes": [{"text": t, "image": None, "draw": "a market", "motion": False, "seconds": 5} for t in texts]}
+    code, c = call(api, "POST", "/studio/prepay", {"pid": pid, "order": order, "check": True})
+    assert code == 200 and c["pictures"] == 13 and not prof().get("prepaid")  # only the price
     code, b = call(api, "POST", "/studio/prepay", {"pid": pid, "order": order})
+    assert b["price_usd"] == c["price_usd"] == c["to_pay"]
     assert code == 200 and not b["paid"] and b["checkout_url"] and pages[0]["metadata[prepay]"] == pid
     price = b["price_usd"]
     assert price == api.quote({**api.validate(order), "pics_min": 13})["price_usd"]
@@ -3374,6 +3377,9 @@ def test_examples_in_every_language_and_rotating_pictures(api, monkeypatch):
     assert get("so")["docu"]["lang"] == "so" and get("sw")["docu"]["lang"] == "en" and get("ti")["docu"]["title"] == "old"
     api.samples_set({"action": "remove", "kind": "docu", "lang": "ti"})
     assert set(api.samples_have()["docu"]) == {"en", "so"}
+    first = call(api, "GET", "/studio/ideas")[1]["ideas"]  # our own 3D drawings, until he picks his
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../public")
+    assert len(first) == 7 and all(set(x["text"]) == set(api.SAMPLE_LANGS) for x in first)
     pic = lambda k: f"{api.P}uploads/prev-1231-000000-aaaaaa-pic_{k}-0.png"
     monkeypatch.setattr(api, "to_language", lambda lines, a, b: [f"{b}:{x}" for x in lines])
     b = json.loads(api.ideas_save({"write": True, "ideas": [{"text": {"en": "Fighters at the border"}, "pics": [pic(0), pic(1), pic(2), f"{api.P}uploads/real-x.jpg", "bad"]}]})["body"])["ideas"][0]
@@ -3381,6 +3387,7 @@ def test_examples_in_every_language_and_rotating_pictures(api, monkeypatch):
     tap = lambda seen="": call(api, "GET", f"/studio/ideas/{b['id']}", None, query={"seen": seen})[1]["k"]
     assert [tap(), tap(), tap(), tap()] == [0, 1, 2, 0]
     assert tap("1") == 2 and call(api, "GET", "/studio/ideas")[1]["ideas"][0]["n"] == 3
+    assert all(os.path.exists(root + k) for x in api.IDEAS_FIRST for k in x["pics"])  # (every drawing is really there)
 
 
 def test_a_missing_place_is_never_silent(api, monkeypatch):
@@ -3407,3 +3414,61 @@ def test_new_3d_scenes(api):
                       ({"id": "tank", "cam": "front"}, "3d/tank-front-morning"), ({"id": "march", "force": "army"}, "3d/march-side-army-morning")):
         f = api.shot_make(shot)
         assert f["key"] == key and f["seconds"] == 8 and api.shot_min(f["shot"]) == api.SHOT_GPU_MIN[shot["id"]]
+
+
+def test_one_box_reads_the_story_and_3d_scenes_are_not_drawn(api, monkeypatch):
+    """🍰 Dec 31: the customer pastes anything; scenes that become 3D while the story is read get no picture (hold → skip → draw)."""
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: 'x {"idea": true, "kind": "movie", "sure": false, "lang": "so", "minutes": 9, "title": "Sheeko"}')
+    assert call(api, "POST", "/studio/guess", {"text": "a story about a goat in Somali"})[1] == {"idea": True, "kind": "movie", "sure": False, "lang": "so", "minutes": 3, "title": "Sheeko"}
+    monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: 1 / 0)
+    b = call(api, "POST", "/studio/guess", {"text": "ኵናት ሱዳን ካብ ነዊሕ ጀሚሩ።"})[1]
+    assert b["lang"] == "ti" and b["kind"] == "docu" and b["sure"] is False and b["title"] == ""  # the AI is down: the page asks
+    started = _paint_set(api, monkeypatch)
+    pid = call(api, "POST", "/studio/preview", {"title": "x", "lang": "en", "kind": "docu", "scenes": [f"line {i}" for i in range(6)], "quick": True, "hold": True})[1]["id"]
+    api._plan_done_or_next(pid, api._get(api._pv(pid, "state.json")), {"characters": [], "opening": "", "closing": "", "lesson": "", "moment": None,
+                           "scenes": [{"draw": f"scene {i}", "who": [], **({"same_as": 0} if i == 1 else {})} for i in range(6)]})
+    call(api, "GET", f"/studio/preview/{pid}")
+    assert not started
+    assert call(api, "POST", f"/studio/preview/{pid}/skip", {"scenes": [1, 4]})[1]["whole"] == 4  # scene 2 shared the picture of scene 1: now it gets its own
+    v = call(api, "GET", f"/studio/preview/{pid}")[1]
+    assert sorted(started) == ["pic_2", "pic_4", "pic_5"] or len(started) == 3 and not {"pic_0", "pic_3"} & set(started)
+    assert v["whole"] == 4
+
+
+def test_an_example_in_another_language(api, monkeypatch):
+    """🌍 Dec 31: Owner → Examples → "Make it in Somali": the same pictures, the words and the voice new, English subtitles; it becomes the example by itself."""
+    monkeypatch.setattr(api, "start_job", lambda jid, q: "ok")
+    monkeypatch.setattr(api, "to_language", lambda lines, a, b: [f"{b}:{x}" if x else "" for x in lines])
+    monkeypatch.setattr(api, "gfx_suggest", lambda *a, **k: [{"n": 2, "gfx": {"type": "place", "name": "Keren", "when": ""}, "ask": ""}])
+    pic = lambda k: f"{api.P}uploads/prev-1231-000000-aaaaaa-pic_{k}-0.png"
+    sc = lambda k: {"text": f"Scene {k} about the market.", "image": pic(k), "draw": "", "motion": k == 0, "prompt": "goats", "seconds": 5, "gfx": {"type": "place", "name": "Keren", "when": "2026"} if k == 1 else None}
+    code, b = call(api, "POST", "/studio/jobs", {"kind": "video", "style": "docu", "voice": "studio_same", "lang": "en", "title": "Market", "scenes": [sc(k) for k in range(3)]})
+    api._put(f"{api.P}jobs/{b['id']}/status.json", {"status": "done", "outputs": [f"{api.P}jobs/{b['id']}/out/video.mp4"], "progress": 100})
+    api.s3.put_object(Bucket=api.BUCKET, Key=f"{api.P}jobs/{b['id']}/out/video.mp4", Body=b"x")
+    api._put(f"{api.P}jobs/{b['id']}/segs/index.json", {"v": 2, "pieces": []})
+    api.samples_set({"job_id": b["id"], "kind": "docu"})
+    assert set(api.samples_have()["docu"]) == {"en"}
+    api.sample_task({"kind": "docu", "lang": "so", "user": {"sub": "admin", "email": "", "name": "", "role": "owner"}})
+    mk = json.loads(api.samples_making()["body"])["making"]["docu"]["so"]
+    assert mk["status"] == "film", mk
+    job = api._get(f"{api.P}jobs/{mk['job']}/job.json")
+    assert job["lang"] == "so" and job["title"] == "so:Market" and [x["text"] for x in job["scenes"]][0] == "so:Scene 0 about the market." and job["scenes"][0]["sub"] == "Scene 0 about the market."
+    assert [x["image"] for x in job["scenes"]] == [pic(0), pic(1), pic(2)] and job["subs"] == "en" and job["base"] == b["id"] and job["sample_of"] == "docu" and job["scenes"][1]["gfx"]["name"] == "Keren"
+    api._put(f"{api.P}jobs/{mk['job']}/status.json", {"status": "done", "outputs": [f"{api.P}jobs/{mk['job']}/out/video.mp4"], "progress": 100})
+    api.s3.put_object(Bucket=api.BUCKET, Key=f"{api.P}jobs/{mk['job']}/out/video.mp4", Body=b"y")
+    api.auto_sample(mk["job"], {**job, "owner": "admin"}, {})
+    assert set(api.samples_have()["docu"]) == {"en", "so"} and json.loads(api.samples_making()["body"])["making"] == {}
+    api.sample_task({"kind": "ad", "lang": "so", "user": {"sub": "admin"}})
+    assert json.loads(api.samples_making()["body"])["making"]["ad"]["so"]["status"] == "failed"
+
+
+def test_scenario_and_no_map_over_a_3d_scene(api):
+    """❓🔴 Dec 31: a 3D scene that did not happen says so; a moving map never hides a 3D film or an AI video."""
+    pic = f"{api.P}uploads/real-3d-1.jpg"
+    f = api.shot_clean({"shot": {"id": "tank", "cam": "side"}, "maybe": True}, pic, "docu")
+    assert f["maybe"] is True and "maybe" not in api.shot_clean({"shot": {"id": "tank"}}, pic, "docu")
+    m = {"type": "map", "places": [{"name": "Kassala", "lat": 15.45, "lon": 36.4}, {"name": "Doka", "lat": 13.5, "lon": 35.8}]}
+    monkey = {"kind": "video", "style": "docu", "voice": "studio_same", "lang": "en", "scenes": [{"text": "One.", "image": pic, "motion": False, "gfx": m, "footage": {"shot": {"id": "tank"}, "key": "3d/x"}}, {"text": "Two.", "image": None, "draw": "a hill", "motion": True, "gfx": m}, {"text": "Three.", "image": None, "draw": "a hill", "motion": False, "gfx": m}]}
+    code, b = call(api, "POST", "/studio/jobs", monkey)
+    assert code == 200, b
+    assert [bool(x["gfx"]) for x in api._get(f"{api.P}jobs/{b['id']}/job.json")["scenes"]] == [False, False, True]

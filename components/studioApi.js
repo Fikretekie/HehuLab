@@ -83,6 +83,8 @@ export const SPEEDS = [
   { v: 1.2, label: "⚡ Fastest", note: "short ads" },
 ];
 
+export const LENGTH_FIX = { docu: 1.45, movie: 1.4, series: 1.4, anim: 1.3, news: 1.15 }; // ⏱️ Dec 31: how much longer films really get (pauses, music breaths); the server learns it from finished films
+export const filmSeconds = (q, style) => Math.round((q?.seconds || 0) * (LENGTH_FIX[style] || 1)); // the length we SAY (the price has its own rule)
 export function readSeconds(text, style = "news", speed = 1) {
   const letters = String(text || "").replace(/\s/g, "").length;
   return Math.max(3, (letters * 0.11 * (STYLE_PACE[style] || 1)) / (Number(speed) || 1));
@@ -174,7 +176,7 @@ export function quote(job, discountPct = 0, promo = null) {
     promo: promo && ["percent", "amount"].includes(promo.kind) ? promo.code : null,
     oregon: Boolean(ownRate),
     shots3d: shotScenes.length, // 🛠️
-    films3d: shots.length,
+    films3d: shots.length, shotsMin,
     shots3dUsd: shotsUsd,
     making: r2(listPrice - picturesUsd - aiVideoUsd - shotsUsd), // 🎙️ voice, music, joining, Stripe's fee: so the lines add up to the price
     cost: r2(cost), // 👑 everything a video costs us, before Stripe's fee
@@ -261,6 +263,18 @@ export const translateLines = (lang, lines) => call("/studio/translate", { metho
 export const reportGuide = (type, name) => call("/studio/guides/report", { method: "POST", body: { type, name } }); // 📚 👎 a library guide is wrong
 export const addGuides = (id, body) => call(`/studio/preview/${id}/guides`, { method: "POST", body }); // {guides} finds the scenes · {redraw: [n]} draws only those
 export const getPreview = (id) => call(`/studio/preview/${id}`);
+// 🍰💳 Dec 31: the new Easy mode: one box → 3 pictures → pay → all pictures → film
+export const guessFilm = (text, lang = "") => call("/studio/guess", { method: "POST", body: { text: String(text || "").slice(0, 6000), lang } }); // {idea, kind, sure, lang, minutes, title}
+export const skipPreview = (id, scenes) => call(`/studio/preview/${id}/skip`, { method: "POST", body: { scenes } }); // these show 3D, a clip or an own photo; the drawing starts
+export const prepayFilm = (pid, order, check = false) => call("/studio/prepay", { method: "POST", body: { pid, order, ...(check ? { check: true } : {}) } }); // check = only the exact price
+export const prepayStop = (pid) => call("/studio/prepay/stop", { method: "POST", body: { pid } });
+export const readyIdeas = () => studioConfig().then(({ api }) => (api ? fetch(`${api}/studio/ideas`).then((r) => r.json()) : {})).then((d) => d.ideas || []).catch(() => []); // 🔁 ready-made pictures: free, for every visitor
+export const nextIdea = (id, seen) => studioConfig().then(({ api }) => fetch(`${api}/studio/ideas/${id}?seen=${seen.join(",")}`)).then((r) => { if (!r.ok) throw new Error("Please try again."); return r.json(); });
+export function deviceId() { // one free set for one computer, also with a new email
+  let id = store("hehu-device");
+  if (!id) { id = globalThis.crypto?.randomUUID ? crypto.randomUUID() : `d${Date.now()}${Math.random()}`.replace(/\W/g, ""); store("hehu-device", id); }
+  return id;
+}
 export const retryPreview = (id) => call(`/studio/preview/${id}/retry`, { method: "POST", body: {} }); // 🔁 Dec 18
 export const approvePreview = (id) => call(`/studio/preview/${id}/approve`, { method: "POST", body: {} }); // ✅ Dec 18: draw the rest
 export const startPicFix = (body) => call("/studio/picture/fix", { method: "POST", body }); // 🔄 Dec 18: {key, fix, text, style, look_ref}
@@ -335,7 +349,7 @@ export function loadPrices() {
       .then((d) => {
         if (!d?.prices) return false;
         for (const [k, v] of Object.entries(d.prices)) if (PRICES[k] && v.times) PRICES[k].times = v.times;
-        Object.assign(COST, d.cost || {});
+        Object.assign(COST, d.cost || {}); Object.assign(LENGTH_FIX, d.length_fix || {});
         MINIMUM = d.minimum_usd;
         FAST_EXTRA = d.fast_extra;
         PLAN_OFF = d.plan_off ?? PLAN_OFF;
@@ -613,6 +627,7 @@ export const libraryDelete = (id) => call(`/studio/library/${id}/delete`, { meth
 export const startAd = (body) => call("/studio/ad/plan", { method: "POST", body }); // {do: "site" | "write" | "sounds", …}
 export const getAd = (id) => call(`/studio/ad/plan/${id}`);
 export const findPlace = (q, lang) => call("/studio/places", { method: "POST", body: { q, ...(lang ? { lang } : {}) } }); // 🗺️ where a place really is
+export const teachPlace = (p) => call("/studio/places", { method: "POST", body: { learn: p } }).catch(() => {}); // the owner showed it on the map once: every film finds it from now on
 export const placeNames = (names, lang, text = "", force = false) => call("/studio/places", { method: "POST", body: { names, lang, text, ...(force ? { force: true } : {}) } }); // 🔤 Dec 31: the names of a map in another language → {names, left}
 // 🔤 is a name written in the letters of this language? (Ge'ez or Latin; name_fits on the server)
 export const nameFits = (n, lang) => (["ti", "am", "tig", "byn"].includes(lang) ? /[\u1200-\u139f]/.test(n) && !/[A-Za-z]/.test(n) : !/[\u1200-\u139f]/.test(n));

@@ -49,6 +49,7 @@ function Account() {
           <div className="card mt-6 flex flex-wrap items-center gap-6 p-6">
             <span className="text-lg">Your plan: <b>{me.plan ? `${CARDS.find((c) => c.id === me.plan)?.icon} ${CARDS.find((c) => c.id === me.plan)?.title}` : "none yet (Studio: pay per video)"}</b></span>
             <span className="text-lg">Studio credit: <b>{money(me.credit_usd || 0)}</b>{me.credit_waiting_usd > 0 && <span className="text-sm text-muted"> + {money(me.credit_waiting_usd)} waiting on a payment you didn't finish (it comes back by itself)</span>}</span>
+            {(me.prepaid || []).map((x) => <span key={x.set} className="text-lg">💳 “{x.title || "Your film"}” is paid ({money(x.usd)}) and waits for you: <a href="/studio/create/" className="font-bold text-brand">open it</a></span>)}
             {me.plan && <span className="text-sm text-muted">To stop the plan, email us at hehulabai@gmail.com — it ends at the end of the month, your credit stays.</span>}
           </div>
         )}

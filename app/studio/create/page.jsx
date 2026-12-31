@@ -1,6 +1,9 @@
 "use client";
 
 import ChangeWords, { changeWord } from "../../../components/ChangeWords";
+import EasyFlow from "../../../components/EasyFlow"; // 🍰 Dec 31: the Easy screens
+import { LostPlaces } from "../../../components/PlaceMap";
+import { uiLang, say as words } from "../../../components/words";
 import EditChat from "../../../components/EditChat"; // 💬 Dec 30: the chatbot inside an edit
 import { cutSentences, matchSentences } from "../../../components/sentences";
 import { readBig, bigScenes, sayIn, noNumber, withWord, numberScenes, scenesWithNumbers } from "../../../components/bigGraphic";
@@ -23,7 +26,7 @@ import { ClockBox, clockIn, FIRST_SHOT, ShotOffers, findShots, shotsPay, shotsWa
 import SiteHeader from "../../../components/SiteHeader";
 import StudioKeyBox from "../../../components/StudioKeyBox";
 import { currentUser } from "../../../components/auth";
-import { shotKey, clockOf,
+import { filmSeconds, shotsWork, guessFilm, skipPreview, prepayFilm, prepayStop, deviceId, teachPlace, shotKey, clockOf,
   editPaid, writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
   PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
@@ -444,7 +447,7 @@ function PriceBar({ q, kind, step, onNext, nextLabel, nextDisabled, owner, onBac
               {!owner && q.promo && <span className="text-sm font-bold text-good">🎁 {q.promo}</span>}
               {!owner && creditUsed > 0 && <span className="text-sm font-bold text-good">⭐ − {money(creditUsed)} of your credit = you pay {money(q.price - creditUsed)}</span>}
               <span className="text-sm text-muted">
-                {minutesText(q.seconds)}{q.pictures ? ` · 🎨 ${q.pictures} AI picture${q.pictures > 1 ? "s" : ""}` : ""} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
+                {minutesText(q.edit ? q.seconds : filmSeconds(q, kind))}{q.pictures ? ` · 🎨 ${q.pictures} AI picture${q.pictures > 1 ? "s" : ""}` : ""} · ready in about {q.readyMinutes} min{q.minimumApplied ? (q.edit ? ` · an edit is at least ${money(1)}` : ` · minimum order ${money(MINIMUM)}`) : ""}
               </span>
             </>
           )}
@@ -544,6 +547,18 @@ export default function StudioCreate() {
   useEffect(() => { try { const m = localStorage.getItem("hehu-ui-mode"); if (m === "editor" || m === "easy") setUiModeState(m); } catch (e) { /* fine */ } }, []);
   const setUiMode = (m) => { setUiModeState(m); try { localStorage.setItem("hehu-ui-mode", m); } catch (e) { /* fine */ } };
   const editor = uiMode === "editor";
+  // 🍰 Dec 31 (Fik: "easy mode should be easy mode"): Easy = three screens (components/EasyFlow.jsx). The chat with all its questions is still there: easyChat
+  const [easyChat, setEasyChatState] = useState(false);
+  useEffect(() => { try { setEasyChatState(localStorage.getItem("hehu-easy-chat") === "1"); } catch (e) { /* fine */ } }, []);
+  const setEasyChat = (v) => { setEasyChatState(v); try { localStorage.setItem("hehu-easy-chat", v ? "1" : "0"); } catch (e) { /* fine */ } };
+  const FLOW0 = { run: "", want: null, ask: null, error: "", notice: "", wrote: false, wait3d: false, auto: false, waitPay: "" };
+  const [flow, setFlowState] = useState(FLOW0);
+  const flowTurn = useRef(0); // a newer start makes an older one stop
+  const setFlow = (p) => setFlowState((f) => ({ ...f, ...p }));
+  const [flowPrice, setFlowPrice] = useState(null), [flowPriceErr, setFlowPriceErr] = useState(""), [flowPaying, setFlowPaying] = useState(false);
+  const [threeSceneAt, setThreeSceneAt] = useState(null);
+  const [lostPlaces, setLostPlaces] = useState([]); // 🗺️ places of the story that no map knows [{n, name}]
+  const addLost = (l) => l?.length && setLostPlaces((o) => [...o, ...l.filter((x) => !o.some((y) => y.name === x.name))].slice(0, 12));
   // ✏️ Dec 29 (Fik: "under edit the Easy mode is the same as Editor mode"): Easy edit = a short list of scenes, one opens at a time; the big cards wait under one button
   const [easyOpen, setEasyOpen] = useState(null); // the open scene
   const [easyMore, setEasyMore] = useState(false);
@@ -608,6 +623,7 @@ export default function StudioCreate() {
         st = await getGraphics(r.id);
       }
       if (st.status !== "done") throw new Error(st.error || "The AI could not suggest graphics right now — try again.");
+      addLost(st.lost);
       const use = (st.graphics || []).filter((g) => !off.includes(g.gfx.type));
       setScenes((list) => list.map((x, i) => {
         const g = use.find((y) => y.n === i + 1);
@@ -859,6 +875,9 @@ export default function StudioCreate() {
     try { const r = await bringBackDraft(); setPrevDraft(null); if (r.draft) restoreDraft(r.draft, account); } catch (e) { setError(e.message); }
   };
   const uploading = useRef(new Set());
+  const [editUrl, setEditUrl] = useState(false), [mounted, setMounted] = useState(false); // (known only in the browser: the page waits a blink, so nobody sees the wrong screen first)
+  useEffect(() => { setEditUrl(Boolean(new URLSearchParams(window.location.search).get("edit"))); setMounted(true); }, []);
+  const flowOn = uiMode === "easy" && !editBase && !easyChat && step < 5 && !["voice", "ad"].includes(kind) && !editUrl; // 🍰
   // 💬 Dec 26 (Fik: a visitor's first chat message ended in "Please log in"): the free-account window opens, the words wait for them
   const [firstWords, setFirstWords] = useState("");
   const [oldKey, setOldKey] = useState(false); // 🔑 the owner's beta key box: hidden from visitors, /studio/create/?owner=1 shows it
@@ -880,11 +899,13 @@ export default function StudioCreate() {
     opening: { ...opening, pic: null, key: null }, closing: { ...closing, pic: null, key: null },
     scenes: scenes.map((sc) => ({ ...sc, pic: null, pv: null, picKey: null })) });
   useEffect(() => {
-    if (signedIn() || !kind || editBase) return undefined;
-    const t = setTimeout(() => { try { localStorage.setItem(GUEST_KEY, JSON.stringify(guestDraft())); } catch (e) { /* fine */ } }, 800);
+    if (signedIn() || (!kind && !text.trim()) || editBase) return undefined;
+    const t = setTimeout(() => { try { localStorage.setItem(GUEST_KEY, JSON.stringify({ ...guestDraft(), ...(gateWhy.current ? { want: gateWhy.current } : {}) })); } catch (e) { /* fine */ } }, 800);
     return () => clearTimeout(t);
   }, [step, kind, lang, title, text, subs, subText, drawText, draws, scenes, opening, closing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gateWhy = useRef("");
   function openGate(why) {
+    gateWhy.current = why;
     try { localStorage.setItem(GUEST_KEY, JSON.stringify({ ...guestDraft(), want: why })); } catch (e) { /* fine */ }
     setSignGate(why);
   }
@@ -943,6 +964,7 @@ export default function StudioCreate() {
     setFewPics(Boolean(d.fewPics)); setNewsMine(d.newsMine !== false); setAiMark(d.aiMark !== false);
     setBoxPics(Array.isArray(d.boxPics) ? d.boxPics.map((l) => (Array.isArray(l) ? l.map((n) => urls[n]).filter(Boolean) : [])) : []);
     if (CHAT_LANGS.some(([id]) => id === d.chatLang)) setChatLang(d.chatLang);
+    if (Array.isArray(d.hehuChat) && d.hehuChat.length > 2) setEasyChatState(true); // 💬 it was being made in the chat: it goes on there
     if (Array.isArray(d.hehuChat)) setHehuChat(d.hehuChat.filter((m) => m && typeof m.content === "string"));
     if (d.gfxLook && typeof d.gfxLook === "object") setGfxLook({ theme: d.gfxLook.theme || "ocean", colors: Array.isArray(d.gfxLook.colors) ? d.gfxLook.colors : [], side: ["left", "right"].includes(d.gfxLook.side) ? d.gfxLook.side : "auto",
       glass: ["light", "medium", "solid"].includes(d.gfxLook.glass) ? d.gfxLook.glass : "medium", sound: d.gfxLook.sound !== false });
@@ -990,6 +1012,7 @@ export default function StudioCreate() {
     setLogoSaid(false); setDraftNote(null); setFewPics(false); setBoxPics([]); setNewsMine(true); setNewsWarn(false); setSimFix(null); setHehuReady(false); setStep(0); setKind(null); setText(""); setTitle(""); setThumbText(""); setScenes([]); setPics([]); setMplan(null); setPlanFor("");
     setGuides({ sig: "", status: "", items: [] }); setGuidesLater(false);
     setHehuChat([]); setVoiceSaid(false); setAnimType("story"); setThreeOn(false); threeAsk.current = false; setBookOn(false); // 💬 Dec 29: a new video = a new chat (the old one stayed)
+    flowTurn.current += 1; setFlowState(FLOW0); setFlowPrice(null); setLostPlaces([]); setPv(null); setPvFor(""); setPvSets([]); keptPv.current = null; autoGfx.current = false; setGfxRun(null);
     kindRef.current = null; voiceEarly.current = null; askedRef.current = { motion: false, music: false, subs: false }; motionWant.current = null; setFootBoth(FOOT_EMPTY); setAi3d(AI3D_EMPTY); shotWait.current = [];
   };
   const [promoCode, setPromoCode] = useState("");
@@ -1074,10 +1097,17 @@ export default function StudioCreate() {
               let g = null;
               try { g = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); localStorage.removeItem(GUEST_KEY); } catch (e) { g = null; }
               if (g?.kind === "ad" && !g.adOld && g.want && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { setKind("ad"); setStep(1); return; } // 📣 back from sign-up: the ad maker keeps its own words
-              if (g && g.kind && (g.text || "").trim() && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { // 🆓 Dec 21: back from sign-up
+              if (g && (g.kind || g.want === "draw") && (g.text || "").trim() && Date.now() - (g.at || 0) < 24 * 3600 * 1000) { // 🆓 Dec 21: back from sign-up
                 const back = () => restoreDraft({ ...g, guest: true, pics: [], pic_urls: [], step: g.want ? Math.max(4, g.step || 0) : Math.min(2, g.step || 0) }, m);
+                if (g.want === "draw") setFlow({ auto: true }); // 🍰 he asked for his pictures before he signed up: they start now
                 if (r.draft && r.draft.kind) return clearDraft(true).then(() => getDraftInfo()).then((x) => { setPrevDraft(x.previous); back(); }).catch(back);
                 return back();
+              }
+              const paidFor = new URLSearchParams(window.location.search).get("paid"), notPaid = new URLSearchParams(window.location.search).get("unpaid");
+              if ((paidFor || notPaid) && r.draft?.kind) { // 💳 back from the payment page: straight into his film
+                window.history.replaceState(null, "", "/studio/create/");
+                setFlow(paidFor ? { waitPay: paidFor, notice: "p_waiting" } : { notice: "p_not" });
+                return restoreDraft(r.draft, m);
               }
               if (r.draft && r.draft.kind) setPendingDraft({ draft: r.draft, me: m });
               else if (r.previous) setPrevDraft(r.previous);
@@ -1090,9 +1120,11 @@ export default function StudioCreate() {
   }, []);
 
   // 📝 save the draft 1.5 s after every change (pictures are uploaded once, then only their keys are saved)
+  const saveNow = useRef(null);
   useEffect(() => {
+    saveNow.current = null;
     if (!draftReady || !signedIn() || !kind || (job && job.status !== "failed") || step === 6 || editBase || (kind === "ad" && !adOld)) return; // ✏️ an edit is not a draft
-    const t = setTimeout(async () => {
+    const save = async () => {
       const keyOf = { ...libKeys };
       if (account?.can_order) {
         for (const p of pics) {
@@ -1125,7 +1157,9 @@ export default function StudioCreate() {
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
       } catch { /* try again on the next change */ }
-    }, 1500);
+    };
+    saveNow.current = save; // (before the payment page opens: saved at once)
+    const t = setTimeout(save, 1500);
     return () => clearTimeout(t);
   }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, newsMine, aiMark, boxPics, hehuChat, foot, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1133,6 +1167,7 @@ export default function StudioCreate() {
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
   useEffect(() => {
     // Dec 17: not while the picture previews are still drawing (a long story = ~20 minutes of an idle GPU)
+    if (flowOn && !(pv?.approved && pvDone(pv))) return; // 🍰 no machine starts for somebody who only looks
     if (!(step === 5 || (step === 4 && (!pv || pv.stage === "failed" || pvDone(pv)))) || isVoice || !account?.can_order || (job && job.status !== "failed")) return;
     const ping = () => document.visibilityState === "visible" && warmGpu(deliveryRef.current);
     ping();
@@ -1174,12 +1209,12 @@ export default function StudioCreate() {
           scenes: editPaid(changed, now, sc, editBase.job), changed, changedCount: changed.length, uhdKeptSeconds: quality === "4k" ? keptSecs : 0 };
       }
       const extraDraws = hasBookends && !editBase ? [opening, closing].filter((b) => b.on && !b.plain && (b.fromPv || (!b.key && (b.draw || "").trim()))).length : 0;
-      return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0),
+      return { kind: "video", ownRate: account?.own_rate || 0, style: kind || "news", delivery, quality, extraSeconds: stings, presenter, speed: brand.speed || 1, youtubeCopy: ytCopy, extraDraws, drawnTotal: Math.max(pvSets.reduce((n, x) => n + (Number(x.drawn) || 0), 0), pv?.prepaid ? Number(pv.whole) || 0 : 0),
         scenes: [...ends(brand.use_intro, brand.intro), ...body, ...ends(brand.use_outro, brand.outro)] };
   };
   const jobForQuote = useMemo(
     () => quoteJobFor(scenes),
-    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets, account?.own_rate],
+    [isVoice, text, kind, scenes, delivery, quality, brand.use_intro, brand.intro, brand.use_outro, brand.outro, brand.use_sting, brand.presenter, brand.presenter_mode, brand.speed, kind, editBase, libKeys, pics, ytCopy, hasBookends, opening.on, opening.seconds, closing.on, closing.seconds, opening.draw, opening.key, closing.draw, closing.key, pvSets, pv?.prepaid, pv?.whole, account?.own_rate],
   );
   const editedSet = new Set(editBase ? (jobForQuote.changed || []).map((i) => scenes[i]) : []); // the scenes that are made again
   const editWork = editBase && !isVoice ? { // ✏️ Dec 30: said BEFORE Make: what is made new, what stays
@@ -1188,7 +1223,8 @@ export default function StudioCreate() {
   const q = quote(jobForQuote,
     account?.admin ? 0 : account?.discount_pct || 0, account?.admin ? null : account?.promo);
   // ⭐ Dec 26: the plan's credit always counts; what waits on an unfinished payment comes back with the next order
-  const creditUsed = account?.admin || !account ? 0 : creditPart(q.price, (account.credit_usd || 0) + (account.credit_waiting_usd || 0));
+  const prepaidHere = (account?.prepaid || []).find((x) => x.set === pv?.id)?.usd || 0; // 💳 Dec 31: this film is paid already
+  const creditUsed = account?.admin || !account ? 0 : creditPart(q.price, (account.credit_usd || 0) + (account.credit_waiting_usd || 0) + prepaidHere);
   const toPay = Math.round((q.price - creditUsed) * 100) / 100;
   // 🐢 Dec 26: "No hurry" is offered only when it really saves money (long videos: no helping machines)
   const slowSaves = isVoice ? 0 : Math.round((quote({ ...jobForQuote, delivery: "standard" }).price - quote({ ...jobForQuote, delivery: "nohurry" }).price) * 100) / 100;
@@ -1218,9 +1254,10 @@ export default function StudioCreate() {
   const pvNeeded = !isVoice && !editBase && scenes.some((x) => x.pic === null && !x.pv?.key); // a scene still without a picture
   const pvShow = !isVoice && !editBase && (Boolean(pv) || scenes.some((x) => x.pic === null));
   function pvDone(v) { // (a function, so the GPU warm-up above can use it)
-    return v && v.stage === "drawing" && (v.characters || []).every((c) => ["done", "failed"].includes(c.status))
+    const first = v?.quick && !v.approved; // 🍰 only the first 3 pictures, without character cards
+    return v && v.stage === "drawing" && !v.hold && (first || (v.characters || []).every((c) => ["done", "failed"].includes(c.status)))
     && (v.scenes || []).every((x, k) => !x.draw || ["done", "failed"].includes(x.status) || (v.approved === false && !(v.samples || []).includes(k)))
-    && ["opening", "closing"].every((b) => !v[b]?.draw || !(hasBookends && (b === "opening" ? opening.on : closing.on)) || ["done", "failed"].includes(v[b].status));
+    && ["opening", "closing"].every((b) => first || !v[b]?.draw || !(hasBookends && (b === "opening" ? opening.on : closing.on)) || ["done", "failed"].includes(v[b].status));
   }
   const pvBusyFor = (i) => {
     if (!pv || pv.stage === "failed" || pvFor !== storySig) return false;
@@ -1390,7 +1427,7 @@ export default function StudioCreate() {
   useEffect(() => { // start once when the storyboard opens — ONLY for a brand-new story (no pictures drawn yet)
     // Dec 18: a restored draft that already has pictures is never drawn again by itself (Ebed-Melech: 134 pictures)
     const hasPics = scenes.some((x) => (x.pv?.key || x.pv) && !x.footage);
-    if (step === 4 && pvNeeded && signedIn() && !pv && !pvRestoring.current && !hasPics && scenes.length) { wantDraw.current = false; startDrawing(); }
+    if (!flowOn && step === 4 && pvNeeded && signedIn() && !pv && !pvRestoring.current && !hasPics && scenes.length) { wantDraw.current = false; startDrawing(); }
   }, [step, scenes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 🎨 Dec 23: "Yes, draw my pictures" in the chat for a new story, while an older story's pictures are still here
     if (!wantDraw.current || step !== 4 || !scenes.length || pvRestoring.current) return;
@@ -1399,7 +1436,7 @@ export default function StudioCreate() {
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const autoGfx = useRef(false); // ⚡ Dec 19: in Easy mode the AI adds screen graphics by itself (text only, about 1 cent) — once
   useEffect(() => {
-    if (autoGfx.current || editBase || uiMode !== "easy" || step !== 4 || !POINT_KINDS.includes(kind) || !scenes.length) return;
+    if (flowOn || autoGfx.current || editBase || uiMode !== "easy" || step !== 4 || !POINT_KINDS.includes(kind) || !scenes.length) return;
     if (scenes.some((x) => x.gfx) || gfxRun) return;
     if (pv && !(pv.stage === "drawing" && pvDone(pv))) return; // after the pictures, so the page stays calm
     autoGfx.current = true;
@@ -1680,8 +1717,8 @@ export default function StudioCreate() {
   const pvTotal = pv?.scenes ? pv.scenes.filter((x) => x.draw).length + (pv.characters || []).length : 0;
   // ⏳ Dec 21 (Fik: "is it changing or done? add a loading"): what is drawn RIGHT NOW (only the samples until the OK)
   const pvNow = pv?.scenes ? pv.scenes.map((x, k) => ({ ...x, k })).filter((x) => x.draw && !(pv.approved === false && !(pv.samples || []).includes(x.k))) : [];
-  const pvNowTotal = pvNow.length + (pv?.characters || []).length;
-  const pvNowReady = pvNow.filter((x) => ["done", "failed"].includes(x.status)).length + (pv?.characters || []).filter((c) => ["done", "failed"].includes(c.status)).length;
+  const pvFirst = Boolean(pv?.quick && !pv.approved), pvNowTotal = pvNow.length + (pvFirst ? 0 : (pv?.characters || []).length);
+  const pvNowReady = pvNow.filter((x) => ["done", "failed"].includes(x.status)).length + (pvFirst ? 0 : (pv?.characters || []).filter((c) => ["done", "failed"].includes(c.status)).length);
   // 🖼️ Dec 23 (Fik, RSF: the video came out with NO pictures): scenes without any picture for THIS story
   const noPicture = isVoice || editBase ? 0 : scenes.filter((x) => (x.pic === null || x.pic === undefined) && !x.pv?.key && !(x.draw || "").trim()).length;
   const pvWorking = Boolean(pv) && pvFor === storySig && (pv.stage === "describing" || (pv.stage === "drawing" && !pvDone(pv)));
@@ -1741,7 +1778,7 @@ export default function StudioCreate() {
   // 🪟 Dec 21 (Fik: "a first-time user must SEE the first step"): when the samples are ready, they open by themselves once
   const samplePopShown = useRef({});
   useEffect(() => {
-    if (pv?.id && pv.approved === false && pvFor === storySig && pvDone(pv) && !samplePopShown.current[pv.id]) {
+    if (!flowOn && pv?.id && pv.approved === false && pvFor === storySig && pvDone(pv) && !samplePopShown.current[pv.id]) {
       samplePopShown.current[pv.id] = true;
       setSamplePop(true);
     }
@@ -2068,7 +2105,7 @@ export default function StudioCreate() {
     setAi3d({ ...AI3D_EMPTY, sig, every, status: "working" });
     try {
       const l = await findShots(langRef.current || lang, kindRef.current || kind, t.map((x, i) => ({ text: x, skip: Boolean(scenes[i]?.footage || scenes[i]?.real) })), more, mine, every);
-      if (mine()) setAi3d({ ...AI3D_EMPTY, sig, every, status: "done", offers: l, texts: t });
+      if (mine()) { setAi3d({ ...AI3D_EMPTY, sig, every, status: "done", offers: l, texts: t }); addLost(l.lost); }
     } catch (e) { if (mine()) setAi3d({ ...AI3D_EMPTY, sig, every, status: "failed", error: e.message }); }
   };
   const ai3dOn = () => ai3dRef.current.offers.filter((x) => !ai3dRef.current.off[x.n]);
@@ -2086,12 +2123,12 @@ export default function StudioCreate() {
       chips: [{ label: l.length === 1 ? "✅ Yes, add it" : "✅ Yes, add them", act: { do: "ai3d_yes" } }, ...(l.length > 1 ? [{ label: `⭐ Only the best one (scene ${top[0].n})`, act: { do: "ai3d_yes", only: top[0].n } }] : []),
         { label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }, { label: "✋ I pick one myself", act: { do: "shot_open" } }, { label: "🚫 No 3D", act: { do: "ai3d_no" } }] };
   };
-  const ai3dAdd = async (list, say) => { // -> {done: [n], bad: [n], thumbs, error}
-    const t = ai3dRef.current.texts || shotTexts(), got = {}, done = [], bad = [], thumbs = [], L = langRef.current || lang, cache = new Map();
+  const ai3dAdd = async (list, say, words_ = null) => { // -> {done: [n], bad: [n], thumbs, error}
+    const t = words_ || ai3dRef.current.texts || shotTexts(), got = {}, done = [], bad = [], thumbs = [], L = langRef.current || lang, cache = new Map();
     let error = "";
     for (const x of list) {
       say?.(`Adding the 3D scenes: ${done.length + bad.length + 1} of ${list.length}`);
-      try { got[t[x.n - 1]] = await makeShot(x.shot, x.whole ?? wantsWhole(x.shot, t[x.n - 1], L), { lang: L, text: t[x.n - 1], part: x.part, cache }); done.push(x.n); if (!thumbs.includes(got[t[x.n - 1]].url)) thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
+      try { got[t[x.n - 1]] = await makeShot(x.shot, x.whole ?? wantsWhole(x.shot, t[x.n - 1], L), { lang: L, text: t[x.n - 1], part: x.part, cache }); if (x.maybe) got[t[x.n - 1]].footage.maybe = true; done.push(x.n); if (!thumbs.includes(got[t[x.n - 1]].url)) thumbs.push(got[t[x.n - 1]].url); } catch (e) { bad.push(x.n); error = e.message; }
     }
     if (scenes.length) setScenes((l) => l.map((y) => (got[y.text] && !y.footage ? withClip(y, got[y.text]) : y)));
     else shotWait.current = [...shotWait.current.filter((w) => !got[w.text]), ...Object.entries(got).map(([text_, t_]) => ({ text: text_, t: t_ }))];
@@ -2296,6 +2333,7 @@ export default function StudioCreate() {
       if (st.status !== "done") throw new Error(st.error || "no graphics");
       const blank = (st.graphics || []).filter((g) => noNumber(g.gfx, g.ask)), found = (st.graphics || []).filter((g) => !blank.includes(g)); // ❓ Dec 26: "hundreds of flights" has no number → no big "0" on the film
       gfxFound.current = found;
+      addLost(st.lost);
       setScenes((list) => list.map((x, i) => { const e = blank.find((y) => y.n === i + 1); if (e) return { ...x, gfx: null, gfxAsk: "", gfxOff: { gfx: e.gfx, ask: e.ask || "" } }; const g = found.find((y) => y.n === i + 1); return g ? { ...x, gfx: g.gfx, gfxAsk: g.ask || "" } : x; }));
       setGfxRun({ off: [], busy: false, found: found.length, unread: st.unread || 0 });
       const missed = (blank.length ? ` · left out scene ${blank.map((g) => g.n).join(", ")}: your story gives no exact number there` : "") + (st.unread ? ` · ⚠️ ${st.unread} scenes could not be read` : "");
@@ -2420,7 +2458,7 @@ export default function StudioCreate() {
       search={() => ({ kind, title, scenes: scenes.map((y) => y.text) })} onAdd={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y, t) : y)))}
       onRemove={() => clipGone(x, i)}
       onStart={(from) => setScene(i, { footage: { ...x.footage, from } })} />}
-    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} easy={!editor} twins={x.footage?.shot ? scenes.map((y, k) => (k !== i && y.footage?.shot && shotKey(y.footage.shot) === shotKey(x.footage.shot) ? k + 1 : 0)).filter(Boolean) : []} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v, part: undefined }, seconds: v ? x.footage.seconds : 5 })} onSound={(v) => setScene(i, { footage: { ...x.footage, sound: v } })} onRemove={() => clipGone(x, i)} />}
+    {(!x.footage || x.footage.shot) && <ShotBox scene={x} kind={kind} owner={owner} lang={lang} easy={!editor} twins={x.footage?.shot ? scenes.map((y, k) => (k !== i && y.footage?.shot && shotKey(y.footage.shot) === shotKey(x.footage.shot) ? k + 1 : 0)).filter(Boolean) : []} gate={upGate} onChange={(t) => setScenes((l) => l.map((y, k) => (k === i ? withClip(y.footage?.whole ? { ...y, seconds: 5 } : y, t) : y)))} onWhole={(v) => setScene(i, { footage: { ...x.footage, whole: v, part: undefined }, seconds: v ? x.footage.seconds : 5 })} onSound={(v) => setScene(i, { footage: { ...x.footage, sound: v } })} onMaybe={(v) => setScene(i, { footage: { ...x.footage, maybe: v || undefined } })} onRemove={() => clipGone(x, i)} />}
   </>);
   const clockBox = (x, i) => <ClockBox scene={x} onClock={(c) => setScene(i, { clock: c })} />; // 🕔 Dec 30: every kind, new + edit
 
@@ -2854,7 +2892,7 @@ export default function StudioCreate() {
     }
   };
   const adOn = kind === "ad" && (editBase ? Boolean(editBase.job.pro_ad) : !adOld && step < 5); // 📣 Dec 27: the ad maker (its own page part, Easy + Editor)
-  const chatOn = uiMode === "easy" && !editBase && step < 5 && kind !== "voice";
+  const chatOn = uiMode === "easy" && !editBase && step < 5 && kind !== "voice" && !flowOn;
   const hehuSummary = {
     kind, kind_name: kind ? PRICES[kind]?.label : "", lang, lang_name: LANGS.find((x) => x.id === lang)?.name || "",
     title, story_set: Boolean(text.trim()), story_parts: text.trim() ? splitScenes(text).length : 0, scenes: scenes.length,
@@ -3017,27 +3055,29 @@ export default function StudioCreate() {
     setScenes((l) => l.map((x, i) => (fix[i] ? { ...x, sub: fix[i] } : x)));
     return fix;
   }
-  async function make() {
+  async function make(only = "") { // only = "order": 🍰 just the order, for its price or for paying before the pictures are drawn
     // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = our AI picks
     const musicPicks = { ...(brand.pick_intro ? { pick_intro: brand.pick_intro } : {}), ...(brand.pick_outro ? { pick_outro: brand.pick_outro } : {}) };
     setError("");
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
     if (!signedIn()) return openGate("make");
+    if (!only) {
     if (account && !account.can_order) return setError("You are on the waiting list. We will email you when your account can make videos.");
     if (!isVoice && !editBase && pvWorking) return setError("⏳ Your pictures are still being drawn — wait until every picture is ready, then press Make.");
     let subFix = {}; // 🔤 Dec 24: English subtitles asked for but not written → our AI writes them now (one quick call)
-    if (!isVoice && (subs === "en" || subs === "both") && scenes.some((x) => !(x.sub || "").trim() && (x.text || "").trim())) {
+    if (!only && !isVoice && (subs === "en" || subs === "both") && scenes.some((x) => !(x.sub || "").trim() && (x.text || "").trim())) {
       try { subFix = await fillEnglish(); } catch (e) { return setError(e.message); }
     }
     if (!isVoice && !editBase && pv?.approved === false && pvFor === storySig) return setError("⏳ Waiting for you: say ✅ Yes to the sample pictures first, so the other pictures are drawn.");
     if (!isVoice && tooLong(q)) return setError(`⏳ ${tooLong(q)}`); // Dec 24: said before paying
     if (noPicture) return setError(`🖼️ ${noPicture} scene${noPicture === 1 ? " has" : "s have"} no picture for this story yet — press 🎨 Draw my pictures (or upload your own) first. We never make a video without pictures.`);
-    if (brand.save) {
+    }
+    if (brand.save && !only) {
       const { save, ...b } = brand;
       setBrand(b);
     }
     try {
-      setJob({ status: "uploading", progress: 0, message: "Uploading your pictures", started: Date.now() });
+      if (!only) setJob({ status: "uploading", progress: 0, message: "Uploading your pictures", started: Date.now() });
       let body;
       let logoKey = brand.logo && accountLogo && brand.logo === accountLogo.url ? accountLogo.key : null;
       let keepLogo = logoKey; // the saved logo (kept for next time even when this video has 🚫 no logo)
@@ -3091,7 +3131,7 @@ export default function StudioCreate() {
             ...(DATE_KINDS.includes(kind) ? { date: kind !== "anim" && !plainReal(s) && !s.noCap ? "" : (s.date || "").trim() } : {}),
             ...(clockOf(s) ? { clock: clockOf(s) } : {}), // 🕔
             people: s.people ?? null, ...(kind === "news" && s.newsNo ? { news_no: s.newsNo } : {}),
-            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : s.footage.part ? { part: s.footage.part } : {}), ...(s.footage.own_lang ? { own_lang: true } : {}), ...(s.footage.sound ? { sound: true } : {}) } : {}) } } : {}), // 🎞️
+            ...(s.footage?.key && kind !== "anim" ? { footage: { key: s.footage.key, from: s.footage.from || 0, seconds: s.footage.seconds, credit: s.footage.credit, title: s.footage.title || "", page: s.footage.page || "", library: s.footage.library || "", ...(s.footage.shot ? { shot: s.footage.shot, ...(s.footage.whole ? { whole: true } : s.footage.part ? { part: s.footage.part } : {}), ...(s.footage.maybe ? { maybe: true } : {}), ...(s.footage.own_lang ? { own_lang: true } : {}), ...(s.footage.sound ? { sound: true } : {}) } : {}) } } : {}), // 🎞️
             ...((s.gfx && !noNumber(s.gfx, s.gfxAsk)) || capCard(s) ? { gfx: noNumber(s.gfx, s.gfxAsk) ? capCard(s) : s.gfx || capCard(s) } : {}) })), // 📊 Dec 19: a screen graphic (📅 Dec 23: the caption = the new card)
           subs: subs === "none" ? "spoken" : subs, // (No subtitles = subtitles: false)
           ...(kind === "news" && aiMark ? { ai_mark: true } : {}),
@@ -3113,6 +3153,7 @@ export default function StudioCreate() {
             transitions: b0.transitions, anim_type: b0.anim_type || undefined }; // 🎵 Dec 19: the music chosen on this page (was always the old one)
         }
       }
+      if (only) return body;
       const usualNow = isVoice || editBase ? usual : { ...usual, [kind]: { voice: brand.voice, music: brand.music || "", music_volume: brand.music_volume, subs, yt_sub: ytSub, no_logo: noLogo, youtube_copy: ytCopy, upright_copy: uprightCopy,
         gfx: POINT_KINDS.includes(kind) ? (scenes.some((x) => x.gfx) ? "yes" : "no") : "" } };
       if (brand.save) try { localStorage.setItem("hehu-usual", JSON.stringify(usualNow)); } catch (e) { /* fine */ }
@@ -3138,6 +3179,7 @@ export default function StudioCreate() {
       // 🎞️ every video has its own page that shows the progress live (and the player when it's ready)
       window.location.href = `/studio/video/?id=${r.id}`;
     } catch (e) {
+      if (only) throw e;
       setJob((j) => ({ ...(j || {}), status: "failed", message: e.message }));
     }
   }
@@ -3154,7 +3196,7 @@ export default function StudioCreate() {
               <div className="w-full max-w-md rounded-2xl bg-[#111c33] p-6 text-white" onClick={(e) => e.stopPropagation()}>
                 <p className="text-2xl font-extrabold">{signGate === "ad" ? "📣 Your ad" : signGate === "chat" ? "💬 Let's make your video" : signGate === "make" ? "🎬 Almost there!" : signGate === "upload" ? "📷 Add your pictures" : "🎨 See your pictures"}</p>
                 <p className="mt-2 text-white/80">Make a free account to {signGate === "ad" ? "let our AI write your ad and see it moving" : signGate === "chat" ? "talk with Hehu, our AI video helper" : signGate === "make" ? "make your video" : signGate === "upload" ? "upload your pictures" : "let our AI draw your pictures"}:
-                  {SIGNUP_OPEN ? <b> 12 free AI pictures, no card needed.</b> : <b> no card needed. We approve new accounts by hand, usually within 1 day, and email you.</b>} {signGate === "chat" ? "Your words stay right here." : "Your story stays right here."}</p>
+                  {SIGNUP_OPEN ? <b> 3 free pictures, no card needed.</b> : <b> no card needed. We approve new accounts by hand, usually within 1 day, and email you.</b>} {signGate === "chat" ? "Your words stay right here." : "Your story stays right here."}</p>
                 <div className="mt-4 grid gap-2">
                   <Link href="/studio/signup/?product=studio" className="btn-brand py-2 text-center">✨ Sign up free (Google, Apple or email)</Link>
                   <Link href="/studio/login/" className="btn-line bg-white py-2 text-center text-ink">I have an account · Log in</Link>
@@ -3165,6 +3207,195 @@ export default function StudioCreate() {
               </div>
             </div>
           );
+  const goMode = (id) => { if (id !== "editor") setEasyChat(id === "chat"); setUiMode(id === "editor" ? "editor" : "easy"); }; // 🍰 three steps · 💬 the chat · 🎛️ every button
+  // ---------- 🍰 Dec 31: the Easy screens. They only press the buttons that Create has already (one place per thing) ----------
+  const clipFoot = (x) => Boolean(x.footage) || (x.pic !== null && x.pic !== undefined); // nothing is drawn for this scene
+  async function flowGo() { // 1 → our AI reads the text: what is it?
+    if (!text.trim() || flow.run) return;
+    if (!signedIn()) { openGate("draw"); return; }
+    const turn = (flowTurn.current += 1);
+    setFlowPrice(null); setFlowPriceErr(""); setLostPlaces([]);
+    setFlow({ ...FLOW0, run: "guess" });
+    let g;
+    try { g = await guessFilm(text, uiLang()); } catch (e) { if (turn === flowTurn.current) setFlow({ run: "", error: e.message }); return; }
+    if (turn !== flowTurn.current) return;
+    if (!kind && !g.sure) { setFlow({ run: "", ask: g }); return; }
+    flowWith(kind || g.kind, g);
+  }
+  async function flowWith(kd, g) { // 2 → the kind is known: the words, then the scenes
+    const turn = (flowTurn.current += 1);
+    if (kd === "ad") { setFlow(FLOW0); setAdAbout(text); setKind("ad"); setStep(1); return; } // 📣 the ad maker asks its own few questions
+    if (kd === "voice") { setFlow(FLOW0); setLang(g.lang); setKind("voice"); setStep(1); return; }
+    setFlow({ ask: null, wrote: g.idea, run: g.idea ? "write" : "plan" });
+    let t = text.trim(), d = [], ttl = title.trim() || g.title || "";
+    if (g.idea) {
+      try { const w = await writeScript({ idea: t.slice(0, 600), kind: kd, lang: g.lang, minutes: g.minutes }); t = w.scenes.map((x) => x.text).join("\n\n"); d = w.scenes.map((x) => x.draw || ""); ttl = title.trim() || w.title || ttl; } catch (e) { if (turn === flowTurn.current) setFlow({ run: "", error: e.message }); return; }
+      if (turn !== flowTurn.current) return;
+    }
+    motionWant.current = null; recApplied.current = null; shotWait.current = []; autoGfx.current = true; langRef.current = g.lang; kindRef.current = kd; keptPv.current = null;
+    askedRef.current = { motion: true, music: true, subs: true, title: true, ai3d: true, footage: true, newsPics: true };
+    setPv(null); setPvFor(""); setPvSets([]); setScenes([]); setPlanFor(""); setPvErr(""); setAi3d(AI3D_EMPTY); setGfxRun(null);
+    setText(t); setDraws(d); setTitle(ttl); setLang(g.lang); setKind(kd); setNewsMine(false); setLogoSaid(true); setVoiceSaid(true);
+    if (kd !== "anim" && brand.name.trim()) setYtSub(true); // 🔔 a channel name = a channel
+    if (!title.trim()) findTitles(t, g.lang, kd);
+    setFlow({ run: "plan", want: { text: t, kind: kd, lang: g.lang } });
+  }
+  useEffect(() => { // 3 → the scenes stand: pictures, 3D and graphics are prepared at the same time
+    const w = flow.want;
+    if (flow.run !== "plan" || !w || text.trim() !== w.text.trim() || kind !== w.kind || lang !== w.lang) return;
+    if (!scenes.length || !planSame()) { buildPlan(); setStep(4); return; }
+    setFlow({ run: "busy", want: null });
+    flowStart();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  async function flowStart() {
+    const turn = flowTurn.current, texts = scenes.map((x) => x.text), mine = () => turn === flowTurn.current;
+    pvApplied.current = { moment: false, lesson: false };
+    try {
+      if (POINT_KINDS.includes(kind)) runGfx(); // 📊 dates, places, numbers (its own errors never stop the film)
+      const r = await startPreview({ title, lang, kind, look: lookNow, scenes: texts, skip: scenes.map(clipFoot), quick: true, hold: true, device: deviceId(), samples: true, draws: scenes.map((x) => x.draw || ""),
+        bookends: hasBookends && (opening.on || closing.on), opening: opening.draw || "", closing: closing.draw || "", fewer: fewRef.current, guides: [], share_guides: shareGuides, cast: castOf(title) });
+      if (!mine()) return;
+      setPv({ id: r.id, stage: "describing", texts, hold: true }); setPvSets([{ id: r.id, drawn: 0 }]); setPvFor(texts.join("\n") + "|" + lookNow);
+      let done = [];
+      if (SHOT_KINDS.includes(kind)) { // 🛠️ our AI picks the 3D scenes and they go in by themselves; "See or change it" shows every one
+        setFlow({ wait3d: true });
+        try {
+          const l = await findShots(lang, kind, texts.map((x, i) => ({ text: x, skip: clipFoot(scenes[i]) })), threeOn, mine);
+          if (!mine()) return;
+          addLost(l.lost);
+          setAi3d({ ...AI3D_EMPTY, sig: "flow", texts });
+          if (l.length) done = (await ai3dAdd(l, null, texts)).done;
+          setAi3d(AI3D_EMPTY);
+        } catch (e) { /* no 3D today: the scenes get pictures */ }
+        if (!mine()) return;
+        setFlow({ wait3d: false });
+      }
+      await skipPreview(r.id, [...scenes.map((x, i) => (clipFoot(x) ? i + 1 : 0)).filter(Boolean), ...done]);
+      if (mine()) setFlow({ run: "" });
+    } catch (e) { if (mine()) { setPv(null); setFlow({ run: "", wait3d: false, error: e.message }); } }
+  }
+  const flowStage = !flowOn ? "" : flow.ask ? "ask" : flow.run ? "reading" : !pv || !scenes.length || pv.stage === "failed" ? "story"
+    : pv.stage !== "drawing" || pv.hold || (!pv.approved && !pvDone(pv)) ? "reading" : !pv.approved ? "look" : "all";
+  useEffect(() => { if (flow.auto && flowOn && signedIn() && draftReady && text.trim() && !flow.run && !pv && server.api) { setFlow({ auto: false }); flowGo(); } }); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (flowOn && firstWords && !text.trim() && !kind) { setText(firstWords); setFirstWords(""); try { localStorage.removeItem(WORDS_KEY); } catch (e) { /* fine */ } } }, [flowOn, firstWords]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // the page was closed while the 3D scenes were chosen: go on without them
+    if (!flowOn || flow.run || pv?.stage !== "drawing" || !pv.hold) return;
+    skipPreview(pv.id, scenes.map((x, i) => (clipFoot(x) ? i + 1 : 0)).filter(Boolean)).then(() => setPv((o) => ({ ...o, hold: false }))).catch(() => {});
+  }, [flowOn, flow.run, pv?.stage, pv?.hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  const priceOf = [flowStage, pv?.id, scenes.map((x) => `${x.text.length}${x.motion ? "m" : ""}${x.footage?.key || ""}${x.gfx ? "g" : ""}${x.pic ?? ""}`).join("|"), delivery, quality, opening.on, closing.on, Boolean(title.trim()), ytSub, ytCopy, uprightCopy, brand.speed, account?.credit_usd].join("~");
+  useEffect(() => { // 💲 the exact price comes from the server: the same rule that takes the money
+    if (flowStage !== "look") return undefined;
+    let live = true;
+    const t = setTimeout(async () => {
+      try { const x = await prepayFilm(pv.id, await make("order"), true); if (live) { setFlowPrice(x); setFlowPriceErr(""); } } catch (e) { if (live) { setFlowPrice(null); setFlowPriceErr(e.message); } }
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [priceOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flowPay = async () => {
+    setFlowPaying(true); setFlow({ error: "", notice: "" });
+    try {
+      const body = await make("order");
+      await saveNow.current?.(); // (his film is here again after the payment page)
+      const x = await prepayFilm(pv.id, body);
+      if (x.checkout_url) { window.location.href = x.checkout_url; return; }
+      setPv((o) => ({ ...o, approved: true, prepaid: !owner }));
+      getMe().then(setAccount).catch(() => {});
+    } catch (e) { setFlow({ error: e.message }); }
+    setFlowPaying(false);
+  };
+  useEffect(() => { // 💳 back from the payment page: Stripe tells our server, we look every 3 seconds
+    if (!flow.waitPay || !pv?.id) return undefined;
+    if (pv.approved && pv.stage === "drawing") { setFlow({ waitPay: "", notice: "" }); getMe().then(setAccount).catch(() => {}); return undefined; }
+    const t = setTimeout(async () => { try { const v = await getPreview(pv.id); setPv((o) => ({ ...v, texts: o?.texts || [] })); } catch (e) { setPv((o) => ({ ...o })); } }, 3000);
+    return () => clearTimeout(t);
+  }, [flow.waitPay, pv]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flowStop = async (pid = pv?.id) => {
+    try { const x = await prepayStop(pid); getMe().then(setAccount).catch(() => {}); if (pid === pv?.id) startNew(); setTimeout(() => setFlow({ notice: words("a_stopped", uiLang(), { usd: money(x.back_usd) }) }), 0); } catch (e) { setFlow({ error: e.message }); }
+  };
+  const flowBack = () => { flowTurn.current += 1; setFlowState(FLOW0); setPv(null); setPvFor(""); setPvSets([]); setScenes([]); setPlanFor(""); setAi3d(AI3D_EMPTY); setGfxRun(null); setFlowPrice(null); setLostPlaces([]); keptPv.current = null; setStep(kind ? 1 : 0); };
+  // 🗺️ a place no map knows: the customer showed it → on the map of that scene
+  const nearPlaces = () => [...new Map(scenes.flatMap((x) => [...(x.footage?.shot?.places || []), ...(x.gfx?.type === "map" ? x.gfx.places || [] : [])]).filter((p) => p.name && Number.isFinite(p.lat)).map((p) => [p.name, p])).values()];
+  const dropLost = (x) => setLostPlaces((l) => l.filter((y) => y.name !== x.name));
+  const fixLost = async (x, p) => {
+    teachPlace(p);
+    const i = x.n - 1, sc = scenes[i], shot = sc?.footage?.shot;
+    if (shot?.id === "map") { const m = await makeShot({ ...shot, places: [...shot.places, { ...p, role: "name" }].slice(0, 8) }, Boolean(sc.footage.whole), { lang, text: sc.text, part: sc.footage.part }); setScenes((l) => l.map((y, k) => (k === i ? { ...y, footage: { ...m.footage, ...(sc.footage.maybe ? { maybe: true } : {}) }, pv: { key: m.image, url: m.url } } : y))); }
+    else if (sc?.gfx?.type === "map") setScene(i, { gfx: { ...sc.gfx, places: [...sc.gfx.places, p].slice(0, 5) } });
+    else if (sc && !sc.footage && !sc.motion && !sc.gfx && kind !== "anim") setScene(i, { gfx: { type: "map", places: [p], distance: null, unit: "km" } });
+    dropLost(x);
+  };
+  const lostBox = () => (lostPlaces.length ? <LostPlaces lost={lostPlaces} near={nearPlaces()} found={nearPlaces().length} lang={lang} onFix={fixLost} onSkip={dropLost} /> : null);
+  const threeAdd = () => { // 🛠️ Dec 31: a 3D scene (or a real clip) on any scene that has none, also in Easy: before, only the Editor could
+    const free = scenes.map((x, i) => ({ x, i })).filter(({ x }) => !x.footage);
+    if (kind === "anim" || !free.length || isVoice) return null;
+    const at = free.find(({ i }) => i === threeSceneAt) || null;
+    return (
+      <div className="card p-5" data-three-add><label className="text-lg font-extrabold">🛠️ Put 3D or a real clip on a scene<select className="input mt-2 block w-full py-2 font-geez text-base font-normal" value={at ? at.i : ""} onChange={(e) => setThreeSceneAt(e.target.value === "" ? null : Number(e.target.value))}>
+        <option value="">Choose the scene</option>{free.map(({ x, i }) => <option key={i} value={i}>{i + 1}. {(x.text || "").slice(0, 60)}</option>)}</select></label>{at && clipBox(at.x, at.i)}</div>);
+  };
+  const flowExtra = () => ( // "See or change it": everything our system chose
+    <>
+      <div className="card p-5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="font-bold">🎥 Moving scenes (AI video)<select className="input mt-1 block py-2" value={scenes.filter((x) => x.motion).length} onChange={(e) => { const f = tierFlags(scenes, 0, Number(e.target.value)); setScenes((l) => l.map((x, i) => ({ ...x, motion: f[i] && !x.footage }))); }}>
+            {[...new Set([0, ...motionSteps(scenes.length), scenes.filter((x) => x.motion).length])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n === 0 ? "None" : n}{n ? ` · ${owner ? `👑 ${money(n * clipCost)}` : money(n * clipPrice(kind))}` : ""}</option>)}</select></label>
+          <label className="font-bold">🎵 Music<select className="input mt-1 block py-2" value={brand.music === "ai" ? "ai" : brand.music ? "auto" : ""} onChange={(e) => setBrandState((b) => ({ ...b, music: e.target.value }))}><option value="auto">Fits the story</option><option value="ai">New music made by our AI</option><option value="">No music</option></select></label>
+          <label className="font-bold">🔤 Subtitles<select className="input mt-1 block py-2" value={subs} onChange={(e) => setSubs(e.target.value)}><option value="spoken">In the film&apos;s language</option>{lang !== "en" && <><option value="en">English</option><option value="both">Both</option></>}<option value="none">None</option></select></label>
+          <label className="font-bold">📺 Quality<select className="input mt-1 block py-2" value={quality} onChange={(e) => setQuality(e.target.value)}><option value="hd">Full HD</option><option value="4k">4K (costs more)</option></select></label>
+          <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-5 w-5" checked={ytSub} onChange={(e) => setYtSub(e.target.checked)} /> 🔔 Show “Subscribe”</label>
+          {hasBookends && <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-5 w-5" checked={Boolean(opening.on)} onChange={(e) => { setOpening((o) => ({ ...o, on: e.target.checked })); setClosing((o) => ({ ...o, on: e.target.checked })); }} /> 🎬 Title at the start, words at the end</label>}
+          <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-5 w-5" checked={uprightCopy} onChange={(e) => setUprightCopy(e.target.checked)} /> 📱 Also upright, for TikTok (free)</label>
+          {slowSaves > 0 && <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-5 w-5" checked={delivery === "nohurry"} onChange={(e) => setDelivery(e.target.checked ? "nohurry" : "standard")} /> 🐢 No hurry: {money(slowSaves)} less</label>}
+        </div>
+      </div>
+      {scenes.some((x) => x.footage) && <div className="card p-5" data-flow-3d><p className="text-lg font-extrabold">🛠️ 3D scenes and real clips</p>
+        <div className="mt-2 grid gap-4 md:grid-cols-2">{scenes.map((x, i) => (x.footage ? <div key={x.text + i} className="min-w-0 border-t border-line pt-2"><p className="line-clamp-2 font-geez text-sm"><b>{i + 1}.</b> {x.text}</p>{clipBox(x, i)}</div> : null))}</div></div>}
+      {ai3dPanel()}
+      {threeAdd()}
+      {gfxPanel()}
+      {clipsPanel()}
+    </>
+  );
+  const flowScenes = scenes.map((x, i) => ({ n: i + 1, text: x.text, url: x.pic !== null && x.pic !== undefined ? pics[x.pic] : x.pv?.url || x.wasPv?.url || null, busy: !x.footage && (x.pic === null || x.pic === undefined) && pvBusyFor(i), is3d: Boolean(x.footage?.shot), moves: Boolean(x.motion) || Boolean(x.footage) }));
+  const flowChose = (t) => [t("n_min", { n: minutesText(filmSeconds(q, kind)) }), t("n_scenes", { n: scenes.length }), ...[["n_3d", scenes.filter((x) => x.footage?.shot).length], ["n_move", scenes.filter((x) => x.motion).length], ["n_gfx", gfxList.length]].filter(([, n]) => n).map(([k, n]) => t(k, { n })), ...(brand.music ? [t("n_music")] : []), ...(subs !== "none" ? [t("n_subs")] : [])].join(" · ");
+  const flowDoing = (() => {
+    const at = (done, on) => (done ? "done" : on ? "now" : "wait"), plan = pv?.stage === "drawing", threeNow = SHOT_KINDS.includes(kind), n = pvNowReady;
+    const l = [...(flow.wrote ? [{ id: "r_write", state: at(!["guess", "write"].includes(flow.run), true) }] : []), { id: "r_scenes", state: at(plan, true) }, ...(kind && threeNow ? [{ id: "r_3d", state: at(plan && !flow.run, Boolean(pv)) }] : []), ...(kind && POINT_KINDS.includes(kind) ? [{ id: "r_gfx", state: at(Boolean(gfxRun && !gfxRun.busy), Boolean(gfxRun)) }] : []), { id: "r_draw", state: at(false, plan && !pv?.hold) }];
+    const part = pv?.stage === "describing" && pv.plan_total ? (pv.planned || 0) / pv.plan_total : 0;
+    return { l, percent: Math.round((100 * (l.filter((x) => x.state === "done").length + part * 0.8 + (plan ? n / 4 : 0) + 0.15)) / l.length) };
+  })();
+  const flowPage = flowOn && (
+    <>
+      <SiteHeader area="studio" />
+      <PictureViewer pictures={scenes.map((x, i) => ({ n: i + 1, text: x.text, q: picSearch(x), url: flowScenes[i].url }))} at={lookAt} setAt={(v) => { if (v === null) setFixAt(false); setLookAt(v); }} fixFirst={fixAt} fix={flowStage === "all" ? pictureFix : null} />
+      {gateWindow}
+      <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6">
+        {pendingDraft && !draftNote && flowStage === "story" && (
+          <div data-draft-offer className="mx-auto mb-5 flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-soft px-5 py-3">
+            <p className="font-bold">📝 You have an unfinished film: “{pendingDraft.draft.title || (pendingDraft.draft.text || "").slice(0, 40) || "untitled"}”{(account?.prepaid || []).some((x) => x.set === pendingDraft.draft.pvId) ? " · ✓ paid" : ""}</p>
+            <div className="flex gap-2"><button className="btn-brand py-1.5" onClick={() => { restoreDraft(pendingDraft.draft, pendingDraft.me); setPendingDraft(null); }}>Continue it</button><button className="btn-line py-1.5" onClick={() => { setPendingDraft(null); startNew(); }}>Start a new one</button></div>
+          </div>)}
+        {(account?.prepaid || []).filter((x) => x.set !== pv?.id && x.set !== pendingDraft?.draft.pvId).map((x) => ( // 💳 paid money is never forgotten
+          <div key={x.set} data-prepaid-left className="mx-auto mb-5 flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-5 py-3">
+            <p className="font-bold">💳 “{x.title || "Your film"}” is paid ({money(x.usd)}) and not made yet.</p><button className="btn-line py-1.5" onClick={() => { if (window.confirm(words("a_stop_ask", uiLang()))) flowStop(x.set); }}>{words("a_stop", uiLang())}</button></div>))}
+        <EasyFlow stage={flowStage} notice={["p_waiting", "p_not"].includes(flow.notice) ? words(flow.notice, uiLang()) : flow.notice}
+          error={flow.error || (pv?.stage === "failed" ? words("r_fail", uiLang()) + (owner && pv.error ? ` (👑 ${pv.error})` : "") : "") || (pvErr && !pvErr.startsWith("✅") && !pvErr.startsWith("Our AI could not plan") ? pvErr : "") || (job?.status === "failed" ? job.message : "") || error}
+          text={text} setText={setText} kind={kind} setKind={(k) => { setKind(k); kindRef.current = k; setStep(k ? 1 : 0); if (k === "anim") setAnimType("story"); }} onGo={flowGo} busy={flow.run} free={!owner && (account ? account.free_left > 0 : !loggedIn)}
+          onChat={() => setEasyChat(true)} onEditor={() => setUiMode("editor")} account={account}
+          ask={flow.ask} onAnswer={(k) => flowWith(k, flow.ask)} doing={flowDoing.l} percent={flowDoing.percent} onBack={flowBack}
+          firsts={(pv?.firsts || []).map((k) => flowScenes[k]).filter(Boolean)} scenes={flowScenes} trial={pv?.free_left !== undefined} mark noFree={pv?.no_free || ""} whole={pv?.whole || scenes.length}
+          price={flowPrice} priceError={flowPriceErr} onPay={flowPay} paying={flowPaying} owner={owner} chose={flowChose} extra={flowExtra()} included={pv?.changes_included || 10}
+          title={title} setTitle={setTitle} voices={voicePicks(lang)} voice={brand.voice} setVoice={(id) => setBrandState((b) => ({ ...b, voice: id }))} lang={lang} refreshVoices={loadVoices}
+          logo={brand.logo} noLogo={noLogo} onLogo={async (f) => { if (!f) { setNoLogo((v) => !v); return; } const url = await fileToDataUrl(f); setNoLogo(false); setBrandState((b) => ({ ...b, logo: url })); keepLogo(url); }}
+          lost={lostPlaces} near={nearPlaces()} found={nearPlaces().length} onPlace={fixLost} onNoPlace={dropLost} onOpen={(n) => { setFixAt(flowStage === "all"); setLookAt(n); }}
+          ready={pvNowReady} total={pvNowTotal} minutes={hehuSummary.eta_minutes || 1} changes={pv?.changes || 0} paid={Boolean(pv?.prepaid) && prepaidHere > 0} canMake={Boolean(pv?.approved) && pvDone(pv) && !pvWorking && !noPicture} onMake={() => make()} making={Boolean(job) && job.status !== "failed"}
+          more={toPay} cost={account?.own_rate ? q.cost : q.cost} makeMin={q.readyMinutes} onStop={pv?.prepaid && prepaidHere > 0 ? () => flowStop() : null}
+          chat={{ ask: (m, st) => askHehu(m, st, chatLang), act: (a) => actRef.current(a), note: "", price: "", state: () => ({ editing: true, kind, language: lang, title, voice: brand.voice, subtitles: subs, scene_words: scenes.map((x, i) => `${i + 1}${x.footage?.shot ? " [3D]" : x.footage ? " [real clip]" : x.motion ? " [AI video]" : ""}: ${(x.text || "").slice(0, scenes.length > 90 ? 60 : 110)}`) }), onLook: () => {} }} />
+      </main>
+    </>
+  );
+  if (flowOn) return flowPage;
+  if (!mounted) return (<><SiteHeader area="studio" /><main className="min-h-screen" /></>);
   if (adOn) return (
     <>
       <SiteHeader area="studio" />
@@ -3258,9 +3489,9 @@ export default function StudioCreate() {
         {!chatOn && !editBase && step < 5 && kind !== "voice" && ( // ⚡ Easy (chat) · 🎛️ Editor — remembered in this browser (in chat: inside the chat's top bar)
           <div className="mb-4 flex justify-end">
             <div className="flex rounded-full border-2 border-line p-1">
-              {[["easy", "💬 Easy (chat)"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
-                <button key={id} type="button" onClick={() => setUiMode(id)}
-                  className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+              {[["flow", "🍰 Easy"], ["chat", "💬 Chat"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                <button key={id} type="button" onClick={() => goMode(id)}
+                  className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${id === "editor" ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
               ))}
             </div>
           </div>
@@ -3269,9 +3500,9 @@ export default function StudioCreate() {
         {chatOn && (
           <HehuChat start={chatStart()} gate={chatGate} firstWords={firstWords} modeSwitch={(
               <div className="flex rounded-full border border-line p-0.5">
-                {[["easy", "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
-                  <button key={id} type="button" onClick={() => setUiMode(id)}
-                    className={`rounded-full px-3 py-1 text-xs font-extrabold ${uiMode === id ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
+                {[...(kind === "ad" ? [] : [["flow", "🍰 Easy"]]), ["chat", "💬 Chat"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                  <button key={id} type="button" onClick={() => goMode(id)}
+                    className={`rounded-full px-3 py-1 text-xs font-extrabold ${id === "chat" ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
                 ))}
               </div>
             )} chatLang={chatLang} setChatLang={(c) => { setChatLang(c); if (!text.trim()) setLang(c); }} messages={hehuChat} setMessages={setHehuChat}
@@ -3294,7 +3525,7 @@ export default function StudioCreate() {
               return { ready: hehuSummary.samples_waiting, pics: cardPics, rest: hehuSummary.waiting_for_ok, eta: Math.max(1, Math.ceil(cardPics.filter((p) => !p.url).length * 0.4)) };
             })()}
             onFixPicture={(n, why) => actRef.current({ do: "fix_picture", n, what: why })}
-            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{footPanel()}{clockPanel()}{scenes.length > 0 && <div className="mt-3">{clipsPanel()}</div>}{talkPanel() && <div className="mt-3">{talkPanel()}</div>}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
+            onOwnPicture={(n, file) => ownPicture(n - 1, file)} fixPrice={pictureFix.price} picErr={pvErr && !pvErr.startsWith("✅") ? pvErr : ""} onPicErr={() => setPvErr("")} gfxOffList={gfxGone.map((x) => x.i + 1)} onGfx={(n) => (scenes[n - 1]?.gfxOff ? gfxBack(n - 1) : gfxRemove(n - 1))} sideExtra={<>{gfxPanel()}{scenes.length > 0 && <div className="mt-3">{wordsBox()}</div>}{lostPlaces.length > 0 && <div className="mt-3">{lostBox()}</div>}{footPanel()}{scenes.length > 0 && <div className="mt-3">{threeAdd()}</div>}{clockPanel()}{scenes.length > 0 && <div className="mt-3">{clipsPanel()}</div>}{talkPanel() && <div className="mt-3">{talkPanel()}</div>}{guidesPanel()}{(ownIntro || ownOutro) && ( // 📼 Dec 24 (Fik: "I uploaded my intro but nothing happened"): always there to see and play
               <div className="mt-3 grid gap-3">{[["📼 Your own intro", ownIntro], ["📼 Your own outro", ownOutro]].filter(([, v]) => v).map(([t, v]) => (
                 <div key={t} className="rounded-2xl border-2 border-line p-3">
                   <p className="text-sm font-extrabold">{t} ✅ <span className="font-semibold text-muted">{v.seconds} s</span></p>
@@ -3656,22 +3887,23 @@ export default function StudioCreate() {
               {editBase && !isVoice && scenes.length > 0 && <EditChat ask={(m, st) => askHehu(m, st, chatLang)} act={(a) => actRef.current(a)} state={() => ({ editing: true, kind, language: lang, title, voice: brand.voice, subtitles: subs,
                   scene_words: scenes.map((x, i) => `${i + 1}${x.footage?.shot ? " [3D]" : x.footage ? " [real clip]" : x.motion ? " [AI video]" : ""}${clockOf(x) ? ` [clock ${clockOf(x).time}]` : ""}: ${(x.text || "").slice(0, scenes.length > 90 ? 60 : 110)}`) })}
                 note={editWork.again ? `${editWorkWords}.` : "Nothing is changed yet."} price={editWork.again ? (owner ? `👑 our cost ${money(q.cost)}, you pay $0.` : `${money(toPay)} when you tap Make it.`) : ""} onLook={(k) => { if (easyEdit) setEasyOpen(k - 1); }} />}
+              {lostBox()}
               {talkPanel()}
               {clipsPanel()}
               {ai3dPanel()}
               {!signedIn() && !isVoice && scenes.length > 0 && ( // 🆓 Dec 21: a guest sees the storyboard; drawing asks for a free account
                 <div className="card border-2 border-sun p-5">
                   <p className="text-xl font-extrabold">🎨 Your storyboard is ready</p>
-                  <p className="mt-1 text-muted">Our AI can now draw a picture for every scene. Make a free account first{SIGNUP_OPEN ? ": 12 free AI pictures, no card." : " (no card). We approve new accounts by hand, usually within 1 day."}</p>
+                  <p className="mt-1 text-muted">Our AI can now draw a picture for every scene. Make a free account first{SIGNUP_OPEN ? ": 3 free pictures, no card." : " (no card). We approve new accounts by hand, usually within 1 day."}</p>
                   <button className="btn-brand mt-3 py-2" onClick={() => openGate("draw")}>🎨 Draw my pictures</button>
                 </div>
               )}
               {account?.free_left !== null && account?.free_left !== undefined && !pv?.free_limit && ( // 🆓 a free account
-                <p className="rounded-2xl bg-soft px-4 py-2 text-sm font-bold">🆓 Free account: {pv?.free_left ?? account.free_left} of 12 free AI pictures left.</p>
+                <p className="rounded-2xl bg-soft px-4 py-2 text-sm font-bold">🆓 Free account: {pv?.free_left ?? account.free_left} of 3 free pictures left.</p>
               )}
               {pv?.free_limit && (
                 <div className="rounded-2xl border-2 border-sun bg-soft p-4">
-                  <p className="font-extrabold">🆓 You used your 12 free pictures.</p>
+                  <p className="font-extrabold">🆓 You used your 3 free pictures.</p>
                   <p className="text-sm text-muted">To draw the rest, make this video (the pictures are part of its price) or choose a plan.</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Link href="/account/?plan=studio" className="btn-brand py-1.5">⭐ See the plans</Link>
@@ -4579,7 +4811,7 @@ export default function StudioCreate() {
               <ul className="space-y-1 text-sm">
                 <li>{PRICES[kind].icon} {PRICES[kind].label}{kind === "anim" ? (animType === "lesson" ? " · kids lesson" : " · cartoon story") : ""}{title ? ` · ${title}` : ""}</li>
                 {!isVoice && <li>🎬 {scenes.length} scenes · {q.clips} with AI motion</li>}
-                <li>⏱️ about {minutesText(q.seconds)}</li>
+                <li>⏱️ the film: about {minutesText(editBase ? q.seconds : filmSeconds(q, kind))} · ready in about {q.readyMinutes < 90 ? `${q.readyMinutes} minutes` : `${Math.round(q.readyMinutes / 6) / 10} hours`}</li>
                 {editWork && <li>✏️ {editWorkWords}</li>}
                 <li>🎙️ {voiceName(brand.voice)} · 🎚️ {SPEEDS.find((o) => o.v === (brand.speed || 1))?.label || "Normal"}
                   <span className="mt-1 flex flex-wrap gap-1">{/* 👩 Dec 21: change the voice right here — every kind, Easy and Editor, new or edit */}
@@ -4593,7 +4825,7 @@ export default function StudioCreate() {
                 {!isVoice && (ytSub || ownIntro || ownOutro) && <li>{[ytSub && "🔔 Subscribe graphic", ownIntro && "📼 your own intro", ownOutro && "📼 your own outro"].filter(Boolean).join(" · ")}</li>}
                 {!isVoice && q.pictures > 0 && <li>🎨 {q.pictures} AI picture{q.pictures > 1 ? "s" : ""} × {money(picturePrice(kind))} = {money(q.picturesUsd)}</li>}
                 {!isVoice && q.aiVideoScenes > 0 && <li>🎥 {q.aiVideoScenes} AI-video scene{q.aiVideoScenes > 1 ? "s" : ""} × {money(q.aiVideoUsd / q.aiVideoScenes)} = {money(q.aiVideoUsd)}</li>}
-                {!isVoice && q.shots3d > 0 && <li>🛠️ 3D motion, {q.shots3d} scene{q.shots3d > 1 ? "s" : ""}{q.films3d < q.shots3d ? ` (${q.films3d} different 3D films, each paid once)` : ""} = {money(q.shots3dUsd)}</li>}
+                {!isVoice && q.shots3d > 0 && <li>🛠️ 3D motion, {q.shots3d} scene{q.shots3d > 1 ? "s" : ""}{q.films3d < q.shots3d ? ` (${q.films3d} different 3D films, each paid once)` : ""}, about {Math.max(1, Math.round(shotsWork(q.shotsMin || 0) ? q.shotsMin / 4 : q.shotsMin || 0))} minutes to draw = {money(q.shots3dUsd)}</li>}
                 {q.making > 0 && (isVoice || q.pictures > 0 || q.aiVideoScenes > 0 || q.shots3d > 0) && !q.minimumApplied && <li>🎙️ {isVoice ? "Reading the voice" : <>Voice, music and making the film{quality === "4k" ? " in 4K" : ""}{delivery === "fast" ? " (with 🚀 Fast)" : ""}</>} = {money(q.making)}</li>}
                 {q.minimumApplied && <li>📦 The smallest order is {money(q.edit ? 1 : MINIMUM)}</li>}
               </ul>

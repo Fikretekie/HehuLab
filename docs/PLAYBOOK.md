@@ -4,6 +4,7 @@ Fik, Dec 29: "if you keep forgetting, build a script of what we did, hands-on, s
 Short on purpose. Details: CLAUDE.md. When Fik has to say something twice, add it here and, if a robot can check it, in `tests/`.
 
 ## 1. What the Studio must remember (never ask twice)
+- 🍰 **Easy (Dec 31) asks NOTHING** but the story; one picture question only when the AI is not sure. The rules below are for the Chat.
 - **Kind → script → narrator.** The kind is chosen once: a card on the Studio page, a tap in the Easy chat, or typed. After that the chat never asks for it again.
 - The Easy chat shows EVERY Studio card (list `PICKS` in components/StudioShowcase.jsx; a new card is in the chat by itself).
 - The language is read from the script (components/findLang.js). Not sure → ask once.
@@ -13,6 +14,7 @@ Short on purpose. Details: CLAUDE.md. When Fik has to say something twice, add i
 ## 2. Before every push (Claude)
 1. `npx next build`
 2. `node tests/easy_chat.mjs` = the robot customer: every kind, computer + phone. One ❌ = no push.
+   and `node tests/easy_flow.mjs` (the 3 Easy screens, paying, 5 languages) + `node tests/admin.mjs` + `node tests/home.mjs`
    and `node tests/edit.mjs` (editing a finished film) + `node tests/my_videos.mjs`.
 3. `cd studio-server/api && python3 -m pytest -q`
 4. A new feature is in ALL places: Easy + Editor, new + edit, every kind, computer + phone.

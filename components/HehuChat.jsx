@@ -141,7 +141,7 @@ export default function HehuChat({ chatLang, setChatLang, messages, setMessages,
     if (typeof o.note === "string" && o.note.startsWith("⚠️")) o = { ...o, warn: o.note.replace(/^⚠️\s*/, ""), note: "" }; // a problem never gets a ✓
     const a = o.ask;
     setMessages([...list, { role: "assistant", content: [o.note ? `✓ ${o.note}` : "", a?.text || (o.note || o.warn ? "" : "OK")].filter(Boolean).join("\n\n"),
-      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || a?.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, typed: a?.typed || "", card: a?.card || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
+      warn: o.warn || "", clip: o.clip || a?.clip || null, guides: Boolean(o.guides), preview: o.preview || a?.preview || null, side: o.side, pick: o.pick || null, thumbs: o.thumbs || a?.thumbs || null, q: a?.text || "", left: a?.left || 0, soon: a?.next || [], typed: a?.typed || "", card: a?.card || "", chips: a ? a.chips.map((c) => c.label) : [], acts: a ? Object.fromEntries(a.chips.map((c) => [c.label, c.act])) : undefined }]);
   };
   async function tapLocal(label, act) { // 📝 a button that does one page action directly (no AI in between)
     if (act.do === "pick_logo") { logoNext.current = true; fileRef.current?.click(); return; }

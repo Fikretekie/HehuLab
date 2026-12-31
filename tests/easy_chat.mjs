@@ -44,7 +44,7 @@ async function open(w, h, url, me = {}) {
     return r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(a) });
   });
   const p = await ctx.newPage(); p.on("pageerror", (e) => ok(false, `page error: ${e.message.slice(0, 160)}`));
-  await ctx.addInitScript((k) => { localStorage.setItem(k, "beta"); localStorage.setItem("hehu-ui-mode", "easy"); }, KEY);
+  await ctx.addInitScript((k) => { localStorage.setItem(k, "beta"); localStorage.setItem("hehu-ui-mode", "easy"); localStorage.setItem("hehu-easy-chat", "1"); }, KEY);
   await p.goto(`http://localhost:4100${url}`); await p.waitForTimeout(1800);
   return { p, ctx, hehu, wrote };
 }
@@ -126,7 +126,7 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
       await p.getByRole("button", { name: /Bring it back/ }).first().click(); await p.getByRole("button", { name: "✏️ Change" }).last().click(); await p.waitForTimeout(400);
       await p.getByRole("button", { name: /An army/ }).last().click(); await p.getByRole("button", { name: "✓ Done" }).last().click(); await p.waitForTimeout(300); ok(/an army/.test(await last(p)), "✏️ Change works");
       await p.getByRole("button", { name: /Yes, add them/ }).last().click(); await p.waitForTimeout(3500); t = await last(p);
-      ok(/3D on scene 1, 3/.test(t), "✅ Yes adds both"); ok(url.includes("three") ? /logo/i.test(t.slice(-900)) : /really MOVE/.test(t), "… then the next question, never the 3D again");
+      ok(/3D on scene 1, 3/.test(t), "✅ Yes adds both"); ok(url.includes("three") ? /logo/i.test(t.slice(-900)) : /should (really )?MOVE/.test(t), "… then the next question, never the 3D again");
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/ai3d_${size}_after.png` });
     } else ok(fail ? /really MOVE/.test(t) && /could not read your story for 3D/.test(t) : /no scene clearly fits/.test(t), fail ? "it says so and goes on" : "nothing found: it says so and shows the picker");
     await ctx.close();
@@ -146,7 +146,7 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");
   if (SHOTS) { await p.getByText(/Scene 1 · 📍/).last().scrollIntoViewIfNeeded(); await p.screenshot({ path: `${SHOTS}/all3d_${size}_offer.png` }); }
   await p.getByRole("button", { name: "✏️ Change" }).last().click(); await p.waitForTimeout(400); ok(!/Language of the names/.test(await last(p)), "Easy asks nothing about the map's language");
-  await p.getByPlaceholder(/Add a place in English/).last().fill("Metema"); await p.getByRole("button", { name: "＋ Add" }).last().click(); await p.waitForTimeout(500);
+  await p.getByPlaceholder(/Add a place, any language/).last().fill("Metema"); await p.getByRole("button", { name: "＋ Add" }).last().click(); await p.waitForTimeout(500);
   ok(places.at(-1)?.q === "Metema" && places.at(-1)?.lang === "ti" && (await p.getByLabel("Name of place 2").last().inputValue()) === "መተማ", "Metema typed in English → መተማ on the map");
   await p.getByRole("button", { name: "Remove place 2" }).last().click(); await p.getByRole("button", { name: "✓ Done" }).last().click(); await p.waitForTimeout(200);
   await p.getByRole("button", { name: /Yes, the whole film in 3D/ }).last().click(); await p.waitForTimeout(4000); t = await last(p);

@@ -22,7 +22,8 @@ export default function Privacy() {
         <li><b>Orders and payments:</b> what you ordered, the price and whether it was paid. Card details are handled by our
           payment providers (Stripe and PayPal). We never see or store your card number.</li>
         <li><b>Learning progress (Education):</b> the language, level, lessons done and prizes, so the next lesson fits.</li>
-        <li><b>Basic technical data:</b> the server logs that every website keeps (time, page, errors), to keep HehuLab working and safe.</li>
+        <li><b>Basic technical data:</b> the server logs that every website keeps (time, page, errors), to keep HehuLab working and safe.
+          For the free pictures we also keep a scrambled code of your computer and internet address, so that one person gets them once.</li>
       </ul>
 
       <h2>Why we use it</h2>
@@ -32,6 +33,10 @@ export default function Privacy() {
         <li>To understand how many people use HehuLab and fix problems.</li>
       </ul>
       <p>We do <b>not</b> sell your data, and we do not show advertising.</p>
+
+      <h2>Maps</h2>
+      <p>Map data: borders and water from Natural Earth; positions of places from GeoNames (CC BY 4.0), © OpenStreetMap contributors and Wikipedia; land heights from Terrain Tiles
+        (Mapzen / Tilezen: SRTM, GMTED2010, ETOPO1 and other public data).</p>
 
       <h2>AI and your content</h2>
       <ul>

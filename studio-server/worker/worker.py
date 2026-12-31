@@ -3676,6 +3676,7 @@ def do_video(jobs, jid, job, work):
                 clean = clean_music
             status_extra["music_master"] = True
     keys = [f"{jobs.p}jobs/{jid}/out/video.mp4"]
+    jobs.status(jid, real_seconds=round(media_seconds(final)))  # ⏱️ Dec 31: teaches the page how long films really get
     hd_final = final  # thumbnails are made from the HD copy (fast); 4K is only for the video itself
     thumb_src = clean if clean else hd_final  # 🖼️ Dec 23 (Fik, RSF): the copy WITHOUT subtitles when there is one
     if job.get("quality") == "4k" and not stage:
@@ -3953,7 +3954,7 @@ def shots3d(jobs, jid, scenes, todo, work):
 
     def one(name):
         i = first[name]
-        say = lambda p, m: jobs.status(jid, message=f"3D film {min(n, done[0] + 1)} of {n}: {m}")
+        say = lambda p, m: jobs.status(jid, progress=45 + int(14 * min(n, done[0]) / n), message=f"3D film {min(n, done[0] + 1)} of {n}: {m}")
         for try_ in (1, 2) if n > 5 else (1,):  # (a long 3D film: one bad moment of the graphics card must not cost a scene)
             try:
                 got[name] = shot3d(jobs, jid, scenes[i]["footage"]["shot"], work, i, say)

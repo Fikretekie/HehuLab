@@ -3,8 +3,9 @@
 // 🛠️ Dec 28 (Fik: "3D motion… and a small tab to explain where to use 3D motion and where to use the short AI videos").
 // SHOTS = our library of 3D scenes · ShotPicker = the choices of one scene (Easy chat + Editor) · ShotBox = a 3D scene that stands on a scene ·
 // MotionHelp = the guide "AI video or 3D?". The film itself is made by Blender on our machine (worker/scene3d_scene.py), never by AI guessing.
+import { LostPlaces } from "./PlaceMap";
 import { useEffect, useRef, useState } from "react";
-import { clipPrice, findPlace, MAP_LANGS, nameFits, placeNames, shotKey, shotsOnce, shotsWork, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
+import { clipPrice, findPlace, teachPlace, MAP_LANGS, nameFits, placeNames, shotKey, shotsOnce, shotsWork, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
 
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
@@ -121,10 +122,10 @@ export async function makeShot(x0, whole = false, more = {}) { // -> {footage, i
 
 // 🗺️ the 3D map: a flat picture of it here (same places, same borders), so a wrong place is seen BEFORE it is paid
 let WORLD = null;
-const world = () => (WORLD = WORLD || fetch("/ad/world.json").then((r) => r.json()).then((w) => { // Natural Earth borders, the same as in the film
+export const world = () => (WORLD = WORLD || fetch("/ad/world.json").then((r) => r.json()).then((w) => { // Natural Earth borders, the same as in the film
   const arcs = w.arcs.map((a) => { let x = 0, y = 0; return a.map(([dx, dy]) => [(x += dx) * w.s[0] + w.o[0], (y += dy) * w.s[1] + w.o[1]]); });
   const ring = (r) => r.flatMap((i, k) => { const a = i < 0 ? [...arcs[~i]].reverse() : arcs[i]; return k ? a.slice(1) : a; });
-  return w.geo.map((g) => (g.t === "P" ? [g.a] : g.a).map((p) => ring(p[0])));
+  return w.geo.map((g) => Object.assign((g.t === "P" ? [g.a] : g.a).map((p) => ring(p[0])), { code: g.i }));
 }).catch(() => { WORLD = null; return []; }));
 const ROLES = [["road", "🛣️ On the road"], ["attack", "🎯 Attacked"], ["name", "📍 Only the name"]];
 async function drawMap(cv, places, big = 1) { // big = larger letters for a small picture
@@ -162,6 +163,7 @@ function MapPlaces({ value, onChange, lang, text }) {
   const [ask, setAsk] = useState({ from: "", via: "", to: "", attack: "" }), [askOpen, setAskOpen] = useState(false);
   const L = value.lang || lang, odd = (value.places || []).filter((p) => p.name.trim() && !nameFits(p.name, L));
   const places = value.places || [], put = (l) => onChange({ places: l, lang: L });
+  const [lost, setLost] = useState([]); // 🗺️ Dec 31: places we could not find: tap the map
   const add = async () => {
     const t = q.trim(), m = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/); // 12.97, 36.15 = a spot copied from Google Maps
     if (!t || wait) return;
@@ -171,7 +173,7 @@ function MapPlaces({ value, onChange, lang, text }) {
     try {
       const r = await findPlace(t, L);
       if (r.found) { put([...places, { name: r.name || t.split(",")[0].trim(), lat: r.lat, lon: r.lon, role: places.length ? "name" : "road" }]); setQ(""); }
-      else setSay(`We could not find “${t}”. Write it in English with the country, for example Gallabat, Sudan. A small village? Right-click it in Google Maps, copy the two numbers and paste them here.`);
+      else { setLost([{ n: 0, name: t.split(",")[0].trim().slice(0, 30), role: places.length ? "name" : "road" }]); setQ(""); }
     } catch (e) { setSay(e.message); }
     setWait("");
     return undefined;
@@ -192,8 +194,10 @@ function MapPlaces({ value, onChange, lang, text }) {
     setWait("way"); setSay("");
     try {
       const r = await placesWay(ask, L);
-      if (!r.places.length) setSay(`We could not find ${r.lost.length ? r.lost.join(", ") : "these places"}. Add the country, for example “Metema, Ethiopia”.`);
-      else { put(r.places); setAskOpen(false); setSay(r.lost.length ? `We could not find: ${r.lost.join(", ")}. Add ${r.lost.length > 1 ? "them" : "it"} below with the country.` : r.no_start ? "The red arrow needs a start: write where the attack came from in “Starts at”." : ""); }
+      const gone = r.lost.map((name) => ({ n: 0, name, role: ask.attack.includes(name) ? "attack" : "road" }));
+      setLost(gone);
+      if (!r.places.length) setSay(gone.length ? "" : "We could not find these places. Add the country, for example “Metema, Ethiopia”.");
+      else { put(r.places); setAskOpen(false); setSay(gone.length ? "" : r.no_start ? "The red arrow needs a start: write where the attack came from in “Starts at”." : ""); }
     } catch (e) { setSay(e.message); }
     setWait("");
   };
@@ -218,7 +222,9 @@ function MapPlaces({ value, onChange, lang, text }) {
             <button type="button" className="chip px-2 py-0.5" aria-label={`Remove place ${k + 1}`} onClick={() => put(places.filter((_, z) => z !== k))}>✕</button></span>
         </div>))}
       {odd.length > 0 && <button type="button" className="chip justify-self-start border-sun font-bold" disabled={Boolean(wait)} onClick={async () => { setWait("lang"); setSay(""); try { const m = await mapInLang(value, L, text); onChange({ places: m.places, who: m.who, lang: L }); if (m.places.some((p) => p.name.trim() && !nameFits(p.name, L))) setSay(`We could not write every name in ${langName(L)}. Please write it yourself in the box above.`); } catch (e) { setSay(e.message); } setWait(""); }}>{wait === "lang" ? "⏳ One moment…" : `🔤 Write ${odd.length > 1 ? "these names" : `“${odd[0].name}”`} in ${langName(L)}`}</button>}
-      {places.length < 8 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place in English: Gondar, Ethiopia" aria-label="Add a place" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={Boolean(wait)} onClick={add}>{wait === "add" ? "…" : "＋ Add"}</button></div>}
+      {places.length < 8 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place, any language: ጌሳን, Sudan" aria-label="Add a place" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={Boolean(wait)} onClick={add}>{wait === "add" ? "…" : "＋ Add"}</button></div>}
+      <LostPlaces lost={lost} near={places.filter((p) => p.name)} found={places.length} lang={L} onSkip={(x) => setLost((l) => l.filter((y) => y !== x))}
+        onFix={(x, p) => { put([...places, { ...p, role: x.role || "name" }].slice(0, 8)); setLost((l) => l.filter((y) => y !== x)); teachPlace(p); }} />
       {say && <p role="alert" className="font-bold text-accent">⚠️ {say}</p>}
       {places.length > 0 && <p className="text-muted">The road goes through its places in this order; the red arrows start at the end of the road. <b>Look at the map above: is every place in the right country?</b></p>}
     </div>);
@@ -292,7 +298,7 @@ export function ClockBox({ scene, onClock }) {
     </div>);
 }
 
-export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, owner, gate, lang, easy = false, twins = [] }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
+export function ShotBox({ scene, onChange, onWhole, onSound, onMaybe = null, onRemove, kind, owner, gate, lang, easy = false, twins = [] }) { // one scene in the Editor (new + edit) and in "Your video" of the Easy chat
   const now = scene.footage?.shot || null;
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -318,6 +324,7 @@ export function ShotBox({ scene, onChange, onWhole, onSound, onRemove, kind, own
       {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
       {speakSecs(scene.text, lang) < shotSecs(now) && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
       {SOUND_ACTS.includes(now.act) && onSound && <SoundTick on={Boolean(scene.footage.sound)} set={onSound} />}
+      {onMaybe && <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={Boolean(scene.footage.maybe)} onChange={(e) => onMaybe(e.target.checked)} /><span>This did not happen (a plan, a fear or a question)<span className="block text-xs text-muted">The film then says “Scenario”, not “3D reconstruction”.</span></span></label>}
       <p className="mt-1 text-xs font-bold text-muted">It moves in your finished film. This is a still picture of it.{twins.length > 0 ? ` The same 3D film shows another moment on scene ${twins.slice(0, 4).join(", ")}: paid once.` : ""}</p>
       <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="btn-line py-1.5 text-sm" onClick={() => setDraft({ ...now, ...(scene.footage.own_lang ? { own: true } : {}) })}>✏️ Change</button><button type="button" className="btn-line py-1.5 text-sm" onClick={onRemove}>✕ Remove the 3D scene</button></div>
     </div>
@@ -336,8 +343,9 @@ export async function findShots(lang, kind, scenes, more = false, alive = () => 
     try { r = await getShots(id); lost = 0; } catch (e) { if ((lost += 1) > 4) throw e; } // (a short lost connection is no failure)
   }
   if (r.status !== "done") throw new Error(r.error || "Our AI could not pick 3D scenes right now. Please try again.");
+  const missing = r.lost || []; // 🗺️ Dec 31: places we could not find: never silent
   let map = false; // (a whole film in 3D: only its first map plays from beginning to end, or the film gets long breaks)
-  return (r.shots || []).map((x) => { if (!every) return x; const go = x.shot.id === "map" && !map; map = map || go; return { ...x, every, whole: go && wantsWhole(x.shot, scenes[x.n - 1]?.text, lang) }; });
+  return Object.assign((r.shots || []).map((x) => { if (!every) return x; const go = x.shot.id === "map" && !map; map = map || go; return { ...x, every, whole: go && wantsWhole(x.shot, scenes[x.n - 1]?.text, lang) }; }), { lost: missing });
 }
 export const shotFilms = (list) => shotsOnce(list.map((x) => cleanShot(x.shot))); // the different 3D films: only these are drawn and paid
 export const shotsPay = (list, kind, owner) => { const usd = shotFilms(list).reduce((n, x) => n + (owner ? shotCostUsd(x) : shotPrice(x, kind)), 0); return `${owner ? "👑 " : "+ "}${money(usd)}`; };
@@ -356,7 +364,7 @@ export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, 
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
       {show.map((x) => { const gone = Boolean(off[x.n]), full = shotSecs(x.shot), says = Math.round(speakSecs(texts[x.n - 1], lang)), again = twin(x), whole = x.whole ?? wantsWhole(x.shot, texts[x.n - 1], lang); return (
         <div key={x.n} className={`min-w-0 rounded-2xl border-2 p-3 ${gone ? "border-line opacity-60" : "border-good"}`}>
-          <p className="text-base font-extrabold">{gone ? "✕ Not in 3D" : "✅"} Scene {x.n} · {x.tag}</p>
+          <p className="text-base font-extrabold">{gone ? "✕ Not in 3D" : "✅"} Scene {x.n} · {x.tag}{x.maybe ? " · Scenario (it did not happen)" : ""}</p>
           {open === x.n ? (
             <div className="mt-2"><ShotPicker value={x.shot} onChange={(v) => onShot(x.n, v)} kind={kind} owner={owner} lang={lang} easy={easy} sceneText={texts[x.n - 1] || ""}><button type="button" className="btn-brand justify-self-start py-1.5" onClick={() => setOpen(null)}>✓ Done</button></ShotPicker></div>
           ) : (
@@ -397,7 +405,7 @@ export function MotionGuide({ kind = "docu" }) {
           <div><p className="text-sm font-extrabold text-accent">✕ Not for</p><ul className="ml-5 list-disc text-sm">{g.no.map((x) => <li key={x}>{x}</li>)}</ul></div>
         </div>
         <p className="mt-2 text-sm font-bold">💲 {price}</p>
-        {tab === "3d" && <p className="mt-1 text-xs text-muted">Map data: land heights from Terrain Tiles (Mapzen / Tilezen; SRTM, GMTED2010, ETOPO1 and other public data), borders and water from Natural Earth.</p>}
+        {tab === "3d" && <p className="mt-1 text-xs text-muted">Map data: land heights from Terrain Tiles (Mapzen / Tilezen; SRTM, GMTED2010, ETOPO1 and other public data), borders and water from Natural Earth, positions of places from GeoNames (CC BY 4.0), © OpenStreetMap contributors and Wikipedia.</p>}
       </div>
     </div>
   );

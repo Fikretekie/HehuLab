@@ -28,6 +28,9 @@ const TABS = [
   { id: "health", name: "Health", icon: "🩺" },
   { id: "team", name: "Team", icon: "🔑" },
 ];
+// 👑 Dec 31 (Fik: "a real admin dashboard… the menu should be on the side, collapsed"): the same pages, sorted; the menu folds to icons
+const GROUPS = [["", ["overview"]], ["Films", ["orders", "examples", "library"]], ["Money", ["costs", "prices", "promos"]], ["People", ["customers", "team"]], ["Sound", ["presenters", "voices", "music"]], ["System", ["health"]]];
+const FOLD = "hehu-admin-menu";
 const AREA_NAMES = { overview: "Overview", customers: "Customers", orders: "Orders", prices: "Prices", promos: "Promo codes", presenters: "Presenters", health: "Health" };
 const STATUS_ICON = { approved: "✅", waiting: "⏳", blocked: "⛔", done: "✅", queued: "⏳", running: "⚙️", failed: "😕", awaiting_payment: "💳" };
 
@@ -44,12 +47,7 @@ function Stat({ label, value, note }) {
   );
 }
 
-function Overview() {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => { adminGet("overview").then(setD).catch((e) => setErr(e.message)); }, []);
-  if (err) return <p className="font-bold text-accent">⚠️ {err}</p>;
-  if (!d) return <p className="text-muted">Loading…</p>;
+function Numbers({ d }) { // (what stood on the Overview before Dec 31)
   const a = d.accounts || {};
   return (
     <div className="grid gap-8">
@@ -84,6 +82,61 @@ function Overview() {
         {d.gpu.start_error && <p className="mt-3 rounded-2xl bg-accent/10 p-4 font-bold text-accent">⚠️ The GPU could not start: {d.gpu.start_error}</p>}
         {d.gpu.oldest_wait_min > 30 && <p className="mt-3 rounded-2xl bg-accent/10 p-4 font-bold text-accent">⚠️ An order has waited {d.gpu.oldest_wait_min} minutes. Check the GPU.</p>}
       </section>
+    </div>
+  );
+}
+
+const KIND_ICON = { news: "📰", docu: "🎞️", movie: "🎬", ad: "📣", anim: "🎨", voice: "🎙️", series: "📺" };
+const FILM_SAYS = { queued: "Waiting", running: "Making", done: "Ready", failed: "Failed", awaiting_payment: "Not paid" };
+const week = (days) => { // Monday to today
+  const mon = (x) => { const t = new Date(x + "T12:00:00"); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+  return (days || []).filter((x) => mon(x.day) === mon(days[0].day));
+};
+const add = (l, k) => l.reduce((n, x) => n + (x[k] || 0), 0);
+
+function Overview({ me, go }) {
+  const [d, setD] = useState(null), [c, setC] = useState(null), [err, setErr] = useState(""), [all, setAll] = useState(false);
+  const owner = me.role === "owner", may = (t) => TABS.some((x) => x.id === t && me.areas.includes(x.area || x.id) && (!x.owner || owner));
+  useEffect(() => {
+    const load = () => { adminGet("overview").then((x) => { setD(x); setErr(""); }).catch((e) => setErr(e.message)); if (owner) adminGet("costs").then(setC).catch(() => {}); };
+    load(); const t = setInterval(() => { if (!document.hidden) load(); }, 30000); return () => clearInterval(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (err && !d) return <p className="font-bold text-accent">⚠️ {err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
+  const w = c?.days?.length ? week(c.days) : null, income = w ? add(w, "income") : 0, cost = w ? add(w, "cost") : 0, top = w ? Math.max(0.01, ...w.map((x) => Math.max(x.income || 0, x.cost || 0))) : 1;
+  const films = d.films || [], now = films.filter((x) => ["queued", "running"].includes(x.status)), last = films.filter((x) => !["queued", "running"].includes(x.status)), td = d.todo || {};
+  const todo = [
+    d.gpu.start_error && ["health", "🖥️", "The video machine could not start", d.gpu.start_error],
+    d.gpu.oldest_wait_min > 30 && ["orders", "⏳", `A film has waited ${d.gpu.oldest_wait_min} minutes`, "Look at Health"],
+    td.failed > 0 && ["orders", "😕", `${td.failed} film${td.failed > 1 ? "s" : ""} failed in the last 3 days`, "The customer can try again for free"],
+    td.customers > 0 && ["customers", "👥", `${td.customers} new customer${td.customers > 1 ? "s wait" : " waits"} for your yes`, "Approve or block"],
+    td.library > 0 && ["library", "📚", `${td.library} sample picture${td.library > 1 ? "s wait" : " waits"} for your yes`, "They teach our AI what people and places look like"],
+    td.examples > 0 && ["examples", "🌍", `${td.examples} of 15 examples are missing`, "Documentary, ad and kids' story in 5 languages"],
+    td.ideas === 0 && ["examples", "🔁", "Visitors see our 7 first ideas", "Add pictures from your own films"],
+  ].filter(Boolean).filter(([t]) => may(t));
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-6">
+      {owner && (
+        <section aria-label="This week" className="grid gap-4 sm:grid-cols-3">
+          {[["Paid this week", income, ""], ["Our cost this week", cost, ""], ["Profit this week", income - cost, income - cost >= 0 ? "text-good" : "text-accent"]].map(([name, n, tone]) => (
+            <button key={name} type="button" onClick={() => go("costs")} className="card p-5 text-left hover:border-brand"><p className="text-sm font-bold text-muted">{name}</p><p className={`mt-1 font-display text-4xl font-bold ${tone}`}>{w ? (n < 0 ? signed(n) : money(n)) : "…"}</p></button>))}
+          {w && <div className="card p-5 sm:col-span-3"><p className="mb-3 text-sm font-bold text-muted">Each day · <span className="text-brand">■ paid</span> · <span className="text-accent">■ cost</span></p>
+            <div className="flex h-28 items-end gap-3" role="img" aria-label={`This week: paid ${money(income)}, cost ${money(cost)}`}>{[...w].reverse().map((x) => <div key={x.day} className="flex min-w-0 flex-1 flex-col items-center gap-1"><div className="flex h-20 w-full items-end justify-center gap-1"><i className="w-1/3 max-w-[28px] rounded-t bg-brand" style={{ height: `${Math.max(2, (100 * (x.income || 0)) / top)}%` }} title={money(x.income || 0)} /><i className="w-1/3 max-w-[28px] rounded-t bg-accent" style={{ height: `${Math.max(2, (100 * (x.cost || 0)) / top)}%` }} title={money(x.cost || 0)} /></div><span className="text-xs text-muted">{new Date(x.day + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" })}</span></div>)}</div></div>}
+        </section>)}
+      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
+        <section className="card min-w-0 p-5"><h2 className="text-xl font-bold">Being made now</h2>
+          {!now.length ? <p className="mt-2 text-muted">Nothing is being made. The video machine is {d.gpu.on ? "still on" : "off, so it costs nothing"}.</p>
+            : <ul className="mt-3 grid min-w-0 grid-cols-1 gap-3">{now.map((x) => <li key={x.id}><a href={`/studio/video/?id=${x.id}`} className="block rounded-xl border border-line p-3 hover:border-brand"><span className="flex justify-between gap-3"><b className="min-w-0 truncate font-geez">{KIND_ICON[x.style] || "🎬"} {x.title || "Untitled"}</b><span className="shrink-0 font-bold">{x.status === "queued" ? "Waiting" : `${x.progress || 0}%`}</span></span>
+              <span className="mt-2 block h-2 overflow-hidden rounded-full bg-line"><span className="block h-full bg-brand" style={{ width: `${x.progress || 0}%` }} /></span><span className="mt-1 block truncate text-xs text-muted">{x.owner_video ? "👑 yours" : x.email} · {x.message || time(x.created)}</span></a></li>)}</ul>}</section>
+        <section className="card min-w-0 p-5"><h2 className="text-xl font-bold">Waiting for you</h2>
+          {!todo.length ? <p className="mt-2 text-muted">Nothing. Everything is done. ✅</p> : <ul className="mt-3 grid min-w-0 grid-cols-1 gap-2">{todo.map(([t, icon, name, note]) => <li key={name}><button type="button" onClick={() => go(t)} className="flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left hover:border-brand"><span className="text-2xl">{icon}</span><span className="min-w-0 flex-1"><b className="block">{name}</b><span className="block truncate text-sm text-muted">{note}</span></span><span className="text-brand">→</span></button></li>)}</ul>}
+          {owner && td.prepaid > 0 && <p className="mt-3 text-sm font-bold text-muted">💳 {money(td.prepaid)} is paid for films whose pictures are being chosen.</p>}</section>
+      </div>
+      <section className="card min-w-0 p-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Latest films</h2>{may("orders") && <button type="button" className="font-bold text-brand" onClick={() => go("orders")}>All orders →</button>}</div>
+        {!last.length ? <p className="mt-2 text-muted">No films yet.</p> : <ul className="mt-3 divide-y divide-line">{last.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5"><a href={`/studio/video/?id=${x.id}`} className="min-w-0 flex-1 basis-56 truncate font-geez font-bold hover:text-brand">{KIND_ICON[x.style] || "🎬"} {x.title || "Untitled"}</a>
+          <span className="text-sm text-muted">{x.owner_video ? "👑 yours" : x.email}</span><span className={`text-sm font-bold ${x.status === "failed" ? "text-accent" : x.status === "done" ? "text-good" : "text-muted"}`}>{FILM_SAYS[x.status] || x.status}</span>
+          <span className="text-sm">{x.owner_video ? "$0" : money(x.paid_usd || 0)} <span className="text-muted">· cost {money(x.cost_usd || 0)}</span></span><span className="w-28 text-right text-sm text-muted">{time(x.created)}</span></li>)}</ul>}</section>
+      <div><button type="button" className="btn-line py-2" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "▴ Hide" : "▾ Show"} all numbers (accounts, totals, machine)</button>{all && <div className="mt-5"><Numbers d={d} /></div>}</div>
     </div>
   );
 }
@@ -283,7 +336,7 @@ function Promos() {
   const link = (code) => `${typeof window !== "undefined" ? window.location.origin : ""}/studio/signup/?promo=${code}`;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+    <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[1fr_380px]">
       <div>
         {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
         {msg && <p className="mb-3 font-bold text-good">{msg}</p>}
@@ -323,7 +376,7 @@ function Promos() {
           <input className="input uppercase" placeholder="CODE, for example SELAM-AMEN" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
           <input className="input" placeholder="Person or campaign name (optional)" value={f.person_name} onChange={set("person_name")} />
           <input className="input" placeholder="Their email, for reports (optional)" value={f.person_email} onChange={set("person_email")} />
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
             <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, applies: e.target.value === "free_months" ? "education" : "studio" })}>
               <option value="percent">% off</option><option value="amount">$ off each order</option><option value="free_months">Free months (Education)</option>
             </select>
@@ -372,7 +425,7 @@ function Presenters() {
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {d.presenters.map((p) => (
           <div key={p.id} className={`card p-4 ${p.active ? "" : "opacity-60"}`}>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
               {Object.entries(p.versions || {}).map(([v, url]) => (
                 <button key={v} onClick={() => save({ id: p.id, version: Number(v) })}
                   className={`overflow-hidden rounded-xl border-4 ${p.version === Number(v) ? "border-brand" : "border-transparent"}`}>
@@ -485,73 +538,81 @@ function Folders({ value, onChange }) {
 // ⭐ Dec 17 (Fik): the example video on every Studio card (Daily news, Ads, Documentaries, Short movies, Animation,
 // Series, Voice only) — see it, upload one from the computer, change it, or remove it. ("⭐ Use as sample" in Orders
 // still works too.)
-function Examples() {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState({});
-  const [titles, setTitles] = useState({});
-  const load = () => adminGet("samples").then((r) => setD(r.samples || {})).catch((e) => setErr(e.message));
-  useEffect(() => { load(); }, []);
-  const upload = async (kind, file) => {
+const EX_LANGS = [["en", "English"], ["ti", "Tigrinya"], ["so", "Somali"], ["sw", "Swahili"], ["am", "Amharic"]];
+function Examples() { // 🌍 Dec 31 (Fik: "the examples should show English as a default… when you tap, it changes"): one example for every kind AND language
+  const [d, setD] = useState(null), [making, setMaking] = useState({}), [err, setErr] = useState(""), [busy, setBusy] = useState({}), [open, setOpen] = useState(null), [title, setTitle] = useState("");
+  const load = () => adminGet("samples").then((r) => setD(r.have || {})).catch((e) => setErr(e.message)), look = () => adminGet("samples/make").then((r) => setMaking(r.making || {})).catch(() => {});
+  useEffect(() => { load(); look(); const t = setInterval(() => { if (!document.hidden) { look(); load(); } }, 30000); return () => clearInterval(t); }, []);
+  const kinds = MAKES.filter((m) => m.sub !== "book").map((x) => (x.sample === "3d" ? { ...x, kind: "3d" } : x));
+  const upload = async (kind, lang, file) => {
     if (!file) return;
+    const id = `${kind}.${lang}`;
     setErr("");
     try {
-      const { upload_url: url, content_type: ctype } = await adminPost("samples", { action: "upload", kind });
-      await new Promise((ok, bad) => { // plain PUT with progress (videos can be 100+ MB)
+      const { upload_url: url, content_type: ctype } = await adminPost("samples", { action: "upload", kind, lang });
+      await new Promise((ok, no) => { // plain PUT with progress (videos can be 100+ MB)
         const x = new XMLHttpRequest();
-        x.open("PUT", url);
-        x.setRequestHeader("Content-Type", ctype);
-        x.upload.onprogress = (e) => e.lengthComputable && setBusy((b) => ({ ...b, [kind]: Math.round((100 * e.loaded) / e.total) }));
-        x.onload = () => (x.status < 300 ? ok() : bad(new Error(`upload failed (${x.status})`)));
-        x.onerror = () => bad(new Error("upload failed — check the connection"));
+        x.open("PUT", url); x.setRequestHeader("Content-Type", ctype);
+        x.upload.onprogress = (e) => e.lengthComputable && setBusy((b) => ({ ...b, [id]: Math.round((100 * e.loaded) / e.total) }));
+        x.onload = () => (x.status < 300 ? ok() : no(new Error(`upload failed (${x.status})`)));
+        x.onerror = () => no(new Error("upload failed: check the connection"));
         x.send(file);
       });
-      const r = await adminPost("samples", { action: "uploaded", kind, title: titles[kind] || file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 80) });
-      setD(r.samples || {});
+      setD((await adminPost("samples", { action: "uploaded", kind, lang, title: title || file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 80) })).have || {});
     } catch (e) { setErr(e.message); }
-    setBusy((b) => ({ ...b, [kind]: undefined }));
+    setBusy((b) => ({ ...b, [id]: undefined }));
   };
-  const remove = async (m) => {
-    if (!window.confirm(`Remove the example video from “${m.title}”? The card will show "example coming soon" again.`)) return;
-    try { const r = await adminPost("samples", { action: "remove", kind: m.kind }); setD(r.samples || {}); } catch (e) { setErr(e.message); }
-  };
+  const act = async (f) => { setErr(""); try { await f(); } catch (e) { setErr(e.message); } };
+  if (!d) return <p className="text-muted">{err ? `⚠️ ${err}` : "Loading…"}</p>;
+  const x = open && { m: kinds.find((m) => m.kind === open[0]), lang: open[1], s: d[open[0]]?.[open[1]], mk: making[open[0]]?.[open[1]], pct: busy[open.join(".")] };
   return (
-    <div>
-      <p className="mb-4 text-muted">The small video on each card of the Studio page. Upload a video from your computer (MP4; MP3 for Voice only),
-        change it any time, or remove it. You can also pick a finished order with ⭐ Use as sample in Orders.</p>
-      {err && <p className="mb-3 font-bold text-accent">⚠️ {err}</p>}
-      {!d ? <p className="text-muted">Loading…</p> : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {MAKES.filter((m) => m.sub !== "book").map((x) => (x.sample === "3d" ? { ...x, kind: "3d" } : x)).map((m) => {
-            const s = d[m.kind];
-            const pct = busy[m.kind];
-            return (
-              <div key={m.kind} className="card overflow-hidden p-0">
-                <div className="aspect-video w-full bg-ink">
-                  {s ? (m.kind === "voice" ? <div className="flex h-full items-center justify-center p-4"><audio src={s.url} controls className="w-full" /></div>
-                    : <video src={s.url} controls muted playsInline preload="metadata" className="h-full w-full object-cover" />)
-                    : <div className="flex h-full flex-col items-center justify-center gap-1 text-white/70"><span className="text-4xl">{m.pic}</span><span className="text-xs font-bold">no example yet</span></div>}
-                </div>
-                <div className="p-4">
-                  <p className="font-extrabold">{m.pic} {m.title}</p>
-                  <p className="mb-3 text-sm text-muted">{s ? `Now: ${s.title || "(no title)"}` : "Shows “example coming soon”."}</p>
-                  <input className="input mb-2 text-sm" maxLength={80} placeholder="Title (optional), e.g. The Rabbit and the Baby Bird"
-                    value={titles[m.kind] || ""} onChange={(e) => setTitles({ ...titles, [m.kind]: e.target.value })} />
-                  <div className="flex flex-wrap gap-2">
-                    <label className={`btn-brand cursor-pointer px-4 py-2 text-sm ${pct !== undefined ? "opacity-60" : ""}`}>
-                      {pct !== undefined ? `Uploading… ${pct}%` : s ? "🔁 Change video" : "⬆️ Upload video"}
-                      <input type="file" accept={m.kind === "voice" ? "audio/mpeg,.mp3" : "video/mp4,.mp4"} className="hidden" disabled={pct !== undefined}
-                        onChange={(e) => { upload(m.kind, e.target.files[0]); e.target.value = ""; }} />
-                    </label>
-                    {s && <button className="btn-line px-4 py-2 text-sm" onClick={() => remove(m)}>🗑 Remove</button>}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+    <div className="grid min-w-0 grid-cols-1 gap-8">
+      <section className="min-w-0">
+        <p className="mb-4 max-w-3xl text-muted">Every visitor sees the examples in his own language. An empty box shows the English one. Tap a box to watch, change or fill it. Finish these first: documentary, ad and animation.</p>
+        {err && <p role="alert" className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+        <div className="card overflow-x-auto p-0"><table className="w-full min-w-[640px] text-left">
+          <thead className="border-b-2 border-line text-sm text-muted"><tr><th className="p-3">Example</th>{EX_LANGS.map(([id, n]) => <th key={id} className="p-3">{n}</th>)}</tr></thead>
+          <tbody>{kinds.map((m) => <tr key={m.kind} className="border-b border-line"><th scope="row" className="p-3 font-bold">{m.pic} {m.title}</th>
+            {EX_LANGS.map(([id]) => { const s = d[m.kind]?.[id], mk = making[m.kind]?.[id], pct = busy[`${m.kind}.${id}`]; return (
+              <td key={id} className="p-2"><button type="button" aria-label={`${m.title} in ${id}`} onClick={() => { setOpen([m.kind, id]); setTitle(""); }} className={`w-full rounded-lg border px-3 py-2 text-sm font-bold ${open?.[0] === m.kind && open?.[1] === id ? "border-brand bg-brand/15" : s ? "border-good text-good" : "border-dashed border-line text-muted hover:border-brand"}`}>{pct !== undefined ? `${pct}%` : mk && mk.status !== "failed" ? `⏳ ${mk.progress || 0}%` : mk ? "⚠️ failed" : s ? "▶ ready" : "+ add"}</button></td>); })}</tr>)}</tbody></table></div>
+      </section>
+      {x && <section className="card grid min-w-0 gap-5 p-5 lg:grid-cols-[1.2fr_1fr]" data-example>
+        <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">{x.s ? (x.m.kind === "voice" ? <div className="flex h-full items-center p-4"><audio src={x.s.url} controls className="w-full" /></div> : <video src={x.s.url} controls playsInline preload="metadata" className="h-full w-full" />) : <div className="flex h-full items-center justify-center text-5xl">{x.m.pic}</div>}</div>
+        <div className="min-w-0"><h2 className="text-xl font-bold">{x.m.title} · {EX_LANGS.find(([id]) => id === x.lang)[1]}</h2><p className="mt-1 text-muted">{x.s ? x.s.title || "(no title)" : "No example yet: visitors see the English one."}</p>
+          {x.mk && <p className={`mt-3 font-bold ${x.mk.status === "failed" ? "text-accent" : "text-brand"}`}>{x.mk.status === "failed" ? `⚠️ ${x.mk.error}` : x.mk.status === "film" ? `⏳ The film is being made: ${x.mk.progress || 0}%. It comes here by itself.` : "⏳ Our AI writes the words in this language… (about 1 minute)"}</p>}
+          {!x.s && Object.keys(d[x.m.kind] || {}).length > 0 && !["voice", "ad", "3d"].includes(x.m.kind) && (!x.mk || x.mk.status === "failed") && <><button type="button" className="btn-brand mt-4 w-full py-3" onClick={() => act(async () => setMaking((await adminPost("samples/make", { kind: x.m.kind, lang: x.lang })).making || {}))}>🌍 Make it in {EX_LANGS.find(([id]) => id === x.lang)[1]}</button><p className="mt-1 text-sm text-muted">The same pictures and 3D films; only the words and the voice are new. 👑 Costs us about $1 to $2. Somebody who speaks the language must listen before you show it to customers.</p></>}
+          {["ad", "3d"].includes(x.m.kind) && !x.s && <p className="mt-3 text-sm font-bold text-muted">For this one: make the film in this language yourself, then choose “⭐ Use as sample” in Orders, or upload it.</p>}
+          <input className="input mt-4" maxLength={80} placeholder="Title (you can leave it empty)" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="mt-2 flex flex-wrap gap-2"><label className={`btn-line cursor-pointer py-2 ${x.pct !== undefined ? "opacity-60" : ""}`}>{x.pct !== undefined ? `Uploading… ${x.pct}%` : x.s ? "Change the video" : "Upload a video"}<input type="file" accept={x.m.kind === "voice" ? "audio/mpeg,.mp3" : "video/mp4,.mp4"} className="hidden" disabled={x.pct !== undefined} onChange={(e) => { upload(x.m.kind, x.lang, e.target.files[0]); e.target.value = ""; }} /></label>
+            {x.s && <button type="button" className="btn-line py-2" onClick={() => { if (window.confirm("Remove this example?")) act(async () => setD((await adminPost("samples", { action: "remove", kind: x.m.kind, lang: x.lang })).have || {})); }}>Remove</button>}</div></div>
+      </section>}
+      <Ideas />
     </div>
+  );
+}
+
+function Ideas() { // 🔁 Dec 31: ready-made pictures for visitors; many pictures for one idea, every tap shows the next one
+  const [list, setList] = useState(null), [err, setErr] = useState(""), [busy, setBusy] = useState(""), [pick, setPick] = useState(null), [mine, setMine] = useState([]), [more, setMore] = useState(""), [name, setName] = useState(""), [words, setWords] = useState(null);
+  useEffect(() => { adminGet("ideas").then((r) => setList(r.ideas || [])).catch((e) => setErr(e.message)); }, []);
+  const save = async (l, say, write = false) => { setBusy(say); setErr(""); try { const r = await adminPost("ideas", { ideas: l.map(({ id, text, pics }) => ({ id, text, pics })), ...(write ? { write: true } : {}) }); setList(r.ideas); return r.ideas; } catch (e) { setErr(e.message); return null; } finally { setBusy(""); } };
+  const load = async (before = "") => { setBusy("Loading your pictures…"); try { const r = await adminGet(`ideas/pictures${before ? `?before=${before}` : ""}`); setMine((o) => (before ? [...o, ...r.pics] : r.pics)); setMore(r.next || ""); } catch (e) { setErr(e.message); } setBusy(""); };
+  if (!list) return <p className="text-muted">{err ? `⚠️ ${err}` : "Loading…"}</p>;
+  const at = pick && list.find((x) => x.id === pick);
+  return (
+    <section className="min-w-0" data-ideas-admin><h2 className="text-2xl font-bold">🔁 Ready-made pictures for visitors</h2>
+      <p className="mb-4 mt-1 max-w-3xl text-muted">A visitor taps an idea and gets a picture at once. It costs us nothing. Give one idea many pictures (5 to 7): two friends then see different ones. Only AI pictures from your own films. Pick different subjects, not only war.</p>
+      {err && <p role="alert" className="mb-3 font-bold text-accent">⚠️ {err}</p>}{busy && <p role="status" className="mb-3 font-bold text-brand">⏳ {busy}</p>}
+      <div className="grid min-w-0 grid-cols-1 gap-3">{list.map((x) => (
+        <div key={x.id} className="card min-w-0 p-4"><div className="flex flex-wrap items-center gap-3"><b className="text-lg">{x.text.en}</b><span className="min-w-0 truncate font-geez text-sm text-muted">{EX_LANGS.slice(1).map(([l]) => x.text[l]).filter(Boolean).join(" · ")}</span>
+          <span className="ml-auto flex flex-wrap gap-3 text-sm font-bold"><button type="button" className="text-brand" onClick={() => setWords(words?.id === x.id ? null : { ...x })}>✏️ Words</button><button type="button" className="text-brand" onClick={() => { setPick(pick === x.id ? null : x.id); if (!mine.length) load(); }}>🖼️ Add pictures</button><button type="button" className="text-accent" onClick={() => { if (window.confirm(`Remove “${x.text.en}”?`)) save(list.filter((y) => y !== x), "Saving…"); }}>Remove</button></span></div>
+          {words?.id === x.id && <div className="mt-3 grid gap-2 sm:grid-cols-2">{EX_LANGS.map(([l, n]) => <label key={l} className="text-sm font-bold text-muted">{n}<input className="input mt-1 py-2 font-geez text-ink" maxLength={60} value={words.text[l] || ""} onChange={(e) => setWords({ ...words, text: { ...words.text, [l]: e.target.value } })} /></label>)}<button type="button" className="btn-brand self-end py-2" onClick={async () => { if (await save(list.map((y) => (y.id === x.id ? { ...y, text: words.text } : y)), "Saving…")) setWords(null); }}>Save the words</button></div>}
+          <div className="mt-3 flex flex-wrap gap-2">{x.pics.map((k, i) => <span key={k} className="relative"><img src={x.urls?.[i]} alt="" className="h-20 w-36 rounded-lg bg-black object-cover" /><button type="button" aria-label="Remove this picture" className="absolute right-1 top-1 rounded bg-black/75 px-1.5 text-sm font-bold text-white" onClick={() => save(list.map((y) => (y === x ? { ...y, pics: y.pics.filter((z) => z !== k) } : y)), "Saving…")}>✕</button></span>)}{!x.pics.length && <span className="text-sm font-bold text-accent">No picture yet: visitors do not see this idea.</span>}</div>
+          {at?.id === x.id && <div className="mt-4 border-t border-line pt-3"><p className="font-bold">Tap the pictures that fit. They come from your own films.</p><div className="mt-2 grid max-h-[420px] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4 lg:grid-cols-6">{mine.filter((p) => !x.pics.includes(p.key)).map((p) => <button key={p.key} type="button" title={p.title} className="overflow-hidden rounded-lg border border-line hover:border-brand" onClick={() => save(list.map((y) => (y.id === x.id ? { ...y, pics: [...y.pics, p.key] } : y)), "Saving…")}><img src={p.url} alt={p.title} loading="lazy" className="aspect-video w-full object-cover" /></button>)}</div>
+            <div className="mt-3 flex flex-wrap gap-2">{more && <button type="button" className="btn-line py-1.5" onClick={() => load(more)}>Older films</button>}<button type="button" className="btn-brand py-1.5" onClick={() => setPick(null)}>✓ Done</button></div></div>}
+        </div>))}</div>
+      <form className="mt-4 flex max-w-2xl flex-wrap gap-2" onSubmit={async (e) => { e.preventDefault(); if (!name.trim()) return; const l = await save([...list, { text: { en: name.trim() }, pics: [] }], "Our AI writes it in the other 4 languages…", true); if (l) { setName(""); setPick(l[l.length - 1].id); if (!mine.length) load(); } }}>
+        <input className="input min-w-0 flex-1 py-2" maxLength={60} placeholder="New idea in English, for example: A bedtime story in the village" value={name} onChange={(e) => setName(e.target.value)} /><button type="submit" className="btn-brand py-2" disabled={!name.trim() || Boolean(busy)}>+ Add</button></form>
+    </section>
   );
 }
 
@@ -854,7 +915,12 @@ function Team({ me }) {
 export default function OwnerPage() {
   const [me, setMe] = useState(null);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState("overview");
+  const [tab, setTabState] = useState("overview");
+  const [small, setSmall] = useState(false), [slide, setSlide] = useState(false); // small = only the icons (computer) · slide = the open menu on a phone
+  useEffect(() => { try { setSmall(localStorage.getItem(FOLD) === "1"); } catch (e) { /* fine */ } }, []);
+  const fold = () => setSmall((v) => { try { localStorage.setItem(FOLD, v ? "0" : "1"); } catch (e) { /* fine */ } return !v; });
+  const setTab = (id) => { setTabState(id); setSlide(false); try { window.history.replaceState(null, "", `?tab=${id}`); } catch (e) { /* fine */ } window.scrollTo(0, 0); }; // (a reload stays on this page)
+  useEffect(() => { if (!slide) return undefined; const f = (e) => e.key === "Escape" && setSlide(false); window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [slide]);
   useEffect(() => {
     if (!signedIn()) return setErr("login");
     adminGet("me").then((m) => {
@@ -866,30 +932,35 @@ export default function OwnerPage() {
   }, []);
   const tabs = useMemo(() => TABS.filter((t) => me?.areas.includes(t.area || t.id) && (!t.owner || me.role === "owner")), [me]);
 
+  const shown = GROUPS.map(([name, ids]) => [name, ids.map((id) => tabs.find((t) => t.id === id)).filter(Boolean)]).filter(([, l]) => l.length), here = TABS.find((t) => t.id === tab);
+  const menu = (thin) => (
+    <nav aria-label="Owner menu" className="grid gap-4 p-3">{shown.map(([name, l]) => (
+      <div key={name || "top"} className="grid gap-1">{name && (thin ? <hr className="border-line" /> : <p className="px-3 text-xs font-bold text-muted">{name}</p>)}
+        {l.map((t) => <button key={t.id} type="button" title={thin ? t.name : undefined} aria-label={t.name} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left font-bold ${thin ? "justify-center" : ""} ${tab === t.id ? "bg-brand/15 text-brand" : "text-ink hover:bg-soft"}`}><span aria-hidden="true" className="text-lg leading-none">{t.icon}</span>{!thin && t.name}</button>)}</div>))}</nav>);
+
   return (
     <>
       <SiteHeader area="studio" />
-      <main className="min-h-screen bg-soft">
-        <div className="mx-auto max-w-7xl px-6 py-10">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 className="text-4xl font-bold">⚙️ HehuLab Owner page</h1>
-              {me && <p className="mt-1 text-muted">{me.email || "owner key"} · {me.role === "owner" ? "👑 Owner" : me.role === "admin" ? "🔑 Admin" : "🧩 Staff"}</p>}
+      <div className="flex min-h-screen items-stretch">
+        {me && (
+          <aside data-admin-menu={small ? "small" : "open"} className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto border-r border-line bg-panel lg:flex ${small ? "w-[72px]" : "w-60"}`}>
+            <div className={`flex items-center gap-2 px-3 pt-4 ${small ? "justify-center" : "justify-between"}`}>{!small && <b className="px-3 font-display text-lg">Owner page</b>}
+              <button type="button" aria-label={small ? "Open the menu" : "Fold the menu"} aria-expanded={!small} onClick={fold} className="rounded-lg border border-line px-2.5 py-1.5 font-bold hover:border-brand">{small ? "»" : "«"}</button></div>
+            {menu(small)}
+          </aside>)}
+        {me && slide && <div className="fixed inset-0 z-50 bg-black/60 lg:hidden" onClick={() => setSlide(false)}><div role="dialog" aria-label="Owner menu" data-admin-slide className="h-full w-72 max-w-[85vw] overflow-y-auto border-r border-line bg-panel" onClick={(e) => e.stopPropagation()}><div className="flex items-center justify-between px-3 pt-4"><b className="px-3 font-display text-lg">Owner page</b><button type="button" aria-label="Close the menu" className="px-3 py-1.5 text-xl font-bold" onClick={() => setSlide(false)}>✕</button></div>{menu(false)}</div></div>}
+        <main className="min-w-0 flex-1 bg-soft px-4 py-6 sm:px-8">
+          <div className="mx-auto max-w-7xl">
+            <div className="mb-6 flex flex-wrap items-center gap-3">
+              {me && <button type="button" data-admin-open aria-label="Open the menu" className="rounded-xl border border-line bg-panel px-3 py-2 text-xl font-bold lg:hidden" onClick={() => setSlide(true)}>☰</button>}
+              <div className="min-w-0 flex-1"><h1 className="text-3xl font-bold">{me ? here?.name : "HehuLab Owner page"}</h1>{me && <p className="truncate text-sm text-muted">{me.email || "owner key"} · {me.role === "owner" ? "👑 Owner" : me.role === "admin" ? "🔑 Admin" : "🧩 Staff"}</p>}</div>
+              <Link href="/studio/create/" className="btn-line hidden py-2 sm:inline-flex">✨ Make a video</Link>
             </div>
-            <Link href="/studio/create/" className="btn-line">✨ Make a video (at cost)</Link>
-          </div>
-          {err === "login" && <div className="card p-8 text-lg">👤 Please <Link href="/studio/login/" className="font-bold text-brand">log in</Link> first.</div>}
-          {err && err !== "login" && <div className="card p-8 text-lg">🔒 {err}</div>}
-          {me && (
+            {err === "login" && <div className="card p-8 text-lg">👤 Please <Link href="/studio/login/" className="font-bold text-brand">log in</Link> first.</div>}
+            {err && err !== "login" && <div className="card p-8 text-lg">🔒 {err}</div>}
+            {me && (
             <>
-              <div className="mb-6 flex flex-wrap gap-2">
-                {tabs.map((t) => (
-                  <button key={t.id} className={`chip ${tab === t.id ? "border-brand text-brand" : ""}`} onClick={() => setTab(t.id)}>
-                    {t.icon} {t.name}{t.soon ? " · soon" : ""}
-                  </button>
-                ))}
-              </div>
-              {tab === "overview" && <Overview />}
+              {tab === "overview" && <Overview me={me} go={setTab} />}
               {tab === "costs" && me.role === "owner" && <CostsPage />}
               {tab === "customers" && <Customers />}
               {tab === "orders" && <Orders />}
@@ -908,9 +979,10 @@ export default function OwnerPage() {
                 </div>
               )}
             </>
-          )}
-        </div>
-      </main>
+            )}
+          </div>
+        </main>
+      </div>
     </>
   );
 }

@@ -36,6 +36,9 @@ export default function Terms() {
       <h2>Prices and payment</h2>
       <ul>
         <li>You see the price before anything is made, and you pay before the video is made. Prices are in US dollars.</li>
+        <li>In the easy way of making a film you pay before we draw all its pictures; 10 picture changes are in the price. You can stop before we start making the film: you then pay only the pictures
+          that are drawn already, and the rest stays on your account as credit for another film.</li>
+        <li>The 3 free pictures are given once for each person. There is a daily limit for all visitors together.</li>
         <li>If we cannot make your video, you are <b>not charged</b> for it, or we refund you.</li>
         <li>Promo codes and discounts work only as described and only until their end date.</li>
       </ul>
