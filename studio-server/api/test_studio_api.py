@@ -2937,6 +2937,9 @@ def test_read_site_never_opens_private_places(api, monkeypatch):
 
 def test_steps_and_map_graphics(api, monkeypatch):
     monkeypatch.setattr(api.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    assert api.find_place("Al-Fashaga, Sudan") == api.find_place("Al-Fashaga District, Sudan") == (14.0, 36.25)  # Dec 31: Wikipedia has no position for it
+    assert api.find_place("Ad-Damazin, Sudan") == api.find_place("Damazin, Sudan") and api.find_place("Upper Atbara and Setit Dam, Sudan") == (14.25, 35.93)
+    assert api.shot_places([{"name": "ኣል ፋሽቃ", "en": "Al-Fashaga, Sudan", "lat": 14.2, "lon": 36.3, "role": "name"}, {"name": "Damazin", "en": "Ad Damazin, Sudan", "role": "name"}], "ti")[1]["name"] == "ዳማዚን"
     assert api.find_place("Gallabat, Sudan") == (12.97, 36.15) and api.find_place("Khartoum")[0] == 15.55 and api.find_place("Nowhereville") is None
     g = api.gfx_clean(api.with_places({"type": "map", "places": [{"name": "ጋላባት", "en": "Gallabat"}, {"name": "x", "en": "Nowhereville"}, {"name": "ካርቱም", "en": "Khartoum"}], "distance": "900"}))
     assert [p["name"] for p in g["places"]] == ["ጋላባት", "ካርቱም"] and g["distance"] == 900 and g["unit"] == "km"
