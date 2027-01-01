@@ -37,7 +37,7 @@ async function open(w, h, url, me = {}) {
     else if (u === "/studio/music") a = { tracks: [] };
     else if (u === "/studio/shots") { shots.asked.push(JSON.parse(q.postData())); a = { id: "aaaaaaaaaaaa", status: "working" }; }
     else if (u.startsWith("/studio/shots/")) a = shots.fail ? { status: "failed", error: "x" } : { id: "aaaaaaaaaaaa", status: "done", shots: shots.list };
-    else if (u === "/studio/places") { const d = JSON.parse(q.postData()); places.push(d); a = d.q ? { found: true, lat: 12.96, lon: 36.16, name: d.lang === "ti" ? "መተማ" : "Metema" } : { names: (d.names || []).map((n) => (d.lang === "ti" ? (/[A-Z]/i.test(n) ? "መተማ" : n) : d.lang === "so" ? "Metemma" : n)), left: [] }; }
+    else if (u === "/studio/places") { const d = JSON.parse(q.postData()); places.push(d); a = d.side ? { places: d.side.map((x) => ({ ...x, cc: x.cc || "SD" })) } : d.city ? (d.city.q ? { found: true, name: "ኣስመራ", lat: 15.3353, lon: 38.9411, cc: "ER" } : JSON.parse(fs.readFileSync(new URL("./city_sample.json", import.meta.url)))) : d.q ? { found: true, lat: 12.96, lon: 36.16, name: d.lang === "ti" ? "መተማ" : "Metema" } : { names: (d.names || []).map((n) => (d.lang === "ti" ? (/[A-Z]/i.test(n) ? "መተማ" : n) : d.lang === "so" ? "Metemma" : n)), left: [] }; }
     else if (u === "/studio/graphics") a = { id: "bbbbbbbbbbbb", status: "working" };
     else if (u.startsWith("/studio/graphics/")) a = { status: "done", graphics: [] };
     else if (u === "/studio/uploads") a = { key: "studio/uploads/scene3d-1.jpg", url: "https://api.test/put", upload: "https://api.test/put" };
@@ -147,7 +147,7 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
   if (SHOTS) { await p.getByText(/Scene 1 · 📍/).last().scrollIntoViewIfNeeded(); await p.screenshot({ path: `${SHOTS}/all3d_${size}_offer.png` }); }
   await p.getByRole("button", { name: "✏️ Change" }).last().click(); await p.waitForTimeout(400); ok(!/Language of the names/.test(await last(p)), "Easy asks nothing about the map's language");
   await p.getByPlaceholder(/Add a place, any language/).last().fill("Metema"); await p.getByRole("button", { name: "＋ Add" }).last().click(); await p.waitForTimeout(500);
-  ok(places.at(-1)?.q === "Metema" && places.at(-1)?.lang === "ti" && (await p.getByLabel("Name of place 2").last().inputValue()) === "መተማ", "Metema typed in English → መተማ on the map");
+  ok(places.some((x) => x.q === "Metema" && x.lang === "ti") && places.at(-1)?.side?.length === 2 && (await p.getByLabel("Name of place 2").last().inputValue()) === "መተማ", "Metema typed in English → መተማ on the map");
   await p.getByRole("button", { name: "Remove place 2" }).last().click(); await p.getByRole("button", { name: "✓ Done" }).last().click(); await p.waitForTimeout(200);
   await p.getByRole("button", { name: /Yes, the whole film in 3D/ }).last().click(); await p.waitForTimeout(4000); t = await last(p);
   ok(places.some((x) => x.names?.includes("Gallabat") && x.lang === "ti"), "an English name on a map is written in Tigrinya before it is added"); ok(/3D on scene 1, 2, 3/.test(t) && /logo/i.test(t.slice(-900)), "added → the next question");
@@ -155,7 +155,7 @@ for (const [w, h, size] of [[1280, 900, "computer"], [390, 844, "phone"]]) {
   for (let k = 0; k < 40 && !end; k++) {
     t = await last(p); const tail = t.slice(-1500); seen.push(tail); end = /Every scene is in 3D, so there are no pictures to draw/.test(tail); if (end) break;
     let hit = false;
-    for (const re of [/No logo/, /No big graphic/, /none/i, /^A$|Keep/, /Let AI pick/, /No music/, /No subtitles/, /🚫 No$/, /No opening, no ending/, /No thanks|Skip/]) { const x = p.getByRole("button", { name: re }).last(); if (await x.count() && await x.isVisible() && await x.isEnabled()) { await x.click(); hit = true; break; } }
+    for (const re of [/No logo/, /No big graphic/, /none/i, /^A$|Keep/, /AI makes new music/, /No music/, /No subtitles/, /🚫 No$/, /No opening, no ending/, /No thanks|Skip/]) { const x = p.getByRole("button", { name: re }).last(); if (await x.count() && await x.isVisible() && await x.isEnabled()) { await x.click(); hit = true; break; } }
     await p.waitForTimeout(hit ? 800 : 1200);
   }
   ok(end, "at the end: nothing to draw"); ok(!seen.some((x) => /really MOVE \(AI video\)/.test(x)), "it never asks about AI video");

@@ -50,7 +50,7 @@ async function open(w, h, url, { me = {}, guess = {}, key = true, lang = "en-US"
     else if (u.startsWith("/studio/shots/")) a = { id: "aaaaaaaaaaaa", status: "done", lost: [{ n: 4, name: "ጌሳን" }], shots: [{ n: 2, tag: "Where it happens", why: "", best: 5, shot: { id: "map", lang: "ti", places: [{ name: "ጋላባት", lat: 12.96, lon: 36.18, role: "road" }, { name: "ዶካ", lat: 13.51, lon: 35.77, role: "road" }] } }] };
     else if (u === "/studio/graphics") a = { id: "bbbbbbbbbbbb", status: "working" };
     else if (u.startsWith("/studio/graphics/")) a = { status: "done", graphics: [{ n: 5, gfx: { type: "place", name: "ጋላባት", when: "2026" } }], lost: [] };
-    else if (u === "/studio/places") a = d.q ? { found: false } : { names: d.names || [], left: [] };
+    else if (u === "/studio/places") a = d.side ? { places: d.side.map((x) => ({ ...x, cc: x.cc || "SD" })) } : d.city ? (d.city.q ? { found: true, name: "ኣስመራ", lat: 15.3353, lon: 38.9411, cc: "ER" } : JSON.parse(fs.readFileSync(new URL("./city_sample.json", import.meta.url)))) : d.q ? { found: false } : { names: d.names || [], left: [] };
     else if (u === "/studio/uploads") a = { key: "studio/uploads/real-3d-1.jpg", url: "https://api.test/put", upload: "https://api.test/put" };
     else if (u === "/studio/preview" && m === "POST") { S.set = { id: "1231-150000-abcdef", scenes: d.scenes }; S.started = d; a = { id: S.set.id }; }
     else if (/\/skip$/.test(u)) { S.skip = d.scenes; a = { ok: true }; }

@@ -1302,7 +1302,7 @@ def make_short(w, scenes, dur, pieces, voices, picture, clips, job, logo, music,
     for at, d, i, *_ in shots:  # 🛠️ a 3D scene always says what it is
         f = scenes[i].get("footage") or {}
         if f.get("shot"):
-            ev += say(w, (w.MAYBE_MARKS if f.get("maybe") else w.SHOT_MARKS).get(lang) or "3D reconstruction · made with AI", 60, 200, 30, "#FFFFFF", t0=at, t1=at + d, shadow=3, layer=6)
+            ev += say(w, ((w.MAYBE_MARKS if f.get("maybe") else w.SHOT_MARKS).get(lang) or "3D reconstruction · made with AI") + (" · © OpenStreetMap contributors" if f["shot"].get("id") == "model" else ""), 60, 200, 30, "#FFFFFF", t0=at, t1=at + d, shadow=3, layer=6)
     size, rows = fit((SOON if soon else FULL).get(lang, (SOON if soon else FULL)["en"]), 68, SW * 0.74, 1)
     ev += say(w, ("" if soon else "▶  ") + rows[0], SW / 2, y, size, on, an=8, t0=e0 + 0.35, t1=total, box=main, pad=24, extra="\\fad(260,0)")
     name = clean((job.get("yt_sub") or {}).get("channel") or (job.get("intro") or {}).get("name")

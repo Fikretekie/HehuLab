@@ -2866,6 +2866,34 @@ def make_ai_music(ai, seconds, work, seed=7):
         return None
 
 
+def own_song(jobs, jid, job, seconds, work):
+    """🎼 Dec 31 (Fik: no more random library songs): the film's own AI song, made right after the voice, so the early Short has music too.
+    A 2nd try of the same film, and an edit that keeps its music, use the song that is there already. It fails → once more with another seed. → the file or None"""
+    ai, out = job["music"]["ai"], f"{jobs.p}jobs/{jid}/out/"
+    f = work / "music_ai.mp3"
+    for old, sure in ((jid, bool(jobs.get(out + "music.json"))), (job.get("base"), bool(job["music"].get("film")))):
+        if old and sure:
+            try:
+                s3.download_file(jobs.b, f"{jobs.p}jobs/{old}/out/music.mp3", str(f))
+                song = f
+                break
+            except Exception:
+                pass
+    else:
+        song = None
+        for k in (0, 1):
+            song = make_ai_music(ai, seconds, work, seed=int(jid[-6:], 16) % 10000 + k * 77)
+            if song:
+                break
+            log("⚠️ the AI song did not work" + (", trying once more" if not k else " a second time"))
+        if not song:
+            return None
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(song), "-b:a", "192k", str(f)])
+    s3.upload_file(str(f), jobs.b, out + "music.mp3", ExtraArgs={"ContentType": "audio/mpeg"})
+    jobs.put(out + "music.json", {"ai": ai})
+    return song
+
+
 def make_thumbs(video, scenes, dur, title, logo, work, subs_in=False):
     """🖼️ 4 thumbnail choices (1280x720 JPG): 4 different moments of the video, the title in 4 different layouts,
     plus the logo in the corner. The creator downloads the one they like for YouTube / TikTok."""
@@ -2965,6 +2993,7 @@ class Early:
         self.jobs, self.jid, self.job, self.sc, self.reuse, self.work = jobs, jid, job, scenes, reuse, work / "early"
         self.scenes, self.said, self.on = set(), None, False
         self.stop, self.last, self.voice = threading.Event(), threading.Event(), threading.Event()
+        self.tune, self.tune_file = threading.Event(), None  # 🎼 the film's own song
         self.narr, self.dur, self.done, self.waits_for, self.t = {}, [], set(), None, None
         NOW["early"] = self
         try:
@@ -3088,11 +3117,14 @@ class Early:
             return False
 
     def song(self):
-        """The film's own song under the first sentence (a new AI song is made later: then the Short has none yet)."""
+        """The film's own song under the first sentence."""
         m = self.job.get("music") or {}
+        if m.get("ai"):  # 🎼 Dec 31: it is made right after the voice
+            self.tune.wait(900)
+            return [(0.0, self.tune_file)] if self.tune_file else []
         first = min((self.sc[i].get("_k", 0) for i in self.scenes), default=0)
         part = next((x for x in reversed(m.get("sections") or []) if x.get("from", 0) <= first), None) or m
-        if m.get("ai") or not part.get("key") or part["key"].startswith("@"):
+        if not part.get("key") or part["key"].startswith("@"):
             return []
         try:
             f = self.work / f"song{Path(part['key']).suffix}"
@@ -3406,6 +3438,12 @@ def do_video(jobs, jid, job, work):
                 dur[i] = round(dur[i] + pad, 3)
         if PADS:
             log(f"   🎵 music breaths after scene(s) {', '.join(str(i + 1) for i in PADS)}")
+    ai_song = None
+    if (job.get("music") or {}).get("ai"):
+        jobs.status(jid, progress=14, message="Making your own music with AI")
+        ai_song = own_song(jobs, jid, job, sum(dur) + 8, work)
+    early.tune_file = ai_song
+    early.tune.set()
     # 1b) 🎤 the talking presenter: intro/outro cards (and every scene in "corner" mode)
     talk = {}
     pres_mask = None
@@ -3771,7 +3809,7 @@ def do_video(jobs, jid, job, work):
             t_ = at_ + say_time(sc.get("text", ""), sc["gfx"].get("say"), dur[i], 0.5)
             straps.append((t_, min(at_ + dur[i], t_ + 6.0)))
         if (sc.get("footage") or {}).get("credit"):  # 🎞️
-            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, (MAYBE_MARKS.get(job.get("lang"), MAYBE_MARKS["en"]) if sc["footage"].get("maybe") else SHOT_MARKS.get(job.get("lang"), sc["footage"]["credit"])) if sc["footage"].get("shot") else "Video: " + sc["footage"]["credit"]))
+            credits.append((at_ + 0.2, at_ + dur[i] - 0.1, (MAYBE_MARKS.get(job.get("lang"), MAYBE_MARKS["en"]) if sc["footage"].get("maybe") else SHOT_MARKS.get(job.get("lang"), SHOT_MARKS["en"])) + (" · © OpenStreetMap contributors" if sc["footage"]["shot"].get("id") == "model" else "") if sc["footage"].get("shot") else "Video: " + sc["footage"]["credit"]))
         at_ += dur[i]
     sign = stage_print(job, dur)
     stage = stage_load(jobs, jid, sign, work) if job.get("quality") == "4k" else None  # ♻️ Dec 25: the last try got as far as 4K
@@ -3809,17 +3847,14 @@ def do_video(jobs, jid, job, work):
         ends["all"] = t0
         made_music = {}
         if job["music"].get("ai"):  # 🎼 a NEW song made for this video (its intro + outro use it too)
-            jobs.status(jid, progress=93, message="Making your own music with AI")
-            song = None
+            song = ai_song
             if stage and stage["extra"].get("music_key"):  # ♻️ the song of the last try (never a second, different one)
                 song = work / "music_ai.mp3"
                 s3.download_file(jobs.b, stage["extra"]["music_key"], str(song))
-            song = song or make_ai_music(job["music"]["ai"], ends["all"], work, seed=int(jid[-6:], 16) % 10000)
+            song = song or (own_song(jobs, jid, job, ends["all"], work) if stage else None)
             if song:
                 made_music["@ai"] = song
                 mkey = f"{jobs.p}jobs/{jid}/out/music.mp3"
-                sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(song), "-b:a", "192k", str(work / "music.mp3")])
-                s3.upload_file(str(work / "music.mp3"), jobs.b, mkey, ExtraArgs={"ContentType": "audio/mpeg"})
                 status_extra["music_key"] = mkey
                 theme_to = (job["music"].get("ai") or {}).get("theme_to")
                 if theme_to:  # 📺 Dec 18: the season's theme song — the next episodes reuse it
@@ -3827,7 +3862,7 @@ def do_video(jobs, jid, job, work):
         parts = without_music(music_times(job["music"], len(job["scenes"]), starts, ends, intro_i, outro_i), quiet)
         if job["music"].get("ai") and "@ai" not in made_music:
             parts = []  # the AI song could not be made: the video stays without music (said in the note)
-            status_extra["music_note"] = "The AI music could not be made this time, so the video has no music."
+            status_extra["music_note"] = "We tried twice, but the AI music could not be made this time, so the video has no music. You can add a song: My videos → Change music (free)."
         if parts:
             # keep a copy without music (and where each part starts), so "Change music" only mixes again
             master = f"{jobs.p}jobs/{jid}/master/"
@@ -4057,11 +4092,12 @@ def do_avatartest(jobs, jid, job, work):
 
 
 # 🔤 Dec 31 (Fik: "the map should be Tigrinya only"): the words on a 3D scene in the film's language (Fik checks the Tigrinya)
-SHOT_MARKS = {"ti": "ብ3D ዳግም ዝተሰርሐ ምስሊ · ብAI", "am": "በ3D እንደገና የተሰራ ምስል · በAI", "so": "Dib-u-dhis 3D ah · AI ayaa sameeyay", "sw": "Imeundwa upya kwa 3D · kwa AI"}
+SHOT_MARKS = {"en": "3D reconstruction · made with AI", "ti": "ብ3D ዳግም ዝተሰርሐ ምስሊ · ብAI", "am": "በ3D እንደገና የተሰራ ምስል · በAI", "so": "Dib-u-dhis 3D ah · AI ayaa sameeyay", "sw": "Imeundwa upya kwa 3D · kwa AI"}
 # ❓ Dec 31: a scene about something that did NOT happen (a plan, a fear, a question) must not say "reconstruction"
 MAYBE_MARKS = {"en": "Scenario · 3D made with AI", "ti": "ተኽእሎ · ብ3D · ብAI", "am": "ሊሆን የሚችል · በ3D · በAI", "so": "Wax dhici kara · 3D · AI", "sw": "Hali inayowezekana · 3D · AI"}
 SHOT_HIT = {"strike": 3.1, "falls": 2.5}  # 💥 the second of the explosion (HIT_T in scene3d_battle.py, HIT in battle_sound.py)
-MAP_VERSION = 3  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
+CITY_VERSION = 1  # 🏙️ the same for scene3d_city.py
+MAP_VERSION = 4  # 🗺️ (one higher = every 3D map is drawn again: after a change of scene3d_map.py that people see)
 WORLD_VERSION = 1  # 🚗✈️🚢 (the same for scene3d_world.py)
 BATTLE_VERSION = 1  # 🔥🌉 (the same for scene3d_battle.py)
 SHOT_VERSION = 1  # 🛠️ (one higher = every 3D scene is drawn again: only after a change of scene3d_scene.py that people see)
@@ -4081,11 +4117,29 @@ def shot_file(shot):
     if shot.get("id") == "map":  # 🗺️ the same places = the same film
         import hashlib
         return "map-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{MAP_VERSION}.mp4"
+    if shot.get("id") == "model":  # 🏙️ the same square of the same town, seen the same way
+        import hashlib
+        return "model-" + hashlib.sha256(json.dumps(shot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16] + f"-v{CITY_VERSION}.mp4"
     if shot.get("id") in ("cars", "plane", "ship", "train", "village", "heli", "tank", "march"):
         return "-".join(str(shot[k]) for k in ("id", "place", "kind", "act", "cam", "force", "light") if shot.get(k)) + f"-v{WORLD_VERSION}.mp4"
     if shot.get("id") in ("battle", "bridge"):  # 🔥🌉 Dec 30
         return "-".join(str(shot[k]) for k in ("id", "act", "cam", "force", "light") if shot.get(k)) + f"-v{BATTLE_VERSION}.mp4"
     return "-".join(str(shot[k]) for k in ("id", "size", "flag", "light", "force", "cam") if shot.get(k)) + f"-v{SHOT_VERSION}.mp4"  # (no cam = the first camera: the films made before stay)
+
+
+def with_city(jobs, shot, work):
+    """🏙️ The model of a town needs its houses and streets: the file the customer saw as a preview (not there = asked from OpenStreetMap now)."""
+    if shot.get("id") != "model":
+        return shot
+    key, f = f"{jobs.p}city/{float(shot['lat']):.5f}_{float(shot['lon']):.5f}_{shot['size']}-v1.json", Path(work) / "city.json"
+    try:
+        s3.download_file(jobs.b, key, str(f))
+    except Exception:
+        import city_data
+        got = city_data.fetch(float(shot["lat"]), float(shot["lon"]), shot["size"], 90)
+        f.write_text(json.dumps(got))
+        jobs.put(key, got)
+    return {**shot, "file": str(f)}
 
 
 def shot3d(jobs, jid, shot, work, i, say=None):
@@ -4103,7 +4157,7 @@ def shot3d(jobs, jid, shot, work, i, say=None):
         pass
     part = work / f"shot_{i}"
     part.mkdir(exist_ok=True)
-    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" or shot.get("cam") == "clouds" else 192, "shot": shot, "plain": True, "limit_min": 75 if shot.get("size") == "war" else 40}, part, sh, log, say or (lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}")))
+    film, rep = scene3d_job.film({"frames": 336 if shot.get("id") == "map" or shot.get("cam") == "clouds" else 192, "shot": with_city(jobs, shot, part), "plain": True, "limit_min": 75 if shot.get("size") == "war" else 40}, part, sh, log, say or (lambda p, m: jobs.status(jid, message=f"3D scene {i + 1}: {m}")))
     log(f"🛠️ scene {i + 1}: 3D scene drawn in {rep['drawing_s']} s ({rep['frame_s']} s a picture)")
     shutil.move(str(film), str(f))
     shutil.rmtree(part, ignore_errors=True)
@@ -4206,7 +4260,7 @@ def do_scene3d(jobs, jid, job, work):
     for f in ("scene3d_mark.png", "scene3d_title.png"):  # (only *.py files come with the machine)
         s3.download_file(jobs.b, f"{jobs.p}worker/{f}", str(HERE / f))
     try:
-        film, rep = scene3d_job.film(job, work, sh, log, lambda p, m: jobs.status(jid, status="running", progress=p, message=m))
+        film, rep = scene3d_job.film({**job, "shot": with_city(jobs, job.get("shot") or {}, work)}, work, sh, log, lambda p, m: jobs.status(jid, status="running", progress=p, message=m))
     except Exception as e:
         jobs.status(jid, report={"error": str(e)[-1800:]})  # (owner_error keeps only the last 300 letters)
         raise

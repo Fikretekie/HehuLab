@@ -29,7 +29,7 @@ cd $W/studio-server
 echo "   ✓ $(git log -1 --format='%h · %s' | cut -c1-80)"
 
 echo "2. Copying the GPU worker programs to S3..."
-for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/voice_learn.py worker/style_cards.py worker/promo.py worker/gfx_motion.py worker/share.py worker/avatar_job.py worker/avatar_run.py worker/ad_film.py worker/ad_page.py worker/world_map.py worker/map_water.py worker/map_names.py worker/scene3d_job.py worker/scene3d_scene.py worker/scene3d_map.py worker/scene3d_world.py worker/scene3d_flags.py worker/scene3d_truck.py worker/scene3d_battle.py worker/scene3d_land.py worker/battle_sound.py; do
+for f in worker/boot.sh worker/worker.py worker/voice_job.py worker/voice_card.py worker/align_job.py worker/train_studio.py worker/ltx_batch.py worker/dataset_job.py worker/music_job.py worker/up_job.py worker/presenter_photos.py worker/img_job.py worker/music_feel.py worker/style_clips.py worker/blend_try.py worker/voice_learn.py worker/style_cards.py worker/promo.py worker/gfx_motion.py worker/share.py worker/avatar_job.py worker/avatar_run.py worker/ad_film.py worker/ad_page.py worker/world_map.py worker/map_water.py worker/map_names.py worker/scene3d_job.py worker/scene3d_scene.py worker/scene3d_map.py worker/scene3d_world.py worker/scene3d_flags.py worker/scene3d_truck.py worker/scene3d_battle.py worker/scene3d_land.py worker/scene3d_city.py api/city_data.py worker/battle_sound.py; do
   aws s3 cp $f s3://$B/${P}worker/$(basename $f) --only-show-errors && echo "   ⬆️  $(basename $f)"
 done
 
@@ -122,7 +122,7 @@ print("   ✓ GPU machine: studio jobs + the Hugging Face token + the OpenAI key
 PYEOF
 
 echo "5. The Studio API..."
-cd $W/studio-server/api && rm -f /tmp/studio_api.zip && zip -q /tmp/studio_api.zip studio_api.py places.txt.gz && cd - >/dev/null
+cd $W/studio-server/api && rm -f /tmp/studio_api.zip && zip -q /tmp/studio_api.zip studio_api.py city_data.py places.txt.gz world.json.gz && cd - >/dev/null
 ROLE_ARN=arn:aws:iam::$ACCOUNT:role/$ROLE
 # the login settings (from studio_auth.sh) and the payment switch (from studio_payments.sh), if they exist yet
 AUTHCFG=$(aws s3 cp s3://$STAGE_BUCKET/studio-config.json - 2>/dev/null || echo "{}")
@@ -134,13 +134,13 @@ ENVV="Variables={BUCKET=$B,PREFIX=$P,STUDIO_KEY=$KEY,MAX_JOBS_PER_DAY=30,USER_PO
 if aws lambda get-function --function-name $FN >/dev/null 2>&1; then
   aws lambda update-function-code --function-name $FN --zip-file fileb:///tmp/studio_api.zip >/dev/null
   aws lambda wait function-updated --function-name $FN
-  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 240 >/dev/null  # 🎨 a high-quality OpenAI picture can take ~1-2 minutes
+  aws lambda update-function-configuration --function-name $FN --environment "$ENVV" --timeout 240 --memory-size 1024 >/dev/null  # 🎨 a high-quality OpenAI picture can take ~1-2 minutes
   aws lambda wait function-updated --function-name $FN
   echo "   ✓ API updated"
 else
   for i in 1 2 3 4 5 6; do
     if aws lambda create-function --function-name $FN --runtime python3.12 --handler studio_api.handler \
-         --role $ROLE_ARN --zip-file fileb:///tmp/studio_api.zip --timeout 30 --memory-size 256 \
+         --role $ROLE_ARN --zip-file fileb:///tmp/studio_api.zip --timeout 30 --memory-size 1024 \
          --environment "$ENVV" >/dev/null 2>/tmp/lambda_err.txt; then break; fi
     grep -q "cannot be assumed" /tmp/lambda_err.txt && { echo "   (waiting for the new role...)"; sleep 10; continue; }
     cat /tmp/lambda_err.txt; exit 1

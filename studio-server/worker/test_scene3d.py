@@ -72,3 +72,57 @@ for f in range(1, n + 1):
     monkeypatch.setattr(S, "way_in", lambda *a: ("OPTIX", []))
     film, rep = S.film({"frames": 12}, tmp_path, sh, print, lambda p, m: None, scene=str(tmp_path / "fake.py"))
     assert rep["way"] == "CUDA" and film.exists() and any("Failed to create" in x for x in rep["cleaner"]) and len(list((tmp_path / "frames").glob("*.png"))) == 12
+
+
+def test_city_model(tmp_path, monkeypatch):
+    """🏙️ Jan 1: the 3D film is made from the file the customer saw; a file that is gone is asked again; the same choice = the same film."""
+    import json
+    import worker
+    shot = {"id": "model", "name": "ኣስመራ", "lat": 15.3353, "lon": 38.9411, "size": "m", "cam": "turn", "light": "morning", "lang": "ti"}
+    have, asked = {"studio/city/15.33530_38.94110_m-v1.json": b'{"b": []}'}, []
+
+    class Jobs:
+        b, p = "x", "studio/"
+
+        def put(self, k, v):
+            have[k] = json.dumps(v).encode()
+
+    class S3:
+        def download_file(self, b, k, f):
+            Path(f).write_bytes(have[k])
+    monkeypatch.setattr(worker, "s3", S3())
+    sys.path.append(str(Path(__file__).parents[1] / "api"))
+    import city_data
+    monkeypatch.setattr(city_data, "fetch", lambda *a: asked.append(a) or {"b": [1]})
+    assert json.loads(Path(worker.with_city(Jobs(), shot, tmp_path)["file"]).read_text()) == {"b": []} and not asked
+    assert json.loads(Path(worker.with_city(Jobs(), {**shot, "size": "l"}, tmp_path)["file"]).read_text()) == {"b": [1]} and len(asked) == 1 and "studio/city/15.33530_38.94110_l-v1.json" in have
+    assert worker.shot_file(shot).startswith("model-") and worker.shot_file(shot) != worker.shot_file({**shot, "cam": "top"}) and worker.with_city(Jobs(), {"id": "cars"}, tmp_path) == {"id": "cars"}
+
+
+def test_ai_song_first(tmp_path, monkeypatch):
+    """🎼 Dec 31: the song fails → once more with another seed → None; an edit that keeps its music takes the old film's song."""
+    import worker
+    tries, files = [], {}
+
+    class Jobs:
+        b, p = "x", "studio/"
+
+        def get(self, k, d=None):
+            return files.get(k, d)
+
+        def put(self, k, v):
+            files[k] = v
+
+    class S3:
+        def download_file(self, b, k, f):
+            Path(f).write_bytes(files[k])
+
+        def upload_file(self, f, b, k, ExtraArgs=None):
+            files[k] = Path(f).read_bytes()
+    monkeypatch.setattr(worker, "s3", S3())
+    monkeypatch.setattr(worker, "make_ai_music", lambda ai, s, w, seed=7: tries.append(seed))
+    job = {"music": {"ai": {"genre": "calm", "idea": "x"}}}
+    assert worker.own_song(Jobs(), "1231-000000-abcdef", job, 20, tmp_path) is None and len(set(tries)) == 2
+    files["studio/jobs/old/out/music.mp3"] = b"song"
+    got = worker.own_song(Jobs(), "1231-000000-abcdef", {**job, "base": "old", "music": {**job["music"], "film": True}}, 20, tmp_path)
+    assert got.read_bytes() == b"song" and len(tries) == 2 and files["studio/jobs/1231-000000-abcdef/out/music.mp3"] == b"song"

@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🛠️ HehuLab — 8 seconds of 3D film by Blender on our video machine (Dec 28, Fik: "that's the look I want"). Nothing changes for customers.
 #   bash ~/scene3d_test.sh start          -> makes the Gallabat film, shows live progress, prints a page to watch it
-#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship | train | village | heli | tank | march | war (300 pickups + 500 bikes) -> a new scene (Dec 29) · start fire | fire-night | burn | strike | strike-air | retreat | bridge | falls -> battle and bridge (Dec 30) · start drone | side | gunner | shoulder -> a new camera
+#   bash ~/scene3d_test.sh start map      -> the 3D map (Gondar, Metema, Gallabat, Doka) instead, Tigrinya · start map-en -> English, for the card · start city | night | highway | plane | takeoff | jet | ship | warship | train | village | heli | tank | march | town (Asmara as a white city model) | war (300 pickups + 500 bikes) -> a new scene (Dec 29) · start fire | fire-night | burn | strike | strike-air | retreat | bridge | falls -> battle and bridge (Dec 30) · start drone | side | gunner | shoulder -> a new camera
 #   bash ~/scene3d_test.sh card <order>   -> this film plays on the "3D films" card of the Studio page
 #   bash ~/scene3d_test.sh page <order>   -> the progress / result again (starts nothing)
 set -o pipefail
@@ -17,11 +17,11 @@ D=$(mktemp -d); trap 'rm -rf $D' EXIT
 if [ "${1:-}" = "start" ]; then
   ON=$(aws ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" "Name=tag:Name,Values=hehu-studio-worker" --query 'length(Reservations[].Instances[])' --output text)
   [ "$ON" = "0" ] || { echo "🟡 STOP: the video machine is on now. Wait about 5 minutes after your last film and run this again. Nothing was started."; exit 1; }
-  echo "1. Putting the 3D test on our server (11 files)..."
-  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py scene3d_world.py scene3d_battle.py scene3d_land.py world_map.py map_water.py scene3d_job.py worker.py"
+  echo "1. Putting the 3D test on our server (14 files)..."
+  FILES="scene3d_mark.png scene3d_title.png scene3d_flags.py scene3d_scene.py scene3d_map.py scene3d_world.py scene3d_battle.py scene3d_land.py scene3d_city.py world_map.py map_names.py map_water.py scene3d_job.py worker.py"
   for F in $FILES; do curl -fsSL $RAW/worker/$F -o $D/$F || { echo "   STOP: GitHub did not answer. Nothing was started."; exit 1; }; done
   grep -q 'def do_scene3d' $D/worker.py && grep -q 'CLEANER' $D/scene3d_job.py && grep -q 'ALL_DONE' $D/scene3d_scene.py || { echo "   STOP: GitHub gave an old file. Wait 5 minutes and run it again. Nothing was started."; exit 1; }
-  for F in $FILES; do aws s3 cp $D/$F s3://$B/${P}worker/$F --only-show-errors || { echo "   STOP: a file could not be saved. Nothing was started."; exit 1; }; done; echo "   ✓ done"
+  curl -fsSL $RAW/api/city_data.py -o $D/city_data.py || { echo "   STOP: GitHub did not answer. Nothing was started."; exit 1; }; for F in $FILES city_data.py; do aws s3 cp $D/$F s3://$B/${P}worker/$F --only-show-errors || { echo "   STOP: a file could not be saved. Nothing was started."; exit 1; }; done; echo "   ✓ done"
   W=$(date -u +%m%d-%H%M%S)-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')
   echo "2. The order ($W)..."
   W=$W WHAT=${2:-} python3 - <<'PY' || exit 1
@@ -43,6 +43,8 @@ world = {"city": ("cars", {"place": "city", "cam": "follow"}), "night": ("cars",
          "train": ("train", {"kind": "passenger", "cam": "side"}), "village": ("village", {"cam": "drone"}), "heli": ("heli", {"kind": "transport", "cam": "side"}), "tank": ("tank", {"cam": "side"}), "march": ("march", {"cam": "side", "force": "wrap"})}
 battle = {"fire": ("battle", "fire", "ground", "morning"), "fire-night": ("battle", "fire", "ground", "night"), "burn": ("battle", "burn", "ground", "noon"), "strike": ("battle", "strike", "ground", "morning"), "strike-air": ("battle", "strike", "drone", "morning"),
           "retreat": ("battle", "retreat", "ground", "evening"), "bridge": ("bridge", "whole", "ground", "morning"), "falls": ("bridge", "falls", "ground", "morning")}
+if what == "town":  # Jan 1: the center of Asmara (the machine reads its streets and houses from OpenStreetMap)
+    shot = {"id": "model", "name": "ኣስመራ", "cc": "ER", "lang": "ti", "lat": 15.3353, "lon": 38.9411, "size": "m", "cam": os.environ.get("CAM", "turn"), "light": "morning"}
 if what in battle:  # Dec 30
     shot = {**dict(zip(("id", "act", "cam", "light"), battle[what])), "force": "wrap"}
 if what in world:

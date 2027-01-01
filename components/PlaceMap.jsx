@@ -3,7 +3,7 @@
 // 🗺️ Dec 31 (Fik: "all world maps, everything should be there… it was missing al-Fashaga"): a place we cannot find is never silent. A red box names it,
 // and the customer taps the map to show us where it is (or writes it another way). The same box in the Easy flow, the chat, the Editor, every edit and the ad maker.
 import { useEffect, useRef, useState } from "react";
-import { world } from "./Shots3D";
+import { drawBorders, world } from "./Shots3D";
 import { findPlace } from "./studioApi";
 import { useWords } from "./words";
 
@@ -32,7 +32,7 @@ export function TapMap({ near = [], value, onPick, lang = "en" }) { // near = th
         polys.forEach((ring) => {
           const q = ring.map(([x, y]) => at(x, y)), xs = q.map((p) => p[0]), ys = q.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
           if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
-          c.beginPath(); q.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fillStyle = "#a98650"; c.strokeStyle = "#f3ead2"; c.lineWidth = 2; c.fill(); c.stroke();
+          c.beginPath(); q.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fillStyle = "#a98650"; c.strokeStyle = "#f3ead2"; c.lineWidth = 2; c.fill();
           if (!big || (x1 - x0) * (y1 - y0) > big.a) { // the name stands in the middle of the part that is really seen
             const hit = [];
             for (let gx = 40; gx < W; gx += 55) for (let gy = 30; gy < H; gy += 40) if (gx > x0 && gx < x1 && gy > y0 && gy < y1 && c.isPointInPath(gx, gy)) hit.push([gx, gy]);
@@ -41,6 +41,7 @@ export function TapMap({ near = [], value, onPick, lang = "en" }) { // near = th
         });
         if (big && polys.code) labels.push([polys.code, big]);
       });
+      c.strokeStyle = "#f3ead2"; c.lineWidth = 2; drawBorders(c, land, at, W, H, lang);
       c.font = '700 22px "Noto Sans Ethiopic", system-ui, sans-serif'; c.lineWidth = 5; c.strokeStyle = "rgba(16,24,32,.75)";
       labels.forEach(([code, b]) => { let n = code; try { n = say?.of(code) || code; } catch (e) { /* the code */ } c.fillStyle = "#ffe9b8"; c.strokeText(n, b.x, b.y); c.fillText(n, b.x, b.y); });
       near.forEach((p) => { const [x, y] = at(p.lon, p.lat); c.beginPath(); c.arc(x, y, 7, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeText(p.name, x, y - 20); c.fillText(p.name, x, y - 20); });

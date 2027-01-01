@@ -9,7 +9,7 @@ import { cutSentences, matchSentences } from "../../../components/sentences";
 import { readBig, bigScenes, sayIn, noNumber, withWord, numberScenes, scenesWithNumbers } from "../../../components/bigGraphic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MusicParts, PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
+import { PlayButton, TrackSelect, MyMusicContext } from "../../../components/MusicChooser";
 import MakingCard from "../../../components/MakingCard";
 import VoicePlay, { samplesOf } from "../../../components/VoicePlay";
 import SamplePictures from "../../../components/SamplePictures";
@@ -29,7 +29,7 @@ import { currentUser } from "../../../components/auth";
 import { filmSeconds, shotsWork, guessFilm, skipPreview, prepayFilm, prepayStop, deviceId, teachPlace, shotKey, clockOf,
   editPaid, writeScript, similarScenes, picturePrice, clipPrice, pictureCost, clipCostUsd, uhdPrice, ytUhdPrice, cornerPrice, startPreview, askGuides, reportGuide, titleIdeas, translateLines, addGuides, getPreview, findPreview, retryPreview, approvePreview, askHehu, startGraphics, getGraphics, GFX_KINDS, GFX_THEMES, gfxSummary, startPicFix, getPicFix, startCheck, getCheck, pictureLinks, myPictureFixes, redrawPreview, setPreviewCard, AI_PICTURE_PRICE, OPENAI_PICTURE,
   SPEEDS,
-  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, musicPlan, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
+  PRICES, MINIMUM, FAST_EXTRA, quote, readSeconds, money, minutesText, getBrand, setBrand, getKey, SIGNUP_OPEN, CARD_STATEMENT, signedIn, getMe, saveMyLook, loadPrices, promoApply, costPerMinute, startupCost, STING_SECONDS, presentersList, musicList, myMusicList, MUSIC_FOLDERS, voicesList, getDraftInfo, saveDraft, clearDraft, bringBackDraft, warmGpu, applyRememberedPromo, getJobForEdit, editChanges, EDIT_MINIMUM, YT_4K_EXTRA,
   profitOf, cardFee, signed, tooLong, uploadOwnClip,
   studioConfig, uploadPicture, createJob, waitForJob, libraryList, LIBRARY_GROUPS, creditPart, PLANS, PLAN_OFF,
 } from "../../../components/studioApi";
@@ -93,6 +93,9 @@ const IDEA = {
   voice: { head: "🎙️ Voice only — what should we read?", help: "Type or paste the words our AI voice should read. You get an MP3 file.",
     title: "Name of the file", ph: "Hello and welcome…", ex: ["Greeting", "Hello and welcome. Have a wonderful day."], ti: ["ሰላምታ · Greeting", "ሰላም፡ እንቋዕ ብደሓን መጻእኩም። ሰናይ መዓልቲ ይግበረልኩም።"] },
 };
+
+// 🎼 Dec 31: "auto" in an old draft, look or usual setting = our AI makes new music
+const aiSong = (v) => (v === undefined || v === null || v === "auto" || v === "film" ? "ai" : v);
 
 const KINDS = [
   { id: "news", title: "Daily news", text: "Your news stories as a video with your logo.", example: "Today's 3 top stories" },
@@ -517,7 +520,7 @@ export default function StudioCreate() {
   const [text, setText] = useState("");
   const [brand, setBrandState] = useState({ name: "", logo: null, voice: "hana", save: true,
     intro: "", outro: "", use_intro: false, use_outro: false, use_sting: true,
-    presenter: "", presenter_mode: "ends", music: "auto", music_volume: "low" }); // 🎬 saved intro/outro (logo card or the presenter) + spoken words
+    presenter: "", presenter_mode: "ends", music: "ai", music_volume: "low" }); // 🎼 Dec 31 (Fik): our AI makes a new song; it never picks one from the library // 🎬 saved intro/outro (logo card or the presenter) + spoken words
   const [savedBrand, setSavedBrand] = useState(null);
   const [pics, setPics] = useState([]);
   const [libKeys, setLibKeys] = useState({}); // picture URL -> library key (already uploaded, no need to upload again)
@@ -711,12 +714,12 @@ export default function StudioCreate() {
   const setAi3d = (v) => { ai3dRef.current = typeof v === "function" ? v(ai3dRef.current) : v; setAi3dState(ai3dRef.current); };
   shotRef.current = { shot: shotPick, at: shotAt };
   const freshClips = async (list) => { // the links of the clips (draft or edit opened again): new ones
-    setScenes((cur) => (cur.some((x) => x.footage?.shot) ? cur.map((x) => (x.footage?.shot ? { ...x, pv: { ...x.pv, url: shotPoster(x.footage.shot) } } : x)) : cur)); // 🛠️ (a 3D scene's picture is part of the website)
-    const l = (list || []).filter((x) => x?.footage?.key && !x.footage.shot);
+    setScenes((cur) => (cur.some((x) => x.footage?.shot) ? cur.map((x) => (x.footage?.shot && !["map", "model"].includes(x.footage.shot.id) ? { ...x, pv: { ...x.pv, url: shotPoster(x.footage.shot) } } : x)) : cur)); // 🛠️ (a 3D scene's picture is part of the website)
+    const l = (list || []).filter((x) => x?.footage?.key && (!x.footage.shot || ["map", "model"].includes(x.footage.shot.id))); // (a map or a city model has its own saved picture)
     if (!l.length) return;
     try {
-      const { links } = await pictureLinks(l.flatMap((x) => [x.footage.key, x.pv?.key]).filter(Boolean));
-      setScenes((cur) => cur.map((x) => (x.footage?.key && links[x.footage.key] ? { ...x, footage: { ...x.footage, play: links[x.footage.key] }, pv: { ...x.pv, url: links[x.pv?.key] || x.pv?.url } } : x)));
+      const { links } = await pictureLinks(l.flatMap((x) => [x.footage.shot ? null : x.footage.key, x.pv?.key]).filter(Boolean));
+      setScenes((cur) => cur.map((x) => (x.footage?.shot && links[x.pv?.key] ? { ...x, pv: { ...x.pv, url: links[x.pv.key] } } : x.footage?.key && links[x.footage.key] ? { ...x, footage: { ...x.footage, play: links[x.footage.key] }, pv: { ...x.pv, url: links[x.pv?.key] || x.pv?.url } } : x)));
     } catch (e) { /* the film does not need the link, only the player here */ }
   };
   const openForEdit = async (jid) => {
@@ -740,7 +743,7 @@ export default function StudioCreate() {
       if (j.style === "news") setAiMark(Boolean(j.ai_mark));
       setPlanFor(body + "|" + urls.length + "||");
       setSubs(j.subtitles === false ? "none" : j.subs || "spoken"); setSubText("");
-      setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1 }));
+      setBrandState((b) => ({ ...b, voice: j.voice || b.voice, speed: j.speed || 1, music: j.music ? "film" : "", music_volume: j.music?.volume || "low" })); // 🎵 Dec 31: "film" = the music the film has
       setEditBase({ id: j.id, job: j });
       lookLoaded.current = true; // 📼🔔 an edit starts with what that video had
       setOwnIntroState(j.own_intro || null); setOwnOutro(j.own_outro || null); setYtSub(Boolean(j.yt_sub));
@@ -849,22 +852,8 @@ export default function StudioCreate() {
       setClosing((o) => (o.key && !o.pic && l[o.key] ? { ...o, pic: l[o.key] } : o));
     }).catch(() => {});
   }, [opening.key, closing.key, Boolean(opening.pic), Boolean(closing.pic)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [mplan, setMplan] = useState(null); // 🤖 the automatic music: {intro, sections, n} (n = scenes it was made for)
   const hasEnds = Boolean((brand.use_intro && brand.intro.trim()) || (brand.use_outro && brand.outro.trim())
     || (hasBookends && (opening.on || closing.on))); // 🎬 the Opening / Closing get the opening / ending songs too
-  const momentSig = scenes.map((s, i) => (s && s.moment ? i : "")).filter((x) => x !== "").join(",")
-    + "|" + scenes.map((s) => (s && s.mood) || "").join(","); // ⚡ moments + the AI's moods change the music plan // ⚡ which scenes
-  // MUSIC_RULES: bump when the server's music rules change, so a music list saved in an old draft is made again
-  // (Dec 17: Ebed-Melech kept its old 26-cue list after "Continue it")
-  const MUSIC_RULES = 3; // Dec 18: 3 = never news songs in stories (old saved lists get new songs)
-  const [mbusy, setMbusy] = useState(false);
-  const loadMusicPlan = (seed = "") => {
-    if (!tracks.length || brand.music !== "auto" || !scenes.length) return;
-    setMbusy(true);
-    const songs = brand.music_songs === undefined ? 3 : brand.music_songs; // 🎵 Dec 18: 3 songs by default (Fik)
-    musicPlan(kind || "news", scenes, hasEnds, seed, songs).then((p) => setMplan({ ...p, n: scenes.length, ends: hasEnds, mo: momentSig, v: MUSIC_RULES, songs, no_cue: [] }))
-      .catch(() => setMplan(null)).finally(() => setMbusy(false));
-  };
   // 📝 the draft: saved on my account while I work (text, scenes, pictures, look) — leave, log in again, carry on
   const [draftReady, setDraftReady] = useState(false); // true once we know whether there was a draft (no saving before)
   const [draftNote, setDraftNote] = useState(null); // {saved} when an old draft was brought back
@@ -996,12 +985,12 @@ export default function StudioCreate() {
       }).catch(() => {}).finally(() => { pvRestoring.current = false; });
     }
     if (d.closing) setClosing((c) => ({ ...c, ...d.closing, pic: null }));
-    setScenes(d.scenes || []); freshClips(d.scenes); setFootBoth(d.foot?.status === "done" ? { ...FOOT_EMPTY, ...d.foot } : FOOT_EMPTY); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : d.delivery === "nohurry" ? "nohurry" : "standard"); setMplan(d.mplan || null); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
+    setScenes(d.scenes || []); freshClips(d.scenes); setFootBoth(d.foot?.status === "done" ? { ...FOOT_EMPTY, ...d.foot } : FOOT_EMPTY); setDelivery(FAST_READY && d.delivery === "fast" ? "fast" : d.delivery === "nohurry" ? "nohurry" : "standard"); setPlanFor(d.planFor || ""); setDraws(d.draws || []);
     setPics(urls);
     setLibKeys((k) => ({ ...k, ...Object.fromEntries(urls.map((u, i) => [u, d.pics[i]])) }));
     if (d.brand) {
       const logo = d.logo_url || (d.brand.logo === "account" ? m?.brand?.logo_url : null) || null;
-      setBrandState((b) => ({ ...b, ...d.brand, voice: newVoice(d.brand.voice), logo, save: true }));
+      setBrandState((b) => ({ ...b, ...d.brand, music: aiSong(d.brand.music), voice: newVoice(d.brand.voice), logo, save: true }));
       if (d.logo && d.logo_url) setAccountLogo({ url: d.logo_url, key: d.logo });
     }
     setStep(Math.min(4, d.step || 0)); // back to the storyboard at most, so they see their video first
@@ -1084,7 +1073,7 @@ export default function StudioCreate() {
               setBrandState((was) => ({ name: m.brand.name || "", logo: m.brand.logo_url || null, voice: wantEdit ? was.voice : newVoice(m.brand.voice), ...(wantEdit && was.speed ? { speed: was.speed } : {}), save: true,
                 intro: m.brand.intro || "", outro: m.brand.outro || "", use_intro: Boolean(m.brand.use_intro), use_outro: Boolean(m.brand.use_outro),
                 use_sting: m.brand.use_sting !== false, presenter: (want === "news" && wantPresenter) || m.brand.presenter || "", presenter_mode: m.brand.presenter_mode || "ends",
-                music: m.brand.music ?? "auto", music_volume: m.brand.music_volume || "low" }));
+                music: wantEdit ? was.music : aiSong(m.brand.music), music_volume: m.brand.music_volume || "low" }));
               setSavedBrand(m.brand);
             }
             if (m.brand?.logo) setAccountLogo({ url: m.brand.logo_url, key: m.brand.logo });
@@ -1152,7 +1141,7 @@ export default function StudioCreate() {
       }
       try {
         await saveDraft({ step, kind, lang, title, thumbText, text, draws, subs, subText, drawText, opening: { ...opening, pic: null }, closing: { ...closing, pic: null }, pvId: pv?.id || keptPv.current?.id || null, pvTexts: pv?.texts || keptPv.current?.texts || null, picLook, pvSets, gfxLook, chatLang, fewPics, newsMine, aiMark, boxPics: kind === "news" ? boxPics.map((l) => (l || []).map((u) => newIndex[pics.indexOf(u)]).filter((n) => n !== undefined)) : [], ytSub, ownIntro, ownOutro,
-          guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, mplan, logo, brand: look, foot: foot.status === "done" ? foot : null,
+          guides: ["ask", "done"].includes(guides.status) ? { ...guides, items: guides.items.map((g) => ({ ...g, warn: false, found: undefined, pics: (g.pics || []).map((p) => ({ key: p.key, from: p.from })) })) } : null, hehuChat: hehuChat.slice(-40).map((m) => ({ ...m, content: String(m.content || "").slice(0, 3000) })), delivery, planFor, logo, brand: look, foot: foot.status === "done" ? foot : null,
           pics: keep.map((i) => keyOf[pics[i]]),
           scenes: scenes.map((sc) => ({ ...sc, pic: sc.pic !== null && sc.pic !== undefined && newIndex[sc.pic] !== undefined ? newIndex[sc.pic] : null })) });
         setSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
@@ -1161,7 +1150,7 @@ export default function StudioCreate() {
     saveNow.current = save; // (before the payment page opens: saved at once)
     const t = setTimeout(save, 1500);
     return () => clearTimeout(t);
-  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, newsMine, aiMark, boxPics, hehuChat, foot, scenes, pics, delivery, mplan, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draftReady, step, kind, lang, title, text, draws, subs, subText, drawText, opening, closing, pv?.id, picLook, pvSets, gfxLook, ytSub, ownIntro, ownOutro, guides, chatLang, fewPics, newsMine, aiMark, boxPics, hehuChat, foot, scenes, pics, delivery, brand, planFor, job, account, pendingDraft, editBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🔥 start the GPU while the creator is on Pictures / Check the plan / Make it, so it is ready when they press Make.
   // Repeated every 3 minutes while the page is open and visible; the GPU switches off 10 minutes after the last one.
@@ -1175,9 +1164,6 @@ export default function StudioCreate() {
     return () => clearInterval(t);
   }, [step, account, job, isVoice, pv?.stage, pv && pvDone(pv)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (step === 4 && (!mplan || mplan.v !== MUSIC_RULES || mplan.n !== scenes.length || Boolean(mplan.ends) !== hasEnds || (mplan.mo || "") !== momentSig)) loadMusicPlan();
-  }, [step, scenes.length, tracks.length, brand.music, hasEnds, momentSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 🧮 Dec 19: the job the price is worked out for — a function of the scene list, so the 4 motion plans are priced
   // exactly like the bar at the bottom (they were priced on the wrong scenes in edit mode)
@@ -1414,9 +1400,9 @@ export default function StudioCreate() {
       };
       put("opening", setOpening);
       put("closing", setClosing);
-      if (!pvApplied.current.moment && v.moment !== null && v.moment !== undefined) { // ⚡ the AI picks the most exciting scene
+      if (!pvApplied.current.moment && v.moment !== null && v.moment !== undefined) { // ⚡ the most exciting scene: first in line for AI video (Dec 31: it gets a library song of its own only when the customer taps ⚡ Moment)
         pvApplied.current.moment = true;
-        setScenes((cur) => (cur.some((x) => x.moment) ? cur : cur.map((x) => (at(x.text) === v.moment ? { ...x, moment: true } : x))));
+        setScenes((cur) => cur.map((x) => (at(x.text) === v.moment && x.value ? { ...x, value: x.value + 1 } : x)));
       }
       if (!pvApplied.current.lesson && v.lesson) { // 🏁 the story's lesson on the Closing (only if they didn't write their own)
         pvApplied.current.lesson = true;
@@ -2077,10 +2063,10 @@ export default function StudioCreate() {
     const v = u && voices.find((x) => x.id === u.voice && !isOldVoice(x.id));
     return v && (!v.langs || v.langs.includes(lg)) ? { ...u, voiceName: v.name } : null;
   };
-  const usualWords = (u) => [`🎙️ ${u.voiceName}`, u.no_logo || !brand.logo ? "no logo" : "🏷️ logo", !u.music ? "no music" : u.music === "auto" ? "🎵 AI picks the music" : u.music === "ai" ? "🎼 new AI music" : "🎵 my song",
+  const usualWords = (u) => [`🎙️ ${u.voiceName}`, u.no_logo || !brand.logo ? "no logo" : "🏷️ logo", !u.music ? "no music" : ["auto", "ai"].includes(u.music) ? "🎼 new AI music" : "🎵 my song",
     u.subs === "none" ? "no subtitles" : u.subs === "both" ? "🔤 both subtitles" : u.subs === "en" ? "🔤 English subtitles" : "🔤 subtitles", u.yt_sub ? "🔔 Subscribe" : ""].filter(Boolean).join(" · ");
   const applyUsual = (u) => {
-    setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "auto", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "auto", music_volume: u.music_volume || "low" }));
+    setBrandState((b) => ({ ...b, voice: u.voice, music: ["", "ai"].includes(u.music) || tracks.some((t) => t.id === u.music) ? u.music : "ai", music_volume: u.music_volume || "low" }));
     setLogoSaid(true); setSubs(u.subs || "spoken"); setNoLogo(Boolean(u.no_logo)); setYtCopy(Boolean(u.youtube_copy)); setUprightCopy(Boolean(u.upright_copy)); setYtSub(Boolean(u.yt_sub)); setVoiceSaid(true);
   };
   const clipCost = account?.own_rate ? clipCostUsd(account.own_rate) : clipCostUsd(); // 🏔️ the owner's films are made in Oregon while it is tested
@@ -2192,12 +2178,11 @@ export default function StudioCreate() {
         ...(SHOT_KINDS.includes(kindRef.current || kind) ? [{ label: "🛠️ Add a 3D scene", act: { do: "shot_open" } }, ...(signedIn() && !askedRef.current.ai3d && !in3d ? [{ label: "🛠️ Every scene in 3D", act: { do: "ai3d_all" } }] : []), { label: "❓ AI video or 3D?", act: { do: "motion_help" } }] : [])] };
   };
   const musicAsk = () => ({ text: "Which background music?",
-    chips: [{ label: "🤖 Let AI pick (by the mood)", act: { do: "music_choice", mode: "auto" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } },
-      { label: "🎼 New AI music", act: { do: "music_choice", mode: "ai" } }, { label: "🚫 No music", act: { do: "music_choice", mode: "none" } }] });
+    chips: [{ label: "🎼 AI makes new music for my film", act: { do: "music_choice", mode: "ai" } }, { label: "🎵 I'll pick the song", act: { do: "music_choice", mode: "one" } }, { label: "🚫 No music", act: { do: "music_choice", mode: "none" } }] });
   const breathNote = () => (["docu", "movie", "series", "anim"].includes(kindRef.current || kind) && musicBreaths
     ? " · 🎵 with music pauses after the title and between parts, like documentaries" : "");
   const endsAsk = () => ({ text: "And the opening and ending songs (intro / outro)?",
-    chips: [{ label: "🤖 Let AI pick them", act: { do: "ends_choice", pick: false } }, { label: "🎵 I'll pick them", act: { do: "ends_choice", pick: true } }] });
+    chips: [{ label: "🎵 The same song", act: { do: "ends_choice", pick: false } }, { label: "🎵 I'll pick them", act: { do: "ends_choice", pick: true } }] });
   const trackPick = (part) => {
     const kd = kindRef.current || kind;
     const want = part === "intro" ? ["intro", kd === "news" ? "news_intro" : ""] : part === "outro" ? ["outro", kd === "news" ? "news_outro" : ""] : [];
@@ -2802,13 +2787,12 @@ export default function StudioCreate() {
         case "music_choice": {
           askedRef.current.music = true;
           if (a.mode === "none") { setBrandState((b) => ({ ...b, music: "", pick_intro: "", pick_outro: "" })); return { note: "No music", ask: drawAsk() }; }
-          if (a.mode === "ai") { setBrandState((b) => ({ ...b, music: "ai", pick_intro: "", pick_outro: "" })); return { note: "New AI music, made for this video", ask: drawAsk() }; }
+          if (a.mode === "ai") { setBrandState((b) => ({ ...b, music: "ai", pick_intro: "", pick_outro: "" })); return { note: "🎼 New AI music, made for this film" + breathNote(), ask: drawAsk() }; }
           if (a.mode === "one") return { note: "", ...trackPick("bg") };
-          setBrandState((b) => ({ ...b, music: "auto" }));
-          return { note: "Music: AI picks it by the mood" + breathNote(), ask: hasEnds ? endsAsk() : drawAsk() };
+          return "";
         }
         case "ends_choice":
-          if (!a.pick) { setBrandState((b) => ({ ...b, pick_intro: "", pick_outro: "" })); return { note: "AI picks the intro and outro songs", ask: drawAsk() }; }
+          if (!a.pick) { setBrandState((b) => ({ ...b, pick_intro: "", pick_outro: "" })); return { note: "The opening and the ending have the same song", ask: drawAsk() }; }
           return { note: "", ...trackPick("intro") };
         case "set_music": {
           const t = tracks.find((x) => x.id === a.id);
@@ -2867,9 +2851,9 @@ export default function StudioCreate() {
           if (!(kindRef.current || kind)) return { note: "", ask: kindAsk() };
           return { note: "", ask: !voiceSaid ? voiceAsk(langNow) : drawAsk() };
         case "set_music_mode": {
-          if (!["auto", "ai", "none"].includes(a.mode)) return "";
-          setBrandState((b) => ({ ...b, music: a.mode === "none" ? "" : a.mode, ...(a.mode === "none" ? { pick_intro: "", pick_outro: "" } : {}) }));
-          return a.mode === "none" ? "No music now" : a.mode === "ai" ? "🎼 Our AI makes new music for this film" : "🎵 Our AI picks other songs by the mood. You can choose each song yourself in the 🎵 Music box below";
+          if (!["auto", "ai", "none"].includes(a.mode)) return ""; // (auto = an old answer: new AI music)
+          setBrandState((b) => ({ ...b, music: a.mode === "none" ? "" : "ai", ...(a.mode === "none" ? { pick_intro: "", pick_outro: "" } : {}) }));
+          return a.mode === "none" ? "No music now" : "🎼 Our AI makes new music for this film. You can also pick a song yourself in the 🎵 Music box below";
         }
         case "open_scene": {
           if (!scenes[n]) return `This film has scenes 1 to ${scenes.length}`;
@@ -3056,7 +3040,7 @@ export default function StudioCreate() {
     return fix;
   }
   async function make(only = "") { // only = "order": 🍰 just the order, for its price or for paying before the pictures are drawn
-    // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = our AI picks
+    // 🎵 Dec 23 (Fik): the opening / ending songs the customer picked (chat or Editor); empty = the same song
     const musicPicks = { ...(brand.pick_intro ? { pick_intro: brand.pick_intro } : {}), ...(brand.pick_outro ? { pick_outro: brand.pick_outro } : {}) };
     setError("");
     if (!server.api) return setError("The Studio server is not connected yet. Run studio_deploy.sh first.");
@@ -3109,16 +3093,10 @@ export default function StudioCreate() {
           transitions: kind === "news" && brand.use_sting !== false,
           anim_type: kind === "anim" ? animType : undefined,
           presenter: brand.presenter && kind === "news" ? { id: brand.presenter, mode: brand.presenter_mode || "ends" } : null,
-          music: brand.music === "ai" ? { mode: "ai", genre: brand.ai_genre || "calm", idea: brand.ai_idea || "", volume: brand.music_volume || "low",
+          music: brand.music === "film" && editBase ? { film: true } : brand.music === "ai" ? { mode: "ai", genre: brand.ai_genre || "calm", idea: brand.ai_idea || "", volume: brand.music_volume || "low",
             season: brand.ai_season_on && (brand.ai_season || "").trim() ? brand.ai_season.trim() : "" } // 📺 one theme song for the season
             : !tracks.length || !brand.music ? null
-            : brand.music === "auto"
-              ? (mplan && mplan.n === scenes.length && mplan.sections.length
-                ? { sections: mplan.sections.map(({ from, to, mood, id }) => ({ from, to, mood, id })), intro: mplan.intro?.id || null, outro: mplan.outro?.id || null,
-                  moments: Object.fromEntries((mplan.moments || []).map((m) => [String(m.at), m.id])), volume: brand.music_volume || "low",
-                  songs: mplan.songs || null, no_cue: mplan.no_cue || [], ...musicPicks }
-                : { mode: "auto", volume: brand.music_volume || "low", songs: brand.music_songs === undefined ? 3 : brand.music_songs || null, ...musicPicks })
-              : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low", ...musicPicks } : null,
+            : tracks.some((t) => t.id === brand.music) ? { id: brand.music, volume: brand.music_volume || "low", ...musicPicks } : null,
           // 🎥 a drawn preview picture: its description still guides the AI motion, so the animals don't change while moving
           scenes: scenes.map((s) => (s.gfx ? { ...s, gfx: withWord(s.gfx, s.text) } : s)).map((s, i) => ({ text: s.text, prompt: s.prompt || (s.pic === null && s.pv?.key ? s.draw || "" : ""), image: s.pic !== null ? keys[s.pic] : s.pv?.key || null,
             draw: s.pic !== null || s.pv?.key ? "" : s.draw || "", motion: s.motion, seconds: s.seconds,
@@ -3161,7 +3139,7 @@ export default function StudioCreate() {
       if (brand.save && account) {
         saveMyLook({ name: brand.name, logo: keepLogo || (brand.logo ? accountLogo?.key : null) || null, voice: brand.voice,
           intro: brand.intro, outro: brand.outro, use_intro: brand.use_intro, use_outro: brand.use_outro, use_sting: brand.use_sting,
-          presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music, music_volume: brand.music_volume,
+          presenter: brand.presenter, presenter_mode: brand.presenter_mode, music: brand.music === "film" ? account.brand?.music : brand.music, music_volume: brand.music_volume,
           // 📼🔔⚡ Dec 24 (an edit of an old video never changes what I usually use)
           ...(editBase || isVoice ? { own_intro: account.brand?.own_intro || null, own_outro: account.brand?.own_outro || null, yt_sub: Boolean(account.brand?.yt_sub) }
             : { own_intro: ownIntro || savedClip("intro"), own_outro: ownOutro || savedClip("outro"), yt_sub: ytSub,
@@ -3339,7 +3317,7 @@ export default function StudioCreate() {
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="font-bold">🎥 Moving scenes (AI video)<select className="input mt-1 block py-2" value={scenes.filter((x) => x.motion).length} onChange={(e) => { const f = tierFlags(scenes, 0, Number(e.target.value)); setScenes((l) => l.map((x, i) => ({ ...x, motion: f[i] && !x.footage }))); }}>
             {[...new Set([0, ...motionSteps(scenes.length), scenes.filter((x) => x.motion).length])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n === 0 ? "None" : n}{n ? ` · ${owner ? `👑 ${money(n * clipCost)}` : money(n * clipPrice(kind))}` : ""}</option>)}</select></label>
-          <label className="font-bold">🎵 Music<select className="input mt-1 block py-2" value={brand.music === "ai" ? "ai" : brand.music ? "auto" : ""} onChange={(e) => setBrandState((b) => ({ ...b, music: e.target.value }))}><option value="auto">Fits the story</option><option value="ai">New music made by our AI</option><option value="">No music</option></select></label>
+          <label className="font-bold">🎵 Music<select className="input mt-1 block py-2" value={brand.music || ""} onChange={(e) => setBrandState((b) => ({ ...b, music: e.target.value }))}>{brand.music === "film" && <option value="film">The film&apos;s own music</option>}<option value="ai">New music made by our AI</option>{tracks.filter((t) => kind === "news" || !String(t.folders?.[0] || "").startsWith("news")).map((t) => <option key={t.id} value={t.id}>🎵 {t.title}</option>)}<option value="">No music</option></select></label>
           <label className="font-bold">🔤 Subtitles<select className="input mt-1 block py-2" value={subs} onChange={(e) => setSubs(e.target.value)}><option value="spoken">In the film&apos;s language</option>{lang !== "en" && <><option value="en">English</option><option value="both">Both</option></>}<option value="none">None</option></select></label>
           <label className="font-bold">📺 Quality<select className="input mt-1 block py-2" value={quality} onChange={(e) => setQuality(e.target.value)}><option value="hd">Full HD</option><option value="4k">4K (costs more)</option></select></label>
           <label className="flex items-center gap-2 font-bold"><input type="checkbox" className="h-5 w-5" checked={ytSub} onChange={(e) => setYtSub(e.target.checked)} /> 🔔 Show “Subscribe”</label>
@@ -4394,30 +4372,6 @@ export default function StudioCreate() {
                 onRedraw={pv?.id && closing.fromPv ? () => redrawItem("close") : null} />}
             </div>
             <button className="btn-line mt-4" onClick={() => { setEasyOpen(scenes.length); setScenes([...scenes, { text: "", pic: null, motion: false, prompt: "", seconds: 5 }]); }}>+ Add a scene</button>
-            {brand.music === "auto" && tracks.length > 0 && (
-              <div className="card mt-6 p-5">
-                <p className="mb-1 text-lg font-extrabold">🎵 Music</p>
-                <p className="mb-3 text-sm text-muted">
-                  {kind === "movie" || kind === "docu" || kind === "anim"
-                    ? "We read the story: the music changes when the mood changes (only for parts of 20 seconds or more). Press ▶ to listen, change any song."
-                    : "We picked a song that fits. Press ▶ to listen, or change it."}
-                </p>
-                {mplan && mplan.n === scenes.length
-                  ? <>
-                      <div className="mb-3 flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold">🎵 How often may the music change?</span>
-                        {[[3, "Calm · up to 3 songs"], [5, "More · up to 5 songs"], [0, "Follow every mood · + short action music"]].map(([n, label]) => (
-                          <button key={n} type="button" className={`rounded-full border-2 px-3 py-1 text-sm font-bold ${(mplan.songs ?? 3) === n ? "border-brand bg-brand text-white" : "border-line"}`}
-                            onClick={() => { setBrandState({ ...brand, music_songs: n }); setTimeout(() => loadMusicPlan(String(Date.now())), 0); }}>{label}</button>
-                        ))}
-                      </div>
-                      <MusicParts tracks={tracks} plan={mplan} hasEnds={hasEnds} onChange={(p) => setMplan({ ...p, n: mplan.n })}
-                        onAgain={() => loadMusicPlan(String(Date.now()))} />
-                      {mbusy && <p className="mt-2 text-sm font-bold text-brand"><span className="inline-block animate-spin">⏳</span> Picking the songs…</p>}
-                    </>
-                  : <p className="text-sm text-muted">Choosing the music…</p>}
-              </div>
-            )}
             <p className="mt-4 text-sm text-muted">
               🎥 = real AI video (it costs more). Other scenes show the picture with a slow zoom. The voice length decides how long each scene lasts.
             </p>
@@ -4582,10 +4536,9 @@ export default function StudioCreate() {
                     <div className="mt-5 grid gap-3 border-t-2 border-line pt-4">
                       <p className="font-extrabold">🎵 Background music <span className="text-sm font-semibold text-muted">(quiet under the voice · free to use)</span></p>
                       <div className="grid gap-2 md:grid-cols-3">
-                        {[["auto", "🤖 Automatic", kind === "movie" || kind === "docu" || kind === "anim" ? "changes with the mood of the story" : "we pick a song that fits"],
-                          ["", "🚫 No music", "only the voice"], ["one", "🎵 One song", "the same song all the way"],
-                          ["ai", "🎼 New music with AI", "pick a style, describe it — made just for your video"]].map(([id, name, note]) => {
-                          const on = id === "one" ? brand.music && brand.music !== "auto" && brand.music !== "ai" : brand.music === id;
+                        {[...(editBase?.job?.music ? [["film", "🎵 The film's own music", "it stays as it is now"]] : []), ["ai", "🎼 New music with AI", "pick a style, describe it — made just for your video"],
+                          ["one", "🎵 I pick the song", "from our library, or upload my own"], ["", "🚫 No music", "only the voice"]].map(([id, name, note]) => {
+                          const on = id === "one" ? brand.music && !["film", "ai"].includes(brand.music) : brand.music === id;
                           return (
                             <button key={id} onClick={() => setBrandState({ ...brand, music: id === "one" ? (on ? brand.music : tracks[0].id) : id })}
                               className={`rounded-xl border-4 px-3 py-2 text-left ${on ? "border-brand" : "border-line"}`}>
@@ -4616,13 +4569,13 @@ export default function StudioCreate() {
                           <p className="mt-2 text-xs text-muted">Made by our own AI on our computer, only for your video — no copyright problems. It also plays under your intro and outro. Instrumental (no singing).</p>
                         </div>
                       )}
-                      {brand.music && brand.music !== "auto" && brand.music !== "ai" && (
+                      {brand.music && !["film", "ai"].includes(brand.music) && (
                         <div className="flex items-center gap-2">
                           <PlayButton url={tracks.find((t) => t.id === brand.music)?.url} />
                           <TrackSelect tracks={tracks} value={brand.music} onChange={(t) => t && setBrandState({ ...brand, music: t.id })} />
                         </div>
                       )}
-                      {brand.music && brand.music !== "ai" && hasEnds && ( // 🎬🏁 Dec 23 (Fik): pick the opening and ending songs yourself
+                      {brand.music && !["film", "ai"].includes(brand.music) && hasEnds && ( // 🎬🏁 Dec 23 (Fik): pick the opening and ending songs yourself
                         <div className="grid gap-2 md:grid-cols-2">
                           {[["pick_intro", "🎬 Opening song"], ["pick_outro", "🏁 Ending song"]].map(([k, name]) => (
                             <div key={k} className="rounded-xl border-2 border-line p-2">
@@ -4630,7 +4583,7 @@ export default function StudioCreate() {
                               <div className="flex items-center gap-2">
                                 {brand[k] && <PlayButton url={tracks.find((t) => t.id === brand[k])?.url} />}
                                 <select className="input py-1.5" value={brand[k] || ""} onChange={(e) => setBrandState({ ...brand, [k]: e.target.value })}>
-                                  <option value="">🤖 Our AI picks it</option>
+                                  <option value="">🎵 The same song</option>
                                   {tracks.filter((t) => kind === "news" || !String(t.folders?.[0] || "").startsWith("news")).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                                 </select>
                               </div>

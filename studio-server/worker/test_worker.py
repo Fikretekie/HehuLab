@@ -516,6 +516,11 @@ def test_robot_video_every_kind(env, style):
         job["closing"] = {"big": "ስለ ዝተኸታተልኩምና ነመስግን", "small": "", "sources": "ምንጭታት፡ ሮይተርስ", "channel": "Mesob", "image": None, "seconds": 4}
     else:
         job["outro"] = {"text": "የቐንየልና", "name": "Mesob"}
+    if style == "docu":  # 🎼 Dec 31: the film's own AI song (made right after the voice; the first try fails)
+        tries, real = [], worker.make_ai_music
+        worker.make_ai_music = lambda ai, secs, w, seed=7: tries.append((seed, secs)) or (song if len(tries) > 1 else None)
+        ai = {"id": "ai", "key": "@ai", "title": "AI music"}
+        job["music"] = {"volume": "low", "ai": {"genre": "calm", "idea": "slow"}, "intro": ai, "outro": None, "moments": [], "sections": [{"from": 0, "to": 3, **ai}]}
     jid = "1224-090000-eeeeee"
     add_job(s3, jid, job)
     jobs = worker.Jobs("bkt", "studio/")
@@ -535,6 +540,10 @@ def test_robot_video_every_kind(env, style):
     s3.download_file("bkt", f"studio/jobs/{jid}/out/short.mp4", str(out))
     assert worker.pic_size(out) == (1080, 1920) and 5 < worker.media_seconds(out) <= 30.05
     assert "Short could not" not in (st.get("message") or "")
+    if style == "docu":
+        worker.make_ai_music = real
+        assert len(tries) == 2 and tries[0][0] != tries[1][0] and "music.mp3" in names and not st.get("music_note")
+        assert jobs.get(f"studio/jobs/{jid}/out/music.json")["ai"]["idea"] == "slow"
     # an edit that changes nothing reuses every piece (also the cards and the own intro)
     assert [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)] == [worker.scene_print({"card": "own", "own": "k", "seconds": 2}, job)]
 

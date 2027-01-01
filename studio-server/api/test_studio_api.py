@@ -540,7 +540,7 @@ def test_auto_music_and_change(acc):
             "scenes": [{**x, "motion": False} for x in scenes]}
     _, b = call(acc, "POST", "/studio/jobs", body)
     job = json.loads(s3.get_object(Bucket="hehulab-voices-data", Key=f"studio/jobs/{b['id']}/job.json")["Body"].read())
-    assert len(job["music"]["sections"]) == 2 and job["music"]["intro"]["id"] == intro
+    assert [x["id"] for x in job["music"]["sections"]] == ["ai"] and job["music"]["intro"]["key"] == "@ai"  # 🎼 Dec 31: "auto" makes a new AI song
     bad = {**body, "music": {"sections": [{"from": 0, "to": 2, "id": happy}]}}
     assert call(acc, "POST", "/studio/jobs", bad)[0] == 400  # must cover every scene
     # change the music of a finished video: only when the copy without music exists
@@ -3025,9 +3025,9 @@ def test_steps_and_map_graphics(api, monkeypatch):
     monkeypatch.setattr(api, "_openai_model", lambda k: "m")
     out = api.gfx_suggest([{"text": "ካብ ካርቱም ናብ ጋላባት"}], "ti", "movie")
     assert out[0]["gfx"]["type"] == "map" and len(out[0]["gfx"]["places"]) == 2
-    assert call(api, "POST", "/studio/places", {"q": "Keren"})[1] == {"found": True, "lat": 15.78, "lon": 38.45} and call(api, "POST", "/studio/places", {"q": "zzqq"})[1] == {"found": False}
+    assert call(api, "POST", "/studio/places", {"q": "Keren"})[1] == {"found": True, "lat": 15.78, "lon": 38.45, "cc": "ER"} and call(api, "POST", "/studio/places", {"q": "zzqq"})[1] == {"found": False}
     v = api.validate({"kind": "video", "style": "docu", "voice": "hana", "scenes": [{"text": "ሀ", "image": "studio/uploads/a.jpg", "motion": False, "gfx": g}]})
-    assert v["scenes"][0]["gfx"]["places"][0]["lat"] == 12.97
+    assert v["scenes"][0]["gfx"]["places"][0].get("at", [12.97])[0] == 12.97
 
 
 def test_3d_scenes(api):
@@ -3149,7 +3149,7 @@ def test_ai_picks_the_3d_scenes(api, monkeypatch):
     scenes = [{"text": "ኣር ኤስ ኤፍ ኣጥቂዖም"} for _ in range(50)]
     got = api.shots_suggest(scenes, "ti", "docu")
     assert [(x["n"], x["tag"]) for x in got] == [(1, "📍 Place"), (4, "🎯 Attack"), (7, "🚙 On the move")]
-    assert got[1]["shot"]["places"][1] == {"name": "ጋላባት", "lat": 12.97, "lon": 36.15, "role": "attack"} and got[1]["shot"]["who"] == "ኣር ኤስ ኤፍ" and "force" not in got[0]["shot"]
+    assert {k: v for k, v in got[1]["shot"]["places"][1].items() if k not in ("lat", "lon")} == {"name": "ጋላባት", "at": [12.97, 36.15], "cc": "SD", "role": "attack"} and got[1]["shot"]["who"] == "ኣር ኤስ ኤፍ" and "force" not in got[0]["shot"]
     assert got[2]["shot"]["cam"] == "drone" and "At most 5 scenes" in asked[0]["messages"][0]["content"]
     assert [x["n"] for x in api.shots_suggest(scenes[:12], "ti", "docu")] == [1, 4, 7]  # a short film gets up to 3, never next to each other
     assert [x["n"] for x in api.shots_suggest(scenes[:2], "ti", "docu")] == [1]
@@ -3190,7 +3190,7 @@ def test_from_where_to_where(api, monkeypatch):
     monkeypatch.setattr(api, "_gpt_text", lambda *a, **k: json.dumps({"places": said}))
     go = lambda: json.loads(api.places_find({"way": {"from": "ጎንደር", "attack": "ጋላባት"}, "lang": "ti"})["body"])
     r = go()
-    assert [(p["name"], p["role"], p["lat"]) for p in r["places"]] == [("ጎንደር", "road", 12.6), ("ጋላባት", "attack", 12.97)] and r["lost"] == ["ሓደ"] and not r["no_start"]
+    assert [(p["name"], p["role"], p["cc"], p.get("at")) for p in r["places"]] == [("ጎንደር", "road", "ET", None), ("ጋላባት", "attack", "SD", [12.97, 36.15])] and r["lost"] == ["ሓደ"] and not r["no_start"]
     said[:] = [X]
     r = go()
     assert r["no_start"] and r["places"][0]["role"] == "name"
@@ -3473,7 +3473,7 @@ def test_a_missing_place_is_never_silent(api, monkeypatch):
     monkeypatch.setattr(api, "in_english", lambda names, *a: ["Geissan, Sudan"])
     monkeypatch.setattr(api, "local_names", lambda names, *a, **k: names)
     r = call(api, "POST", "/studio/places", {"q": "ጌሳን sudan", "lang": "ti"})[1]
-    assert r == {"found": True, "lat": 10.78, "lon": 34.8, "name": "ጌሳን"}
+    assert r == {"found": True, "lat": 10.78, "lon": 34.8, "cc": "SD", "name": "ጌሳን"}
     lost = []
     got = api.shot_places([{"name": "Gallabat", "en": "Gallabat, Sudan", "role": "name"}, {"name": "Xyzzy", "en": "Xyzzy, Sudan", "role": "name"}], None, lost)
     assert [p["name"] for p in got] == ["Gallabat"] and lost == ["Xyzzy"]
@@ -3546,3 +3546,68 @@ def test_scenario_and_no_map_over_a_3d_scene(api):
     code, b = call(api, "POST", "/studio/jobs", monkey)
     assert code == 200, b
     assert [bool(x["gfx"]) for x in api._get(f"{api.P}jobs/{b['id']}/job.json")["scenes"]] == [False, False, True]
+
+
+def test_every_town_in_its_own_country(api):
+    """🗺️ Dec 31 (Fik saw Gallabat inside Ethiopia): Gallabat is Sudan, Metema is Ethiopia, on every map, also when an order comes in without a country."""
+    two = [{"name": "ጋላባት", "lat": 12.97, "lon": 36.15}, {"name": "Metema", "lat": 12.96, "lon": 36.16}, {"name": "Gedaref", "lat": 14.03, "lon": 35.38}]
+    got = api.on_its_side(two)
+    assert [p["cc"] for p in got] == ["SD", "ET", "SD"] and [api.country_at(p["lat"], p["lon"]) for p in got] == ["SD", "ET", "SD"]
+    assert api.on_its_side(got) == got and got[0]["at"] == [12.97, 36.15] and "at" not in got[2]  # (again = the same; Gedaref is far from any border)
+    assert call(api, "POST", "/studio/places", {"side": two})[1]["places"] == got
+    assert call(api, "POST", "/studio/places", {"side": [{"name": "Asmara", "lat": 9.0, "lon": 38.7, "cc": "ER"}]})[0] == 400  # (Asmara in the middle of Ethiopia)
+    bad = []
+    assert api.on_its_side([{"name": "Asmara", "lat": 9.0, "lon": 38.7, "cc": "ER"}, two[2]], bad)[0]["name"] == "Gedaref" and bad == ["Asmara"]
+    assert api.on_its_side([{"name": "ባድመ", "lat": 14.73, "lon": 37.8}])[0]["cc"] == "ER" and api.country_at(15.33, 38.93) == "ER" and api.country_at(19.0, 39.0) == ""
+    job = {"lang": "ti", "scenes": [{"text": "x", "gfx": {"type": "map", "places": [dict(p) for p in two[:2]]}}, {"text": "y", "footage": api.shot_make({"id": "map", "lang": "ti", "places": [{**two[0], "role": "name"}]})}]}
+    old = json.loads(json.dumps(job))
+    api.maps_in_language(job, old)
+    assert job == old  # ✏️ the maps of a finished film stay
+    job["scenes"][0]["gfx"]["places"][1]["name"] = "መተማ"
+    job["scenes"][1]["footage"]["shot"]["view"] = "north"
+    api.maps_in_language(job, old)
+    assert [p["cc"] for p in job["scenes"][0]["gfx"]["places"]] == ["SD", "ET"] and job["scenes"][1]["footage"]["shot"]["places"][0]["cc"] == "SD"
+    ad = {"pro_ad": {"parts": [{"type": "map", "places": two[:2]}]}, "scenes": []}
+    assert api.maps_in_language(ad)["pro_ad"]["parts"][0]["places"][1]["cc"] == "ET"
+
+
+def test_music_is_never_a_random_song(api, monkeypatch):
+    """🎼 Dec 31 (Fik: "remove it, it is not precise"): "auto" = our AI makes new music; his own pick stays alone; an edit keeps the film's music."""
+    monkeypatch.setattr(api, "story_music_idea", lambda *a: "slow oud")
+    lib = {"id": "a1", "key": "k1.mp3", "title": "One", "folders": ["docu"]}
+    monkeypatch.setattr(api, "music_index", lambda: {"tracks": [lib, {**lib, "id": "b2", "key": "k2.mp3", "title": "Two"}]})
+    body = {"kind": "video", "style": "docu", "voice": "studio_same", "title": "t", "scenes": [{"text": "ሰላም", "seconds": 5, "motion": False}] * 2}
+    m = api.validate({**body, "music": {"mode": "auto", "volume": "medium"}})["music"]
+    assert m["ai"] == {"genre": "calm", "idea": "slow oud"} and m["volume"] == "medium" and all(s["key"] == "@ai" for s in m["sections"])
+    m = api.validate({**body, "music": {"id": "a1"}})["music"]
+    assert [(s["id"], s["alt"]) for s in m["sections"]] == [("a1", None)] and "own" not in m["sections"][0]
+    f = api.film_music({"music": {"ai": None, "sections": [{"from": 0, "to": 1, "id": "a1"}, {"from": 2, "to": 5, "id": "b2"}], "moments": [{"at": 4}], "intro": None}}, 3)
+    assert f["sections"][-1]["to"] == 2 and f["moments"] == [] and f["film"] and api.film_music({}, 3) is None
+
+
+def test_city_model(api, monkeypatch):
+    """🏙️ Jan 1 (Fik's picture of a white city model): a real town, its houses checked before anybody pays, kept once, © OpenStreetMap."""
+    import city_data
+    lat, lon, k = 15.3353, 38.9411, 111320 * __import__("math").cos(__import__("math").radians(15.3353))
+    box = lambda x, y, w: [{"lat": lat + b / 111320, "lon": lon + a / k} for a, b in ((x, y), (x + w, y), (x + w, y + w), (x, y + w), (x, y))]
+    town = [{"type": "way", "geometry": box(x, y, 14), "tags": {"building": "yes", **({"building:levels": "4"} if x == 0 else {})}} for x in range(-250, 250, 50) for y in range(-250, 250, 50)]
+    town += [{"type": "way", "geometry": box(-280, -280, 40)[:2], "tags": {"highway": "primary"}}, {"type": "way", "geometry": box(255, 0, 900)[:2], "tags": {"highway": "residential"}}, {"type": "way", "geometry": box(20, 20, 25), "tags": {"leisure": "park"}}]
+    asked = []
+    monkeypatch.setattr(city_data, "ask", lambda *a: asked.append(a) or town)
+    monkeypatch.setattr(api, "city_spot", lambda q: (lat, lon, "ER") if "Asmara" in q or "ኣስመራ" in q else None)
+    ask = lambda c: call(api, "POST", "/studio/places", {"city": c, "lang": "ti"})
+    assert ask({"q": "ኣስመራ"})[1] == {"found": True, "name": "ኣስመራ", "lat": lat, "lon": lon, "cc": "ER"} and ask({"q": "zzz"})[1] == {"found": False}
+    code, d = ask({"lat": lat, "lon": lon, "size": "s"})
+    assert code == 200 and d["n"]["b"] == 100 and d["n"]["known"] == 10 and max(b[0] for b in d["b"]) == 13.4 and len(d["r"]) == 2 and ask({"lat": lat, "lon": lon, "size": "s"})[1] == d and len(asked) == 1
+    assert all(abs(v) <= d["half"] for _, _, l in d["r"] for p in l for v in p)  # (cut at the edge)
+    f = api.shot_make({"id": "model", "name": "ኣስመራ", "lat": lat, "lon": lon, "size": "s", "cam": "rocket", "light": "night", "lang": "ti", "cc": "ER"})
+    assert f["shot"]["cam"] == "turn" and f["shot"]["light"] == "morning" and "OpenStreetMap" in f["credit"] and api.shot_min(f["shot"]) == 12
+    job = {"lang": "ti", "scenes": [{"text": "x", "footage": f}]}
+    api.maps_in_language(job)
+    assert job["scenes"][0]["footage"]["shot"] == f["shot"] and len(asked) == 1
+    town.clear()
+    code, r = ask({"lat": 1.5, "lon": 30.25, "size": "m"})
+    assert code == 400 and "only 0 houses" in r["error"]
+    assert api.shot_other_side(f["shot"], 1)["cam"] == "down" and len(api.shots_everywhere({1: f["shot"]}, [{"text": "a"}])) == 1
+    with pytest.raises(ValueError):
+        api.shot_make({"id": "model", "name": "", "lat": 1, "lon": 1})

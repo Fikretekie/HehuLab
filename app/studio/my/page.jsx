@@ -112,7 +112,7 @@ export default function MyVideos() {
   const sendRemix = async () => {
     const { id, choice, volume } = remix;
     try {
-      await changeMusic(id, choice === "" ? null : choice === "auto" ? { mode: "auto", volume, songs: remix.songs ?? 3 } : { id: choice, volume });
+      await changeMusic(id, choice === "" ? null : { id: choice, volume });
       setRemix(null);
       setBanner({ good: true, text: "🎵 A new version with the new music is being made (about a minute). It shows at the top." });
       setTimeout(() => window.location.reload(), 1500);
@@ -174,7 +174,7 @@ export default function MyVideos() {
     if (!/\.(jpg|png)$/.test(d.name)) return setPlayer({ ...d, title });
     return setPics({ at: d.name, list: j.downloads.filter((x) => /\.(jpg|png)$/.test(x.name)).map((x) => ({ n: x.name, url: x.play || x.url, dl: x.url, label: thumbName(x.name) })) });
   };
-  const music = (j) => { setMore(null); setRemix(remix?.id === j.id ? null : { id: j.id, choice: "auto", volume: "low" }); };
+  const music = (j) => { setMore(null); setRemix(remix?.id === j.id ? null : { id: j.id, choice: null, volume: "low" }); };
   const cols = "lg:grid lg:grid-cols-[minmax(0,1fr)_9rem_6.5rem_9.5rem_21rem] lg:items-center lg:gap-3";
 
   return (
@@ -343,22 +343,14 @@ export default function MyVideos() {
                     <div className="mx-5 mb-5 grid gap-3 rounded-xl border border-line bg-soft p-4 sm:ml-[5.25rem]">
                       <p className="font-extrabold">🎵 New music for this video <span className="text-sm font-semibold text-muted">(free · about a minute · your old version stays)</span></p>
                       <div className="flex flex-wrap gap-2">
-                        {[["auto", "🤖 Pick other songs"], ["", "🚫 No music"]].map(([id, name]) => (
+                        {[["", "🚫 No music"]].map(([id, name]) => (
                           <button key={id} className={`chip ${remix.choice === id ? "border-brand text-brand" : ""}`} onClick={() => setRemix({ ...remix, choice: id })}>{name}</button>
                         ))}
                       </div>
-                      {remix.choice === "auto" && ( // 🎵 Dec 19 (Fik): how many songs, like on Create
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold">How many songs:</span>
-                          {[[3, "3"], [5, "5"], [0, "Any (with action cues)"]].map(([n, label]) => (
-                            <button key={n} className={`chip ${(remix.songs ?? 3) === n ? "border-brand text-brand" : ""}`} onClick={() => setRemix({ ...remix, songs: n })}>{label}</button>
-                          ))}
-                        </div>
-                      )}
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold">or one song:</span>
-                        {remix.choice && remix.choice !== "auto" && <PlayButton url={tracks.find((t) => t.id === remix.choice)?.url} />}
-                        <select className="input flex-1 py-2" value={remix.choice !== "auto" ? remix.choice : ""} onChange={(e) => setRemix({ ...remix, choice: e.target.value || "auto" })}>
+                        <span className="text-sm font-bold">🎵 I pick the song:</span>
+                        {remix.choice && <PlayButton url={tracks.find((t) => t.id === remix.choice)?.url} />}
+                        <select className="input flex-1 py-2" value={remix.choice || ""} onChange={(e) => setRemix({ ...remix, choice: e.target.value || null })}>
                           <option value="">— choose —</option>
                           {MUSIC_FOLDERS.map((f) => {
                             const list = tracks.filter((t) => t.folders?.[0] === f.id);
@@ -372,7 +364,7 @@ export default function MyVideos() {
                           <label className="flex items-center gap-2"><input type="radio" checked={remix.volume === "medium"} onChange={() => setRemix({ ...remix, volume: "medium" })} /> A bit louder</label>
                         </div>
                       )}
-                      <button className="btn-brand w-fit py-2" onClick={sendRemix}>Make it with this music</button>
+                      <button className="btn-brand w-fit py-2" disabled={remix.choice === null} onClick={sendRemix}>Make it with this music</button>
                     </div>
                       )}
                     </div>

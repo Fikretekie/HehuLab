@@ -4,8 +4,9 @@
 // SHOTS = our library of 3D scenes · ShotPicker = the choices of one scene (Easy chat + Editor) · ShotBox = a 3D scene that stands on a scene ·
 // MotionHelp = the guide "AI video or 3D?". The film itself is made by Blender on our machine (worker/scene3d_scene.py), never by AI guessing.
 import { LostPlaces } from "./PlaceMap";
+import { CityLook, CityPick, cityPicture, CITY_CAMS } from "./CityModel";
 import { useEffect, useRef, useState } from "react";
-import { clipPrice, findPlace, teachPlace, MAP_LANGS, nameFits, placeNames, shotKey, shotsOnce, shotsWork, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
+import { clipPrice, findPlace, teachPlace, MAP_LANGS, nameFits, placeNames, shotKey, shotsOnce, shotsWork, placesSide, placesWay, getGraphics, getShots, money, startGraphics, startShots, shotCostUsd, shotMin, shotPrice, uploadPicture } from "./studioApi";
 
 export const SHOTS = [
   { id: "convoy", icon: "🚙", name: "Military column", note: "Pickups and motorcycles come to a border gate" },
@@ -21,6 +22,7 @@ export const SHOTS = [
   { id: "heli", icon: "🚁", name: "Helicopter", note: "Army green, or white and red for rescue" },
   { id: "tank", icon: "🪖", name: "Tanks", note: "A column of tanks on a dusty road" },
   { id: "march", icon: "🚶", name: "Soldiers on foot", note: "Two long lines of soldiers walk" },
+  { id: "model", icon: "🏙️", name: "City model", note: "A real town as a white model: its streets, houses, parks and water" }, // 🏙️ Jan 1 (Fik's picture)
 ];
 // 🚗✈️🚢 Dec 29: the choices of the new scenes, the same as WORLD_OPTS on the server; the first one is the usual one
 const WORLD_OPTS = {
@@ -57,10 +59,10 @@ const carsOf = (x) => x.cars || (x.id === "map" && x.places && ["wrap", "army", 
 const whoOf = (x) => String(x.who || "").replace(/\s+/g, " ").trim().slice(0, 24);
 const RSF = /ኣር\W{0,2}ኤስ\W{0,2}ኤፍ|አር\W{0,2}ኤስ\W{0,2}ኤፍ|ፈጣን ደራሽ|ቅልጡፍ|ጃንጃዊድ|\bRSF\b|rapid support/i; // 🏷️ the scene talks about the RSF → their name is already in the box
 const rsfName = (lang) => (lang === "ti" ? "ኣር ኤስ ኤፍ" : lang === "am" ? "አር ኤስ ኤፍ" : "RSF");
-export const cleanShot = (x) => (WORLD_OPTS[x.id] ? worldShot(x) : x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, role: p.role || "name" })), ...(["north", "east", "west"].includes(x.view) ? { view: x.view } : {}), ...((x.places || []).some((p) => p.role === "attack") ? { force: carsOf(x), ...(carsOf(x) !== "none" && whoOf(x) ? { who: whoOf(x) } : {}) } : {}) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force === "army" ? "army" : "wrap", ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
+export const cleanShot = (x) => (WORLD_OPTS[x.id] ? worldShot(x) : x.id === "model" ? { id: "model", lang: x.lang || "en", name: (x.name || "").trim(), lat: x.lat, lon: x.lon, size: x.size || "m", cam: x.cam in { turn: 1, down: 1, top: 1 } ? x.cam : "turn", light: ["noon", "evening"].includes(x.light) ? x.light : "morning", ...(x.cc ? { cc: x.cc } : {}) } : x.id === "map" ? { id: "map", lang: x.lang || "en", places: (x.places || []).map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, ...(p.cc ? { cc: p.cc } : {}), ...(p.at ? { at: p.at } : {}), role: p.role || "name" })), ...(["north", "east", "west"].includes(x.view) ? { view: x.view } : {}), ...((x.places || []).some((p) => p.role === "attack") ? { force: carsOf(x), ...(carsOf(x) !== "none" && whoOf(x) ? { who: whoOf(x) } : {}) } : {}) } : { id: x.id, size: x.id === "border" ? "few" : x.size, flag: x.flag, light: x.light, force: x.id === "border" ? "wrap" : x.force === "army" ? "army" : "wrap", ...(x.id === "convoy" && x.cam && x.cam !== "gate" ? { cam: x.cam } : {}) });
 // 🗺️ Dec 29 (Fik: "put it clearly: it has a map, military, and soon others"): the 3D card's own film (the picker starts on the map)
 export const firstMap = (lang, texts = []) => ({ id: "map", lang, places: [], fresh: true, who: texts.some((t) => RSF.test(t || "")) ? rsfName(lang) : "" });
-export const THREE_NOW = ["🗺️ 3D map of any place", "🚙 Military column", "🚗 Cars", "🏙️ City streets", "✈️ Planes", "🚢 Ships", "🚧 Border gate", "🔥 Gunfire", "💨 Burning vehicles", "🛩️ Drone strike", "🌉 Bridge", "🌙 Night", "🚂 Trains", "🛖 Villages", "🚁 Helicopters", "🪖 Tanks", "🚶 Soldiers on foot"];
+export const THREE_NOW = ["🗺️ 3D map of any place", "🚙 Military column", "🚗 Cars", "🏙️ City streets", "✈️ Planes", "🚢 Ships", "🚧 Border gate", "🔥 Gunfire", "💨 Burning vehicles", "🛩️ Drone strike", "🌉 Bridge", "🌙 Night", "🚂 Trains", "🛖 Villages", "🚁 Helicopters", "🪖 Tanks", "🚶 Soldiers on foot", "🏙️ City model of a real town"];
 export function ThreeList({ small = false }) {
   const chip = `rounded-full border-2 px-3 py-1 font-bold ${small ? "text-xs" : "text-sm"}`;
   return (
@@ -79,9 +81,9 @@ export function ThreeIntro() { // at the top of Create when it was opened from t
   );
 }
 const worldPoster = (x) => { const s = worldShot(x); if (["battle", "bridge"].includes(s.id)) return `/images/3d/${s.id}-${s.act}-${["falls", "broken"].includes(s.act) ? "ground" : s.cam}${s.light === "night" && s.act === "fire" && s.cam === "ground" ? "-night" : ""}.jpg`; return `/images/3d/${[s.id, s.place, s.kind, s.act, s.cam, s.id === "march" ? s.force : ""].filter(Boolean).join("-")}${s.light === "night" && s.cam === "follow" ? "-night" : ""}.jpg`; };
-export const shotPoster = (x) => WORLD_OPTS[x.id] ? worldPoster(x) : x.light === "night" ? shotPoster({ ...x, light: "evening" }) : x.id === "convoy" && x.size === "war" && x.cam !== "clouds" ? "/images/3d/war.jpg" : x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
+export const shotPoster = (x) => x.id === "model" ? "/images/3d/model.jpg" : WORLD_OPTS[x.id] ? worldPoster(x) : x.light === "night" ? shotPoster({ ...x, light: "evening" }) : x.id === "convoy" && x.size === "war" && x.cam !== "clouds" ? "/images/3d/war.jpg" : x.id === "map" ? "/images/3d/map.jpg" : x.id === "convoy" && x.cam && x.cam !== "gate" ? `/images/3d/cam-${x.cam}.jpg` : `/images/3d/${x.id === "border" ? `border-${x.light}` : x.force === "army" ? `convoy-${x.size}-morning-army` : `convoy-${x.size}-${x.light}-wrap`}.jpg`;
 export const shotName = (x) => SHOTS.find((s) => s.id === x.id)?.name || "3D scene";
-export const shotWords = (x) => WORLD_OPTS[x.id] ? [shotName(x), ...Object.entries(WORLD_OPTS[x.id]).map(([k, [, l]]) => l.find(([v]) => v === x[k])?.[1].replace(/^\S+ /, "").toLowerCase()), x.light].filter(Boolean).join(" · ") : x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");
+export const shotWords = (x) => x.id === "model" ? `City model · ${x.name || "no town yet"} · ${(CITY_CAMS.find((c) => c[0] === (x.cam || "turn")) || CITY_CAMS[0])[1].replace(/^\S+ /, "").toLowerCase()} · ${x.light || "morning"}` : WORLD_OPTS[x.id] ? [shotName(x), ...Object.entries(WORLD_OPTS[x.id]).map(([k, [, l]]) => l.find(([v]) => v === x[k])?.[1].replace(/^\S+ /, "").toLowerCase()), x.light].filter(Boolean).join(" · ") : x.id === "map" ? `3D map · ${(x.places || []).map((p) => p.name).join(", ")}` : [shotName(x), x.id === "convoy" && SIZES.find((s) => s[0] === x.size)?.[1].toLowerCase(), x.id === "convoy" && x.cam && x.cam !== "gate" && CAMS.find((c) => c[0] === x.cam)?.[1].replace(/^\S+ /, "").toLowerCase(), x.flag !== "none" && `flag of ${FLAGS.find((f) => f[0] === x.flag)?.[1]}`, x.light].filter(Boolean).join(" · ");
 
 // the scene where it probably fits: the first one that talks about soldiers, vehicles or a border (ti, am, so, sw, en)
 const FITS = /ነፋሪት|ኣውሮፕላን|አውሮፕላን|ድሮን|መርከብ|ባቡር ባሕሪ|ጎደና|ጽርግያ|መንገድ|ከተማ|plane|airport|flight|\bjet|drone|\bship|port\b|street|traffic|highway|\bcar\b|\bcars\b|diyaarad|markab|ndege|meli|gari|ሰራዊት|ወታደ|ወተሃደር|ውግእ|ውጊያ|ጦር|መጥቃዕ|ተሽከርከር|መኪና|መካይን|ሞተር|ዶብ|ድንበር|convoy|army|soldier|troop|border|attack|vehicle|pickup|ciidan|xuduud|xadka|jeshi|mpaka|askari/i;
@@ -107,6 +109,14 @@ export async function makeShot(x0, whole = false, more = {}) { // -> {footage, i
     const left = (x.places || []).find((p) => p.name.trim() && !nameFits(p.name, to));
     if (left) throw new Error(`Write “${left.name}” in ${langName(to)} on the map, then press this again.`);
   }
+  if (x.id === "map" && (x.places || []).length && x.places.every((p) => p.name.trim())) x = { ...x, places: await placesSide(x.places) }; // 🗺️ a town in the wrong country never gets into a film
+  if (x.id === "model") { // 🏙️
+    if (!Number.isFinite(x.lat)) throw new Error("Your city model has no town yet. Write its name and press Find.");
+    if (!(x.name || "").trim()) throw new Error("Write the name of the town first.");
+    const to = more.lang || x.lang || "en", name = nameFits(x.name, to) ? x.name : (await placeNames([x.name], to, more.text || "", true)).names[0] || x.name;
+    if (!nameFits(name, to)) throw new Error(`Write “${x.name}” in ${langName(to)}, then press this again.`);
+    x = { ...x, name, lang: to };
+  }
   const shot = cleanShot(x);
   if (shot.id === "map") {
     if (!shot.places.length) throw new Error("Your map has no place yet. Add the first place, then press this again.");
@@ -114,46 +124,57 @@ export async function makeShot(x0, whole = false, more = {}) { // -> {footage, i
     if (shot.places.some((p) => p.role === "attack") && shot.places.every((p) => p.role === "attack")) throw new Error("The red arrow needs a start. Add the place the attack came from and choose “On the road”.");
   }
   const had = more.cache?.get(shotKey(shot)); // (the same 3D film on several scenes: one picture)
-  const url = had?.url || (shot.id === "map" ? await mapPicture(shot) : shotPoster(shot));
+  const url = had?.url || (shot.id === "map" ? await mapPicture(shot) : shot.id === "model" ? await cityPicture(shot) : shotPoster(shot));
   const image = had?.image || await uploadPicture(url, "scene3d"), show = url instanceof Blob ? URL.createObjectURL(url) : url;
   more.cache?.set(shotKey(shot), { url: show, image });
-  return { image, url: show, footage: { ...(more.part && !whole ? { part: more.part } : {}), ...(shot.id === "map" && x.own && x.lang !== more.lang ? { own_lang: true } : {}), key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.name}${p.lat},${p.lon}`).join("_")}${shot.force || ""}${shot.who || ""}${shot.view || ""}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shotSecs(shot), ...(whole ? { whole: true } : {}), ...(SOUND_ACTS.includes(shot.act) && ["battle", "bridge"].includes(shot.id) && x.sound !== false ? { sound: true } : {}), credit: "3D reconstruction · made with AI", title: shotName(shot), page: "", library: "3d", shot } };
+  return { image, url: show, footage: { ...(more.part && !whole ? { part: more.part } : {}), ...(shot.id === "map" && x.own && x.lang !== more.lang ? { own_lang: true } : {}), key: shot.id === "map" ? `3d/map-${shot.places.map((p) => `${p.role[0]}${p.name}${p.lat},${p.lon}`).join("_")}${shot.force || ""}${shot.who || ""}${shot.view || ""}` : `3d/${Object.values(shot).join("-")}`, from: 0, seconds: shotSecs(shot), ...(whole ? { whole: true } : {}), ...(SOUND_ACTS.includes(shot.act) && ["battle", "bridge"].includes(shot.id) && x.sound !== false ? { sound: true } : {}), credit: `3D reconstruction · made with AI${shot.id === "model" ? " · © OpenStreetMap contributors" : ""}`, title: shotName(shot), page: "", library: "3d", shot } };
 }
 
 // 🗺️ the 3D map: a flat picture of it here (same places, same borders), so a wrong place is seen BEFORE it is paid
 let WORLD = null;
-export const world = () => (WORLD = WORLD || fetch("/ad/world.json").then((r) => r.json()).then((w) => { // Natural Earth borders, the same as in the film
+export const world = () => (WORLD = WORLD || Promise.all([fetch("/ad/world.json").then((r) => r.json()), fetch("/ad/countries.json").then((r) => r.json())]).then(([w, say]) => { // Natural Earth borders, the same as in the film
   const arcs = w.arcs.map((a) => { let x = 0, y = 0; return a.map(([dx, dy]) => [(x += dx) * w.s[0] + w.o[0], (y += dy) * w.s[1] + w.o[1]]); });
   const ring = (r) => r.flatMap((i, k) => { const a = i < 0 ? [...arcs[~i]].reverse() : arcs[i]; return k ? a.slice(1) : a; });
-  return w.geo.map((g) => Object.assign((g.t === "P" ? [g.a] : g.a).map((p) => ring(p[0])), { code: g.i }));
-}).catch(() => { WORLD = null; return []; }));
+  const dis = new Set(w.x || []), used = new Set(w.geo.flatMap((g) => g.a.flat(3)).map((i) => (i < 0 ? ~i : i)));
+  return Object.assign(w.geo.map((g) => Object.assign((g.t === "P" ? [g.a] : g.a).map((p) => ring(p[0])), { code: g.i })), { say, lines: [...used].map((i) => ({ p: arcs[i], dis: dis.has(i) })) });
+}).catch(() => { WORLD = null; return Object.assign([], { lines: [], say: { names: {}, disputed: {} } }); }));
+export function drawBorders(c, land, at, W, H, lang) { // 🗺️ Dec 31: on top of the land; a border that two countries argue about is dashed, with a small word
+  let word = null;
+  land.lines.forEach(({ p, dis }) => { const q = p.map(([x, y]) => at(x, y)); if (q.every((o) => o[0] < 0) || q.every((o) => o[0] > W) || q.every((o) => o[1] < 0) || q.every((o) => o[1] > H)) return;
+    c.setLineDash(dis ? [W / 90, W / 110] : []); c.beginPath(); q.forEach((o, i) => (i ? c.lineTo(...o) : c.moveTo(...o))); c.stroke();
+    if (dis) q.forEach((o) => { if (o[0] > W * 0.15 && o[0] < W * 0.7 && o[1] > H * 0.1 && o[1] < H * 0.9 && (!word || Math.abs(o[1] - H / 2) > Math.abs(word[1] - H / 2))) word = o; }); });
+  c.setLineDash([]);
+  if (word) { c.save(); c.font = `italic 700 ${W / 52}px "Noto Sans Ethiopic", system-ui, sans-serif`; c.textAlign = "left"; c.fillStyle = "#fff"; c.strokeStyle = "#101820"; c.lineWidth = W / 300; const t = land.say.disputed[lang] || land.say.disputed.en || ""; c.strokeText(t, word[0] + W / 110, word[1]); c.fillText(t, word[0] + W / 110, word[1]); c.restore(); }
+}
 const ROLES = [["road", "🛣️ On the road"], ["attack", "🎯 Attacked"], ["name", "📍 Only the name"]];
-async function drawMap(cv, places, big = 1) { // big = larger letters for a small picture
+async function drawMap(cv, places, big = 1, lang = "en") { // big = larger letters for a small picture
   const land = await world(), c = cv.getContext("2d"), W = cv.width, H = cv.height;
   c.fillStyle = "#12304a"; c.fillRect(0, 0, W, H);
   const la = places.map((p) => p.lat), lo = places.map((p) => p.lon), y0 = places.length ? (Math.max(...la) + Math.min(...la)) / 2 : 14, x0 = places.length ? (Math.max(...lo) + Math.min(...lo)) / 2 : 37, k = Math.cos((y0 * Math.PI) / 180);
   const z = places.length === 1 ? H / 7 : places.length ? Math.min((W * 0.6) / Math.max(0.5, (Math.max(...lo) - Math.min(...lo)) * k), (H * 0.52) / Math.max(0.4, Math.max(...la) - Math.min(...la))) : W / 24;
   const at = (x, y) => [W / 2 + (x - x0) * k * z, H / 2 - (y - y0) * z];
   c.lineJoin = "round"; c.lineWidth = W / 420; c.strokeStyle = "#f3ead2"; c.fillStyle = "#a98650";
-  land.forEach((polys) => polys.forEach((r) => { const q = r.map(([x, y]) => at(x, y)); if (q.every((p) => p[0] < 0) || q.every((p) => p[0] > W) || q.every((p) => p[1] < 0) || q.every((p) => p[1] > H)) return; c.beginPath(); q.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fill(); c.stroke(); }));
+  land.forEach((polys) => polys.forEach((r) => { const q = r.map(([x, y]) => at(x, y)); if (q.every((p) => p[0] < 0) || q.every((p) => p[0] > W) || q.every((p) => p[1] < 0) || q.every((p) => p[1] > H)) return; c.beginPath(); q.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fill(); }));
+  drawBorders(c, land, at, W, H, lang);
   const road = places.filter((p) => p.role === "road").map((p) => at(p.lon, p.lat)), from = road[road.length - 1] || places.filter((p) => p.role !== "attack").map((p) => at(p.lon, p.lat))[0];
   c.strokeStyle = "#ff8a00"; c.lineWidth = W / 150; c.beginPath(); road.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.stroke();
   places.filter((p) => p.role === "attack").forEach((p) => { if (!from) return; const t = at(p.lon, p.lat), d = Math.hypot(t[0] - from[0], t[1] - from[1]) || 1, u = [(t[0] - from[0]) / d, (t[1] - from[1]) / d], h = Math.min(W / 45, d * 0.6);
     c.strokeStyle = c.fillStyle = "#e0231c"; c.lineWidth = W / 160; c.beginPath(); c.moveTo(...from); c.lineTo(t[0] - u[0] * h, t[1] - u[1] * h); c.stroke();
     c.beginPath(); c.moveTo(...t); c.lineTo(t[0] - u[0] * h - u[1] * h * 0.55, t[1] - u[1] * h + u[0] * h * 0.55); c.lineTo(t[0] - u[0] * h + u[1] * h * 0.55, t[1] - u[1] * h - u[0] * h * 0.55); c.fill(); });
-  const f = (W / 30) * big, put = []; c.font = `800 ${f}px "Noto Sans Ethiopic", system-ui, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
-  places.forEach((p) => { const [x, y] = at(p.lon, p.lat), w = c.measureText(p.name).width; c.fillStyle = "#fff"; c.strokeStyle = "#101820"; c.lineWidth = f / 8; c.beginPath(); c.arc(x, y, f / 4, 0, 7); c.fill(); c.stroke();
-    const spot = [[0, -1], [0, 1.1], [w / 2 / f + 0.6, 0], [-w / 2 / f - 0.6, 0], [0, -2.1], [0, 2.2], [0, -3.2]].map(([a, b]) => [Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, x + a * f)), y + b * f]).find(([a, b]) => put.every((q) => Math.abs(q[0] - a) > (q[2] + w) / 2 || Math.abs(q[1] - b) > f)) || [x, y - f];
-    put.push([...spot, w]); c.lineWidth = f / 5; c.strokeText(p.name, ...spot); c.fillText(p.name, ...spot); });
+  const f = (W / 30) * big, put = [], bold = `800 ${f}px "Noto Sans Ethiopic", system-ui, sans-serif`, small = `700 ${f * 0.62}px "Noto Sans Ethiopic", system-ui, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
+  places.forEach((p) => { const [x, y] = at(p.lon, p.lat), under = (land.say.names[lang] || {})[p.cc] || ""; c.font = small; const w2 = c.measureText(under).width; c.font = bold; const w = Math.max(w2, c.measureText(p.name).width), hh = under ? f * 1.62 : f; c.fillStyle = "#fff"; c.strokeStyle = "#101820"; c.lineWidth = f / 8; c.beginPath(); c.arc(x, y, f / 4, 0, 7); c.fill(); c.stroke();
+    const spot = (under ? [[0, -1.7], [0, 1.1], [w / 2 / f + 0.6, -0.3], [-w / 2 / f - 0.6, -0.3], [0, -3.4], [0, 2.9]] : [[0, -1], [0, 1.1], [w / 2 / f + 0.6, 0], [-w / 2 / f - 0.6, 0], [0, -2.1], [0, 2.2], [0, -3.2]]).map(([a, b]) => [Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, x + a * f)), y + b * f]).find(([a, b]) => put.every((q) => Math.abs(q[0] - a) > (q[2] + w) / 2 || Math.abs(q[1] - b) > Math.max(hh, q[3]))) || [x, y - hh];
+    put.push([...spot, w, hh]); c.lineWidth = f / 5; c.strokeText(p.name, ...spot); c.fillText(p.name, ...spot);
+    if (under) { c.font = small; c.fillStyle = "#ffe2a0"; c.strokeText(under, spot[0], spot[1] + f * 0.82); c.fillText(under, spot[0], spot[1] + f * 0.82); c.font = bold; } });
 }
 async function mapPicture(shot) { // the still picture of the scene (on the storyboard, and in the film if the 3D machine ever fails)
   const cv = document.createElement("canvas"); cv.width = 1920; cv.height = 1080;
-  await document.fonts?.ready; await drawMap(cv, shot.places);
+  await document.fonts?.ready; await drawMap(cv, shot.places, 1, shot.lang);
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("The map picture could not be made. Please try again."))), "image/jpeg", 0.9));
 }
 function MapLook({ value, big = 1 }) {
   const ref = useRef(null), now = JSON.stringify(value.places || []);
-  useEffect(() => { if (ref.current) drawMap(ref.current, JSON.parse(now), big); }, [now, big]);
+  useEffect(() => { if (ref.current) drawMap(ref.current, JSON.parse(now), big, value.lang); }, [now, big, value.lang]);
   if (!(value.places || []).length) return <img src="/images/3d/map.jpg" alt="A 3D map with mountains, a road and red arrows" className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />;
   return <canvas ref={ref} width={960} height={540} role="img" aria-label={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl" />;
 }
@@ -163,6 +184,7 @@ function MapPlaces({ value, onChange, lang, text }) {
   const [ask, setAsk] = useState({ from: "", via: "", to: "", attack: "" }), [askOpen, setAskOpen] = useState(false);
   const L = value.lang || lang, odd = (value.places || []).filter((p) => p.name.trim() && !nameFits(p.name, L));
   const places = value.places || [], put = (l) => onChange({ places: l, lang: L });
+  const sides = async (l) => { if (l.some((p) => !p.name.trim())) return l; return placesSide(l); }; // 🗺️ Dec 31: each place in its own country
   const [lost, setLost] = useState([]); // 🗺️ Dec 31: places we could not find: tap the map
   const add = async () => {
     const t = q.trim(), m = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/); // 12.97, 36.15 = a spot copied from Google Maps
@@ -172,7 +194,7 @@ function MapPlaces({ value, onChange, lang, text }) {
     setWait("add");
     try {
       const r = await findPlace(t, L);
-      if (r.found) { put([...places, { name: r.name || t.split(",")[0].trim(), lat: r.lat, lon: r.lon, role: places.length ? "name" : "road" }]); setQ(""); }
+      if (r.found) { put(await sides([...places, { name: r.name || t.split(",")[0].trim(), lat: r.lat, lon: r.lon, cc: r.cc, role: places.length ? "name" : "road" }])); setQ(""); }
       else { setLost([{ n: 0, name: t.split(",")[0].trim().slice(0, 30), role: places.length ? "name" : "road" }]); setQ(""); }
     } catch (e) { setSay(e.message); }
     setWait("");
@@ -186,7 +208,7 @@ function MapPlaces({ value, onChange, lang, text }) {
       for (let k = 0; k < 40 && st.status === "working"; k++) { await new Promise((z) => setTimeout(z, 2000)); st = await getGraphics(r.id); }
       const l = (st.graphics || []).find((g) => g.gfx?.type === "map")?.gfx.places || [];
       if (!l.length) setSay("Hehu found no place in the words of this scene. Add the places yourself below.");
-      else { const hit = ATTACK.test(text) && l.length > 1; put([...places, ...l.filter((p) => !places.some((x) => x.lat === p.lat && x.lon === p.lon)).map((p, i) => ({ name: p.name, lat: p.lat, lon: p.lon, role: hit && i === l.length - 1 ? "attack" : "road" }))].slice(0, 8)); setSay(""); }
+      else { const hit = ATTACK.test(text) && l.length > 1; put(await sides([...places, ...l.filter((p) => !places.some((x) => x.lat === p.lat && x.lon === p.lon)).map((p, i) => ({ name: p.name, lat: p.lat, lon: p.lon, cc: p.cc, at: p.at, role: hit && i === l.length - 1 ? "attack" : "road" }))].slice(0, 8))); setSay(""); }
     } catch (e) { setSay(e.message); }
     setWait("");
   };
@@ -224,7 +246,7 @@ function MapPlaces({ value, onChange, lang, text }) {
       {odd.length > 0 && <button type="button" className="chip justify-self-start border-sun font-bold" disabled={Boolean(wait)} onClick={async () => { setWait("lang"); setSay(""); try { const m = await mapInLang(value, L, text); onChange({ places: m.places, who: m.who, lang: L }); if (m.places.some((p) => p.name.trim() && !nameFits(p.name, L))) setSay(`We could not write every name in ${langName(L)}. Please write it yourself in the box above.`); } catch (e) { setSay(e.message); } setWait(""); }}>{wait === "lang" ? "⏳ One moment…" : `🔤 Write ${odd.length > 1 ? "these names" : `“${odd[0].name}”`} in ${langName(L)}`}</button>}
       {places.length < 8 && <div className="flex gap-2"><input className="input min-w-0 flex-1 py-1" placeholder="Add a place, any language: ጌሳን, Sudan" aria-label="Add a place" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} /><button type="button" className="btn-line px-3 py-1" disabled={Boolean(wait)} onClick={add}>{wait === "add" ? "…" : "＋ Add"}</button></div>}
       <LostPlaces lost={lost} near={places.filter((p) => p.name)} found={places.length} lang={L} onSkip={(x) => setLost((l) => l.filter((y) => y !== x))}
-        onFix={(x, p) => { put([...places, { ...p, role: x.role || "name" }].slice(0, 8)); setLost((l) => l.filter((y) => y !== x)); teachPlace(p); }} />
+        onFix={async (x, p) => { put(await sides([...places, { ...p, role: x.role || "name" }].slice(0, 8))); setLost((l) => l.filter((y) => y !== x)); teachPlace(p); }} />
       {say && <p role="alert" className="font-bold text-accent">⚠️ {say}</p>}
       {places.length > 0 && <p className="text-muted">The road goes through its places in this order; the red arrows start at the end of the road. <b>Look at the map above: is every place in the right country?</b></p>}
     </div>);
@@ -244,13 +266,14 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
     try { const m = await mapInLang(value, id, texts ? texts[at] || "" : sceneText); set({ lang: id, places: m.places || value.places, who: m.who ?? value.who, own: id !== lang }); } catch (e) { setLangErr(e.message); }
     setLangWait(false);
   };
-  const isMap = value.id === "map";
+  const isMap = value.id === "map", isCity = value.id === "model";
   const set = (p) => onChange({ ...value, ...p });
   return (
     <div id={texts ? "shot-picker" : undefined} className="grid min-w-0 grid-cols-1 gap-3">
-      {isMap ? <MapLook value={value} /> : <img src={shotPoster(value)} alt={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />}
-      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang: value.own ? value.lang : lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && (WORLD_OPTS[id] && !["cars", "battle", "bridge"].includes(id)) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
+      {isMap ? <MapLook value={value} /> : isCity ? <CityLook value={{ ...value, lang }} /> : <img src={shotPoster(value)} alt={shotWords(value)} className="aspect-video w-full max-w-md rounded-xl bg-black object-cover" />}
+      <Pick label="Which 3D scene?" list={SHOTS.map((s) => [s.id, `${s.icon} ${s.name}`, s.note])} value={value.id} onPick={(id) => set({ id, ...(id === "map" ? { lang: value.own ? value.lang : lang, places: value.places || [], fresh: value.id !== "map" || value.fresh, who: value.who ?? (RSF.test(texts ? texts[at] || "" : sceneText) ? rsfName(lang) : "") } : { flag: value.flag || "none", light: value.light === "night" && (WORLD_OPTS[id] && !["cars", "battle", "bridge"].includes(id)) ? "evening" : value.light || "morning", size: value.size || "many", force: value.force || "wrap", ...(WORLD_OPTS[id] || WORLD_OPTS[value.id] || id === "model" || value.id === "model" ? { place: undefined, kind: undefined, act: undefined, cam: undefined } : {}) }) })} />
       {isMap && !easy && <label className="text-sm font-bold text-muted">🔤 Language of the names on the map<select className="input mt-1 block !w-auto py-2 text-base text-ink" disabled={langWait} value={value.lang || lang} onChange={(e) => mapLang(e.target.value)}>{MAP_LANGS.map(([id, name]) => <option key={id} value={id}>{name}{id === lang ? " (like the film)" : ""}</option>)}</select>{langWait && <span className="ml-2">⏳ Writing the names…</span>}</label>}
+      {isCity && <CityPick value={value} onChange={set} lang={lang} />}
       {langErr && <p role="alert" className="text-sm font-bold text-accent">⚠️ {langErr}</p>}
       {isMap && <MapPlaces value={value} onChange={set} lang={lang} text={texts ? texts[at] || "" : sceneText} />}
       {isMap && (value.places || []).some((p) => p.role === "attack") && <Pick label="Who drives along the road and the red arrows?" list={CARS} value={carsOf(value)} onPick={(cars) => set({ cars })} />}
@@ -262,10 +285,10 @@ export function ShotPicker({ value, onChange, texts = null, at = 0, onAt = null,
       {WORLD_OPTS[value.id] && Object.entries(WORLD_OPTS[value.id]).filter(([k]) => !(k === "act" && value.kind === "drone") && !(k === "force" && EMPTY_ACTS.includes(worldShot(value).act))).map(([k, [label, l]]) => <Pick key={value.id + k} label={label} list={l} value={worldShot(value)[k]} onPick={(v) => set({ [k]: v })} />)}
       {!isMap && <Pick label="Light" list={worldNight(value) ? [...LIGHTS, NIGHT] : LIGHTS} value={cleanShot(value).light} onPick={(light) => set({ light })} />}
       <div className="flex flex-wrap gap-4">
-        {!isMap && !WORLD_OPTS[value.id] && <label className="text-sm font-bold text-muted">The flag at the gate<select className="input mt-1 block !w-auto py-2 text-base text-ink" value={value.flag} onChange={(e) => set({ flag: e.target.value })}>{FLAGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
+        {!isMap && !isCity && !WORLD_OPTS[value.id] && <label className="text-sm font-bold text-muted">The flag at the gate<select className="input mt-1 block !w-auto py-2 text-base text-ink" value={value.flag} onChange={(e) => set({ flag: e.target.value })}>{FLAGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         {texts && texts.length > 1 && <label className="w-full min-w-0 text-sm font-bold text-muted sm:w-auto">On which scene?<select className="input mt-1 block !w-auto max-w-full py-2 text-base text-ink" value={at} onChange={(e) => onAt(Number(e.target.value))}>{texts.map((t, i) => <option key={i} value={i}>{i + 1}. {(t || "").slice(0, 38)}</option>)}</select></label>}
       </div>
-      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· {shotSecs(value)} seconds{isMap ? ": through the clouds, low along the road, then the attacks from above" : WORLD_OPTS[value.id] ? ". The picture here is a sample; your film gets the light you chose" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : value.light === "night" && !WORLD_OPTS[value.id] ? " The picture here shows the evening; your film gets the night, with headlights." : ""}</span></p>
+      <p className="text-sm"><b>{owner ? `👑 our cost about ${money(shotCostUsd(cleanShot(value)))}` : `+ ${money(shotPrice(cleanShot(value), kind))}`}</b> <span className="text-muted">· {shotSecs(value)} seconds{isMap ? ": through the clouds, low along the road, then the attacks from above" : isCity ? ": the houses grow out of the ground, then the camera moves around the town. This picture is a drawing of it; the film is real 3D" : WORLD_OPTS[value.id] ? ". The picture here is a sample; your film gets the light you chose" : value.id === "convoy" && value.cam && value.cam !== "gate" ? ". The picture here is a sample; your film gets the number, clothes, light and flag you chose" : ", the camera comes down to the gate at the end"}. Your film shows “3D reconstruction · made with AI” on this scene.{value.force === "army" && value.id === "convoy" && value.light !== "morning" ? " The picture here shows the morning; your film gets the light you chose." : value.light === "night" && !WORLD_OPTS[value.id] ? " The picture here shows the evening; your film gets the night, with headlights." : ""}</span></p>
       {children}
     </div>
   );
@@ -321,7 +344,7 @@ export function ShotBox({ scene, onChange, onWhole, onSound, onMaybe = null, onR
   if (now) return (
     <div className="mt-3 rounded-2xl border-2 border-good p-3">
       <p className="text-sm font-extrabold">🛠️ 3D scene · {shotWords(now)}</p>
-      {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
+      {now.id === "map" ? <div className="mt-2 max-w-sm"><MapLook value={now} /></div> : now.id === "model" ? <div className="mt-2 max-w-sm"><CityLook value={now} /></div> : <img src={shotPoster(now)} alt="" className="mt-2 aspect-video w-full max-w-sm rounded-lg bg-black object-cover" />}
       {speakSecs(scene.text, lang) < shotSecs(now) && <WholeTick on={Boolean(scene.footage.whole)} set={onWhole} says={Math.max(3, Math.round(speakSecs(scene.text, lang)))} full={shotSecs(now)} />}
       {SOUND_ACTS.includes(now.act) && onSound && <SoundTick on={Boolean(scene.footage.sound)} set={onSound} />}
       {onMaybe && <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={Boolean(scene.footage.maybe)} onChange={(e) => onMaybe(e.target.checked)} /><span>This did not happen (a plan, a fear or a question)<span className="block text-xs text-muted">The film then says “Scenario”, not “3D reconstruction”.</span></span></label>}
@@ -369,7 +392,7 @@ export function ShotOffers({ offers, off, setOff, onShot, onWhole, texts, kind, 
             <div className="mt-2"><ShotPicker value={x.shot} onChange={(v) => onShot(x.n, v)} kind={kind} owner={owner} lang={lang} easy={easy} sceneText={texts[x.n - 1] || ""}><button type="button" className="btn-brand justify-self-start py-1.5" onClick={() => setOpen(null)}>✓ Done</button></ShotPicker></div>
           ) : (
             <div className="mt-2 grid min-w-0 gap-3 sm:grid-cols-[250px_1fr]">
-              {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
+              {x.shot.id === "map" ? <MapLook value={x.shot} big={2} /> : x.shot.id === "model" ? <CityLook value={x.shot} /> : <img src={shotPoster(x.shot)} alt={shotWords(x.shot)} className="aspect-video w-full rounded-xl bg-black object-cover" />}
               <div className="min-w-0"><p className="font-geez text-sm font-bold">{shotWords(cleanShot(x.shot))}</p>
                 <p className="mt-1 line-clamp-2 font-geez text-sm text-muted">“{texts[x.n - 1] || ""}”</p>
                 {!gone && says > 0 && says < full && <WholeTick on={whole} set={(v) => onWhole(x.n, v)} says={says} full={full} />}

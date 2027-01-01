@@ -295,14 +295,24 @@ halo = lambda p, k: lambda n, l: math_(n, l, "MULTIPLY", math_(n, l, "POWER", ma
 RIVER = glow("river", (.05, .24, .42), .75, .85); LINE = glow("border", (1, .97, .88), 1.7); LINEG = glow("border light", (1, .93, .75), 1.1, halo(2, .42))
 for r in WATER["rivers"]:
     for q in onmap(r): ribbon(q, W * .75, RIVER, W * .5)
-used = {}
+used = {}; DIS = set(WD.get("x") or []); DASHED = []
 for ge in WD["geo"]:
     for po in ([ge["a"]] if ge["t"] == "P" else ge["a"]):
         for ring in po:
             for i in ring: used.setdefault(i if i >= 0 else ~i, set()).add(ge["i"])
 for i, who in used.items():
     if len(who) > 1:  # (a coast is no border)
-        for q in onmap(ARCS[i]): z = lift(q, [W * 1.2] * len(q)); ribbon(q, W * 7, LINEG, W * 1.1, z); ribbon(q, W * .62, LINE, W * 1.6, z)
+        for q in onmap(ARCS[i]):
+            if i in DIS:  # 🗺️ Dec 31: a border that two countries argue about is dashed
+                q = [Vector(p_) for p_ in q]; DASHED += [Vector((*p_[:2], H(*p_[:2]))) for p_ in q]; run, far_ = [q[0]], 0
+                fine_ = [a.lerp(b_, t / n_) for a, b_ in zip(q, q[1:]) for n_ in [max(1, math.ceil((b_ - a).length / (W * 1.5)))] for t in range(n_)] + [q[-1]]
+                for a, b_ in zip(fine_, fine_[1:]):
+                    on = far_ % (W * 15) < W * 9; far_ += (b_ - a).length
+                    if on: run.append(b_)
+                    if (not on or b_ is fine_[-1]) and len(run) > 1: z = lift(run, [W * 1.2] * len(run)); ribbon(run, W * .8, LINE, W * 1.6, z)
+                    if not on: run = [b_]
+                continue
+            z = lift(q, [W * 1.2] * len(q)); ribbon(q, W * 7, LINEG, W * 1.1, z); ribbon(q, W * .62, LINE, W * 1.6, z)
 # ---------- towns: small houses with roofs
 def house(wall, roof):
     m1, m2 = mat("wall", wall, .85), mat("roof", roof, .6); a, c, h, r = .5, .8, .62, .42; me = pyd([(-a, -c, -1), (a, -c, -1), (a, c, -1), (-a, c, -1), (-a, -c, h), (a, -c, h), (a, c, h), (-a, c, h), (-a * 1.15, -c * 1.1, h * .94), (a * 1.15, -c * 1.1, h * .94), (a * 1.15, c * 1.1, h * .94), (-a * 1.15, c * 1.1, h * .94), (0, -c * 1.1, h + r), (0, c * 1.1, h + r), (0, -c, h + r * .93), (0, c, h + r * .93)],
@@ -428,25 +438,29 @@ def words(t, m, space=1):
     c = D.curves.new("t", "FONT"); c.body = t; c.size = 1; c.align_x = "CENTER"; c.space_character = space; c.materials.append(m)
     if font(t): c.font = font(t)
     o = quiet(D.objects.new("t", c)); S.collection.objects.link(o); bpy.context.view_layer.update(); xs = [q[0] for q in o.bound_box]; ys = [q[1] for q in o.bound_box]; return o, (min(xs), max(xs), min(ys), max(ys))
-def stand(e, pos, size, f0, dz, pole=None, col=None):
+def stand(e, pos, size, f0, dz, pole=None, half=.8):
     for f in range(max(0, fr(f0) - 1), N + 2, 2):
         far = (CAMS[f] - pos).length * size; u = min(1, max(0, (f / F - f0) / 9)); pop = 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2; up = dz * far; e.location = pos + Vector((0, 0, up)); e.scale = (max(1e-4, far * pop),) * 3; e.keyframe_insert("location", frame=f); e.keyframe_insert("scale", frame=f)
-        if pole: pole.scale = (far, far, max(1e-4, (up - .8 * far) * min(1, u * 1.4))); pole.location = pos; pole.keyframe_insert("scale", frame=f)
+        if pole: pole.scale = (far, far, max(1e-4, (up - half * far) * min(1, u * 1.4))); pole.location = pos; pole.keyframe_insert("scale", frame=f)
 S.frame_set(N); bpy.context.view_layer.update(); S.render.resolution_x = 1920; S.render.resolution_y = 1080
 from bpy_extras.object_utils import world_to_camera_view as seen
+from map_names import NAMES, DISPUTED  # 🌍 every country, in the map's language
+NM = NAMES.get(LANG) or NAMES["en"]; GOLDW = glow("country of a town", (1, .80, .42), 1.9)
 SZ = .038; asp = 16 / 9; unit = SZ * cd.lens / 36; put = [(q.x, q.y, .05, .075) for q in (seen(S, co, P3(p)) for p in PL)]
 def clash(x, y, w, h): return any(abs(x - a) < (w + c) / 2 and abs(y - b_) < (h + d) / 2 for a, b_, c, d in put)
 for p in sorted(PL, key=lambda p: (p["role"] == "name", -P3(p).y)):
-    pos = P3(p); v = seen(S, co, pos); t, (x0, x1, y0, y1) = words(p["name"], WHITE); w = x1 - x0 + 1.25; h = 1.55; e = D.objects.new("e", None); S.collection.objects.link(e); look(e); best_ = (2.3, 0)
+    pos = P3(p); v = seen(S, co, pos); t, (x0, x1, y0, y1) = words(p["name"], WHITE); land_ = NM.get(p.get("cc") or "", ""); w = x1 - x0 + 1.25; h = 1.55; half = .8; e = D.objects.new("e", None); S.collection.objects.link(e); look(e); best_ = (2.3, 0)
+    if land_: t2, (a0, a1, *_r) = words(land_, GOLDW); w = max(w, (a1 - a0) * .62 + 1.25); h = 2.25; half = 1.15  # 🗺️ Dec 31 (Fik: "Gallabat Sudan, Metema Ethiopia"): its country, small under the name
     tilt = max(.25, abs(math.cos(co.rotation_euler.x - math.pi / 2)) if False else math.sin(co.rotation_euler.x))
     for _, z, k in sorted((z + (.5 if k else 0), z, k) for z in (2.3, 3, 3.8, 4.6, 5.4, 6.4, 7.4) for k in (0, 1, -1)):
         x_, y_ = v.x + k * (w / 2 - .5) * unit, v.y + z * tilt * unit * asp
         if not clash(x_, y_, w * unit + .008, h * unit * asp + .012) and .015 < x_ - w * unit / 2 and x_ + w * unit / 2 < .985 and y_ < .95: best_ = (z, k); put.append((x_, y_, w * unit, h * unit * asp)); break
-    z, k = best_; sx_ = k * (w / 2 - .5); pl_ = quiet(obj("plate", plate(w, h, .22), DARK)); mk = quiet(obj("mark", plate(.16, h - .5, .07), ROLE[p["role"]])); t.location = (sx_ + .14 - (x0 + x1) / 2, -.36, .03)
+    z, k = best_; sx_ = k * (w / 2 - .5); pl_ = quiet(obj("plate", plate(w, h, .22), DARK)); mk = quiet(obj("mark", plate(.16, h - .5, .07), ROLE[p["role"]])); t.location = (sx_ + .14 - (x0 + x1) / 2, -.03 if land_ else -.36, .03)
+    if land_: t2.scale = (.62,) * 3; t2.location = (sx_ + .14 - (a0 + a1) / 2 * .62, -.80, .03); t2.parent = e; show(t2, WHEN[id(p)])
     for o, q in ((pl_, (sx_, 0, 0)), (mk, (sx_ - w / 2 + .33, 0, .02))): o.location = q
     for o in (pl_, mk, t): o.parent = e; show(o, WHEN[id(p)])
     r = .045; pole = quiet(obj("pole", pyd([(r * math.cos(a), r * math.sin(a), q) for q in (0, 1) for a in [i * math.pi / 3 for i in range(6)]], [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]), WHITE)); show(pole, WHEN[id(p)]); dot = D.meshes.new("dot"); import bmesh
-    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=.17); bm.to_mesh(dot); dq = quiet(obj("dot", dot, ROLE[p["role"]])); show(dq, WHEN[id(p)]); stand(dq, pos, SZ, WHEN[id(p)], .05); stand(e, pos, SZ, WHEN[id(p)], z, pole)
+    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=.17); bm.to_mesh(dot); dq = quiet(obj("dot", dot, ROLE[p["role"]])); show(dq, WHEN[id(p)]); stand(dq, pos, SZ, WHEN[id(p)], .05); stand(e, pos, SZ, WHEN[id(p)], z + half - .8, pole, half)
 # who drives: a plate that goes with the first vehicle
 SAND = glow("mark who", (.95, .72, .30), 1.2)
 for key, track in LEAD.items():
@@ -460,8 +474,6 @@ for key, track in LEAD.items():
         for o in (pl_, mk, t, pole): o.hide_render = not see; o.keyframe_insert("hide_render", frame=f)
     for o in (e, pole): keep_linear(o)
     if key == "attack" and track: q = seen(S, co, track[max(track)][0]); put.append((q.x, q.y + 2.5 * tilt * unit * asp, w * unit, h * unit * asp))
-from map_names import NAMES  # 🌍 every country, in the map's language
-NM = NAMES.get(LANG) or NAMES["en"]
 BOX = {}
 def inside(lo, la, r):
     b = BOX.get(id(r)) or BOX.setdefault(id(r), (min(q[0] for q in r), min(q[1] for q in r), max(q[0] for q in r), max(q[1] for q in r)))
@@ -484,6 +496,14 @@ for who, spots in sorted(best.items(), key=lambda q: -max(q[1])[0])[:6]:  # (the
     w = wide[who]; h = CS * unit * asp; spots = [q for q in sorted(spots, reverse=True) if q[0] > .07 and not clash(q[3], q[4] + h * .4, w * 1.08, h * 1.7)]
     if spots:
         _, x, y, a, b_ = spots[0]; put.append((a, b_ + h * .4, w, h * 1.4)); t, _b = words(NM[who], SOFTW, 1.35); e = D.objects.new("e", None); S.collection.objects.link(e); look(e); t.parent = e; f0 = 84 if len(ROAD) > 1 else 20; show(t, f0); stand(e, Vector((x, y, H(x, y) + de * .02)), SZ * CS, f0, 0)
+if DASHED:  # the small word beside the dashed border: where it is seen, far from the other words
+    t, (x0, x1, *_r) = words(DISPUTED.get(LANG) or DISPUTED["en"], SOFTW); cs = .72; w = (x1 - x0) * cs * unit; h = cs * unit * asp; free = []
+    for q in DASHED[::2]:
+        v = seen(S, co, q)
+        if .03 + w / 2 < v.x < .97 - w / 2 and .08 < v.y < .92 and not clash(v.x, v.y + h * .9, w * 1.05, h * 1.6): free.append((min(math.dist((v.x, v.y), (a, b_)) for a, b_, _, _ in put), tuple(q)))
+    if free: q = Vector(max(free)[1]); e = D.objects.new("e", None); S.collection.objects.link(e); look(e); t.parent = e; t.location = (0, .45, 0); f0 = 84 if len(ROAD) > 1 else 20; show(t, f0); stand(e, q + Vector((0, 0, de * .01)), SZ * cs, f0, 0)
+    else: D.objects.remove(t)
+    print("DISPUTED", "word" if free else "no room for the word", flush=True)
 # ---------- trees on the lower, flatter land
 import bmesh
 def tree(c, lobes):
