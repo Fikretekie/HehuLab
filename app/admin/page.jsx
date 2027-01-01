@@ -540,9 +540,12 @@ function Folders({ value, onChange }) {
 // still works too.)
 const EX_LANGS = [["en", "English"], ["ti", "Tigrinya"], ["so", "Somali"], ["sw", "Swahili"], ["am", "Amharic"]];
 function Examples() { // 🌍 Dec 31 (Fik: "the examples should show English as a default… when you tap, it changes"): one example for every kind AND language
-  const [d, setD] = useState(null), [making, setMaking] = useState({}), [err, setErr] = useState(""), [busy, setBusy] = useState({}), [open, setOpen] = useState(null), [title, setTitle] = useState("");
-  const load = () => adminGet("samples").then((r) => setD(r.have || {})).catch((e) => setErr(e.message)), look = () => adminGet("samples/make").then((r) => setMaking(r.making || {})).catch(() => {});
+  const [d, setD] = useState(null), [making, setMaking] = useState({}), [err, setErr] = useState(""), [busy, setBusy] = useState({}), [open, setOpen] = useState(null), [title, setTitle] = useState(""), [whyNot, setWhyNot] = useState({}), [edits, setEdits] = useState({});
+  const load = () => adminGet("samples").then((r) => { setD(r.have || {}); setWhyNot(r.why_not || {}); }).catch((e) => setErr(e.message)), look = () => adminGet("samples/make").then((r) => setMaking(r.making || {})).catch(() => {});
   useEffect(() => { load(); look(); const t = setInterval(() => { if (!document.hidden) { look(); load(); } }, 30000); return () => clearInterval(t); }, []);
+  const all = Object.entries(making).flatMap(([k, l]) => Object.entries(l).map(([id, m]) => ({ k, id, ...m }))), writing = all.filter((m) => ["working", "ordering"].includes(m.status)).length, ready = all.filter((m) => m.status === "words");
+  useEffect(() => { if (!writing) return undefined; const t = setInterval(look, 4000); return () => clearInterval(t); }, [writing]); // (while our AI writes: every 4 seconds)
+  useEffect(() => { if (!open) return undefined; const esc = (e) => e.key === "Escape" && setOpen(null); window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, [open]);
   const kinds = MAKES.filter((m) => m.sub !== "book").map((x) => (x.sample === "3d" ? { ...x, kind: "3d" } : x));
   const upload = async (kind, lang, file) => {
     if (!file) return;
@@ -564,28 +567,61 @@ function Examples() { // 🌍 Dec 31 (Fik: "the examples should show English as 
   };
   const act = async (f) => { setErr(""); try { await f(); } catch (e) { setErr(e.message); } };
   if (!d) return <p className="text-muted">{err ? `⚠️ ${err}` : "Loading…"}</p>;
-  const x = open && { m: kinds.find((m) => m.kind === open[0]), lang: open[1], s: d[open[0]]?.[open[1]], mk: making[open[0]]?.[open[1]], pct: busy[open.join(".")] };
+  const x = open && { m: kinds.find((m) => m.kind === open[0]), lang: open[1], s: d[open[0]]?.[open[1]], mk: making[open[0]]?.[open[1]], pct: busy[open.join(".")] }, langName = (id) => EX_LANGS.find(([l]) => l === id)[1];
+  const send = (body) => act(async () => setMaking((await adminPost("samples/make", body)).making || {}));
+  const can = kinds.filter((m) => !whyNot[m.kind] && d[m.kind]), missing = can.flatMap((m) => EX_LANGS.filter(([id]) => !d[m.kind]?.[id] && !["words", "film", "working", "ordering"].includes(making[m.kind]?.[id]?.status)).map(([id]) => [m.kind, id]));
+  const sum = ready.reduce((n, m) => n + (m.cost || 0), 0), noCost = ready.some((m) => m.cost == null), sameNumbers = (p, q) => (p.match(/\d+/g) || []).sort().join() === (q.match(/\d+/g) || []).sort().join();
+  const box = x?.mk, rows = (box?.rows || []).map((y) => ({ ...y, text: edits[open.join(".")]?.[y.at] ?? y.text })), write = (at, text) => setEdits((e) => ({ ...e, [open.join(".")]: { ...(e[open.join(".")] || {}), [at]: text } }));
+  const nothing = Object.entries(whyNot).filter(([k]) => d[k] && kinds.some((m) => m.kind === k));
   return (
     <div className="grid min-w-0 grid-cols-1 gap-8">
       <section className="min-w-0">
-        <p className="mb-4 max-w-3xl text-muted">Every visitor sees the examples in his own language. An empty box shows the English one. Tap a box to watch, change or fill it. Finish these first: documentary, ad and animation.</p>
-        {err && <p role="alert" className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+        <p className="mb-4 max-w-3xl text-muted">Every visitor sees the examples in his own language. An empty box shows the English one. Tap a box to watch, change or fill it.</p>
+        {err && !x && <p role="alert" className="mb-3 font-bold text-accent">⚠️ {err}</p>}
+        <div className="card mb-5 grid min-w-0 gap-3 p-4" data-all-languages>
+          <p className="text-lg font-bold">🌍 All examples in every language</p>
+          <p className="text-sm text-muted">1. Our AI writes the missing words (a few cents). 2. You or a friend read them: tap a box that says “📝 read”. 3. You make the films. Nothing is made before you tap.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            {missing.length > 0 && <button type="button" className={ready.length ? "btn-line py-2" : "btn-brand py-2"} disabled={writing > 0} onClick={() => send({ all: "words" })}>1. Write all {missing.length} missing</button>}
+            {writing > 0 && <b role="status" className="text-brand">⏳ Our AI is writing: {writing} left…</b>}
+            {ready.length > 0 && <button type="button" className="btn-brand py-2" disabled={writing > 0} onClick={() => window.confirm(`Make ${ready.length} film${ready.length === 1 ? "" : "s"} now? Our cost: about ${money(sum)}${noCost ? " or more" : ""}. They are made one after the other. Did somebody read the words?`) && send({ all: "go" })}>2. Make all {ready.length} · 👑 our cost about {money(sum)}{noCost ? " or more" : ""}</button>}
+            {!missing.length && !writing && !ready.length && <b className="text-good">✅ Every example that can be translated is there or is being made.</b>}
+          </div>
+          {nothing.length > 0 && <p className="text-sm font-bold">⚠️ Not possible yet for {nothing.map(([k]) => kinds.find((m) => m.kind === k).title).join(", ")}: these are uploaded files. Tap one of their empty boxes to see what to do.</p>}
+        </div>
         <div className="card overflow-x-auto p-0"><table className="w-full min-w-[640px] text-left">
           <thead className="border-b-2 border-line text-sm text-muted"><tr><th className="p-3">Example</th>{EX_LANGS.map(([id, n]) => <th key={id} className="p-3">{n}</th>)}</tr></thead>
           <tbody>{kinds.map((m) => <tr key={m.kind} className="border-b border-line"><th scope="row" className="p-3 font-bold">{m.pic} {m.title}</th>
             {EX_LANGS.map(([id]) => { const s = d[m.kind]?.[id], mk = making[m.kind]?.[id], pct = busy[`${m.kind}.${id}`]; return (
-              <td key={id} className="p-2"><button type="button" aria-label={`${m.title} in ${id}`} onClick={() => { setOpen([m.kind, id]); setTitle(""); }} className={`w-full rounded-lg border px-3 py-2 text-sm font-bold ${open?.[0] === m.kind && open?.[1] === id ? "border-brand bg-brand/15" : s ? "border-good text-good" : "border-dashed border-line text-muted hover:border-brand"}`}>{pct !== undefined ? `${pct}%` : mk && mk.status !== "failed" ? `⏳ ${mk.progress || 0}%` : mk ? "⚠️ failed" : s ? "▶ ready" : "+ add"}</button></td>); })}</tr>)}</tbody></table></div>
+              <td key={id} className="p-2"><button type="button" aria-label={`${m.title} in ${id}`} onClick={() => { setOpen([m.kind, id]); setTitle(""); setErr(""); }} className={`w-full rounded-lg border px-3 py-2 text-sm font-bold ${mk?.status === "words" ? "border-sun text-sun" : s ? "border-good text-good" : "border-dashed border-line text-muted hover:border-brand"}`}>{pct !== undefined ? `${pct}%` : mk?.status === "words" ? "📝 read" : mk && mk.status !== "failed" ? (mk.status === "film" ? `⏳ ${mk.progress || 0}%` : "⏳ writing") : mk ? "⚠️ failed" : s ? "▶ ready" : "+ add"}</button></td>); })}</tr>)}</tbody></table></div>
       </section>
-      {x && <section className="card grid min-w-0 gap-5 p-5 lg:grid-cols-[1.2fr_1fr]" data-example>
-        <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">{x.s ? (x.m.kind === "voice" ? <div className="flex h-full items-center p-4"><audio src={x.s.url} controls className="w-full" /></div> : <video src={x.s.url} controls playsInline preload="metadata" className="h-full w-full" />) : <div className="flex h-full items-center justify-center text-5xl">{x.m.pic}</div>}</div>
-        <div className="min-w-0"><h2 className="text-xl font-bold">{x.m.title} · {EX_LANGS.find(([id]) => id === x.lang)[1]}</h2><p className="mt-1 text-muted">{x.s ? x.s.title || "(no title)" : "No example yet: visitors see the English one."}</p>
-          {x.mk && <p className={`mt-3 font-bold ${x.mk.status === "failed" ? "text-accent" : "text-brand"}`}>{x.mk.status === "failed" ? `⚠️ ${x.mk.error}` : x.mk.status === "film" ? `⏳ The film is being made: ${x.mk.progress || 0}%. It comes here by itself.` : "⏳ Our AI writes the words in this language… (about 1 minute)"}</p>}
-          {!x.s && Object.keys(d[x.m.kind] || {}).length > 0 && !["voice", "ad", "3d"].includes(x.m.kind) && (!x.mk || x.mk.status === "failed") && <><button type="button" className="btn-brand mt-4 w-full py-3" onClick={() => act(async () => setMaking((await adminPost("samples/make", { kind: x.m.kind, lang: x.lang })).making || {}))}>🌍 Make it in {EX_LANGS.find(([id]) => id === x.lang)[1]}</button><p className="mt-1 text-sm text-muted">The same pictures and 3D films; only the words and the voice are new. 👑 Costs us about $1 to $2. Somebody who speaks the language must listen before you show it to customers.</p></>}
-          {["ad", "3d"].includes(x.m.kind) && !x.s && <p className="mt-3 text-sm font-bold text-muted">For this one: make the film in this language yourself, then choose “⭐ Use as sample” in Orders, or upload it.</p>}
-          <input className="input mt-4" maxLength={80} placeholder="Title (you can leave it empty)" value={title} onChange={(e) => setTitle(e.target.value)} />
+      {x && <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-3 sm:p-8" onClick={(e) => e.target === e.currentTarget && setOpen(null)}>
+        <section role="dialog" aria-modal="true" aria-label={`${x.m.title} in ${langName(x.lang)}`} className="card mx-auto grid w-full min-w-0 max-w-3xl grid-cols-1 gap-4 p-5" style={{ background: "#0b1322" }} data-example>
+          <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-bold">{x.m.pic} {x.m.title} · {langName(x.lang)}</h2><button type="button" className="btn-line shrink-0 px-4 py-2" onClick={() => setOpen(null)}>✕ Close</button></div>
+          {err && <p role="alert" className="font-bold text-accent">⚠️ {err}</p>}
+          {x.s && <><div className="aspect-video w-full overflow-hidden rounded-xl bg-black">{x.m.kind === "voice" ? <div className="flex h-full items-center p-4"><audio src={x.s.url} controls className="w-full" /></div> : <video src={x.s.url} controls playsInline preload="metadata" className="h-full w-full" />}</div><p className="text-muted">{x.s.title || "(no title)"}</p></>}
+          {!x.s && !box?.rows && <p className="text-muted">No example yet: visitors see the English one.</p>}
+          {box?.status === "failed" && <p role="alert" className="font-bold text-accent">⚠️ {box.error || "It did not work."}</p>}
+          {["working", "ordering"].includes(box?.status) && <p role="status" className="text-lg font-bold text-brand">⏳ {box.status === "working" ? `Our AI writes the words in ${langName(x.lang)}… (about 1 minute)` : "The order is being made…"} You can close this window.</p>}
+          {box?.status === "film" && <p role="status" className="text-lg font-bold text-brand">⏳ The film is being made: {box.progress || 0}%. It comes here by itself. You can close this window.</p>}
+          {!x.s && whyNot[x.m.kind] && <div className="rounded-xl border-2 border-sun p-4"><p className="font-bold">We cannot translate this one yet</p><p className="mt-1">{whyNot[x.m.kind]}</p></div>}
+          {!x.s && !whyNot[x.m.kind] && (!box || box.status === "failed") && !box?.rows && <div><button type="button" className="btn-brand w-full py-3" onClick={() => send({ kind: x.m.kind, lang: x.lang })}>🌍 Write it in {langName(x.lang)}</button><p className="mt-1 text-sm text-muted">Our AI writes the words first (a few cents). You read them and see our cost. The film is made only when you tap again.</p></div>}
+          {box?.rows && ["words", "failed"].includes(box.status) && <div className="grid min-w-0 grid-cols-1 gap-3" data-words>
+            <p className="font-bold">📝 Read the words. Somebody who speaks {langName(x.lang)} should correct them here.</p>
+            <div className="grid max-h-[50vh] min-w-0 grid-cols-1 gap-3 overflow-y-auto rounded-xl border border-line p-3">{rows.map((y) => { const long = y.max && y.text.length > y.max, num = !sameNumbers(y.was, y.text), empty = y.say && !y.text.trim(); return (
+              <div key={y.at} className="grid min-w-0 gap-2 border-b border-line pb-3 sm:grid-cols-2"><div className="min-w-0"><p className="text-xs font-bold text-muted">{y.label}</p><p className="whitespace-pre-wrap break-words font-geez">{y.was}</p></div>
+                <label className="min-w-0"><span className="sr-only">{y.label} in {langName(x.lang)}</span><textarea className="input w-full font-geez text-base" rows={Math.min(6, Math.max(1, Math.ceil(y.text.length / 38)))} value={y.text} onChange={(e) => write(y.at, e.target.value)} />
+                  {(long || num || empty) && <span className="mt-1 block text-sm font-bold text-accent">⚠️ {empty ? "The voice has nothing to say here." : long ? `Too long for the screen: ${y.text.length} of ${y.max} letters. The end will be cut.` : "The numbers are not the same as on the left. Please check."}</span>}</label></div>); })}</div>
+            <button type="button" className="btn-brand w-full py-3" disabled={rows.some((y) => y.say && !y.text.trim())} onClick={() => send({ kind: x.m.kind, lang: x.lang, go: true, rows: rows.map(({ at, text }) => ({ at, text })) })}>✅ The words are good: make it · 👑 our cost {box.cost == null ? "not known" : `about ${money(box.cost)}`}</button>
+            <p className="text-sm text-muted">{x.m.kind === "ad" ? "The design, photos, colors and numbers stay. The voice is new, and the presenter is drawn again so his lips fit. Pictures of your app stay as they are." : x.m.kind === "voice" ? "The same text, read in the new language." : "The same pictures, clips, 3D and music. The voice and the words on the screen are new. An old film has no saved moving clips: they are made again, and that is in the cost."}</p>
+            <button type="button" className="justify-self-start text-sm font-bold text-brand underline" onClick={() => { if (window.confirm("Throw these words away and write them again?")) act(async () => { await adminPost("samples/make", { kind: x.m.kind, lang: x.lang, drop: true }); setEdits((e) => ({ ...e, [open.join(".")]: undefined })); setMaking((await adminPost("samples/make", { kind: x.m.kind, lang: x.lang })).making || {}); }); }}>🔁 Write them again</button>
+          </div>}
+          <details className="min-w-0" open={Boolean(x.s)}><summary className="cursor-pointer text-sm font-bold text-muted">{x.s ? "Change or remove this example" : "Or upload a finished file"}</summary>
+          <input className="input mt-3" maxLength={80} placeholder="Title (you can leave it empty)" value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="mt-2 flex flex-wrap gap-2"><label className={`btn-line cursor-pointer py-2 ${x.pct !== undefined ? "opacity-60" : ""}`}>{x.pct !== undefined ? `Uploading… ${x.pct}%` : x.s ? "Change the video" : "Upload a video"}<input type="file" accept={x.m.kind === "voice" ? "audio/mpeg,.mp3" : "video/mp4,.mp4"} className="hidden" disabled={x.pct !== undefined} onChange={(e) => { upload(x.m.kind, x.lang, e.target.files[0]); e.target.value = ""; }} /></label>
-            {x.s && <button type="button" className="btn-line py-2" onClick={() => { if (window.confirm("Remove this example?")) act(async () => setD((await adminPost("samples", { action: "remove", kind: x.m.kind, lang: x.lang })).have || {})); }}>Remove</button>}</div></div>
-      </section>}
+            {x.s && <button type="button" className="btn-line py-2" onClick={() => { if (window.confirm("Remove this example?")) act(async () => { setD((await adminPost("samples", { action: "remove", kind: x.m.kind, lang: x.lang })).have || {}); load(); }); }}>Remove</button>}</div>
+          {x.s?.upload && <p className="mt-2 text-sm text-muted">This is an uploaded file. To translate it, choose the film you made in the Studio: Orders → “⭐ Use as sample”.</p>}</details>
+        </section></div>}
       <Ideas />
     </div>
   );

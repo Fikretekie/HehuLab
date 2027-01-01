@@ -5408,7 +5408,7 @@ def sample_key(kind, lang=""):
 
 
 def samples_have():
-    """{kind: {language: (file, title)}}. A file from before Dec 31 has no language in its name: its film knows it."""
+    """{kind: {language: (file, title, its order or None = an uploaded file)}}. A file from before Dec 31 has no language in its name: its film knows it."""
     names = {o["Key"].rsplit("/", 1)[-1] for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=f"{P}samples/") for o in pg.get("Contents", [])}
     out = {}
     for k in SAMPLE_KINDS:
@@ -5416,7 +5416,7 @@ def samples_have():
         for l in ("", *SAMPLE_LANGS):
             if sample_key(k, l).rsplit("/", 1)[-1] in names:
                 meta = _get(f"{P}samples/{k}{'.' + l if l else ''}.json", {}) or {}
-                have[l or meta.get("lang") or (_get(f"{P}jobs/{meta['job']}/job.json", {}) or {}).get("lang", "ti") if not l and meta.get("job") else l or meta.get("lang") or "ti"] = (sample_key(k, l), meta.get("title", ""))
+                have[l or meta.get("lang") or (_get(f"{P}jobs/{meta['job']}/job.json", {}) or {}).get("lang", "ti") if not l and meta.get("job") else l or meta.get("lang") or "ti"] = (sample_key(k, l), meta.get("title", ""), meta.get("job"))
         if have:
             out[k] = have
     return out
@@ -5428,7 +5428,7 @@ def samples_list(lang="en", admin=False):
     for k, l in have.items():
         pick = next((x for x in (lang, "en", "ti", *l) if x in l))
         out[k] = {"url": _link(l[pick][0]), "title": l[pick][1], "lang": pick}
-    return _json(200, {"samples": out, **({"have": {k: {x: {"url": _link(v[0]), "title": v[1]} for x, v in l.items()} for k, l in have.items()}} if admin else {})})
+    return _json(200, {"samples": out, **({"have": {k: {x: {"url": _link(v[0]), "title": v[1], "upload": not v[2]} for x, v in l.items()} for k, l in have.items()}, "why_not": {k: w for k in SAMPLE_KINDS for j, w, _ in [sample_source(k, have)] if not j}} if admin else {})})
 
 
 def auto_sample(jid, job, st):
@@ -5446,104 +5446,293 @@ def auto_sample(jid, job, st):
         print("auto sample", jid, str(e)[:200])
 
 
+def sample_source(kind, have=None):
+    """The Studio film (or ad, or voice) that an example is translated from → (order, its job, its words' language) or (None, why, None)."""
+    l = (have or samples_have()).get(kind, {})
+    jobs = [v[2] for x in ("en", "ti", "so", "sw", "am") if (v := l.get(x)) and v[2]]
+    why = "There is no example yet. Make one film in the Studio, then choose “⭐ Use as sample” in Orders." if not l else "This example is an uploaded file: it has no story and no pictures inside, so there is nothing to translate. Choose a film you made in the Studio: Orders → “⭐ Use as sample”."
+    found = [(j, _get(f"{P}jobs/{j}/job.json") or {}) for j in jobs if re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", j)]
+    for j, base in sorted(found, key=lambda x: bool(x[1].get("sample_of"))):  # (the original film first, never a translation of a translation)
+        if not base or (base.get("kind") == "voice") != (kind == "voice"):
+            continue
+        if base["kind"] == "video" and not base.get("pro_ad") and not _exists(f"{P}jobs/{j}/segs/index.json"):
+            why = "This film is from before Dec 15, 2026: its scenes were not kept, so it cannot be made in another language. Choose a newer one in Orders → “⭐ Use as sample”."
+            continue
+        return j, base, base.get("lang") or "ti"
+    return None, why, None
+
+
+def sample_rows(base):
+    """Every word people hear or read in this film: [{at: where it stands, label, was, max, say}]. Numbers, files and choices are never touched."""
+    rows = []
+
+    def add(at, label, text, most=None, say=False):
+        t = str(text or "").strip()
+        if re.search(r"[^\W\d_]", t):
+            rows.append({"at": at, "label": label, "was": t, **({"max": most} if most else {}), **({"say": True} if say else {})})
+    if base["kind"] == "voice":
+        for i, t in enumerate(base.get("texts") or [base.get("text")]):
+            add(f"texts.{i}" if base.get("texts") else "text", "🎙️ Voice" + (f" {i + 1}" if len(base.get("texts") or []) > 1 else ""), t, say=True)
+        for i, t in enumerate(base.get("chapters") or []):
+            add(f"chapters.{i}", f"Chapter {i + 1}", t, 80)
+        add("title", "Title", base.get("title"), 120)
+        return rows
+    add("title", "Title", base.get("title"), 120)
+    if base.get("pro_ad"):
+        for i, p in enumerate(base["pro_ad"]["parts"]):
+            n = f"Part {i + 1}"
+            add(f"pro_ad.parts.{i}.say", f"🎙️ {n} · voice", p.get("say"), 500, True)
+            for k, most, what in (("title", 80, "title"), ("big", 24, "big words"), ("label", 90, "small line"), ("button", 44, "button")):
+                add(f"pro_ad.parts.{i}.{k}", f"🖥️ {n} · {what}", p.get(k), most)
+            for r, x in enumerate(p.get("rows") or []):
+                add(f"pro_ad.parts.{i}.rows.{r}.name", f"🖥️ {n} · line {r + 1}", x.get("name"), 44)
+                add(f"pro_ad.parts.{i}.rows.{r}.value", f"🖥️ {n} · line {r + 1}, right", x.get("value"), 16)
+        add("pro_ad.note", "🖥️ Small note", base["pro_ad"].get("note"), 60)
+        return rows
+    for part, name in (("opening", "🎬 Opening"), ("closing", "🏁 Ending")):
+        for k, most in (("big", 80), ("small", 300), ("sources", 300)):
+            add(f"{part}.{k}", name, (base.get(part) or {}).get(k), most)
+    for part, name in (("intro", "🎬 Intro · voice"), ("outro", "🏁 Outro · voice")):
+        add(f"{part}.text", name, (base.get(part) or {}).get("text"), 400, True)
+    for i, sc in enumerate(base["scenes"]):
+        n, g = f"Scene {i + 1}", sc.get("gfx") or {}
+        add(f"scenes.{i}.text", f"🎙️ {n} · voice", sc.get("text"), say=True)
+        add(f"scenes.{i}.headline", f"🖥️ {n} · headline", sc.get("headline"), 70)
+        add(f"scenes.{i}.date", f"🖥️ {n} · top left", sc.get("date"), 40)
+        add(f"scenes.{i}.clock.label", f"🖥️ {n} · clock", (sc.get("clock") or {}).get("label"), 32)
+        for k, t in enumerate(sc.get("points") or []):
+            add(f"scenes.{i}.points.{k}", f"🖥️ {n} · point {k + 1}", t, 70)
+        most = {"points": 70, "steps": 60, "quote": 160}.get(g.get("type"), 60)
+        for k, m in (("title", 50), ("label", 60), ("word", 30), ("unit", 12), ("sub", 50), ("when", 30), ("role", 60), ("name", 40), ("text", 160)):
+            if not (k == "unit" and g.get("type") == "map"):
+                add(f"scenes.{i}.gfx.{k}", f"🖥️ {n} · graphic", g.get(k), m)
+        for k, x in enumerate((g.get("items") or []) + (g.get("bars") or [])):
+            for f, m in (("text", most), ("when", 20), ("what", 40), ("label", 24), ("unit", 8)):
+                add(f"scenes.{i}.gfx.{'items' if g.get('items') else 'bars'}.{k}.{f}", f"🖥️ {n} · graphic {k + 1}", x.get(f) if isinstance(x, dict) else None, m)
+    add("thumb_text", "🖼️ Words on the thumbnail", base.get("thumb_text"), 60)
+    return rows
+
+
+def sample_job(src, to, rows, subs=None):
+    """The order of the same film (src) with other words."""
+    base = _get(f"{P}jobs/{src}/job.json")
+    if not base:
+        raise ValueError("The film these words come from is gone. Write the words again.")
+    said = {r["at"]: re.sub(r"[ \t]+", " ", str(r.get("text") or "")).strip()[:r.get("max") or 20000] for r in rows}
+    job = json.loads(json.dumps(base))
+    for r in sample_rows(base):
+        at, text = r["at"].split("."), said.get(r["at"], "")
+        if r.get("say") and not text:
+            raise ValueError(f"“{r['label']}” is empty. Write its words first.")
+        o = job
+        for k in at[:-1]:
+            o = o[int(k)] if isinstance(o, list) else o[k]
+        o[int(at[-1]) if isinstance(o, list) else at[-1]] = text
+    speaks = voice_langs(base.get("voice"))
+    new = new_voices()
+    voice = base.get("voice") if known_voice(base.get("voice")) and not retired_voice(base.get("voice"), new) and (speaks is None or to in speaks) else default_voice(to)
+    if base["kind"] == "voice":
+        return {**{k: job[k] for k in ("text", "texts", "chapters", "audiobook", "rights", "speed") if job.get(k) is not None}, "kind": "voice", "lang": to, "voice": voice, "title": job.get("title") or ""}
+    keep = ("kind", "style", "look", "quality", "logo", "opening", "closing", "intro", "outro", "own_intro", "own_outro", "yt_sub", "gfx_look", "look_sync", "music_breaths", "ai_mark", "anim_type", "transitions", "upright_copy", "thumb_text", "title", "scenes", "pro_ad")
+    job = {k: v for k, v in job.items() if k in keep and v is not None}
+    job.update(lang=to, voice=voice, subtitles=True, subs="spoken" if to == "en" or base.get("pro_ad") else "en", delivery="standard")
+    if base.get("presenter"):
+        job["presenter"] = {"id": base["presenter"]["id"], "mode": base["presenter"].get("mode")}
+    if base.get("pro_ad"):  # 📣 the same design, pictures, colors and presenter; the voice and his lips are new
+        parts = job["pro_ad"]["parts"]
+        for p in parts:
+            p.pop("sounds", None)
+            if p.get("places"):
+                p["places"] = [{**x, "name": n} for x, n in zip(p["places"], local_names([x["name"] for x in p["places"]], to, force=True))]
+        for p, s in zip(parts, ad_sounds([p.get("say") or "" for p in parts], to, translate=False)[1]):
+            if s:
+                p["sounds"] = s
+        job["pro_ad"]["form"] = {}
+        return job
+    for i, sc in enumerate(job["scenes"]):
+        sc["sub"] = "" if to == "en" else (subs or [])[i] if i < len(subs or []) else ""
+        if sc.get("gfx"):  # (the words where a graphic appears are other ones now: it comes at the start of its scene)
+            g = sc["gfx"]
+            g.pop("lang", None)
+            for x in [g, *(g.get("items") or [])]:
+                if isinstance(x, dict) and "say" in x:
+                    x["say"] = ""
+        if sc.get("footage"):
+            sc["footage"] = {k: v for k, v in sc["footage"].items() if k != "own_lang"}
+    maps_in_language(job)  # 🔤 the names on its maps too
+    return {**job, "base": src, "music": {"film": True} if base.get("music") else None}
+
+
+def sample_cost(job, user):
+    """What this film costs us, by the same rule as an order."""
+    here = OREGON["rate"] if OREGON["mode"] == "test" and job["kind"] == "video" and not job.get("pro_ad") else None
+    j = validate(json.loads(json.dumps({**job, "music": None})))
+    if j.get("pro_ad"):
+        q = ad_quote(j)
+    elif j.get("base"):
+        base_job, changed = edit_check(j, user)
+        q = quote({**j, "scenes": edit_paid(j, base_job, changed), "intro": None, "outro": None, "opening": None, "closing": None, "own_intro": None, "own_outro": None, "transitions": False}, 0, None, minimum=EDIT_MINIMUM, own_rate=here)
+    else:
+        q = quote(j)
+    return round(float(q.get("cost_own_usd") or q["cost_usd"]), 2)
+
+
+SAMPLE_STEPS = ("working", "ordering")  # (our AI writes · the order is made)
+
+
+def sample_busy(st):
+    return st.get("status") in SAMPLE_STEPS and st.get("at", "") > (_now() - timedelta(minutes=5)).isoformat()
+
+
 def sample_translate_start(data, user):
-    """Owner page → Examples: "Make it in Somali" (in the background: writing takes a minute)."""
+    """Owner page → Examples. {kind, lang} = our AI writes the words · {kind, lang, go: true, rows} = make the film with these words · {kind, lang, drop: true} = throw the words away ·
+    {all: "words"} = write everything that is missing · {all: "go"} = make every film whose words are ready."""
+    have = samples_have()
+
+    def start(kind, to, step):
+        key = f"{P}samples_making/{kind}.{to}.json"
+        now = _get(key, {}) or {}
+        film = now.get("status") == "film" and (_get(f"{P}jobs/{now.get('job')}/status.json", {}) or {}).get("status") != "failed"
+        if sample_busy(now) or film:
+            return
+        if step == "go":
+            edited = {str(r.get("at")): str(r.get("text") or "") for r in data.get("rows") or [] if isinstance(r, dict)}
+            if not now.get("rows"):
+                raise ValueError("Write the words first.")
+            now["rows"] = [{**r, "text": edited.get(r["at"], r["text"])} for r in now["rows"]]
+            gone = next((r for r in now["rows"] if r.get("say") and not r["text"].strip()), None)
+            if gone:
+                raise ValueError(f"“{gone['label']}” is empty. Write its words first.")
+        keep = {k: now[k] for k in ("rows", "subs", "cost", "src") if k in now} if step == "go" else {}
+        _put(key, {**keep, "status": "ordering" if step == "go" else "working", "at": _now().isoformat()})
+        _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_sample": {"kind": kind, "lang": to, "step": step, "user": {k: user.get(k) for k in ("sub", "email", "name", "admin", "role")}}}).encode())
+    if data.get("all") == "words":
+        for kind in SAMPLE_KINDS:
+            if sample_source(kind, have)[0]:
+                for to in SAMPLE_LANGS:
+                    st = _get(f"{P}samples_making/{kind}.{to}.json", {}) or {}
+                    if to not in have.get(kind, {}) and not (st.get("status") == "words" and st.get("rows")):
+                        start(kind, to, "words")
+        return samples_making()
+    if data.get("all") == "go":
+        todo = [(k, l) for k in SAMPLE_KINDS for l in SAMPLE_LANGS if (_get(f"{P}samples_making/{k}.{l}.json", {}) or {}).get("status") == "words"]
+        left = MAX_JOBS_PER_DAY - s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}days/{_now():%Y-%m-%d}/").get("KeyCount", 0)
+        if len(todo) > left:
+            raise ValueError(f"The Studio takes {MAX_JOBS_PER_DAY} films a day, and {max(0, left)} are left today. You have {len(todo)} ready. Make some of them one by one, the others tomorrow.")
+        for k, l in todo:
+            start(k, l, "go")
+        return samples_making()
     kind, to = data.get("kind"), data.get("lang")
     if kind not in SAMPLE_KINDS or to not in SAMPLE_LANGS:
         raise ValueError("pick a kind and a language")
-    key = f"{P}samples_making/{kind}.{to}.json"
-    now = _get(key, {}) or {}
-    if now.get("status") == "working" and now.get("at", "") > (_now() - timedelta(minutes=5)).isoformat():
+    if data.get("drop"):
+        if not sample_busy(_get(f"{P}samples_making/{kind}.{to}.json", {}) or {}):
+            s3.delete_object(Bucket=BUCKET, Key=f"{P}samples_making/{kind}.{to}.json")
         return samples_making()
-    _put(key, {"status": "working", "at": _now().isoformat()})
-    _lam().invoke(FunctionName=FN_NAME, InvocationType="Event", Payload=json.dumps({"hehu_sample": {"kind": kind, "lang": to, "user": {k: user.get(k) for k in ("sub", "email", "name", "admin", "role")}}}).encode())
+    src, why, _ = sample_source(kind, have)
+    if not src:
+        raise ValueError(why)
+    start(kind, to, "go" if data.get("go") else "words")
     return samples_making()
 
 
 def sample_task(task):
-    key = f"{P}samples_making/{task['kind']}.{task['lang']}.json"
+    kind, to, user = task["kind"], task["lang"], {**task["user"], "admin": True}
+    key = f"{P}samples_making/{kind}.{to}.json"
+    now = _get(key, {}) or {}
     try:
-        got = json.loads(sample_translate(task, {**task["user"], "admin": True})["body"])
-        _put(key, {"status": "film", "job": got["id"], "at": _now().isoformat()} if got.get("id") else {"status": "failed", "error": str(got.get("error") or "the order was refused")[:200], "at": _now().isoformat()})
+        if task.get("step") == "go":
+            res = create_job(sample_job(now["src"], to, now["rows"], now.get("subs")), user)
+            got = json.loads(res["body"])
+            if not got.get("id"):
+                raise ValueError(str(got.get("error") or "the order was refused"))
+            j = _get(f"{P}jobs/{got['id']}/job.json") or {}
+            _put(f"{P}jobs/{got['id']}/job.json", {**j, "sample_of": kind})
+            _put(key, {**now, "status": "film", "job": got["id"], "at": _now().isoformat()})
+            return {"ok": True}
+        src, base, frm = sample_source(kind)
+        if not src:
+            raise ValueError(base)
+        rows = sample_rows(base)
+        video = base["kind"] == "video" and not base.get("pro_ad")
+        texts = [str(sc.get("text") or "") for sc in base["scenes"]] if video else []
+        with ThreadPoolExecutor(2) as ex:
+            new = ex.submit(to_language, [r["was"] for r in rows], frm, to, [r.get("max") for r in rows])
+            subs = None if not video or to == "en" else texts if frm == "en" else [sc.get("sub") or "" for sc in base["scenes"]] if all(sc.get("sub") or not (sc.get("text") or "").strip() for sc in base["scenes"]) else ex.submit(to_language, texts, frm, "en")
+            rows = [{**r, "text": t} for r, t in zip(rows, new.result())]
+            subs = subs.result() if hasattr(subs, "result") else subs
+        try:
+            cost = sample_cost(sample_job(src, to, rows, subs), user)
+        except ValueError:
+            raise
+        except Exception as e:  # (the price is only shown: without it the words are still good)
+            print("sample cost:", str(e)[:200])
+            cost = None
+        _put(key, {"status": "words", "rows": rows, "subs": subs, "src": src, "cost": cost, "at": _now().isoformat()})
     except Exception as e:
-        _put(key, {"status": "failed", "error": str(e)[:200], "at": _now().isoformat()})
+        _put(key, {**{k: now[k] for k in ("rows", "subs", "cost", "src") if k in now and task.get("step") == "go"}, "status": "failed", "error": str(e)[:300], "at": _now().isoformat()})
     return {"ok": True}
 
 
 def samples_making():
-    """{kind: {lang: {status, job, error}}} — a film that is ready is an example now (auto_sample)."""
-    out = {}
+    """{kind: {lang: {status, job, error, rows, cost}}} — a film that is ready is an example now (auto_sample)."""
+    out, have = {}, samples_have()
     for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{P}samples_making/").get("Contents", []):
         kind, lang = o["Key"].rsplit("/", 1)[-1][:-5].split(".")
         st = _get(o["Key"], {}) or {}
         if st.get("status") == "film":
             f = (_get(f"{P}jobs/{st['job']}/status.json", {}) or {})
             if f.get("status") == "done":
-                if lang not in samples_have().get(kind, {}):
+                if have.get(kind, {}).get(lang, ("", "", None))[2] != st["job"]:
                     continue  # (it is put in its place within 15 minutes)
                 s3.delete_object(Bucket=BUCKET, Key=o["Key"])
                 continue
             st.update(progress=f.get("progress", 0), **({"status": "failed", "error": f.get("message", "")} if f.get("status") == "failed" else {}))
-        elif st.get("status") == "working" and st.get("at", "") < (_now() - timedelta(minutes=5)).isoformat():
-            st = {"status": "failed", "error": "took too long"}
-        out.setdefault(kind, {})[lang] = st
+        elif st.get("status") in SAMPLE_STEPS and not sample_busy(st):
+            st = {**st, "status": "failed", "error": "It took too long. Please try again."}
+        out.setdefault(kind, {})[lang] = {k: v for k, v in st.items() if k != "subs"}
     return _json(200, {"making": out})
 
 
-def sample_translate(data, user):
-    """🌍 One example → another language: the same pictures, clips and 3D films; our AI writes the words, the voice is made new, English subtitles when it is not English."""
-    kind, to = data.get("kind"), data.get("lang")
-    if kind not in SAMPLE_KINDS or to not in SAMPLE_LANGS:
-        raise ValueError("pick a kind and a language")
-    src = data.get("job_id") or next((m["job"] for l in ("en", "ti", "so", "sw", "am", "") if (m := _get(f"{P}samples/{kind}{'.' + l if l else ''}.json", {}) or {}).get("job")), None)
-    base = _get(f"{P}jobs/{src}/job.json") if src and re.fullmatch(r"[0-9]{4}-[0-9]{6}-[0-9a-f]{6}", src) else None
-    if not base or base.get("kind") != "video" or base.get("pro_ad"):
-        raise ValueError("This example was uploaded or is an ad, so we have no story to translate. Make the film in this language yourself, then use it as the example.")
-    texts = [sc.get("text") or "" for sc in base["scenes"]]
-    lines = to_language([base.get("title") or "", *texts], base.get("lang") or "ti", to)
-    english = to_language(texts, base.get("lang") or "ti", "en") if to != "en" and base.get("lang") != "en" else texts
-    job = {k: v for k, v in base.items() if k in ("kind", "style", "look", "quality", "logo", "opening", "closing", "gfx_look", "look_sync", "music_breaths", "ai_mark", "anim_type", "transitions")}
-    job.update(lang=to, title=lines[0][:120], voice=default_voice(to), base=src, subtitles=True, subs="spoken" if to == "en" else "en", delivery="standard", music={"mode": "ai", "volume": (base.get("music") or {}).get("volume", "low")} if base.get("music") else None,
-               scenes=[{**{k: v for k, v in sc.items() if k not in ("text", "sub", "gfx", "points", "date", "headline", "news_no")}, "text": t, "sub": "" if to == "en" else e} for sc, t, e in zip(base["scenes"], lines[1:], english)])
-    if base["style"] in ("docu", "news") and any(sc.get("gfx") for sc in base["scenes"]):  # 📊 the graphics are written again in this language
-        try:
-            pool = ThreadPoolExecutor(1)  # (this whole run has 240 seconds: slow graphics are left out, the film is made)
-            work = pool.submit(gfx_suggest, [{"text": t} for t in lines[1:]], to, base["style"])
-            pool.shutdown(wait=False)
-            for g in work.result(timeout=110):
-                sc = job["scenes"][g["n"] - 1]
-                if not g.get("ask") and not (g["gfx"]["type"] == "map" and (sc.get("footage") or sc.get("motion"))):
-                    sc["gfx"] = g["gfx"]
-        except Exception as e:
-            print("sample graphics:", str(e)[:150])
-    for part in ("opening", "closing"):
-        if isinstance(job.get(part), dict):
-            job[part] = {**job[part], "big": lines[0][:80] if part == "opening" else "", "small": ""}
-    try:
-        maps_in_language(job)  # 🔤 the names on its 3D maps too
-    except Exception as e:
-        print("sample maps:", str(e)[:150])
-    res = create_job(job, user)
-    got = json.loads(res["body"])
-    if got.get("id"):
-        j = _get(f"{P}jobs/{got['id']}/job.json") or {}
-        _put(f"{P}jobs/{got['id']}/job.json", {**j, "sample_of": kind})
-    return res
+def to_language(lines, frm, to, most=None):
+    """Every line in another language, the same number of lines. most = the longest each line may be (words on the screen)."""
+    latin = {w.lower() for x in lines for w in AD_LATIN.findall(x or "")}  # (Meksova, IFTA: names stay as they are)
+    strip = lambda t: AD_LATIN.sub(lambda m: "" if m.group(0).lower() in latin else m.group(0), t)
 
+    def good(got):
+        left = [strip(x) for x in got if x]
+        return not any(c.isalpha() for x in left for c in x) or right_script(left, to)
 
-def to_language(lines, frm, to):
-    """Every line in another language, the same number of lines."""
-    out = []
-    for i in range(0, len(lines), 40):
-        part = lines[i:i + 40]
+    def ask(part, limit, note=""):
+        rule = " Some lines are words on a screen: a line with a number in \"most\" must not have more letters than that; shorten it in a natural way, never cut a word." if any(limit) else ""
         raw = _gpt_text(f"You are a native speaker of {LANG_NAMES[to]} who writes for television. Translate from {LANG_NAMES.get(frm, 'the given language')} into natural, simple {LANG_NAMES[to]}, as people really say it, "
-                        "never word by word. Keep names, places, numbers and dates. An empty line stays empty. Answer ONLY a JSON list of strings, exactly one for every input line, in the same order.",
-                        [{"role": "user", "content": json.dumps(part, ensure_ascii=False)}], HEHU_OPENAI, time.time() + 60, ok=_fits(lambda t: len(_in(t, "[")) == len(part)))
+                        f"never word by word. Keep names, places, brand names, numbers, prices and dates exactly. An empty line stays empty.{rule}{note} Answer ONLY a JSON list of strings, exactly one for every input line, in the same order.",
+                        [{"role": "user", "content": json.dumps([{"line": x, "most": m} if m else x for x, m in zip(part, limit)], ensure_ascii=False)}], HEHU_OPENAI, time.time() + 60,
+                        ok=_fits(lambda t: len(_in(t, "[")) == len(part) and all(isinstance(x, str) for x in _in(t, "[")) and good(_in(t, "["))))
         got = _in(raw, "[")
-        if len(got) != len(part) or not right_script([x for x in got if x], to):
+        if len(got) != len(part) or not good(got):
             raise RuntimeError(f"Our AI could not write this in {LANG_NAMES[to]} right now. Please try again.")
-        out += [_gtxt(x, 2000) for x in got]
-    return out
+        return [re.sub(r"[ \t]+", " ", x).strip() for x in got]
+    limit = most or [None] * len(lines)
+    parts, k = [], 0
+    while k < len(lines):  # (at most 40 lines or 6,000 letters at once)
+        n, size = 0, 0
+        while k + n < len(lines) and n < 40 and (not n or size + len(lines[k + n] or "") < 6000):
+            size += len(lines[k + n] or "")
+            n += 1
+        parts.append((k, k + n))
+        k += n
+    with ThreadPoolExecutor(4) as ex:
+        out = [y for p in ex.map(lambda p: ask(lines[p[0]:p[1]], limit[p[0]:p[1]]), parts) for y in p]
+    long_ = [i for i, (x, m) in enumerate(zip(out, limit)) if m and len(x) > m]
+    if long_:
+        try:
+            for i, x in zip(long_, ask([lines[i] for i in long_], [limit[i] for i in long_], " These were too long before: make them much shorter.")):
+                if len(x) < len(out[i]):
+                    out[i] = x
+        except Exception as e:
+            print("shorter words:", str(e)[:100])
+    return [x if (w or "").strip() else "" for x, w in zip(out, lines)]
 
 
 # ---------- 🔁 Dec 31 (Fik: "if 2 friends draw RSF pictures, they get a different one"): ready-made pictures for visitors, free ----------

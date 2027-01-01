@@ -3512,8 +3512,7 @@ def test_one_box_reads_the_story_and_3d_scenes_are_not_drawn(api, monkeypatch):
 def test_an_example_in_another_language(api, monkeypatch):
     """🌍 Dec 31: Owner → Examples → "Make it in Somali": the same pictures, the words and the voice new, English subtitles; it becomes the example by itself."""
     monkeypatch.setattr(api, "start_job", lambda jid, q: "ok")
-    monkeypatch.setattr(api, "to_language", lambda lines, a, b: [f"{b}:{x}" if x else "" for x in lines])
-    monkeypatch.setattr(api, "gfx_suggest", lambda *a, **k: [{"n": 2, "gfx": {"type": "place", "name": "Keren", "when": ""}, "ask": ""}])
+    monkeypatch.setattr(api, "to_language", lambda lines, a, b, most=None: [f"{b}:{x}" if x else "" for x in lines])
     pic = lambda k: f"{api.P}uploads/prev-1231-000000-aaaaaa-pic_{k}-0.png"
     sc = lambda k: {"text": f"Scene {k} about the market.", "image": pic(k), "draw": "", "motion": k == 0, "prompt": "goats", "seconds": 5, "gfx": {"type": "place", "name": "Keren", "when": "2026"} if k == 1 else None}
     code, b = call(api, "POST", "/studio/jobs", {"kind": "video", "style": "docu", "voice": "studio_same", "lang": "en", "title": "Market", "scenes": [sc(k) for k in range(3)]})
@@ -3522,12 +3521,13 @@ def test_an_example_in_another_language(api, monkeypatch):
     api._put(f"{api.P}jobs/{b['id']}/segs/index.json", {"v": 2, "pieces": []})
     api.samples_set({"job_id": b["id"], "kind": "docu"})
     assert set(api.samples_have()["docu"]) == {"en"}
-    api.sample_task({"kind": "docu", "lang": "so", "user": {"sub": "admin", "email": "", "name": "", "role": "owner"}})
+    for step in ("words", "go"):  # (Jan 1: the words are read first)
+        api.sample_task({"kind": "docu", "lang": "so", "step": step, "user": {"sub": "admin", "email": "", "name": "", "role": "owner"}})
     mk = json.loads(api.samples_making()["body"])["making"]["docu"]["so"]
     assert mk["status"] == "film", mk
     job = api._get(f"{api.P}jobs/{mk['job']}/job.json")
     assert job["lang"] == "so" and job["title"] == "so:Market" and [x["text"] for x in job["scenes"]][0] == "so:Scene 0 about the market." and job["scenes"][0]["sub"] == "Scene 0 about the market."
-    assert [x["image"] for x in job["scenes"]] == [pic(0), pic(1), pic(2)] and job["subs"] == "en" and job["base"] == b["id"] and job["sample_of"] == "docu" and job["scenes"][1]["gfx"]["name"] == "Keren"
+    assert [x["image"] for x in job["scenes"]] == [pic(0), pic(1), pic(2)] and job["subs"] == "en" and job["base"] == b["id"] and job["sample_of"] == "docu" and job["scenes"][1]["gfx"]["name"] == "so:Keren"
     api._put(f"{api.P}jobs/{mk['job']}/status.json", {"status": "done", "outputs": [f"{api.P}jobs/{mk['job']}/out/video.mp4"], "progress": 100})
     api.s3.put_object(Bucket=api.BUCKET, Key=f"{api.P}jobs/{mk['job']}/out/video.mp4", Body=b"y")
     api.auto_sample(mk["job"], {**job, "owner": "admin"}, {})
@@ -3611,3 +3611,84 @@ def test_city_model(api, monkeypatch):
     assert api.shot_other_side(f["shot"], 1)["cam"] == "down" and len(api.shots_everywhere({1: f["shot"]}, [{"text": "a"}])) == 1
     with pytest.raises(ValueError):
         api.shot_make({"id": "model", "name": "", "lat": 1, "lon": 1})
+
+
+def test_examples_in_every_language(api, monkeypatch):
+    """🌍 Jan 1 (Fik: "so that I can do everything in Swahili, Somali, Amharic, English"): film, ad and voice; the words are read before the film is made."""
+    import copy
+    user = {"sub": "admin", "email": "f@x.org", "name": "F", "admin": True, "role": "owner"}
+    put = lambda k, v: api._put(api.P + k, v)
+    sent = []
+
+    def words(system, msgs, models, deadline=None, ok=None, **k):
+        sent.append(system)
+        out = [("sw " + (x["line"] if isinstance(x, dict) else x))[:x["most"] if isinstance(x, dict) else 999] if x else "" for x in json.loads(msgs[0]["content"])]
+        out = [__import__("re").sub("[\u1200-\u139f]+", "neno", x) for x in out]
+        raw = json.dumps(out)
+        assert ok(raw)
+        return raw
+    monkeypatch.setattr(api, "_gpt_text", words)
+    monkeypatch.setattr(api, "ad_sounds", lambda l, lang, translate=True: (l, [None] * len(l)))
+    monkeypatch.setattr(api, "ad_faces", lambda: [{"id": "f2", "key": "studio/faces/2.jpg", "who": "man", "prompt": "p"}])
+    ran = []
+    monkeypatch.setattr(api, "_lam", lambda: type("L", (), {"invoke": lambda self, **k: ran.append(json.loads(k["Payload"]))})())
+    FILM, AD, VOICE = "1217-182953-e7e8a7", "1228-045740-c36db8", "1229-111242-c8d979"
+    sc = [{"text": "ሰላም ኩልኹም።", "image": f"{api.P}uploads/a{i}.jpg", "motion": False, "seconds": 5, "sub": "", "date": "ኣስመራ 1995" if i == 0 else "", "points": ["ሓደ"] if i == 1 else [],
+           "gfx": {"type": "count", "from": 0, "to": 250, "label": "ሰባት", "unit": "", "say": "250"} if i == 2 else None} for i in range(3)]
+    put(f"jobs/{FILM}/job.json", {"id": FILM, "kind": "video", "style": "docu", "lang": "ti", "title": "ዑፍ", "owner": "x", "voice": "studio_same", "scenes": sc, "opening": {"big": "ዑፍ", "small": "", "seconds": 5, "image": None}, "thumb_text": "ዑፍ!",
+                                  "music": {"volume": "low", "ai": None, "intro": None, "outro": None, "moments": [], "sections": [{"from": 0, "to": 2, "mood": "", "id": "a", "key": "studio/music/a.mp3", "title": "a"}]}})
+    parts = [{"type": "hook", "say": "Meksova ንነጋዶ።", "title": "ጸብጻብ", "big": "", "face": True}, {"type": "price", "say": "$25 ንወርሒ።", "big": "$25", "rows": [{"name": "ግብሪ", "value": "$25"}]}]
+    put(f"jobs/{AD}/job.json", {"id": AD, "kind": "video", "style": "ad", "lang": "ti", "title": "Meksova", "owner": "x", "voice": "studio_same", "scenes": [], "pro_ad": {"name": "Meksova", "parts": parts, "avatar": {"id": "f2", "key": "k"}, "form": {"script": "ሰ"}}})
+    put(f"jobs/{VOICE}/job.json", {"id": VOICE, "kind": "voice", "lang": "ti", "title": "", "voice": "studio_same", "owner": "x", "text": "ሰላም።\nከመይ"})
+    for j in (FILM, AD, VOICE):
+        put(f"jobs/{j}/status.json", {"status": "done", "outputs": []})
+    put(f"jobs/{FILM}/segs/index.json", {"v": 2, "pieces": []})
+    for kind, j in (("docu", FILM), ("ad", AD), ("voice", VOICE), ("anim", None)):
+        api.s3.put_object(Bucket=api.BUCKET, Key=api.sample_key(kind, "ti"), Body=b"x")
+        put(f"samples/{kind}.ti.json", {"job": j, "title": "t", "lang": "ti"})
+    post = lambda d: json.loads(api.sample_translate_start(d, user)["body"])["making"]
+    with pytest.raises(ValueError, match="uploaded file"):  # (the reason is said before anything is written)
+        post({"kind": "anim", "lang": "sw"})
+    lst = json.loads(api.samples_list(admin=True)["body"])
+    assert "uploaded file" in lst["why_not"]["anim"] and "docu" not in lst["why_not"] and lst["have"]["anim"]["ti"]["upload"] and not lst["have"]["ad"]["ti"]["upload"]
+    with pytest.raises(ValueError, match="Write the words first"):
+        post({"kind": "docu", "lang": "sw", "go": True})
+    assert post({"all": "words"})["docu"]["sw"]["status"] == "working"
+    todo = [x["hehu_sample"] for x in ran]
+    assert {(x["kind"], x["lang"]) for x in todo} == {(k, l) for k in ("docu", "ad", "voice") for l in ("en", "so", "sw", "am")}
+    ran.clear()
+    post({"all": "words"})
+    assert not ran  # (already being written)
+    for x in todo:
+        if x["lang"] in ("sw", "en"):
+            api.sample_task(x)
+    now = json.loads(api.samples_making()["body"])["making"]
+    film, ad, voice = (now[k]["sw"] for k in ("docu", "ad", "voice"))
+    assert film["status"] == ad["status"] == voice["status"] == "words", (film.get("error"), ad.get("error"), voice.get("error"))
+    assert film["cost"] > 0 and ad["cost"] > 0 and voice["cost"] > 0
+    assert {r["at"] for r in film["rows"]} >= {"title", "opening.big", "scenes.0.text", "scenes.0.date", "scenes.1.points.0", "scenes.2.gfx.label", "thumb_text"}
+    assert "pro_ad.parts.1.big" not in {r["at"] for r in ad["rows"]} and "pro_ad.parts.1.rows.0.name" in {r["at"] for r in ad["rows"]}  # (a price is never translated)
+    with pytest.raises(ValueError, match="empty"):
+        post({"kind": "docu", "lang": "sw", "go": True, "rows": [{"at": "scenes.1.text", "text": " "}]})
+    ran.clear()
+    post({"kind": "docu", "lang": "sw", "go": True, "rows": [{"at": "scenes.1.text", "text": "Habari zenu."}, {"at": "music", "text": "bad"}]})
+    for k in ("ad", "voice"):
+        post({"kind": k, "lang": "sw", "go": True})
+    for x in ran:
+        api.sample_task(x["hehu_sample"])
+    now = json.loads(api.samples_making()["body"])["making"]
+    got = {k: api._get(f"{api.P}jobs/{now[k]['sw']['job']}/job.json") if now[k]["sw"].get("job") else pytest.fail(str(now[k]["sw"])) for k in ("docu", "ad", "voice")}
+    d, a, v = got["docu"], got["ad"], got["voice"]
+    assert d["lang"] == "sw" and d["base"] == FILM and d["sample_of"] == "docu" and d["scenes"][1]["text"] == "Habari zenu." and d["scenes"][0]["image"] == sc[0]["image"] and d["scenes"][0]["sub"] and d["music"]["film"]
+    assert d["scenes"][2]["gfx"]["to"] == 250 and d["scenes"][2]["gfx"]["say"] == "" and "neno" in d["scenes"][2]["gfx"]["label"] and not [c for c in json.dumps(d["scenes"], ensure_ascii=False) if "\u1200" <= c <= "\u139f"]
+    assert a["lang"] == "sw" and a["sample_of"] == "ad" and a["pro_ad"]["parts"][1]["big"] == "$25" and "Meksova" in a["pro_ad"]["parts"][0]["say"] and a["pro_ad"]["avatar"]["id"] == "f2" and a["pro_ad"]["parts"][0]["face"]
+    assert v["lang"] == "sw" and v["kind"] == "voice" and "\n" in v["text"]
+    monkeypatch.setattr(api, "MAX_JOBS_PER_DAY", 4)
+    with pytest.raises(ValueError, match="1 are left today"):
+        post({"all": "go"})
+    assert "ad" in post({"kind": "ad", "lang": "en", "drop": True}) and "en" not in post({"kind": "ad", "lang": "en", "drop": True}).get("ad", {})
+    # the Swahili film is ready: it goes into its place, and the next language still comes from the original
+    put(f"jobs/{d['id']}/status.json", {"status": "done", "outputs": [f"{api.P}jobs/{d['id']}/out/video.mp4"]})
+    api.s3.put_object(Bucket=api.BUCKET, Key=f"{api.P}jobs/{d['id']}/out/video.mp4", Body=b"v")
+    api.auto_sample(d["id"], d, {})
+    assert api.samples_have()["docu"]["sw"][2] == d["id"] and api.sample_source("docu")[0] == FILM and "sw" not in json.loads(api.samples_making()["body"])["making"].get("docu", {})
