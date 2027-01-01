@@ -1,7 +1,7 @@
 #!/bin/bash
 # 🌍 Jan 1: why did "Make it in Swahili / Somali" fail? Owner page → Examples. Only reads, changes nothing, costs nothing.
 #   bash ~/examples_why.sh
-export B=${B:-hehulab-voices-data} P=${P:-studio/} FN=${FN:-hehulab-studio-api}
+export AWS_DEFAULT_REGION=us-east-1 B=${B:-hehulab-voices-data} P=${P:-studio/} FN=${FN:-hehulab-studio-api}
 python3 - <<'PY'
 import boto3, json, os, re, time
 B, P, FN = os.environ["B"], os.environ["P"], os.environ["FN"]
