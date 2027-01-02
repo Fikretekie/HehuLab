@@ -718,7 +718,7 @@ export default function StudioCreate() {
     const l = (list || []).filter((x) => x?.footage?.key && (!x.footage.shot || ["map", "model"].includes(x.footage.shot.id))); // (a map or a city model has its own saved picture)
     if (!l.length) return;
     try {
-      const { links } = await pictureLinks(l.flatMap((x) => [x.footage.shot ? null : x.footage.key, x.pv?.key]).filter(Boolean));
+      const { links = {} } = await pictureLinks(l.flatMap((x) => [x.footage.shot ? null : x.footage.key, x.pv?.key]).filter(Boolean));
       setScenes((cur) => cur.map((x) => (x.footage?.shot && links[x.pv?.key] ? { ...x, pv: { ...x.pv, url: links[x.pv.key] } } : x.footage?.key && links[x.footage.key] ? { ...x, footage: { ...x.footage, play: links[x.footage.key] }, pv: { ...x.pv, url: links[x.pv?.key] || x.pv?.url } } : x)));
     } catch (e) { /* the film does not need the link, only the player here */ }
   };
@@ -866,7 +866,11 @@ export default function StudioCreate() {
   const uploading = useRef(new Set());
   const [editUrl, setEditUrl] = useState(false), [mounted, setMounted] = useState(false); // (known only in the browser: the page waits a blink, so nobody sees the wrong screen first)
   useEffect(() => { setEditUrl(Boolean(new URLSearchParams(window.location.search).get("edit"))); setMounted(true); }, []);
-  const flowOn = uiMode === "easy" && !editBase && !easyChat && step < 5 && !["voice", "ad"].includes(kind) && !editUrl; // 🍰
+  // 🍰 Jan 2 (Fik: "this is a demo for a new user, not for the user already logged in"): the short page is only for visitors and for an account that has not paid its first film yet
+  // (it has only the 3 free pictures, and the rest is paid there) or whose paid film is still being prepared. Everybody else, and the owner: Easy chat + Editor.
+  const newHere = !loggedIn || Boolean(account && !account.admin && (Number.isFinite(account.free_left) || (account.prepaid || []).length > 0 || pv?.quick));
+  const whoIsIt = mounted && !editUrl && !editBase && uiMode === "easy" && !easyChat && !draftReady && !account && (!loggedIn ? signedIn() : true); // logged in, but the account is not read yet: wait a blink, never show the wrong page first
+  const flowOn = newHere && uiMode === "easy" && !editBase && !easyChat && step < 5 && !["voice", "ad"].includes(kind) && !editUrl; // 🍰
   // 💬 Dec 26 (Fik: a visitor's first chat message ended in "Please log in"): the free-account window opens, the words wait for them
   const [firstWords, setFirstWords] = useState("");
   const [oldKey, setOldKey] = useState(false); // 🔑 the owner's beta key box: hidden from visitors, /studio/create/?owner=1 shows it
@@ -3372,8 +3376,8 @@ export default function StudioCreate() {
       </main>
     </>
   );
-  if (flowOn) return flowPage;
-  if (!mounted) return (<><SiteHeader area="studio" /><main className="min-h-screen" /></>);
+  if (mounted && flowOn && !whoIsIt) return flowPage;
+  if (!mounted || whoIsIt) return (<><SiteHeader area="studio" /><main className="min-h-screen" /></>);
   if (adOn) return (
     <>
       <SiteHeader area="studio" />
@@ -3467,7 +3471,7 @@ export default function StudioCreate() {
         {!chatOn && !editBase && step < 5 && kind !== "voice" && ( // ⚡ Easy (chat) · 🎛️ Editor — remembered in this browser (in chat: inside the chat's top bar)
           <div className="mb-4 flex justify-end">
             <div className="flex rounded-full border-2 border-line p-1">
-              {[["flow", "🍰 Easy"], ["chat", "💬 Chat"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+              {(newHere ? [["flow", "🍰 Easy"], ["chat", "💬 Chat"], ["editor", "🎛️ Editor"]] : [["chat", "💬 Easy"], ["editor", "🎛️ Editor"]]).map(([id, name]) => (
                 <button key={id} type="button" onClick={() => goMode(id)}
                   className={`rounded-full px-4 py-1.5 text-sm font-extrabold ${id === "editor" ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
               ))}
@@ -3478,7 +3482,7 @@ export default function StudioCreate() {
         {chatOn && (
           <HehuChat start={chatStart()} gate={chatGate} firstWords={firstWords} modeSwitch={(
               <div className="flex rounded-full border border-line p-0.5">
-                {[...(kind === "ad" ? [] : [["flow", "🍰 Easy"]]), ["chat", "💬 Chat"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
+                {[...(kind === "ad" || !newHere ? [] : [["flow", "🍰 Easy"]]), ["chat", newHere ? "💬 Chat" : "💬 Easy"], ["editor", "🎛️ Editor"]].map(([id, name]) => (
                   <button key={id} type="button" onClick={() => goMode(id)}
                     className={`rounded-full px-3 py-1 text-xs font-extrabold ${id === "chat" ? "bg-brand text-white" : "text-muted"}`}>{name}</button>
                 ))}
