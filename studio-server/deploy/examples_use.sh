@@ -1,6 +1,7 @@
 #!/bin/bash
 # ⭐ Jan 1 (Fik: "please fix it through the bash"): the same as "⭐ Use as sample" on Owner → Orders. A finished Studio film becomes the example, so it can be made in other languages.
 #   bash ~/examples_use.sh anim 1217-182953-e7e8a7          bash ~/examples_use.sh undo anim ti   (the example that was there before comes back)
+#   bash ~/examples_use.sh movie 1221-045614-0c1318 ti      (the film was saved with the wrong language: this is the right one, also written in its order)
 # Starts no film and costs nothing. What was there before is kept in studio/samples_old/.
 export AWS_DEFAULT_REGION=us-east-1 B=${B:-hehulab-voices-data} P=${P:-studio/}
 python3 - "$@" <<'PY'
@@ -25,20 +26,31 @@ if a[:1] == ["undo"]:
         copy(f"samples_old/{f}.mp4", f"samples/{f}.mp4"); copy(f"samples_old/{f}.json", f"samples/{f}.json")
     else:
         for x in ("mp4", "json"): s3.delete_object(Bucket=B, Key=f"{P}samples/{f}.{x}")
+    fix = get(f"samples_old/{f}.lang.json")
+    if fix:
+        job = get(f"jobs/{fix['job']}/job.json")
+        if job: s3.put_object(Bucket=B, Key=f"{P}jobs/{fix['job']}/job.json", Body=json.dumps({**job, "lang": fix["lang"]}, ensure_ascii=False).encode(), ContentType="application/json")
+        s3.delete_object(Bucket=B, Key=f"{P}samples_old/{f}.lang.json")
     raise SystemExit(f"↩ {f}: the example from before is back.")
-if len(a) != 2 or a[0] not in KINDS or not re.fullmatch(r"\d{4}-\d{6}-[0-9a-f]{6}", a[1]): stop("Write it like this:  bash ~/examples_use.sh anim 1217-182953-e7e8a7")
-kind, j = a
+if len(a) not in (2, 3) or (len(a) == 3 and a[2] not in LANGS) or a[0] not in KINDS or not re.fullmatch(r"\d{4}-\d{6}-[0-9a-f]{6}", a[1]): stop("Write it like this:  bash ~/examples_use.sh anim 1217-182953-e7e8a7")
+kind, j = a[:2]
 job, st = get(f"jobs/{j}/job.json"), get(f"jobs/{j}/status.json") or {}
 if not job: stop(f"There is no order {j}.")
 src = next((k for k in st.get("outputs") or [] if k.rsplit("/", 1)[-1].startswith("video")), None)
 if st.get("status") != "done" or not src: stop(f"Order {j} has no finished video.")
 if not there(f"jobs/{j}/segs/index.json"): stop("The scenes of this film were not kept, so it cannot be made in another language.")
 lang = job.get("lang") if job.get("lang") in LANGS else "ti"
+was, lang = lang, a[2] if len(a) == 3 else lang
 text = " ".join(str(s.get("text") or "") for s in job.get("scenes") or [])
 geez, letters = sum("\u1200" <= c <= "\u139f" for c in text), sum(c.isalpha() for c in text) or 1
 print(f"🎬 {job.get('title') or '(no title)'} · {LANGS[lang]} · {len(job.get('scenes') or [])} scenes\n   first words: {text[:120]}")
 if (geez / letters > .5) != (lang in ("ti", "am")): stop(f"This film is saved as {LANGS[lang]}, but its words are in other letters. Send this to Claude.")
+print("   voice:", job.get("voice"))
 f = f"{kind}.{lang}"
+if was != lang:  # (without this our AI would think the words are English already)
+    s3.put_object(Bucket=B, Key=f"{P}samples_old/{f}.lang.json", Body=json.dumps({"job": j, "lang": was}).encode(), ContentType="application/json")
+    s3.put_object(Bucket=B, Key=f"{P}jobs/{j}/job.json", Body=json.dumps({**job, "lang": lang}, ensure_ascii=False).encode(), ContentType="application/json")
+    print(f"   🔤 the order said {LANGS[was]}, now it says {LANGS[lang]}")
 old = get(f"samples/{f}.json") or {}
 if there(f"samples/{f}.mp4") and not old.get("job"):  # (only an uploaded file is kept: a Studio film is never lost)
     copy(f"samples/{f}.mp4", f"samples_old/{f}.mp4")
