@@ -147,8 +147,10 @@ def make(job, photo, voice, work, sh, log, say, upload):
     return keys, report
 
 
-def talk(photo, wavs, prompt, work, sh, log, say=lambda i, n: None):
-    """🧑‍💼 The avatar of an ad: one invented face says every wav (one shot each) -> [mp4 720 x 1280]. LongCat (Fik's choice, Dec 27); EchoMimic when it fails."""
+def talk(photo, wavs, prompt, work, sh, log, done=lambda i, mp4: None):
+    """🧑‍💼 The avatar of an ad: one invented face says every wav (one shot each) -> [mp4 720 x 1280]. LongCat (Fik's choice, Dec 27); EchoMimic when it fails.
+    🐞 Jan 1: every wav is its OWN run of the program. LongCat can start only once in one run ("default process group twice"), so every ad where the presenter
+    opened and closed lost LongCat. done(i, mp4) = this shot is ready: the caller keeps it, a later failure never costs it again."""
     import numpy as np
     rate, sounds = 16000, []
     pic = work / "face.png"
@@ -158,11 +160,11 @@ def talk(photo, wavs, prompt, work, sh, log, say=lambda i, n: None):
         sh(["ffmpeg", "-y", "-loglevel", "error", "-i", str(f), "-ar", str(rate), "-ac", "1", str(raw)])
         with wave.open(str(raw)) as w:
             sounds.append(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768)
-    why = []
-    for which in ("longcat", "echo"):
-        try:
-            items, shots_of = [], []
-            for i, s in enumerate(sounds):
+    why, out, programs = [], [], ["longcat", "echo"]
+    for i, s in enumerate(sounds):
+        while programs:
+            which = programs[0]
+            try:
                 mine = []
                 for j, (at, n) in enumerate([(0, None)] if which == "longcat" else shots(s, rate)):
                     a = int(at / FPS * rate)
@@ -170,17 +172,18 @@ def talk(photo, wavs, prompt, work, sh, log, say=lambda i, n: None):
                     pad = rate // 4 if n is None else int((n / FPS + 0.03) * rate) - len(piece)
                     save(work / f"{which}_{i}_{j}.wav", np.concatenate([piece, np.zeros(max(0, pad), np.float32)]), rate)
                     mine.append({"wav": str(work / f"{which}_{i}_{j}.wav"), "out": str(work / f"{which}_{i}_{j}.mp4")})
-                items += mine
-                shots_of.append(mine)
-            r = run(which, items, {"prompt": prompt}, pic, work, sh, log)
-            out = []
-            for i, mine in enumerate(shots_of):
+                r = run(which, mine, {"prompt": prompt}, pic, work, sh, log)
                 dst = work / f"avatar_{i}.mp4"
-                finish([x["out"] for x in mine], wavs[i], len(sounds[i]) / rate, dst, sh, work)
-                out.append(dst)
-            log(f"✅ the avatar is ready ({PROGRAMS[which]['name']}): {sum(len(s) for s in sounds) / rate:.1f} s of talking, drawn in {r['drawing_s']} s, everything {r['all_s']} s, {r['gpu_gb']} GB")
-            return out
-        except Exception as e:
-            why.append(f"{PROGRAMS[which]['name']}: {str(e)[-300:]}")
-            log(f"⚠️ {why[-1]}")
-    raise RuntimeError("the avatar could not talk: " + " | ".join(why))
+                finish([x["out"] for x in mine], wavs[i], len(s) / rate, dst, sh, work)
+            except Exception as e:
+                why.append(f"{PROGRAMS[which]['name']}: {str(e)[:400]}")  # (the real reason stands first, see why_failed)
+                log(f"⚠️ {why[-1]}")
+                programs.pop(0)  # (it is not asked again for the other shots)
+                continue
+            out.append(dst)
+            log(f"✅ presenter {i + 1} of {len(sounds)} ({PROGRAMS[which]['name']}): {len(s) / rate:.1f} s of talking, drawn in {r['drawing_s']} s, everything {r['all_s']} s, {r['gpu_gb']} GB")
+            done(i, dst)
+            break
+        else:
+            raise RuntimeError("the avatar could not talk: " + " | ".join(why))
+    return out

@@ -8,6 +8,7 @@ The two AI programs run in their own environments (different PyTorch versions), 
 Nothing here knows about prices or keys: the API checked those before the job reached the queue.
 """
 import concurrent.futures
+import contextlib
 import json
 import math
 import os
@@ -71,14 +72,18 @@ def sh(cmd, **kw):
     """Run a command; on failure keep the last lines of its output for the log."""
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode != 0:
-        raise RuntimeError(f"{cmd[0]} failed: {why_failed(r.stdout + r.stderr)}")
+        killed = f"❗ stopped by the machine (signal {-r.returncode}{', most likely not enough memory' if r.returncode == -9 else ''})\n" if r.returncode < 0 else ""
+        raise RuntimeError(f"{cmd[0]} failed: {killed}{why_failed(r.stdout + r.stderr)}")
     return r.stdout
+
+
+HARMLESS = re.compile(r"(Future|Deprecation|User|Runtime)Warning|amp\.autocast|^\s*warnings\.warn|destroy_process_group\(\) was not called")
 
 
 def why_failed(text):
     """🔍 Dec 20: the REAL reason first (the last line that says error), then the end of the output — the plain tail
     was often a harmless warning ("modules in FluxTransformer2DModel should be kept in float32") that hid the error."""
-    lines = [l for l in str(text).splitlines() if l.strip()]
+    lines = [l for l in str(text).splitlines() if l.strip() and not HARMLESS.search(l)]  # 🐞 Jan 1: a page of harmless warnings hid it again
     bad = [l for l in lines if re.search(r"error|exception|failed|unsatisfiable|no solution|out of memory|denied", l, re.I)
            and "warn" not in l.lower()]
     tail = "\n".join(lines[-12:])[-1200:]
@@ -4270,6 +4275,32 @@ def do_scene3d(jobs, jid, job, work):
     return [key], "The 3D test is ready"
 
 
+@contextlib.contextmanager
+def counting(jobs, jid, a, b, minutes, words, every=30):
+    """⏳ Jan 1 (Fik: "still in 20?"): one long silent step still counts: the percent goes from a to b by the time it should take, with the minutes left."""
+    t, stop = time.time(), threading.Event()
+
+    def tell():
+        gone = (time.time() - t) / 60
+        left = round(minutes - gone)
+        jobs.status(jid, progress=a + int((b - a) * min(.97, gone / minutes)), message=f"{words}: " + (f"about {left} minutes left" if left > 1 else "almost ready, a little longer than we thought" if left < -2 else "almost ready"))
+
+    def go():
+        while not stop.wait(every):
+            try:
+                tell()
+            except Exception:
+                pass  # (only words: never stop an ad for them)
+    tell()
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        th.join(timeout=10)
+
+
 def do_ad(jobs, jid, job, work):
     """📣 Dec 27 (Fik): the professional ad: voice → the talking avatar (one side) → the moving page with the numbers (other side), wide + upright → our own music.
     The voice and the avatar are kept (ad_kept/<print>), so an edit or 🔁 Try again never reads or draws the same thing twice."""
@@ -4333,14 +4364,16 @@ def do_ad(jobs, jid, job, work):
                 todo.append((clips[-1], wav))
         if todo:
             talking = sum(c["to"] - c["from"] for c, _ in todo)
-            jobs.status(jid, progress=20, message=f"Your presenter is learning to say it (about {round(4 + talking * 0.95)} minutes)")
+
+            def ready(i, f):
+                """kept at once: 🔁 Try again never draws it a second time"""
+                todo[i][0]["file"] = f
+                keep(f, todo[i][0]["name"])
             try:
-                made = avatar_job.talk(photo, [w for _, w in todo], ad["avatar"]["prompt"], work, sh, log)
+                with counting(jobs, jid, 20, 68, 4 + talking * 0.95 + 1.5 * (len(todo) - 1), "Your presenter is learning to say it"):
+                    avatar_job.talk(photo, [w for _, w in todo], ad["avatar"]["prompt"], work, sh, log, ready)
             except RuntimeError as e:
-                raise CustomerError("Your presenter could not talk this time. Press 🔁 Try again, no new payment. The voice is kept.", str(e))
-            for (c, _), f in zip(todo, made):
-                c["file"] = f
-                keep(f, c["name"])
+                raise CustomerError("Your presenter could not talk this time. Press 🔁 Try again, no new payment. The voice and the finished parts are kept.", str(e))
     # 3 the moving page, filmed in both shapes
     shown = []
     for g, c in enumerate(clips):

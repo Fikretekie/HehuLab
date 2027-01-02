@@ -5687,7 +5687,7 @@ def samples_making():
                     continue  # (it is put in its place within 15 minutes)
                 s3.delete_object(Bucket=BUCKET, Key=o["Key"])
                 continue
-            st.update(progress=f.get("progress", 0), **({"status": "failed", "error": f.get("message", "")} if f.get("status") == "failed" else {}))
+            st.update(progress=f.get("progress", 0), step=str(f.get("message") or "")[:200], **({"status": "failed", "error": f.get("message", "")} if f.get("status") == "failed" else {}))
         elif st.get("status") in SAMPLE_STEPS and not sample_busy(st):
             st = {**st, "status": "failed", "error": "It took too long. Please try again."}
         out.setdefault(kind, {})[lang] = {k: v for k, v in st.items() if k != "subs"}

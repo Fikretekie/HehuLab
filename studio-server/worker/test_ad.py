@@ -67,12 +67,13 @@ def cloud(tmp_path, monkeypatch):
             sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=220:d={1 + len(it['text']) * .02}", it["out"]])
         return {it["out"]: 1.0 for it in items}
 
-    def talk(photo, wavs, prompt, work, sh_, log, say=None):
+    def talk(photo, wavs, prompt, work, sh_, log, done=lambda i, f: None):
         out = []
         for i, w in enumerate(wavs):
             seen["avatar"] += 1
             out.append(work / f"a{i}.mp4")
             sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=25", "-i", w, "-shortest", "-pix_fmt", "yuv420p", out[-1]])
+            done(i, out[-1])
         return out
     monkeypatch.setattr(worker, "run_voice", voice)
     monkeypatch.setattr(worker.importlib if hasattr(worker, "importlib") else __import__("importlib"), "reload", lambda m: m)
@@ -137,6 +138,54 @@ def test_talk_back_up(tmp_path, monkeypatch):
     monkeypatch.setattr(avatar_job, "run", fake)
     out = avatar_job.talk(photo, [wav, wav], "x", tmp_path, sh, lambda m: None)
     assert len(out) == 2 and all(abs(float(probe(o)["video"]["duration"]) - 6.2) < .1 for o in out)
+
+
+def film_of(items, pic):
+    for it in items:
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-i", pic, "-i", it["wav"], "-vf", "scale=480:832", "-r", "25", "-shortest", "-pix_fmt", "yuv420p", it["out"]])
+    return {"drawing_s": 1, "all_s": 2, "gpu_gb": 3}
+
+
+def test_presenter_opens_and_closes(tmp_path, monkeypatch):
+    """🐞 Jan 1 (his Somali ad): LongCat starts only once in one run, so every part of the presenter is its own run; a part that is ready is never drawn again."""
+    runs, broken = [], [True]
+
+    def fake(which, items, job, pic, work, sh_, log):
+        runs.append((which, len(items)))
+        assert which == "echo" or len(items) == 1, "default process group twice"
+        if broken[0] and len(runs) > 1:
+            raise RuntimeError("python failed: ❗ no memory\n" + "x" * 900)
+        return film_of(items, pic)
+    monkeypatch.setattr(avatar_job, "run", fake)
+    photo, wav = tmp_path / "p.jpg", tmp_path / "v.wav"
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=600x900", "-frames:v", "1", photo])
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=300:d=2.2", wav])
+    kept = []
+    with pytest.raises(RuntimeError) as e:
+        avatar_job.talk(photo, [wav, wav], "x", tmp_path, sh, lambda m: None, lambda i, f: kept.append(i))
+    assert kept == [0] and [r[0] for r in runs] == ["longcat", "longcat", "echo"] and str(e.value).count("❗ no memory") == 2
+    broken[0], runs[:] = False, []
+    assert len(avatar_job.talk(photo, [wav, wav], "x", tmp_path, sh, lambda m: None, lambda i, f: kept.append(i))) == 2
+    assert runs == [("longcat", 1), ("longcat", 1)] and kept == [0, 0, 1]
+
+
+def test_percent_counts_and_reason(tmp_path):
+    class Jobs:
+        said = []
+
+        def status(self, jid, **k):
+            self.said.append(k)
+    import time
+    with worker.counting(Jobs(), "x", 20, 68, .01, "Your presenter is learning to say it", every=.1):
+        time.sleep(.9)
+    n, pct = len(Jobs.said), [k["progress"] for k in Jobs.said]
+    assert pct[0] == 20 and pct == sorted(pct) and 60 < pct[-1] < 68 and n > 3
+    time.sleep(.3)
+    assert len(Jobs.said) == n  # (it stops with the step)
+    noisy = "ValueError: trying to initialize the default process group twice!\n/opt/a.py:5: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated.\n  @amp.autocast(enabled=False)\n"
+    assert worker.why_failed(noisy).startswith("❗ ValueError: trying") and "autocast" not in worker.why_failed(noisy)
+    with pytest.raises(RuntimeError, match="signal 9, most likely not enough memory"):
+        worker.sh(["bash", "-c", "kill -9 $$"])
 
 
 def test_scene_steps_and_map(tmp_path, monkeypatch):
